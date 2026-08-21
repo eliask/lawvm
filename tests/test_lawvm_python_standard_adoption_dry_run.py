@@ -15,7 +15,14 @@ def test_closed_outcome_terminals() -> None:
     import sys
 
     sys.path.insert(0, str(_EXAMPLE_ROOT))
-    from toy_package import Absent, Rejected, Selected, describe, select_unique
+    import importlib
+
+    toy_package = importlib.import_module("toy_package")
+    Absent = toy_package.Absent
+    Rejected = toy_package.Rejected
+    Selected = toy_package.Selected
+    describe = toy_package.describe
+    select_unique = toy_package.select_unique
 
     assert select_unique(("a", "b"), key="a") == Selected(value="a")
     assert select_unique(("a", "b"), key="z") == Absent(reason="no_match")

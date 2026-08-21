@@ -7,7 +7,7 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import SemanticStructureNode
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 def _section(text: str) -> SemanticStructureNode:
     return SemanticStructureNode(
@@ -80,7 +80,7 @@ def test_source_text_quality_candidate_rejects_negation_change() -> None:
 
 
 def test_real_1972_572_millojn_residual_gets_source_quality_candidate() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         "1972/572",

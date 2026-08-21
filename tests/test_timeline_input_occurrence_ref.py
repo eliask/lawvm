@@ -2,7 +2,7 @@
 
 import copy
 import os
-from typing import Literal
+from typing import Literal, Any, cast
 
 import pytest
 
@@ -675,7 +675,7 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     missing = LegalAddress(path=(("section", "100"),))
     exact = bind_timeline_named_source_target(
         named_target,
-        owned_addresses=owned,
+        owned_addresses=cast(Any, owned),
     )
     assert exact.method is TimelineTargetBindingMethod.EXACT
     assert exact.bound_target == named_target
@@ -684,13 +684,13 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     assert exact.authorizes_mutation is False
     unbound = bind_timeline_named_source_target(
         missing,
-        owned_addresses=owned,
+        owned_addresses=cast(Any, owned),
     )
     assert unbound.method is TimelineTargetBindingMethod.NONE
     assert unbound.bound_target is None
     live = bind_timeline_binding_work_account(
         account,
-        owned_addresses=owned,
+        owned_addresses=cast(Any, owned),
     )
     assert live.binds_targets is True
     assert live.seeds_versions is False
@@ -712,7 +712,7 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     )
     seeded = seed_timeline_target_binding_account(
         live,
-        versions_by_address={named_target: (seed_version,)},
+        versions_by_address=cast(Any, {named_target: (seed_version,)}),
     )
     assert seeded.seeds_versions is True
     assert seeded.authorizes_mutation is False
@@ -815,9 +815,9 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     assert assembled.operation_executions[0] is executed
     indexed = assemble_timeline_version_index(
         assembled,
-        versions_by_address={
+        versions_by_address=cast(Any, {
             named_target: (seed_version, executed.deltas[0].version),
-        },
+        }),
     )
     assert indexed.indexes_versions is True
     assert indexed.executes_versions is False
@@ -832,7 +832,7 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     with pytest.raises(ValueError, match="not present at the write address"):
         assemble_timeline_version_index(
             assembled,
-            versions_by_address={named_target: (seed_version,)},
+            versions_by_address=cast(Any, {named_target: (seed_version,)}),
         )
     other_target = LegalAddress(path=(("section", "9"),))
     with pytest.raises(ValueError, match="seeded bound address"):

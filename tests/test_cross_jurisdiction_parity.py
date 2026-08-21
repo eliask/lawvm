@@ -12,6 +12,7 @@ Asserts:
 
 import ast
 from pathlib import Path
+from typing import Any, cast
 from types import MappingProxyType
 
 import pytest
@@ -297,8 +298,8 @@ def test_frontend_gates_freezes_mode_and_carrier_maps() -> None:
     carriers: dict[str, bool] = {c: False for c in CARRIER_PRESENCES}
     gates = FrontendGates(
         frontend="us",
-        modes=modes,  # type: ignore[arg-type]
-        carriers=carriers,
+        modes=cast(Any, modes),
+        carriers=cast(Any, carriers),
         same_moment_path="absent",
         source="unit-test",
     )
@@ -313,35 +314,35 @@ def test_frontend_gates_freezes_mode_and_carrier_maps() -> None:
     assert gates.modes["LS-01"] == "off"
     assert gates.carriers["write_receipt"] is False
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        gates.modes["LS-01"] = "block"  # type: ignore[index]
+        cast(Any, gates.modes)["LS-01"] = "block"
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        gates.carriers["write_receipt"] = True  # type: ignore[index]
+        cast(Any, gates.carriers)["write_receipt"] = True
 
 
 def test_parity_matrix_rows_are_mapping_proxy() -> None:
     builder_rows = {
         "fi": FrontendGates(
             frontend="fi",
-            modes={inv: "block" for inv in PER_UNIT_INVARIANTS},
-            carriers={c: True for c in CARRIER_PRESENCES},
+            modes=cast(Any, {inv: "block" for inv in PER_UNIT_INVARIANTS}),
+            carriers=cast(Any, {c: True for c in CARRIER_PRESENCES}),
             same_moment_path="timeline_plane",
             source="unit-test",
         )
     }
-    matrix = ParityMatrix(rows=builder_rows)  # type: ignore[arg-type]
+    matrix = ParityMatrix(rows=cast(Any, builder_rows))
     assert type(matrix.rows) is MappingProxyType
     expected = matrix.rows
-    builder_rows["nz"] = FrontendGates(  # type: ignore[index]
+    cast(Any, builder_rows)["nz"] = FrontendGates(
         frontend="nz",
-        modes={inv: "absent" for inv in PER_UNIT_INVARIANTS},
-        carriers={c: False for c in CARRIER_PRESENCES},
+        modes=cast(Any, {inv: "absent" for inv in PER_UNIT_INVARIANTS}),
+        carriers=cast(Any, {c: False for c in CARRIER_PRESENCES}),
         same_moment_path="absent",
         source="unit-test",
     )
     assert matrix.rows == expected
     assert "nz" not in matrix.rows
     with pytest.raises(TypeError):
-        matrix.rows["nz"] = builder_rows["nz"]  # type: ignore[index]
+        cast(Any, matrix.rows)["nz"] = builder_rows["nz"]
 
 
 def test_invariant_coverage_divergence_freezes_mode_map() -> None:
@@ -349,7 +350,7 @@ def test_invariant_coverage_divergence_freezes_mode_map() -> None:
     divergence = InvariantCoverageDivergence(
         invariant="LS-03",
         invariant_label="occupancy-transition gate",
-        mode_map=mode_map,  # type: ignore[arg-type]
+        mode_map=cast(Any, mode_map),
         kind="enforced-here",
         divergent_frontends=("ee",),
         baseline_mode="off",
@@ -361,4 +362,4 @@ def test_invariant_coverage_divergence_freezes_mode_map() -> None:
     assert divergence.mode_map == expected
     assert divergence.mode_map["ee"] == "off"
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        divergence.mode_map["ee"] = "block"  # type: ignore[index]
+        cast(Any, divergence.mode_map)["ee"] = "block"

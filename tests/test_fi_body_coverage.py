@@ -382,7 +382,7 @@ def test_uncovered_count_excludes_broad_scope_coverage() -> None:
         claims=(
             CoverageClaim(
                 claim_kind="broad",
-                target=None,
+                target=cast(Any, None),
                 covered_unit_ids=frozenset({"section_1"}),
                 evidence=(),
             ),
@@ -391,7 +391,7 @@ def test_uncovered_count_excludes_broad_scope_coverage() -> None:
             CoverageGap(
                 unit=unit,
                 disposition="covered_by_broad_scope",
-                suggested_target=None,
+                suggested_target=cast(Any, None),
                 evidence=("broad_scope",),
             ),
         ),
@@ -416,25 +416,25 @@ def test_coverage_report_partitions_actionable_and_obligation_gaps() -> None:
             CoverageGap(
                 unit=unit,
                 disposition="supplemental_candidate",
-                suggested_target=None,
+                suggested_target=cast(Any, None),
                 evidence=("supplemental",),
             ),
             CoverageGap(
                 unit=unit,
                 disposition="ambiguous_uncovered",
-                suggested_target=None,
+                suggested_target=cast(Any, None),
                 evidence=("ambiguous",),
             ),
             CoverageGap(
                 unit=unit,
                 disposition="container_overbundle_pathology",
-                suggested_target=None,
+                suggested_target=cast(Any, None),
                 evidence=("bundle",),
             ),
             CoverageGap(
                 unit=unit,
                 disposition="duplicate_standalone_and_bundled",
-                suggested_target=None,
+                suggested_target=cast(Any, None),
                 evidence=("duplicate",),
             ),
         ),
@@ -466,14 +466,14 @@ def test_coverage_carriers_normalize_collections_and_preserve_evidence() -> None
     )
     claim = CoverageClaim(
         claim_kind="explicit",
-        target=None,
+        target=cast(Any, None),
         covered_unit_ids=cast(Any, covered_unit_ids),
         evidence=cast(Any, evidence),
     )
     gap = CoverageGap(
         unit=unit,
         disposition="ignore_nonoperative",
-        suggested_target=None,
+        suggested_target=cast(Any, None),
         evidence=cast(Any, evidence),
     )
     report = CoverageReport(
@@ -506,14 +506,14 @@ def test_coverage_carriers_reject_unknown_claim_kind_and_gap_disposition() -> No
     with pytest.raises(ValueError, match="unsupported CoverageClaim.claim_kind"):
         CoverageClaim(
             claim_kind=cast(Any, "implicit"),
-            target=None,
+            target=cast(Any, None),
             covered_unit_ids=frozenset({"section_1"}),
         )
     with pytest.raises(ValueError, match="unsupported CoverageGap.disposition"):
         CoverageGap(
             unit=unit,
             disposition=cast(Any, "vanished"),
-            suggested_target=None,
+            suggested_target=cast(Any, None),
         )
 
 

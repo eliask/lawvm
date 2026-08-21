@@ -1,3 +1,4 @@
+from typing import Any, cast
 """Increment-0 existence proof: dated multi-act EU replay end-to-end (offline).
 
 This ties the four new EU pieces into ONE vertical slice on pinned fixtures (no
@@ -139,7 +140,7 @@ def test_profile_is_eu_prefixed_and_dated() -> None:
     assert profile.finder_kind_prefix == "eu"
     # The temporal key is date-driven (not the sequence-identity default).
     op = _repeal("32017R0488", "2017-03-23", 1)
-    assert profile.temporal_key(op)[0] == "2017-03-23"
+    assert cast(Any, profile.temporal_key(op))[0] == "2017-03-23"
 
 
 # --------------------------------------------------------------------------- #

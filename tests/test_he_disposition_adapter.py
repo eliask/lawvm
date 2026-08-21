@@ -47,7 +47,7 @@ from lawvm.finland.he_disposition_adapter import (
 from lawvm.finland.he_independent_lowering import (
     lower_xml_reference_independently,
 )
-from lawvm.tools.fi_he_ir_compare import operation_locus_key
+from lawvm.finland.he_proposed_effect_reading import operation_locus_key
 
 _SEC = "§"
 

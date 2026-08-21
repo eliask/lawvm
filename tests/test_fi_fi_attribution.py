@@ -56,7 +56,7 @@ from lawvm.semantic.model import (
     SemanticStructureFacet,
     SemanticStructureNode,
 )
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 def _comparison(
     left: SemanticStructureNode | None,
@@ -1260,7 +1260,7 @@ def test_table_content_mismatch_remains_a_typed_frontier() -> None:
 
 
 def test_real_1997_746_table_dossier_preserves_mismatch_witness() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         "1997/746",
@@ -1287,7 +1287,7 @@ def test_real_alignment_uses_typed_sequence_witness_without_oracle_absence(
 ) -> None:
     """Pin the anti-cascade aligner on two FI divergence-heavy statutes."""
 
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         statute_id,
@@ -1307,7 +1307,7 @@ def test_real_alignment_uses_typed_sequence_witness_without_oracle_absence(
 
 
 def test_real_1925_34_promulgation_residual_has_typed_evidence() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         "1925/34",
@@ -1411,7 +1411,7 @@ def test_source_text_quality_candidate_rejects_negation_change() -> None:
 
 
 def test_real_1972_572_millojn_residual_gets_source_quality_candidate() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         "1972/572",
@@ -1578,7 +1578,7 @@ def test_event_ctsf_witness_passes_closure_without_replay_authority() -> None:
 
 
 def test_real_heading_hyphenation_gets_event_ctsf_witness() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         "1993/907",

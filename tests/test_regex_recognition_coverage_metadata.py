@@ -186,8 +186,8 @@ def test_regex_coverage_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_regex_coverage_maps_survive_caller_dict_mutation_after_construct() -> None:
-    caller_slots = {"label": "a"}
-    caller_detail = {"witness": "source"}
+    caller_slots: dict[str, object] = {"label": "a"}
+    caller_detail: dict[str, object] = {"witness": "source"}
     coverage = replace(
         _coverage(),
         semantic_slots=caller_slots,

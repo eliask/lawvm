@@ -10,7 +10,7 @@ case fires nothing, and (c) the §D7 authority firewall holds on every emitted
 node / edge / lint.
 """
 from collections.abc import Iterable
-from typing import cast
+from typing import cast, Any
 
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
 from lawvm.core.legal_surface_graph import (
@@ -67,7 +67,7 @@ def _run_pipeline(
         lens_results=(result, *extra_lens_results),
         edge_passes=(DefinitionClosurePass(),),
     )
-    report = run_lint_passes(graph, definition_lint_passes())
+    report = run_lint_passes(graph, cast(Any, definition_lint_passes()))
     return graph, report.lints
 
 

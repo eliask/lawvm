@@ -32,7 +32,7 @@ from lawvm.uk_legislation.spec_ledger_adapter import (
     _UK_DIAGNOSIS_DISPOSITION,
     uk_ledger_inputs,
 )
-from lawvm.tools.uk_oracle_check import (
+from lawvm.uk_legislation.divergence_surface import (
     UKDivergenceRow,
     UKDivergenceState,
     _covering_diagnostic_row,
@@ -314,11 +314,11 @@ def test_uk_statute_end_to_end_non_empty_ledger():
     assert all(r.diagnosis in _UK_DIAGNOSIS_DISPOSITION or r.diagnosis for r in rows)
 
     # Build the ledger through uk_ledger_inputs with the explicit archive db.
-    import lawvm.tools.uk_oracle_check as uk
+    from lawvm.uk_legislation.divergence_surface import _compute_uk_divergence_state
 
     inputs = []
     for sid in ["asp/2000/1"]:
-        state = uk._compute_uk_divergence_state(sid, db_path=archive)
+        state = _compute_uk_divergence_state(sid, db_path=archive)
         assert not state.error
         firings = {}
         for r in (

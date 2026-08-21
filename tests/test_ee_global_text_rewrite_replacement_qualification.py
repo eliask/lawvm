@@ -112,7 +112,9 @@ def _operation(
 
 
 def _target(statute: IRStatute, path: tuple[tuple[str, str], ...]) -> IRNode:
-    return resolve(statute.body, path)
+    node = resolve(statute.body, path)
+    assert node is not None
+    return node
 
 
 def _assert_receipt(receipt: WriteReceipt, operation: LegalOperation) -> None:

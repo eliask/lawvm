@@ -22,7 +22,7 @@ class _Store:
 
 
 def test_get_statute_xml_accepts_canonical_viewer_id() -> None:
-    from lawvm.tools.export_fi_interlinks import _get_statute_xml
+    from lawvm.finland.interlink_projection import _get_statute_xml
 
     class _EngineOnlyStore:
         def __init__(self) -> None:

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import dangling_references as dr
+from lawvm.finland.legal_surface import existence_oracle as _existence_oracle
 
 _FINLEX_CORPUS_AVAILABLE = (
     Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
@@ -150,14 +151,14 @@ def test_existence_unknown_is_not_dangling(tmp_path):
     path = _write_jsonl(tmp_path, rows)
     oracle = _FakeOracle(
         {
-            ("1999/1", "1999/1/5"): (dr.STATUS_PRESENT, dr.REASON_PRESENT),
+            ("1999/1", "1999/1/5"): (dr.STATUS_PRESENT, _existence_oracle.REASON_PRESENT),
             ("1999/1", "1999/1/9"): (
                 dr.STATUS_DANGLING,
-                dr.REASON_DANGLING_ABSENT,
+                _existence_oracle.REASON_DANGLING_ABSENT,
             ),
             ("1999/1", "1999/1/7"): (
                 dr.STATUS_EXISTENCE_UNKNOWN,
-                dr.REASON_UNKNOWN_ACT_ABSENT,
+                _existence_oracle.REASON_UNKNOWN_ACT_ABSENT,
             ),
         }
     )
@@ -181,16 +182,16 @@ def test_report_totality_holds(tmp_path):
     rows = [_row(confidence="exact", target_ref=f"1999/1/{i}") for i in range(5)]
     path = _write_jsonl(tmp_path, rows)
     verdicts = {
-        ("1999/1", "1999/1/0"): (dr.STATUS_PRESENT, dr.REASON_PRESENT),
-        ("1999/1", "1999/1/1"): (dr.STATUS_PRESENT, dr.REASON_PRESENT),
-        ("1999/1", "1999/1/2"): (dr.STATUS_DANGLING, dr.REASON_DANGLING_ABSENT),
+        ("1999/1", "1999/1/0"): (dr.STATUS_PRESENT, _existence_oracle.REASON_PRESENT),
+        ("1999/1", "1999/1/1"): (dr.STATUS_PRESENT, _existence_oracle.REASON_PRESENT),
+        ("1999/1", "1999/1/2"): (dr.STATUS_DANGLING, _existence_oracle.REASON_DANGLING_ABSENT),
         ("1999/1", "1999/1/3"): (
             dr.STATUS_EXISTENCE_UNKNOWN,
-            dr.REASON_UNKNOWN_CONTENT_ABSENT,
+            _existence_oracle.REASON_UNKNOWN_CONTENT_ABSENT,
         ),
         ("1999/1", "1999/1/4"): (
             dr.STATUS_EXISTENCE_UNKNOWN,
-            dr.REASON_UNKNOWN_ACT_ABSENT,
+            _existence_oracle.REASON_UNKNOWN_ACT_ABSENT,
         ),
     }
     report = dr.build_dangling_report(path, _FakeOracle(verdicts))
@@ -230,7 +231,7 @@ def test_report_constructor_refuses_non_summing_partition():
 
 def test_locator_strips_slash_bearing_statute_prefix():
     # statute id "1987/627" itself contains a slash; the section is "17".
-    loc = dr._provision_ref_to_locator("1987/627", "1987/627/17")
+    loc = _existence_oracle._provision_ref_to_locator("1987/627", "1987/627/17")
     assert loc is not None
     assert len(loc.segments) == 1
     assert loc.segments[0].kind == "section"
@@ -238,7 +239,7 @@ def test_locator_strips_slash_bearing_statute_prefix():
 
 
 def test_locator_parses_embedded_chapter():
-    loc = dr._provision_ref_to_locator("1889/39-001", "1889/39-001/ch17/1")
+    loc = _existence_oracle._provision_ref_to_locator("1889/39-001", "1889/39-001/ch17/1")
     assert loc is not None
     kinds = [(s.kind, s.label) for s in loc.segments]
     assert kinds == [("chapter", "17"), ("section", "1")]
@@ -246,13 +247,13 @@ def test_locator_parses_embedded_chapter():
 
 def test_locator_act_level_only_is_none():
     # A ref that is just the statute id (no in-act provision) -> no locator.
-    assert dr._provision_ref_to_locator("1972/41", "1972/41") is None
+    assert _existence_oracle._provision_ref_to_locator("1972/41", "1972/41") is None
 
 
 def test_locator_drops_subsection_and_kohta_tail():
     # momentti (bare int after section) and kohta (k-prefixed) are below section
     # granularity and are dropped — only the section survives.
-    loc = dr._provision_ref_to_locator("1999/1", "1999/1/5/2/k3")
+    loc = _existence_oracle._provision_ref_to_locator("1999/1", "1999/1/5/2/k3")
     assert loc is not None
     assert [(s.kind, s.label) for s in loc.segments] == [("section", "5")]
 
@@ -268,10 +269,10 @@ def test_existence_oracle_retains_read_and_parse_failures() -> None:
 
     status, reason = oracle.classify("read/1", "read/1/1")
     assert status == dr.STATUS_EXISTENCE_UNKNOWN
-    assert reason == dr.REASON_UNKNOWN_ACT_ABSENT
+    assert reason == _existence_oracle.REASON_UNKNOWN_ACT_ABSENT
     status, reason = oracle.classify("parse/1", "parse/1/1")
     assert status == dr.STATUS_EXISTENCE_UNKNOWN
-    assert reason == dr.REASON_UNKNOWN_UNPARSEABLE_XML
+    assert reason == _existence_oracle.REASON_UNKNOWN_UNPARSEABLE_XML
 
     assert [failure.stage for failure in oracle.load_failures] == [
         "read_oracle",
@@ -301,7 +302,7 @@ def test_existence_oracle_real_corpus_witness():
     # 1994/750 is materialized and has §44a then jumps to §52 — there is NO §46.
     status, reason = oracle.classify("1994/750", "1994/750/46")
     assert status == dr.STATUS_DANGLING, (status, reason)
-    assert reason == dr.REASON_DANGLING_ABSENT
+    assert reason == _existence_oracle.REASON_DANGLING_ABSENT
 
     # The same act DOES have §44 — present.
     status, reason = oracle.classify("1994/750", "1994/750/44")
@@ -311,10 +312,10 @@ def test_existence_oracle_real_corpus_witness():
     # placeholder -> EXISTENCE_UNKNOWN, never DANGLING.
     status, reason = oracle.classify("1972/41", "1972/41/3")
     assert status == dr.STATUS_EXISTENCE_UNKNOWN, (status, reason)
-    assert reason == dr.REASON_UNKNOWN_CONTENT_ABSENT
+    assert reason == _existence_oracle.REASON_UNKNOWN_CONTENT_ABSENT
 
     # An act with no XML in the corpus at all -> EXISTENCE_UNKNOWN (act absent),
     # never DANGLING.
     status, reason = oracle.classify("9999/99999", "9999/99999/1")
     assert status == dr.STATUS_EXISTENCE_UNKNOWN, (status, reason)
-    assert reason == dr.REASON_UNKNOWN_ACT_ABSENT
+    assert reason == _existence_oracle.REASON_UNKNOWN_ACT_ABSENT

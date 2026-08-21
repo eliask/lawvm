@@ -41,7 +41,7 @@ import json
 import pathlib
 import re
 import sys
-from typing import NamedTuple, Optional, TypedDict, override
+from typing import NamedTuple, Optional, TypedDict, override, Any, cast
 
 import pytest
 
@@ -532,7 +532,7 @@ def test_blocked_migration_allowlist_names_consumer_sites() -> None:
 class TestCoreDataclassFrozenSlotsCurtain:
     def test_no_new_core_frozen_slots_debt(self) -> None:
         baseline = _load_core_debt_baseline()
-        allowed_raw = baseline["debt_by_class"]
+        allowed_raw = cast(dict[str, Any], baseline["debt_by_class"])
         assert isinstance(allowed_raw, dict)
         allowed = {str(k): v for k, v in allowed_raw.items()}
         current = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
@@ -554,7 +554,7 @@ class TestCoreDataclassFrozenSlotsCurtain:
 
     def test_core_debt_ratchet_only_tightens(self) -> None:
         baseline = _load_core_debt_baseline()
-        allowed_raw = baseline["debt_by_class"]
+        allowed_raw = cast(dict[str, Any], baseline["debt_by_class"])
         assert isinstance(allowed_raw, dict)
         allowed = {str(k): v for k, v in allowed_raw.items()}
         current = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
@@ -570,12 +570,12 @@ class TestCoreDataclassFrozenSlotsCurtain:
 
     def test_core_debt_totals_consistent(self) -> None:
         baseline = _load_core_debt_baseline()
-        allowed_raw = baseline["debt_by_class"]
+        allowed_raw = cast(dict[str, Any], baseline["debt_by_class"])
         assert isinstance(allowed_raw, dict)
-        totals_raw = baseline["totals"]
+        totals_raw = cast(dict[str, Any], baseline["totals"])
         assert isinstance(totals_raw, dict)
         expected = _core_debt_totals(
-            {str(k): v for k, v in allowed_raw.items()}  # type: ignore[arg-type]
+            cast(Any, {str(k): v for k, v in allowed_raw.items()})
         )
         for key, value in expected.items():
             assert totals_raw.get(key) == value, (

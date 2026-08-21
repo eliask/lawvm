@@ -9,6 +9,7 @@ authority.
 import json
 import re
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.generate_lawvm_python_rule_index import (
     DEFAULT_OUTPUT,
@@ -77,8 +78,9 @@ def test_rule_index_exists_and_parses() -> None:
 
     rules_raw = payload["rules"]
     assert isinstance(rules_raw, list) and rules_raw, "rules must be a non-empty list"
-    for raw in rules_raw:
-        assert isinstance(raw, dict)
+    for raw_any in rules_raw:
+        assert isinstance(raw_any, dict)
+        raw = cast(dict[str, Any], raw_any)
         missing_rule = [key for key in _REQUIRED_RULE if key not in raw]
         assert missing_rule == [], f"rule missing fields {missing_rule}: {raw!r}"
         rule_id = raw["id"]
@@ -101,7 +103,7 @@ def test_rule_index_covers_every_standard_py_heading() -> None:
     payload = _load_index()
     rules_raw = payload["rules"]
     assert isinstance(rules_raw, list)
-    index_ids = [str(row["id"]) for row in rules_raw if isinstance(row, dict)]
+    index_ids = [str(cast(dict[str, Any], row)["id"]) for row in rules_raw if isinstance(row, dict)]
     assert index_ids == standard_ids, (
         "rule index order/ids must match standard ### PY- headings:\n"
         f"  missing={sorted(set(standard_ids) - set(index_ids))}\n"
@@ -113,7 +115,7 @@ def test_rule_index_ids_are_unique() -> None:
     payload = _load_index()
     rules_raw = payload["rules"]
     assert isinstance(rules_raw, list)
-    ids = [str(row["id"]) for row in rules_raw if isinstance(row, dict)]
+    ids = [str(cast(dict[str, Any], row)["id"]) for row in rules_raw if isinstance(row, dict)]
     assert len(ids) == len(set(ids)), "duplicate rule ids in index"
 
 

@@ -17,9 +17,11 @@ import json
 import pytest
 
 from lawvm.tools import cross_reference_integrity_report as cri
-from lawvm.tools.dangling_references import (
+from lawvm.finland.legal_surface.existence_oracle import (
     REASON_DANGLING_ABSENT,
     REASON_UNKNOWN_ACT_ABSENT,
+)
+from lawvm.tools.dangling_references import (
     STATUS_DANGLING,
     DanglingReferenceError,
     DanglingReferenceReport,

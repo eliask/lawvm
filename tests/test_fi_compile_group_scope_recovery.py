@@ -1,6 +1,7 @@
 from dataclasses import dataclass, fields
 
 import pytest
+from typing import Any, cast
 from lxml import etree
 
 from lawvm.core.compile_result import StrictProfile
@@ -2516,7 +2517,7 @@ def _exact_replace_observation_op(
     operation = AmendmentOp(
         op_id=op_id,
         op_type=OpType.REPLACE,
-        **selector_kwargs,
+        **cast(Any, selector_kwargs),
         source_statute="2020/1",
         lo=LegalOperation(
             op_id=op_id,
@@ -2525,7 +2526,7 @@ def _exact_replace_observation_op(
             target=LegalAddress(path=tuple(lo_path), special=lo_special),
             text_patch=text_patch,
         ),
-        **riders,
+        **cast(Any, riders),
     )
     # The production constructor intentionally derives its selector from ``lo``.
     # These tests deliberately create inconsistent typed carriers to prove that

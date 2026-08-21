@@ -924,7 +924,7 @@ def test_missing_labels_from_plural_item_replace_remove_tail_items() -> None:
         ],
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     items = result.body.children[0].children[0].children[0].children
 
     assert [(item.label, item.text) for item in items] == [
@@ -1436,7 +1436,7 @@ def test_mixed_insert_after_and_delete_ops_apply_to_item_without_operand_inversi
     )
     ops = extract_ee_ops(source_text, OperationSource(statute_id="ee/test", raw_text=source_text))
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     item = result.body.children[0].children[0].children[0].children[0]
 
     assert item.text == (
@@ -2012,7 +2012,7 @@ def test_apply_ee_ops_plain_subsection_repeal_range_does_not_clear_intervening_s
         ),
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     section = result.body.children[0].children[0]
 
     assert [(child.label, child.text) for child in section.children] == [
@@ -2112,7 +2112,7 @@ def test_apply_ee_ops_plain_subsection_repeal_range_prefers_typed_selection_meta
         ),
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     section = result.body.children[0].children[0]
 
     assert [(child.label, child.text) for child in section.children] == [
@@ -2176,7 +2176,7 @@ def test_apply_ee_ops_plain_subsection_repeal_range_excludes_endpoint_superscrip
         for sequence, label in enumerate(("2", "3", "4", "5"), start=1)
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     section = result.body.children[0].children[0]
 
     assert [(child.label, child.text) for child in section.children] == [
@@ -2248,7 +2248,7 @@ def test_apply_ee_ops_superscript_subsection_repeal_typed_selection_does_not_cle
         ),
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     section = result.body.children[0].children[0]
 
     assert [(child.label, child.text) for child in section.children] == [
@@ -2424,7 +2424,7 @@ def test_apply_ee_ops_item_repeals_finalize_last_live_normal_item_before_short_e
         ),
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     items = result.body.children[0].children[0].children[0].children
 
     assert [(item.label, item.text) for item in items] == [
@@ -8757,7 +8757,7 @@ def test_apply_ee_ops_sorts_same_source_text_replace_run_by_specificity() -> Non
         ),
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     subsection = result.body.children[0].children[0].children[0]
 
     assert subsection.text == ("Erinevused võivad olla ohtlikud rahvastiku tervisele ja vähendada rahvastiku ohutust.")
@@ -9049,7 +9049,7 @@ def test_apply_ee_ops_renumbers_existing_section_before_inserting_new_same_label
         ),
     ]
 
-    result = apply_ee_ops(statute, ops)
+    result = apply_ee_ops(statute, list(ops))
     chapter = result.body.children[0]
 
     assert [(child.kind, child.label) for child in chapter.children] == [

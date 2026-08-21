@@ -75,7 +75,7 @@ def test_wrap_row_roundtrip() -> None:
 def test_wrap_row_does_not_embed_hash_in_object() -> None:
     obj = {"k": "v"}
     row = wrap_row(obj)
-    assert "object_hash" not in row["object"]  # ty: ignore[unsupported-operator]
+    assert "object_hash" not in row["object"]
 
 
 def test_unwrap_detects_tamper() -> None:

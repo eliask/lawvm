@@ -3000,7 +3000,7 @@ def test_compile_timelines_binds_exact_replace_to_same_wave_migration_destinatio
         [op],
         base_date="2000-01-01",
         temporal_events=(temporal_event,),
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         migration_events=(migration_event,),
     )
 
@@ -3021,7 +3021,7 @@ def test_compile_timelines_binds_exact_replace_to_same_wave_migration_destinatio
         [op],
         base_date="2000-01-01",
         temporal_events=(temporal_event,),
-        issue_sink=unproved_issues,
+        issue_sink=cast(Any, unproved_issues),
     )
     assert destination_address not in unproved
     assert any(
@@ -6405,7 +6405,7 @@ def test_materialize_body_applies_ordinal_root_overlay_against_duplicate_base() 
             )
         },
         base,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         record_issue=record_issue,
     )
 
@@ -6512,7 +6512,7 @@ def test_compile_timelines_resolves_ordinal_child_from_active_parent_snapshot() 
         ops,
         base_date="0000-00-00",
         temporal_events=temporal_events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert child_address in timelines
@@ -6572,7 +6572,7 @@ def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot
         active,
         {},
         base,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         emit_warnings=False,
         record_issue=_record_issue,
         snapshot_ownership={
@@ -6656,7 +6656,7 @@ def test_materialize_body_preserves_duplicate_base_siblings_with_descendant_owne
         active,
         {},
         base,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         emit_warnings=False,
         record_issue=_record_issue,
     )
@@ -6726,7 +6726,7 @@ def test_materialize_body_preserves_duplicate_base_children_under_selected_root(
         active,
         {},
         base,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         emit_warnings=False,
         record_issue=_record_issue,
     )
@@ -6802,7 +6802,7 @@ def test_materialize_body_preserves_duplicate_selected_children_when_direct_chil
         active,
         {},
         base,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         emit_warnings=False,
         record_issue=_record_issue,
     )
@@ -8239,7 +8239,7 @@ def test_apply_overlays_records_duplicate_normalized_sibling_issue() -> None:
         parent_addr,
         active,
         label_norm=fi_label_norm,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         emit_warnings=False,
     )
 
@@ -8514,7 +8514,7 @@ def compile_timelines_ex(
         explicit_ops,
         base_date=base_date,
         temporal_events=explicit_events,
-        issue_sink=issue_sink,
+        issue_sink=cast(Any, issue_sink),
     )
     return TimelineCompilationResult(timelines=timelines, issues=tuple(issue_sink))
 
@@ -10545,7 +10545,7 @@ def test_compile_timelines_renumber_wave_resolves_unique_descendants_from_parent
         ops,
         base_date="1969-01-01",
         temporal_events=temporal_events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert [
@@ -10648,7 +10648,7 @@ def test_compile_timelines_renumber_wave_binds_absent_transit_from_typed_history
         base_date="2019-01-01",
         temporal_events=temporal_events,
         migration_events=migration_events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     active = select_active_version(timelines[paragraph("3")], "2020-01-01")
@@ -10737,7 +10737,7 @@ def test_later_renumber_uses_newer_parent_snapshot_without_dependency() -> None:
         ops,
         base_date="2000-01-01",
         temporal_events=temporal_events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     active = select_active_version(
@@ -10880,7 +10880,7 @@ def test_compile_timelines_renumber_uses_newer_parent_over_stale_exact_row() -> 
         ops,
         base_date="2000-01-01",
         temporal_events=temporal_events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert any(
@@ -10938,7 +10938,7 @@ def test_compile_timelines_renumber_uses_newer_parent_over_stale_exact_row() -> 
         unrelated_ops,
         base_date="2000-01-01",
         temporal_events=unrelated_events,
-        issue_sink=unresolved_issues,
+        issue_sink=cast(Any, unresolved_issues),
     )
     assert any(
         issue.kind
@@ -11092,7 +11092,7 @@ def test_compile_timelines_proves_cited_descendant_writer_within_dependency_regi
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     active_third = select_active_version(timelines[third], "2026-01-01")
@@ -11213,7 +11213,7 @@ def test_compile_timelines_admits_new_insert_without_cited_exact_producer() -> N
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     active_insert = select_active_version(timelines[paragraph_11], "2026-01-01")
@@ -11264,7 +11264,7 @@ def test_compile_timelines_admits_new_insert_without_cited_exact_producer() -> N
         occupied_ops,
         base_date="2000-01-01",
         temporal_events=occupied_events,
-        issue_sink=occupied_issues,
+        issue_sink=cast(Any, occupied_issues),
     )
     occupied_active = select_active_version(
         occupied_timelines[paragraph_11],
@@ -11378,7 +11378,7 @@ def test_compile_timelines_withholds_cited_sibling_without_covering_writer() -> 
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     active_third = select_active_version(timelines[third], "2026-01-01")
@@ -11474,7 +11474,7 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         binding_seed_input_out=binding_seed_inputs,
         binding_work_account_out=binding_work_accounts,
     )
@@ -11564,7 +11564,7 @@ def test_compile_timelines_withholds_self_target_version_dependency() -> None:
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert any(
@@ -11667,7 +11667,7 @@ def test_compile_timelines_withholds_dependency_when_cited_producer_fails() -> N
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert any(
@@ -11756,7 +11756,7 @@ def test_compile_timelines_rejects_nonreplace_dependency_producer() -> None:
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert any(
@@ -11831,7 +11831,7 @@ def test_compile_timelines_accepts_exact_insert_dependency_producer() -> None:
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     active = select_active_version(timelines[target], "2021-01-01")
@@ -11941,7 +11941,7 @@ def test_compile_timelines_withholds_dependency_with_overlapping_writer() -> Non
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert any(
@@ -12020,7 +12020,7 @@ def test_compile_timelines_dependency_region_keeps_root_identity() -> None:
         base_date="2000-01-01",
         temporal_events=events,
         label_norm=str.lower,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert any(
@@ -12095,7 +12095,7 @@ def test_compile_timelines_rejects_ambiguous_descendant_renumber_source() -> Non
         ops,
         base_date="1969-01-01",
         temporal_events=temporal_events,
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert destination not in timelines
@@ -12788,7 +12788,7 @@ def test_compile_timelines_rejects_unsupported_applicability_predicates() -> Non
                 ),
             ),
         ),
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
     )
 
     assert any(issue.kind == "unsupported_applicability_dimension" for issue in issues)

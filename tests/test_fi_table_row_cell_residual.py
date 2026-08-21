@@ -14,7 +14,7 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 def _comparison(
     left: SemanticStructureNode,
@@ -181,7 +181,7 @@ def test_counterpart_entry_digests_requires_path_value_correspondence() -> None:
 
 
 def test_real_1997_746_table_mismatch_keeps_row_cell_residual() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         "1997/746",

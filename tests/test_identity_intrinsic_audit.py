@@ -9,6 +9,7 @@ the one sanctioned home for a synthesized rule id and stays green.
 import dataclasses
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.branch_authority import BranchGraphEdge
 from lawvm.core.branch_projection import BranchImpactRow
@@ -98,7 +99,7 @@ def _clean_projection_row() -> BranchImpactRow:
         edge_kind="amends",
         target_statute_id="111/2020",
         target_address="section:3",
-        detail={"reason": "amendment", "source_rule_id": "fi_branch_projection_rule"},
+        detail=cast(Any, {"reason": "amendment", "source_rule_id": "fi_branch_projection_rule"}),
     )
 
 
@@ -264,7 +265,7 @@ def test_positional_id_lxml_ptr_in_projection_row_is_red() -> None:
         branch_id="branch-a",
         edge_kind="amends",
         target_statute_id="111/2020",
-        detail={"node_id": "lxml_ptr=0x7f3ab1c0"},
+        detail=cast(Any, {"node_id": "lxml_ptr=0x7f3ab1c0"}),
     )
     report = sweep_positional_id_leaks(row)
     assert not report.clean

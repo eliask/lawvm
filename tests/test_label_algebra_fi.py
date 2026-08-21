@@ -29,6 +29,7 @@ keeps the declared algebra honest until that routing lands.
 import functools
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.label_algebra import LabelAlgebra, ParsedLabel
 from lawvm.finland.helpers import _norm_num_token, _section_sort_key
@@ -112,40 +113,40 @@ class TestFISuccessorConformance:
 
     def test_first_letter_after_bare_stem(self) -> None:
         # Insert a letter sibling after §14 (no suffix): fresh label is 14a.
-        fresh = FI_LABEL_ALGEBRA.successor_set([], anchor="14 §")
+        fresh = FI_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "14 §"))
         assert fresh.collision_key == "14a"
         assert fresh.stem == "14"
         assert fresh.components == (("letter", "a"),)
 
     def test_next_letter_past_greatest(self) -> None:
         # §14a present → fresh is 14b, one letter past.
-        fresh = FI_LABEL_ALGEBRA.successor_set([], anchor="14a")
+        fresh = FI_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "14a"))
         assert fresh.collision_key == "14b"
         assert fresh.components == (("letter", "b"),)
 
     def test_successor_is_fi_next_letter_label(self) -> None:
         """The fresh label IS FI's ``next_letter_label`` of the anchor."""
         for anchor in ["14 §", "14a", "18", "3b"]:
-            fresh = FI_LABEL_ALGEBRA.successor_set([], anchor=anchor)
+            fresh = FI_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, anchor))
             assert fresh.collision_key == _norm_num_token(next_letter_label(anchor))
 
     def test_successor_infers_greatest_sibling_without_anchor(self) -> None:
         existing = [FI_LABEL_ALGEBRA.parse("14"), FI_LABEL_ALGEBRA.parse("14a")]
-        fresh = FI_LABEL_ALGEBRA.successor_set(existing)
+        fresh = FI_LABEL_ALGEBRA.successor_set(cast(Any, existing))
         assert fresh.collision_key == "14b"
 
     def test_successor_fails_loud_on_exhausted_series(self) -> None:
         # FI has no admissible fresh label past 'z' (next_letter_label → None).
         with pytest.raises(ValueError):
-            FI_LABEL_ALGEBRA.successor_set([], anchor="14z")
+            FI_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "14z"))
 
     def test_successor_fails_loud_without_anchor_or_siblings(self) -> None:
         with pytest.raises(ValueError):
-            FI_LABEL_ALGEBRA.successor_set([])
+            FI_LABEL_ALGEBRA.successor_set(cast(Any, []))
 
     def test_fresh_successor_does_not_collide(self) -> None:
         existing = [FI_LABEL_ALGEBRA.parse("14"), FI_LABEL_ALGEBRA.parse("14a")]
-        fresh = FI_LABEL_ALGEBRA.successor_set(existing, anchor="14a")
+        fresh = FI_LABEL_ALGEBRA.successor_set(cast(Any, existing), anchor=cast(Any, "14a"))
         assert not FI_LABEL_ALGEBRA.collides(fresh, existing)
 
 

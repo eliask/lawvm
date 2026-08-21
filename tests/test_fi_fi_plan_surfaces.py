@@ -22,7 +22,7 @@ from lawvm.finland.fi_source_corrections import (
 )
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import SemanticStructureNode
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 def _ledger():
     left = SemanticStructureNode(kind="section", label="1", text="old")

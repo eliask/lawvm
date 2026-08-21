@@ -13,10 +13,10 @@ from typing import Any, cast
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_kernel import (
-    Json,
     authorize,
     query_retraction_taint,
 )
+from lawvm.substrate.canonical_json import JsonValue as Json
 from lawvm.core.evidence_policy import (
     EvidenceGraphPredicate,
     PolicyExpr,

@@ -48,13 +48,13 @@ from lawvm.ingest.llm_backends.mineru_producer import (
     recover_mineru_table_bboxes,
     verify_mineru_table_textlayer,
 )
+from lawvm.ingest.appendix_table_ir import recover_cell_bboxes_from_runs
 from lawvm.tools.fi_appendix_structure import (
     ROUTE_NO_WITNESS_DEFERRED,
     ROUTE_SELF_VERIFIED,
     ROUTE_VISION_ESCALATE,
     StructuredTable,
     TextRun,
-    recover_cell_bboxes_from_runs,
     table_escalation_route,
     verify_table_exact,
 )

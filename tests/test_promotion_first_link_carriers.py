@@ -12,7 +12,7 @@ These carriers are EVIDENCE ONLY; none of them authorizes mutation, and none is
 dossier-required yet (that is a later consolidation step).
 """
 
-from typing import cast
+from typing import cast, Any
 
 import pytest
 
@@ -645,8 +645,8 @@ def test_noncanonical_detail_bytes_do_not_collide_with_tagged_string() -> None:
     from lawvm.core.promotion_chain_carriers.hashing import detail_commitment
 
     domain = "promotion_candidate_set_coverage_detail"
-    with_bytes = detail_commitment(domain, {"k": b"abc", "force": set()})
-    with_str = detail_commitment(domain, {"k": "repr:b'abc'", "force": set()})
+    with_bytes = detail_commitment(domain, cast(Any, {"k": b"abc", "force": set()}))
+    with_str = detail_commitment(domain, cast(Any, {"k": "repr:b'abc'", "force": set()}))
     assert with_bytes != with_str
 
 
@@ -655,7 +655,7 @@ def test_noncanonical_detail_commitment_is_order_independent() -> None:
     # (sorted), never in PYTHONHASHSEED-dependent iteration order.
     from lawvm.core.promotion_chain_carriers.hashing import content_address, detail_commitment
 
-    committed = detail_commitment("promotion_candidate_set_coverage_detail", {"s": {"c", "a", "b"}})
+    committed = detail_commitment("promotion_candidate_set_coverage_detail", cast(Any, {"s": {"c", "a", "b"}}))
     expected = content_address(
         "promotion_candidate_set_coverage_detail",
         {"noncanonical_detail": {"s": ["str:a", "str:b", "str:c"]}},
@@ -671,7 +671,7 @@ def test_noncanonical_detail_mapping_key_types_remain_distinct() -> None:
     domain = "promotion_candidate_set_coverage_detail"
     integer_key = cast("dict[str, object]", {1: "x"})
     string_key = {"1": "x"}
-    assert detail_commitment(domain, integer_key) != detail_commitment(domain, string_key)
+    assert detail_commitment(domain, cast(Any, integer_key)) != detail_commitment(domain, cast(Any, string_key))
 
 
 def test_noncanonical_detail_cycles_are_structurally_distinguished() -> None:

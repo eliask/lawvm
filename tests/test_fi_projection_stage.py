@@ -39,10 +39,8 @@ class _AbsentStore:
 
 
 def test_interlinks_producer_returns_partition_carrier() -> None:
-    from lawvm.tools.export_fi_interlinks import (
-        FiProjectionResult,
-        _project_interlinks_for_statute,
-    )
+    from lawvm.finland.interlink_projection import FiProjectionResult
+    from lawvm.tools.export_fi_interlinks import _project_interlinks_for_statute
 
     projection = _project_interlinks_for_statute("711/2022", _CleanStore())
     assert isinstance(projection, FiProjectionResult)
@@ -56,10 +54,8 @@ def test_interlinks_producer_returns_partition_carrier() -> None:
 
 
 def test_overlays_producer_returns_partition_carrier() -> None:
-    from lawvm.tools.export_fi_interlinks import (
-        FiProjectionResult,
-        _project_overlays_for_statute,
-    )
+    from lawvm.finland.interlink_projection import FiProjectionResult
+    from lawvm.tools.export_fi_interlinks import _project_overlays_for_statute
 
     projection = _project_overlays_for_statute("711/2022", _CleanStore())
     assert isinstance(projection, FiProjectionResult)
@@ -250,6 +246,7 @@ def test_entrypoint_reads_residual_and_coverage_branch() -> None:
 
 
 def test_producers_return_projection_carrier_annotation() -> None:
+    from lawvm.finland.interlink_projection import FiProjectionResult
     from lawvm.tools import export_fi_interlinks
 
     for fn in (
@@ -257,7 +254,7 @@ def test_producers_return_projection_carrier_annotation() -> None:
         export_fi_interlinks._project_overlays_for_statute,
     ):
         ret = inspect.signature(fn).return_annotation
-        assert ret in ("FiProjectionResult", export_fi_interlinks.FiProjectionResult), (
+        assert ret in ("FiProjectionResult", FiProjectionResult), (
             f"{fn.__name__} must return FiProjectionResult (got {ret!r}); a bare "
             "(rows, diagnostics) tuple is a conservation regression."
         )

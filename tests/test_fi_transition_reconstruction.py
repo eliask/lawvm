@@ -10,7 +10,7 @@ from typing import Callable, Protocol, cast
 
 import pytest
 
-import tests.test_fi_draft_candidate_account as draft_fixture_module
+import tests.test_fi_candidate_account as draft_fixture_module
 import lawvm.finland.fi_dry_run_shadow as repeated_shadow_module
 import lawvm.finland.fi_transition_reconstruction as reconstruction_module
 from lawvm.core.promotion_chain_carriers.commitments import (

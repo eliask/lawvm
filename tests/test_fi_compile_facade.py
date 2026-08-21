@@ -227,7 +227,7 @@ class TestFromPhaseResult:
             temporal_events=(explicit,),
         )
 
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
         assert facade.bundle.temporal_events == (explicit,)
 
@@ -255,7 +255,7 @@ class TestFromPhaseResult:
             effect_lifecycle_events=(event,),
         )
 
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
         assert facade.bundle.source_effects == (target_effect,)
         assert facade.bundle.effect_relations == (relation,)
@@ -273,7 +273,7 @@ class TestFromPhaseResult:
         )
 
         with pytest.raises(TypeError, match="canonical bundle owns temporal events"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
     def test_canonical_bundle_output_rejects_duplicate_effect_lifecycle_side_channels(self):
         instrument = SourceInstrumentRef(instrument_id="2024/1")
@@ -916,7 +916,7 @@ class TestFromPhaseResult:
         )
         pr = PhaseResult(output=None, migration_events=(migration_event,))
 
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
         assert facade.bundle.migration_events == (migration_event,)
 

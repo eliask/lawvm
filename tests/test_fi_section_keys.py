@@ -2,7 +2,7 @@ from lxml import etree
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.tools.section_keys import (
+from lawvm.finland.section_keys import (
     extract_ir_sections,
     extract_oracle_sections,
     normalize_address_filter,
@@ -350,7 +350,7 @@ def test_dedup_versioned_children_preserves_distinct_provisions_sharing_eid_slot
           </paragraph>
         </subsection>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sub, "paragraph")
 
@@ -374,7 +374,7 @@ def test_dedup_versioned_children_removes_genuine_versioned_duplicates() -> None
           <paragraph eId="para_4v20141432"><num>4)</num><content><p>item 4</p></content></paragraph>
         </subsection>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sub, "paragraph")
 
@@ -416,7 +416,7 @@ def test_dedup_versioned_children_preserves_unnumbered_subsections_with_differen
           </subsection>
         </section>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sec, "subsection")
 
@@ -445,7 +445,7 @@ def test_dedup_versioned_children_removes_unnumbered_subsection_duplicates_with_
           </subsection>
         </section>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sec, "subsection")
 
@@ -486,7 +486,7 @@ def test_dedup_versioned_children_preserves_same_slot_subsection_with_distinct_l
           </subsection>
         </section>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sec, "subsection")
 
@@ -579,7 +579,7 @@ def test_dedup_versioned_children_prefers_versioned_same_slot_subsection_over_pl
           </subsection>
         </section>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sec, "subsection")
 
@@ -604,7 +604,7 @@ def test_dedup_versioned_children_drops_adjacent_plain_shadow_with_dissimilar_te
           </subsection>
         </section>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sec, "subsection")
 
@@ -629,7 +629,7 @@ def test_dedup_versioned_children_preserves_adjacent_plain_live_tail_without_nex
           </subsection>
         </section>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sec, "subsection")
 
@@ -651,7 +651,7 @@ def test_dedup_versioned_children_preserves_plain_then_versioned_insertion() -> 
           </subsection>
         </section>"""
     )
-    from lawvm.tools.section_keys import _dedup_versioned_children
+    from lawvm.finland.section_keys import _dedup_versioned_children
 
     _dedup_versioned_children(sec, "subsection")
 

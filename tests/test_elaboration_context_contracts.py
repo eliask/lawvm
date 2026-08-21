@@ -1,4 +1,5 @@
 import pytest
+from typing import Any, cast
 from dataclasses import replace
 
 from lawvm.core.elaboration_context import (
@@ -227,9 +228,9 @@ def test_replay_lookups_index_maps_survive_caller_mutation() -> None:
     assert lookups.chapter_members == {"1": frozenset({"2"})}
     assert lookups.part_members == {"A": frozenset({"1"})}
     with pytest.raises(TypeError):
-        lookups.unique_section_paths[("9", None)] = (("section", "9"),)  # type: ignore[index]
+        cast(Any, lookups.unique_section_paths)[("9", None)] = (("section", "9"),)
     with pytest.raises(TypeError):
-        lookups.chapter_members["1"] = frozenset({"x"})  # type: ignore[index]
+        cast(Any, lookups.chapter_members)["1"] = frozenset({"x"})
     with pytest.raises(TypeError):
-        lookups.part_members["A"] = frozenset({"x"})  # type: ignore[index]
+        cast(Any, lookups.part_members)["A"] = frozenset({"x"})
 

@@ -31,6 +31,7 @@ guardrail that keeps the declared algebra honest until any routing lands.
 import functools
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.label_algebra import LabelAlgebra, ParsedLabel
 from lawvm.uk_legislation.canonicalize import _clean_num
@@ -106,42 +107,42 @@ class TestUKSuccessorConformance:
 
     def test_first_letter_after_bare_stem(self) -> None:
         # Insert a letter sibling after §4 (no suffix): fresh label is 4a.
-        fresh = UK_LABEL_ALGEBRA.successor_set([], anchor="4")
+        fresh = UK_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "4"))
         assert fresh.collision_key == "4a"
         assert fresh.stem == "4"
         assert fresh.components == (("letter", "a"),)
 
     def test_next_letter_past_greatest(self) -> None:
         # §4a present → fresh is 4b, one letter past.
-        fresh = UK_LABEL_ALGEBRA.successor_set([], anchor="4a")
+        fresh = UK_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "4a"))
         assert fresh.collision_key == "4b"
         assert fresh.components == (("letter", "b"),)
 
     def test_successor_is_uk_next_same_stem_alnum_label(self) -> None:
         """The fresh label IS UK's ``_next_same_stem_alnum_label`` of the anchor."""
         for anchor in ["4", "4a", "12", "3b"]:
-            fresh = UK_LABEL_ALGEBRA.successor_set([], anchor=anchor)
+            fresh = UK_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, anchor))
             expected = _next_same_stem_alnum_label(_clean_num(anchor))
             assert fresh.collision_key == _clean_num(expected)
 
     def test_successor_infers_greatest_sibling_without_anchor(self) -> None:
         existing = [UK_LABEL_ALGEBRA.parse("4"), UK_LABEL_ALGEBRA.parse("4A")]
-        fresh = UK_LABEL_ALGEBRA.successor_set(existing)
+        fresh = UK_LABEL_ALGEBRA.successor_set(cast(Any, existing))
         assert fresh.collision_key == "4b"
 
     def test_successor_fails_loud_on_exhausted_series(self) -> None:
         # UK has no admissible fresh single-letter label past 'z'
         # (_next_same_stem_alnum_label -> '').
         with pytest.raises(ValueError):
-            UK_LABEL_ALGEBRA.successor_set([], anchor="4z")
+            UK_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "4z"))
 
     def test_successor_fails_loud_without_anchor_or_siblings(self) -> None:
         with pytest.raises(ValueError):
-            UK_LABEL_ALGEBRA.successor_set([])
+            UK_LABEL_ALGEBRA.successor_set(cast(Any, []))
 
     def test_fresh_successor_does_not_collide(self) -> None:
         existing = [UK_LABEL_ALGEBRA.parse("4"), UK_LABEL_ALGEBRA.parse("4A")]
-        fresh = UK_LABEL_ALGEBRA.successor_set(existing, anchor="4A")
+        fresh = UK_LABEL_ALGEBRA.successor_set(cast(Any, existing), anchor=cast(Any, "4A"))
         assert not UK_LABEL_ALGEBRA.collides(fresh, existing)
 
 

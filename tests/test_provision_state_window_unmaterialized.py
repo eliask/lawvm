@@ -11,6 +11,7 @@ window bounds, and deferred occupant agree exactly.
 from pathlib import Path
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
@@ -301,7 +302,7 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
         jurisdiction="fi",
         provision="chapter:1/section:1",
         as_of="2021-03-15",
-        timeline_breaks=scheduled.unresolved_breaks,
+        timeline_breaks=cast(Any, scheduled.unresolved_breaks),
         temporal_schedule_deltas=scheduled.deltas,
     )
     assert payload["provision_status"] == "selected"

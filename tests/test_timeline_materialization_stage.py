@@ -1473,11 +1473,9 @@ def test_materialization_selection_projection_freezes_selection_maps() -> None:
     assert type(projection.active) is MappingProxyType
     assert type(projection.active_versions) is MappingProxyType
     with pytest.raises(TypeError):
-        projection.active[address] = None  # type: ignore[index]
+        cast(Any, projection.active)[address] = None
     with pytest.raises(TypeError):
-        projection.active_versions[address] = version  # type: ignore[index]
-
-
+        cast(Any, projection.active_versions)[address] = version
 def test_sparse_overlay_child_selection_freezes_selection_maps() -> None:
     """_SparseOverlayChildSelection owns unique/ambiguous via MappingProxyType."""
     unique_node = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="unique")
@@ -1502,10 +1500,9 @@ def test_sparse_overlay_child_selection_freezes_selection_maps() -> None:
     assert type(selection.unique) is MappingProxyType
     assert type(selection.ambiguous) is MappingProxyType
     with pytest.raises(TypeError):
-        selection.unique[unique_key] = unique_node  # type: ignore[index]
+        cast(Any, selection.unique)[unique_key] = unique_node
     with pytest.raises(TypeError):
-        selection.ambiguous[amb_key] = (amb_a,)  # type: ignore[index]
-
+        cast(Any, selection.ambiguous)[amb_key] = (amb_a,)
     # Factory path also freezes.
     parent = IRNode(
         kind=IRNodeKind.SECTION,
@@ -1537,10 +1534,9 @@ def test_sparse_overlay_unlabeled_selection_freezes_selection_maps() -> None:
     assert type(selection.unique) is MappingProxyType
     assert type(selection.ambiguous) is MappingProxyType
     with pytest.raises(TypeError):
-        selection.unique["paragraph"] = unique_node  # type: ignore[index]
+        cast(Any, selection.unique)["paragraph"] = unique_node
     with pytest.raises(TypeError):
-        selection.ambiguous["heading"] = (amb_a,)  # type: ignore[index]
-
+        cast(Any, selection.ambiguous)["heading"] = (amb_a,)
     parent = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",

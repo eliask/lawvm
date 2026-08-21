@@ -272,7 +272,7 @@ def test_apply_standalone_temporal_event_commence_reuses_prior_substantive_conte
         event,
         timelines,
         target_statute="1991/1",
-        issue_sink=issues,
+        issue_sink=cast(Any, issues),
         emit_warnings=False,
         record_issue=_record_issue,
         latest_eligible_version_without_scope=_latest_eligible,
