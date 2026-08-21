@@ -88,7 +88,13 @@ class TestPythonCapabilityGatesRatchet:
         )
         report = assert_capability_gates(_REPO_ROOT, baseline_path=_BASELINE_PATH)
         assert isinstance(report["gate_kind_counts"], dict)
-        assert cast(int, report["hit_count"]) > 0
+        # Paid-down target is hard-zero bankable hits (empty bank); guard-liveness
+        # for the scanner lives in TestPythonCapabilityGatesGuardLiveness.
+        assert cast(int, report["hit_count"]) == len(bankable_site_keys(report))
+        baseline = load_baseline(_BASELINE_PATH)
+        banked_raw = baseline.get("banked_sites", [])
+        assert isinstance(banked_raw, list)
+        assert cast(int, report["hit_count"]) == len(banked_raw)
 
     def test_baseline_only_shrinks(self) -> None:
         report = build_capability_gates_report(_REPO_ROOT)

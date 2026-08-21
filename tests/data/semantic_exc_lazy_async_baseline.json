@@ -8,8 +8,7 @@
     "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception",
     "src/lawvm/core/regex_safety.py:698:lazy_return_iterator:finditer->iter",
     "src/lawvm/core/regex_safety.py:699:lazy_return_iterator:finditer->finditer",
-    "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock",
-    "src/lawvm/core/tree_ops.py:111:lazy_return_iterator:__iter__->iter"
+    "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock"
   ],
   "scan_roots": [
     "src/lawvm/core"
@@ -24,7 +23,6 @@
     "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception": "Owned fail-loud primitive: broad handler emits typed Finding; migrate callers to narrow handlers where possible.",
     "src/lawvm/core/regex_safety.py:698:lazy_return_iterator:finditer->iter": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9).",
     "src/lawvm/core/regex_safety.py:699:lazy_return_iterator:finditer->finditer": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9).",
-    "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/tree_ops.py:111:lazy_return_iterator:__iter__->iter": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9)."
+    "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic."
   }
 }

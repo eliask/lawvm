@@ -927,11 +927,6 @@ def _default_site_note(site_key: str) -> str:
             "deep-ownership bank: IdentityLedger emptiness uses __bool__; migrate to explicit "
             "population predicate or .events field access."
         )
-    if "DefaultLabelSortKey" in site_key:
-        return (
-            "deep-ownership bank: legacy tuple-compatible label ordering key with named slots; "
-            "retain until tree_ops ordering migrates to explicit named comparisons."
-        )
     if "dataclass_order_true" in site_key:
         return (
             "deep-ownership bank: dataclass(order=True) timeline address/event ordering; "
@@ -958,7 +953,8 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
             "Shrink-only banked capability-gate sites for PY-223 dunder, PY-803 "
             "doc anti-patterns (hard-zero kinds must stay empty), PY-803 day-two "
             "load-bearing doc section presence on the closed allowlist, and PY-703 "
-            "parser recovery inventory. Regenerate with "
+            "parser recovery inventory. Target state is hard-zero bankable debt "
+            "(empty banked_sites). Regenerate with "
             "`uv run python scripts/inventory_python_capability_gates.py "
             "--update-baseline`. Does not authorize replay or prove full boundary "
             "audit completeness."

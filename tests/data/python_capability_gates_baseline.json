@@ -1,26 +1,12 @@
 {
-  "_doc": "Shrink-only banked capability-gate sites for PY-223 dunder, PY-803 doc anti-patterns (hard-zero kinds must stay empty), PY-803 day-two load-bearing doc section presence on the closed allowlist, and PY-703 parser recovery inventory. Regenerate with `uv run python scripts/inventory_python_capability_gates.py --update-baseline`. Does not authorize replay or prove full boundary audit completeness.",
-  "banked_sites": [
-    "dunder:src/lawvm/core/tree_ops.py:90:custom_eq_hash_dunder:DefaultLabelSortKey:custom_eq_or_hash",
-    "dunder:src/lawvm/core/tree_ops.py:90:inert_deep_ownership_dunder:DefaultLabelSortKey:__iter__",
-    "dunder:src/lawvm/core/tree_ops.py:90:inert_deep_ownership_dunder:DefaultLabelSortKey:__len__",
-    "dunder:src/lawvm/core/tree_ops.py:90:total_ordering_dunder:DefaultLabelSortKey:ordering_methods"
-  ],
+  "_doc": "Shrink-only banked capability-gate sites for PY-223 dunder, PY-803 doc anti-patterns (hard-zero kinds must stay empty), PY-803 day-two load-bearing doc section presence on the closed allowlist, and PY-703 parser recovery inventory. Target state is hard-zero bankable debt (empty banked_sites). Regenerate with `uv run python scripts/inventory_python_capability_gates.py --update-baseline`. Does not authorize replay or prove full boundary audit completeness.",
+  "banked_sites": [],
   "gate_kind_counts": {
     "doc": {},
-    "dunder": {
-      "custom_eq_hash_dunder": 1,
-      "inert_deep_ownership_dunder": 2,
-      "total_ordering_dunder": 1
-    },
+    "dunder": {},
     "parser": {}
   },
   "schema_id": "lawvm.python_capability_gates",
   "schema_version": 2,
-  "site_notes": {
-    "dunder:src/lawvm/core/tree_ops.py:90:custom_eq_hash_dunder:DefaultLabelSortKey:custom_eq_or_hash": "deep-ownership bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons.",
-    "dunder:src/lawvm/core/tree_ops.py:90:inert_deep_ownership_dunder:DefaultLabelSortKey:__iter__": "deep-ownership bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons.",
-    "dunder:src/lawvm/core/tree_ops.py:90:inert_deep_ownership_dunder:DefaultLabelSortKey:__len__": "deep-ownership bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons.",
-    "dunder:src/lawvm/core/tree_ops.py:90:total_ordering_dunder:DefaultLabelSortKey:ordering_methods": "deep-ownership bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons."
-  }
+  "site_notes": {}
 }

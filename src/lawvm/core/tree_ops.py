@@ -29,7 +29,7 @@ from functools import lru_cache
 from itertools import pairwise
 import re
 from typing import Literal, NamedTuple, Protocol, TypeAlias
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
@@ -80,86 +80,23 @@ _FS_ALPHA_LABEL_RE = re.compile(r"^[a-zA-Z]+\d*$")
 _FS_ORDINAL_DIGITS_RE = re.compile(r"(\d+)")
 
 
-class _DefaultLabelSortKeyTuple(NamedTuple):
-    numeric_value: int
-    letter_suffix: str
-    sub_number: int
+class DefaultLabelSortKey(NamedTuple):
+    """Named structural ordering key for a normalized label.
 
-
-@dataclass(frozen=True, slots=True, eq=False, match_args=False)
-class DefaultLabelSortKey:
-    """Named, immutable structural ordering key for a normalized label.
-
-    This remains a tuple-compatible value for the established tree-operation
-    ordering protocol, while naming the three semantic slots that callers
-    previously had to infer from position.
+    A ``NamedTuple`` so ``sorted`` / ``heapq`` / direct comparisons keep working
+    without a hand-written total-ordering / eq / hash / population dunder
+    surface on a frozen dataclass (same paydown shape as ``LegalAddressSortKey``).
+    The three slots remain named; the value stays tuple-compatible with plain
+    ``(int, str, int)`` keys used by jurisdiction adapters and tests.
     """
 
     numeric_value: int
     letter_suffix: str
     sub_number: int
 
-    def _as_tuple(self) -> _DefaultLabelSortKeyTuple:
-        """Return the legacy positional view for compatibility adapters."""
-        return _DefaultLabelSortKeyTuple(
-            self.numeric_value,
-            self.letter_suffix,
-            self.sub_number,
-        )
-
-    def __iter__(self) -> Iterator[int | str]:
-        return iter(self._as_tuple())
-
-    def __len__(self) -> int:
-        return 3
-
-    def __getitem__(self, index: int | slice) -> int | str | tuple[int, str, int]:
-        return self._as_tuple()[index]
-
-    @staticmethod
-    def _coerce(other) -> tuple[int, str, int] | None:
-        if isinstance(other, DefaultLabelSortKey):
-            return other._as_tuple()
-        if (
-            isinstance(other, tuple)
-            and len(other) == 3
-            and type(other[0]) is int
-            and isinstance(other[1], str)
-            and type(other[2]) is int
-        ):
-            return (other[0], other[1], other[2])
-        return None
-
-    def __eq__(self, other) -> bool:
-        other_tuple = self._coerce(other)
-        return other_tuple is not None and self._as_tuple() == other_tuple
-
-    def __hash__(self) -> int:
-        return hash(self._as_tuple())
-
-    def __lt__(self, other) -> bool | type[NotImplemented]:
-        other_tuple = self._coerce(other)
-        if other_tuple is None:
-            return NotImplemented
-        return self._as_tuple() < other_tuple
-
-    def __le__(self, other) -> bool | type[NotImplemented]:
-        other_tuple = self._coerce(other)
-        if other_tuple is None:
-            return NotImplemented
-        return self._as_tuple() <= other_tuple
-
-    def __gt__(self, other) -> bool | type[NotImplemented]:
-        other_tuple = self._coerce(other)
-        if other_tuple is None:
-            return NotImplemented
-        return self._as_tuple() > other_tuple
-
-    def __ge__(self, other) -> bool | type[NotImplemented]:
-        other_tuple = self._coerce(other)
-        if other_tuple is None:
-            return NotImplemented
-        return self._as_tuple() >= other_tuple
+    def _as_tuple(self) -> DefaultLabelSortKey:
+        """Compatibility alias — the NamedTuple already is the ordering tuple."""
+        return self
 
 
 def _match_label(node_label: str | None, target: str) -> bool:
@@ -218,7 +155,7 @@ _with_children = with_children
 
 
 @lru_cache(maxsize=16384)
-def _default_sort_key(label: str | None) -> _DefaultLabelSortKeyTuple:
+def _default_sort_key(label: str | None) -> DefaultLabelSortKey:
     """Sort key for section labels: (number, letter_suffix, sub_number).
 
     Handles a few common label formats:
@@ -229,7 +166,7 @@ def _default_sort_key(label: str | None) -> _DefaultLabelSortKeyTuple:
       '71_1' → (71, '', 1)
     """
     if label is None:
-        return _DefaultLabelSortKeyTuple(-1, "", 0)
+        return DefaultLabelSortKey(-1, "", 0)
     if "-" in label or "–" in label:
         first_part = _RANGE_LABEL_SPLIT_RE.split(label, maxsplit=1)[0].strip()
         if first_part and first_part != label:
@@ -238,16 +175,16 @@ def _default_sort_key(label: str | None) -> _DefaultLabelSortKeyTuple:
     # Compound numeric slot format: N_M
     m = _COMPOUND_NUMERIC_SORT_LABEL_RE.match(s)
     if m:
-        return _DefaultLabelSortKeyTuple(int(m.group(1)), "", int(m.group(2)))
+        return DefaultLabelSortKey(int(m.group(1)), "", int(m.group(2)))
     # Letter-suffix format: Na or plain N
     m = _LETTER_SUFFIX_SORT_LABEL_RE.match(s)
     if m:
-        return _DefaultLabelSortKeyTuple(int(m.group(1)), m.group(2), 0)
+        return DefaultLabelSortKey(int(m.group(1)), m.group(2), 0)
     digits = _NON_DIGIT_RE.sub("", s)
     return (
-        _DefaultLabelSortKeyTuple(int(digits), "", 0)
+        DefaultLabelSortKey(int(digits), "", 0)
         if digits
-        else _DefaultLabelSortKeyTuple(-1, s, 0)
+        else DefaultLabelSortKey(-1, s, 0)
     )
 
 
@@ -257,7 +194,7 @@ def default_label_sort_key(label: str | None) -> DefaultLabelSortKey:
     This is the core default, not a jurisdiction-specific legal ordering rule.
     Jurisdiction frontends may still pass their own sort key where needed.
     """
-    return DefaultLabelSortKey(*_default_sort_key(label))
+    return _default_sort_key(label)
 
 
 _ROMAN_GLYPHS: frozenset[str] = frozenset("ivxlcdm")
@@ -361,12 +298,12 @@ def _run_aware_sort_key_fn(
     if roman is None:
         return base_sort_key_fn
 
-    def _key(label: str | None) -> _DefaultLabelSortKeyTuple:
+    def _key(label: str | None) -> DefaultLabelSortKey:
         if label is not None:
             entry = roman.get(_norm(label))
             if entry is not None:
                 ordinal, suffix = entry
-                return _DefaultLabelSortKeyTuple(ordinal, suffix, 0)
+                return DefaultLabelSortKey(ordinal, suffix, 0)
         return base_sort_key_fn(label)
 
     return _key
