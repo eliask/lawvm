@@ -78,7 +78,7 @@ from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from itertools import islice
 import json
-from typing import ClassVar, TypeVar
+from typing import ClassVar, TypeVar, cast
 
 from lawvm.core.canonical_intent import (
     CoverageMode,
@@ -2754,7 +2754,7 @@ def _typed_tuple(values: Sequence[T], expected_type: type[T], field_name: str) -
     for index, value in enumerate(values):
         if type(value) is not expected_type:
             raise TypeError(f"{field_name}[{index}] must be exactly {expected_type.__name__}")
-    return values
+    return cast(tuple[T, ...], values)
 
 
 # ---------------------------------------------------------------------------
