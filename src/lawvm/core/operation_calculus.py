@@ -20,13 +20,14 @@ one generic failure.
 import hashlib
 import json
 from collections import OrderedDict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.char_span_metric import CharSpanState
-from lawvm.core.frozen_values import _jsonable_value
+from lawvm.core.frozen_values import _jsonable_value, freeze_mapping
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -564,9 +565,16 @@ class OccurrenceIdentityBody:
     source_quote_hash: str
     effective: str
     atomic_group_id: str
-    predecessor: dict[str, JsonValue] | None
+    predecessor: Mapping[str, JsonValue] | None
 
     replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        # Named freeze owner for the optional predecessor map: copy then seal
+        # via freeze_mapping so callers cannot alias-mutate nested JsonValue.
+        if self.predecessor is None:
+            return
+        object.__setattr__(self, "predecessor", freeze_mapping(self.predecessor))
 
     def to_projection(self) -> dict[str, JsonValue]:
         return {

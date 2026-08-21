@@ -322,3 +322,76 @@ def test_execution_authorization_detail_default_factory_guard_liveness() -> None
     assert authorization.detail == FrozenDict()
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         cast(Any, authorization.detail)["injected"] = True
+
+
+def test_occurrence_identity_body_predecessor_survives_caller_nested_mutation() -> None:
+    from lawvm.core.operation_calculus import OccurrenceIdentityBody
+
+    caller_owned: dict[str, object] = {
+        "source_statute_id": "2008/886",
+        "rule_id": "tv.dep",
+        "nested": {"targets": ["section:1"]},
+        "source_span": [0, 4],
+    }
+    body = OccurrenceIdentityBody(
+        effect_id="effect-1",
+        source_unit_id="2008/886",
+        source_artifact_id="art-1",
+        source_span=(0, 4),
+        source_quote_hash="sha256:dead",
+        effective="2009-01-01",
+        atomic_group_id="",
+        predecessor=cast(Any, caller_owned),
+    )
+    expected = body.predecessor
+    caller_owned["source_statute_id"] = "mutated"
+    cast(dict[str, object], caller_owned["nested"])["targets"].append("section:2")
+    assert body.predecessor == expected
+    assert body.predecessor is not None
+    _assert_nested_map_frozen_after_caller_mutation(
+        body.predecessor,
+        top_key="nested",
+        nested_key="targets",
+        nested_value_key="targets",
+        expected_values=("section:1",),
+    )
+    assert body.to_projection()["predecessor"] == expected
+
+
+def test_claim_schema_json_schema_dict_survives_caller_nested_mutation() -> None:
+    from lawvm.core.manual_claims.proposal_backend import ClaimSchema
+
+    caller_owned: dict[str, object] = {
+        "name": "inline_statute_resolution",
+        "nested": {"required": ["resolved_statute_id"]},
+    }
+    schema = ClaimSchema(
+        claim_kind="inline_statute_resolution",
+        required_value_fields=("resolved_statute_id",),
+        json_schema_dict=cast(Any, caller_owned),
+        natural_language_description="synthetic nested-mutation witness",
+    )
+    expected = schema.json_schema_dict
+    caller_owned["name"] = "mutated"
+    cast(dict[str, object], caller_owned["nested"])["required"].append("injected")
+    assert schema.json_schema_dict == expected
+    assert schema.json_schema_dict is not None
+    _assert_nested_map_frozen_after_caller_mutation(
+        schema.json_schema_dict,
+        top_key="nested",
+        nested_key="required",
+        nested_value_key="required",
+        expected_values=("resolved_statute_id",),
+    )
+
+
+def test_claim_schema_none_json_schema_dict_stays_none() -> None:
+    from lawvm.core.manual_claims.proposal_backend import ClaimSchema
+
+    schema = ClaimSchema(
+        claim_kind="inline_statute_resolution",
+        required_value_fields=("resolved_statute_id",),
+        json_schema_dict=None,
+        natural_language_description="none stays none",
+    )
+    assert schema.json_schema_dict is None

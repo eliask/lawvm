@@ -14,9 +14,11 @@ Prompt-injection defense (adversary #1 / §14):
   in the cited span. This two-layer defense (prompt discipline + deterministic
   post-check) is the spec's answer to injection.
 """
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol, final
 
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.manual_claims.primitive import ExtractionFrontierRow, GapDiscoveryRow
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -84,8 +86,19 @@ class ClaimSchema:
 
     claim_kind: str
     required_value_fields: tuple[str, ...]
-    json_schema_dict: dict[str, JsonValue] | None
+    json_schema_dict: Mapping[str, JsonValue] | None
     natural_language_description: str
+
+    def __post_init__(self) -> None:
+        # Named freeze owner for the optional JSON Schema map: copy then seal
+        # via freeze_mapping so callers cannot alias-mutate nested JsonValue.
+        if self.json_schema_dict is None:
+            return
+        object.__setattr__(
+            self,
+            "json_schema_dict",
+            freeze_mapping(self.json_schema_dict),
+        )
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

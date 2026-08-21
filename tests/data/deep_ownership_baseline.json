@@ -1,10 +1,10 @@
 {
   "_doc": "Deep-ownership declining baseline for src/lawvm/core @dataclass carriers. site_ids may only shrink. Regenerate: uv run python tests/test_deep_ownership_ratchet.py --update-baseline",
   "scan_root": "src/lawvm/core",
-  "total_sites": 17,
+  "total_sites": 15,
   "by_category": {
     "inert_protocol_dunder": 2,
-    "mutable_nested_field_type": 15
+    "mutable_nested_field_type": 13
   },
   "site_ids": [
     "core.akn_projection:AknProjectionResult.xml:mutable_field_type",
@@ -12,11 +12,9 @@
     "core.legal_surface_assembler:_MintedSeeds.local_index:mutable_field_type",
     "core.legal_surface_assembler:_MintedSeeds.nodes:mutable_field_type",
     "core.legal_surface_lens:SourceSurfaceUnit.source_bytes:mutable_field_type",
-    "core.manual_claims.proposal_backend:ClaimSchema.json_schema_dict:mutable_field_type",
     "core.manual_claims.proposal_backend:QuotedSource.cited_span_bytes:mutable_field_type",
     "core.manual_claims.source_provider:FetchedSource.bytes_:mutable_field_type",
     "core.manual_claims.source_provider:MockSourceProvider.canned_bytes:mutable_field_type",
-    "core.operation_calculus:OccurrenceIdentityBody.predecessor:mutable_field_type",
     "core.performance_dossier:DossierPart.payload:mutable_field_type",
     "core.provenance_graph:Signature.signature_bytes:mutable_field_type",
     "core.source_document.extraction:SourceManifestation.source_bytes:mutable_field_type",
