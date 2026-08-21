@@ -1888,21 +1888,30 @@ def process_muutoslaki_resolved(
             and source_formula_sink is not None
             and source_formula_sink.output
         ):
-            from lawvm.finland.amendment_member_effect import (
-                member_effect_compile_inputs_from_formula_products,
-            )
+            formula_account_for_route = source_formula_sink.output[0].account
+            # Sealed Replace spine activates only on a verified formula account.
+            # Withheld / mismatch / invalid rows stay on the ordinary path so
+            # residual formula carriage completes without entering seal+consume
+            # on UNAVAILABLE zero-root transition outcomes.
+            if (
+                formula_account_for_route.disposition
+                is FinlandPhysicalOccurrenceDisposition.VERIFIED
+            ):
+                from lawvm.finland.amendment_member_effect import (
+                    member_effect_compile_inputs_from_formula_products,
+                )
 
-            member_effect_inputs = member_effect_compile_inputs_from_formula_products(
-                request=source_formula_request_for_route,
-                formula_account=source_formula_sink.output[0].account,
-                source_expression_population=(
-                    canonical_parse_result.source_expression_population
-                ),
-                raw_bytes=source_model.source_bytes,
-                source_witness=acquired.source_witness_projection.record,
-                selection=acquired.operative_clause_selection,
-                parser_evidence=canonical_parse_result.parser_evidence,
-            )
+                member_effect_inputs = member_effect_compile_inputs_from_formula_products(
+                    request=source_formula_request_for_route,
+                    formula_account=formula_account_for_route,
+                    source_expression_population=(
+                        canonical_parse_result.source_expression_population
+                    ),
+                    raw_bytes=source_model.source_bytes,
+                    source_witness=acquired.source_witness_projection.record,
+                    selection=acquired.operative_clause_selection,
+                    parser_evidence=canonical_parse_result.parser_evidence,
+                )
         draft_parse_result = canonical_parse_result
         target_version_recovery_bindings = build_target_version_recovery_binding_set(
             parse_result=canonical_parse_result,
@@ -2025,8 +2034,9 @@ def process_muutoslaki_resolved(
         )
         call_member_effect_populations: list | None = None
         if member_effect_inputs is not None:
-            # Selected-family source-formula route: always build the closed
-            # member-effect population so the direct consumer can seal and fold.
+            # Verified selected-family source-formula route: always build the
+            # closed member-effect population so the direct consumer can seal
+            # and fold (sink append remains optional).
             call_member_effect_populations = []
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
