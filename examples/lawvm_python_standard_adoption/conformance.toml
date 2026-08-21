@@ -1,0 +1,22 @@
+standard = "lawvm-python"
+edition = "0.9"
+claim = "targets"
+runtime_profile = "cpython-3.14"
+
+scope = [
+  "examples/lawvm_python_standard_adoption/toy_package/**",
+]
+
+# Relative to this example directory when consumed standalone;
+# in-tree tests resolve notes via repository root.
+notes_required = [
+  "LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md",
+  "LAWVM_PYTHON_CONFORMANCE.md",
+]
+
+registered_deviations = []
+
+evidence = [
+  "unit_tests_for_closed_outcome",
+  "manual_review_of_claim_record",
+]

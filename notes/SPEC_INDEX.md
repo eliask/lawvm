@@ -69,11 +69,20 @@ the architecture, keep it explanatory.
 - [LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md) —
   normative Python language/execution profile (**edition 0.9
   publication-candidate** toward **LawVM Python standard 1.0**): greenfield
-  mandate, hard-zero semantic mechanisms, deep ownership (incl. buffers),
-  population/order/identity discipline, exact failures, codec lifecycle
-  (PY-504), atomic retained publish (PY-715), boundary containment, tooling
-  non-authority, capability-level change control (§10.2), edition identity
-  (§10.5), and verification-aware static layers (§11)
+  mandate, hard-zero semantic mechanisms, deep ownership, population/order/
+  identity discipline, exact failures, codec lifecycle (PY-504), atomic
+  retained publish (PY-715), boundary containment, tooling non-authority,
+  capability-level change control (§10.2), edition identity (§10.5). Suite
+  companions below.
+- [LAWVM_PYTHON_REFERENCE_PROFILE.md](LAWVM_PYTHON_REFERENCE_PROFILE.md) —
+  LawVM path→profile assignment, runtime floor, noun mapping, exception
+  register location, and honest **targets** conformance claim
+- [LAWVM_PYTHON_CONFORMANCE.md](LAWVM_PYTHON_CONFORMANCE.md) — claim classes
+  (strict / qualified / targets), evidence, machine record shape
+- [LAWVM_PYTHON_RATIONALE.md](LAWVM_PYTHON_RATIONALE.md) — informative why /
+  rejected alternatives (no independent MUST)
+- [LAWVM_PYTHON_VERIFICATION_EXTENSION.md](LAWVM_PYTHON_VERIFICATION_EXTENSION.md) —
+  experimental Contract IR / proof layers (extension 0.1; not frozen for 1.0)
 - [LAWVM_PYTHON_ENFORCEMENT_SPEC.md](LAWVM_PYTHON_ENFORCEMENT_SPEC.md) —
   enforcement mapping for profile assignment, specialized hard-zero gates,
   exact exceptions, guard liveness, whole-graph CI, and capability-level rule

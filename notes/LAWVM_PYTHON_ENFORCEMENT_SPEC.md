@@ -5,7 +5,9 @@
 >
 > **Companion:** [`LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md)
 > (edition **0.9 publication-candidate** toward LawVM Python standard 1.0;
-> Phase A technical tightenings 2026-08-21).
+> Phase A–C suite 2026-08-21). Also:
+> [`LAWVM_PYTHON_REFERENCE_PROFILE.md`](LAWVM_PYTHON_REFERENCE_PROFILE.md),
+> [`LAWVM_PYTHON_CONFORMANCE.md`](LAWVM_PYTHON_CONFORMANCE.md).
 >
 > **Exception register:** `tests/data/lawvm_python_exception_register.json`.
 >

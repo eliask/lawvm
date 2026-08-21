@@ -5,10 +5,12 @@
 > **LawVM Python standard 1.0** once owner-ratified (see §10.5). Until then,
 > cite this document by title + date + git commit of the consuming tree.
 >
-> **Phase A (2026-08-21):** technical tightenings and scrub of internal
-> queue/baseline coordinates from normative prose; edition remains **0.9**.
-> Document split into Standard / Reference Profile / Rationale / Verification
-> Extension is Phase B (not yet).
+> **Phase A+B+C (2026-08-21):** technical tightenings; suite companions
+> (Reference Profile, Conformance, Rationale, Verification Extension);
+> machine rule index; external adoption dry-run. Edition remains **0.9**.
+> Banner flip to **1.0** awaits owner ratification gates (§10.5 + Pro publish
+> review). Document suite split is landed; full domain-neutral noun rewrite
+> of every rule body remains editorial follow-through.
 >
 > **Scope:** tracked production Python in `src/lawvm`, with profile-specific
 > rules for semantic code, boundary adapters, and tooling/tests. The same
@@ -25,10 +27,16 @@
 > **Annotation regime:** PEP 649 deferred annotations. PEP 563
 > (`from __future__ import annotations`) is forbidden.
 >
-> **Companions:** machine gates and inventories —
-> `LAWVM_PYTHON_ENFORCEMENT_SPEC.md`. Examination atlas and wave notes under
->  are evidence only; they do not amend this document by
-> existing.
+> **Companions:**
+> - enforcement — `LAWVM_PYTHON_ENFORCEMENT_SPEC.md`
+> - LawVM application — `LAWVM_PYTHON_REFERENCE_PROFILE.md`
+> - conformance claims — `LAWVM_PYTHON_CONFORMANCE.md`
+> - rationale (informative) — `LAWVM_PYTHON_RATIONALE.md`
+> - verification programme (experimental) — `LAWVM_PYTHON_VERIFICATION_EXTENSION.md`
+> - machine rule index — `tests/data/lawvm_python_rule_index.json`
+>
+> Examination atlas and internal wave notes are evidence only;
+> they do not amend this document by existing.
 
 # LawVM Python language and execution standard
 
@@ -91,13 +99,13 @@ against dozens of directory × feature intersections.
 
 ### 1.1 Semantic profile
 
-The semantic profile applies to:
+The semantic profile applies to code that owns domain meaning, compiled
+meaning, planning, binding, admission, mutation, history, materialization,
+identity, conservation, checking, sealing, or a semantic stage account — and
+to every value crossing one of those boundaries.
 
-- all of `src/lawvm/core`;
-- every frontend or shared module that owns source meaning, compiled meaning,
-  planning, binding, admission, mutation, history, materialization, identity,
-  conservation, checking, sealing, or a semantic stage account; and
-- every value crossing one of those boundaries.
+In LawVM, that includes all of `src/lawvm/core` and the frontend/shared modules
+listed in the Reference Profile.
 
 The semantic profile is hard-zero by default. Convenience, local tradition,
 or a low current count is not a reason for an exception.
@@ -110,13 +118,14 @@ adapters.
 
 Boundary code may interact with dynamic or hostile Python objects, external
 state, and optional dependencies. It must terminate that dynamism by returning
-an exact LawVM-owned value or typed unavailability before a semantic consumer
-can rely on it.
+an exact owned value or typed unavailability before a semantic consumer can
+rely on it.
 
 ### 1.3 Tooling profile
 
-The tooling profile applies to `src/lawvm/tools`, repository scripts, audits,
-migrations, benchmarks, generators, and tests.
+The tooling profile applies to repository tools, scripts, audits, migrations,
+benchmarks, generators, and tests (in LawVM: `src/lawvm/tools` and related
+paths per the Reference Profile).
 
 Tooling may use ordinary Python where useful. It may not become a hidden
 semantic owner, be imported by the semantic cone, manufacture production
@@ -125,18 +134,22 @@ authority.
 
 ### 1.4 Profile assignment
 
-The existing module-role/import-graph inventory is the assignment source. Do
-not create a hand-maintained universal YAML architecture registry.
+Conceptual profiles are defined above. **Exact LawVM path→profile assignment**
+(including that `src/lawvm/core` is always semantic) lives in
+[`LAWVM_PYTHON_REFERENCE_PROFILE.md`](LAWVM_PYTHON_REFERENCE_PROFILE.md).
 
-Rules:
+Rules that apply to any adopter:
 
-- `src/lawvm/core` is always semantic profile.
 - A module assigned semantic profile cannot weaken itself with a local comment.
 - A boundary or tooling function may voluntarily follow the semantic profile.
 - A semantic symbol inside a boundary module follows the semantic profile.
 - Moving a symbol to a looser-profile module does not change its proposition;
-  the role inventory and consumer graph must agree with the move.
+  the assignment source and consumer graph must agree with the move.
 - Unknown or disputed role is treated as the stricter profile until adjudicated.
+
+LawVM’s assignment source is the module-role/import-graph inventory (see
+Reference Profile). Do not create a hand-maintained universal YAML architecture
+registry as a substitute for that inventory.
 
 ## 2. Universal tracked-Python rules
 
@@ -2019,95 +2032,26 @@ A 1.0 ratification checklist (owner-mediated):
 
 ## 11. Verification-aware static layers (experimental; not frozen for 1.0)
 
-**Status:** experimental programme. Edition **0.9** records the layering and
-non-authority rules below. The exact Contract IR, `Annotated` refinement
-vocabulary, CrossHair/Z3 wrappers, and named experiment identifiers are **not**
-part of the stable 1.0 core obligation set. At 1.0 they move to a separate
-Verification Extension (0.x) unless independently ratified.
+**Status:** experimental programme. Detailed Contract IR, `Annotated`
+refinement vocabulary, and external verifier wiring live in
+[`LAWVM_PYTHON_VERIFICATION_EXTENSION.md`](LAWVM_PYTHON_VERIFICATION_EXTENSION.md)
+(extension **0.1**). They are **not** part of the stable 1.0 core obligation
+set until independently ratified and returned under the extension’s
+return-to-core gate.
 
-Stable non-authority rules that **do** belong in the eventual 1.0 core:
+Stable non-authority rules that **do** belong in the eventual 1.0 core (and
+apply now):
 
 - annotations do not establish runtime semantic facts;
 - runtime introspection of annotations does not create authority;
 - proof or checker outputs are evidence with explicitly bounded strength;
 - no proof tool grants mutation, serving, or publication authority.
 
-LawVM Python is stock CPython 3.14 syntax and runtime plus a **custom static
-language** layered over it — analogous to a safe subset with extra statically
-checked propositions, not a new `.lawpy` parser/transpiler/runtime.
-
 ```text
 LawVM Python language selected
     ≠
 all existing LawVM code already conforms
 ```
-
-### PY-900 — five extension families stay distinct
-
-Do not collapse the following into one “super type” or universal metadata bag:
-
-| Family | Expresses |
-|---|---|
-| Nominal types | What kind of value this is |
-| Refinement types | Which values of the base type are admissible |
-| Typestate | Which phase or assurance state a value has reached |
-| Effects / ownership | What execution may read, write, retain, or mutate |
-| Contracts / proofs | Relations among inputs, outputs, populations, and states |
-
-They lower into one small closed **Contract IR** (subject, refinements,
-population, effect, transition, failure, nonclaim obligations) owned by the
-checker lane — not by a proposition-specific account and not by runtime
-Python introspection.
-
-### PY-901 — layering
-
-1. **Strict subset (this standard's profiles):** hard-zero negative rules.
-2. **Nominal / algebraic types:** frozen closed carriers and outcome sums
-   (default for Produced/Unavailable, Selected/Absent/…, sealed/unsealed as
-   distinct classes).
-3. **`Annotated` refinements:** closed frozen metadata carriers
-   (`RefinedBy`, `PopulationLaw`, …) extracted from the source AST into
-   refinement records. Metadata must not be strings or lambdas. Do not import
-   the semantic module or call `typing.get_type_hints()` to obtain contract
-   authority — annotation evaluation may execute arbitrary code.
-4. **Function/phase contracts:** named obligation IDs on restricted docstring
-   or comment surfaces (PY-803); never free-form evaluable expressions.
-5. **External verifiers:** external solvers and proof tools for selected
-   kernels — emit evidence reports with exact proof strength and nonclaims.
-   Proof status never grants mutation, serving, or publication authority.
-   Concrete tool choices (CrossHair, Z3, Nagini, Lean, …) are Reference
-   Profile / Verification Extension material, not core language obligations.
-
-### PY-902 — no mypy-plugin foundation; no premature custom syntax
-
-Ordinary Python typing plus a LawVM-owned AST/Contract-IR checker is the
-foundation. A mypy/ty plugin may be a redundant editor frontend later; it is
-not the sole language owner.
-
-A custom Python superset or separate `.lawpy` language is gated on a concrete
-impossibility result: at least two real maintained propositions require the
-same property, and that property cannot be represented soundly through
-nominal types, `Annotated` refinements, restricted contract declarations, and
-an external verifier.
-
-Near-term positive language goal (beyond prohibitions alone):
-
-```text
-what proposition this function owns
-what its complete population is
-what identity/order/effect laws apply
-what it preserves
-what its failure algebra is
-what it explicitly does not establish
-what checker can falsify or prove each claim
-```
-
-Bounded first experiment details, stop conditions, and implementation queues
-live in enforcement/evidence notes — this section only freezes the layering
-and non-authority rules. Contract IR returns to the stable core only after it
-has at least two maintained production propositions, stable syntax and
-obligation semantics, a real checker consumer, and an independently reviewed
-trusted-computing-base statement.
 
 ## 12. Nonclaims
 

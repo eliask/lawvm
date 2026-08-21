@@ -1,0 +1,708 @@
+{
+  "rules": [
+    {
+      "deviation": "not_permitted",
+      "id": "PY-001",
+      "profiles": [
+        "universal"
+      ],
+      "strength": "MUST",
+      "summary": "LawVM production and repository tooling use the declared CPython 3.14 floor.",
+      "title": "one runtime and annotation regime"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-002",
+      "profiles": [
+        "universal"
+      ],
+      "strength": "MUST",
+      "summary": "Forbidden throughout production source:",
+      "title": "no dynamic-code or Python-native persistence escape hatch"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-003",
+      "profiles": [
+        "universal"
+      ],
+      "strength": "MUST",
+      "summary": "Forbidden in tracked LawVM Python:",
+      "title": "no ambient import-path mutation"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-004",
+      "profiles": [
+        "universal"
+      ],
+      "strength": "MUST",
+      "summary": "Text I/O specifies encoding and, where bytes are canonical, newline behavior. Binary I/O does not pretend to have an encoding.",
+      "title": "explicit text and byte handling"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-005",
+      "profiles": [
+        "universal"
+      ],
+      "strength": "MUST",
+      "summary": "`subprocess(..., shell=True)` is forbidden. Commands are argument vectors. Environment, cwd, timeout, input bytes, and output/error dispositions are explicit at the boundary.",
+      "title": "no shell interpolation"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-006",
+      "profiles": [
+        "universal"
+      ],
+      "strength": "MUST",
+      "summary": "Production module import MUST NOT:",
+      "title": "import-time execution is inert"
+    },
+    {
+      "deviation": "exact_exception_register",
+      "id": "PY-100",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Semantic-profile code does not use:",
+      "title": "reflection is hard zero"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-101",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "At a semantic or trust boundary:",
+      "title": "exact nominal admission"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-110",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Forbidden in semantic-profile code:",
+      "title": "no untyped escape"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-111",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "`cast()` is forbidden in the semantic profile.",
+      "title": "casts do not establish facts"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-112",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A semantic function:",
+      "title": "semantic function contracts are explicit"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-120",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "New closed semantic boundary records use:",
+      "title": "default semantic carrier form"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-121",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A frozen carrier is invalid if any reachable semantic child can still mutate.",
+      "title": "deep immutability, not decorator immutability"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-122",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Semantic records do not implement:",
+      "title": "records are inert"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-123",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Mutation is allowed inside one phase through a run-owned `Workspace` or `Builder` when:",
+      "title": "phase-local mutable workspace"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-124",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Do not use `copy.copy` or `copy.deepcopy` to establish semantic ownership. They may invoke custom hooks, preserve hidden aliases, copy values a boundary should reject, or obscure which fields are meaningful. Prefer explicit field-by-field…",
+      "title": "copying and immutable replacement"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-140",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Use proposition-specific variants or enums so impossible combinations cannot be constructed.",
+      "title": "illegal states are constructor-invalid"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-141",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Load-bearing action, status, lifecycle, authority, availability, selection, coverage, and disposition vocabularies use ordinary `Enum` or closed tagged types plus explicit codecs.",
+      "title": "semantic vocabularies are not strings"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-142",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Closed semantic unions and enums are dispatched exhaustively.",
+      "title": "exhaustive dispatch"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-143",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "`NewType`, `TypeGuard`, `TypeIs`, `Literal`, `overload`, and `Protocol` improve static discrimination. They do not establish authenticity, completeness, admission, authority, codec correctness, or closed candidate populations.",
+      "title": "static narrowing is not semantic validation"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-200",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Every declared source unit, token, candidate, operation, event, migration, attempt, row, or output member reaches one terminal disposition.",
+      "title": "every member terminates"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-201",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Equal-looking members remain distinct occurrences when the proposition is occurrence-based.",
+      "title": "multiplicity is explicit"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-202",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Use `zip(..., strict=True)` whenever one-to-one correspondence is claimed.",
+      "title": "correspondence is strict"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-203",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Python collection order is never legal precedence.",
+      "title": "semantic order has an owner"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-204",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A generator, view, iterator, cursor, or callback-backed stream does not cross a semantic waist.",
+      "title": "lazy semantic results are forbidden"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-205",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A private mechanical generator may exist inside semantic-profile code only when all are true:",
+      "title": "private generator containment"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-206",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A `for` loop over a list, dict, set, or other mutable collection must not mutate that same container by name (insert, delete, clear, pop, or rebind slots that change iteration). Snapshot first (`for x in tuple(xs):`, `list(mapping)`, …) or…",
+      "title": "do not mutate a container while iterating it by name"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-220",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Forbidden as semantic, durable, or cross-run identity:",
+      "title": "identity is intrinsic"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-221",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A type may participate in more than one comparison only through named operations, for example:",
+      "title": "equality domains are named"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-222",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Every durable identity/root recipe binds:",
+      "title": "stable commitments use exact codecs"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-223",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Semantic carriers stay inert as required by PY-122. In particular:",
+      "title": "dunder and operator semantics"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-300",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Semantic-profile code does not read:",
+      "title": "no ambient semantic inputs"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-301",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Unicode, whitespace, case, labels, dates, paths, identifiers, and source text are normalized only under a named policy. The policy is an explicit input or a fixed part of the exact proposition.",
+      "title": "no implicit normalization"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-302",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "At a semantic waist:",
+      "title": "numeric and temporal context is explicit"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-310",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A semantic run owns fresh private working state. Caller-owned output containers, prepopulated lists, custom collection subclasses, report destinations, and observer buffers cannot participate in semantic execution.",
+      "title": "semantic execution owns its state"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-311",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Logging, metrics, tracing, reports, checkpoints, viewers, differential comparators, and optional evidence producers are observers unless their result is explicitly part of the semantic proposition.",
+      "title": "observers cannot alter or erase results"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-312",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A semantic request does not accept arbitrary callables.",
+      "title": "callbacks are exceptional"
+    },
+    {
+      "deviation": "exact_exception_register",
+      "id": "PY-313",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Local lambdas and closures are allowed for pure mechanical expressions that capture only immutable locals and do not escape. Do not store a closure, `functools.partial`, or arbitrary callable in a semantic carrier, plan, operation, admissi…",
+      "title": "higher-order callables, decorators, and contracts"
+    },
+    {
+      "deviation": "exact_exception_register",
+      "id": "PY-320",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Semantic carriers do not hide mutable caches or `cached_property`.",
+      "title": "caches are operational services"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-321",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A semantic registry is built from one explicit immutable row population, rejects duplicates, and freezes before use.",
+      "title": "registries are closed and deterministic"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-400",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Expected conditions such as absent, ambiguous, unsupported, unavailable, withheld, no-write, residual, currentness-uncheckable, or source-pathology are typed outcomes, not broad exceptions.",
+      "title": "domain uncertainty is a value"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-401",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Forbidden in the semantic profile:",
+      "title": "broad handlers are hard zero in semantic code"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-402",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "`assert` is forbidden in semantic-profile production code. Use explicit validation, typed findings/residuals, or explicit invariant exceptions.",
+      "title": "assertions are forbidden in semantic production"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-403",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A failure record carries validated fields:",
+      "title": "safe failure rendering"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-404",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "`ExceptionGroup` / `except*` belong only at structured-concurrency boundary orchestration. They are hard zero in the synchronous semantic core.",
+      "title": "exception groups and cancellation"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-500",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A durable codec defines:",
+      "title": "one exact codec per retained or outward type"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-501",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "At an untrusted, retained, or hash-bearing JSON boundary:",
+      "title": "strict decode before semantic construction"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-502",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Do not collapse:",
+      "title": "canonical and diagnostic value algebras remain distinct"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-503",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Floating point is forbidden in legal-state, identity, commitment, certificate, coverage denominator, and authority-bearing values unless a proposition defines an exact floating-point profile and checker.",
+      "title": "no floats in commitment domains"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-504",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Every durable codec declares its **lifecycle class**:",
+      "title": "codec lifecycle: unknown fields and version disposition"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-600",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Where input can be hostile or corpus-scale, the owner states applicable bounds:",
+      "title": "resource exhaustion cannot look like success"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-601",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Do not parallelize causally ordered legal-state writes or let completion order become operation order.",
+      "title": "ordered replay remains ordered"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-602",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Semantic tasks have structured lifetime. No orphan task, background thread, atexit hook, finalizer, or implicit executor may continue changing a semantic population after its owner returns.",
+      "title": "no fire-and-forget semantic work"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-603",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "`async def`, `await`, `async for`, and `async with` are hard zero in the semantic profile. The semantic computation is synchronous and deterministic over exact values.",
+      "title": "async boundary ownership"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-604",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "A native/FFI or foreign kernel used from semantic or boundary code MUST declare:",
+      "title": "foreign kernels are explicit mechanical dependencies"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-700",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Regex, substring checks, and classifiers may prefilter, tokenize, or emit typed surface observations. They do not decide a legal action, target, lifecycle, scope, identity, or authority.",
+      "title": "surface recognition cannot authorize semantics"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-701",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Production regexes pass the repository's safety wrapper and required-literal discipline where applicable. Unknown private-parser structure fails loud.",
+      "title": "regex must be structurally bounded"
+    },
+    {
+      "deviation": "exact_exception_register",
+      "id": "PY-702",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "Use of a private CPython or third-party implementation API requires one exact adapter, version-floor pin, typed surface, fail-loud unknown handling, and an exception-register entry with a re-review trigger.",
+      "title": "private implementation APIs are isolated"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-703",
+      "profiles": [
+        "semantic"
+      ],
+      "strength": "MUST",
+      "summary": "XML, SQL, streaming cursors, and similar external structured parsers/stores belong to the boundary profile. They terminate into nominal LawVM values before semantic code.",
+      "title": "structured parser and store boundaries"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-710",
+      "profiles": [
+        "boundary"
+      ],
+      "strength": "MUST",
+      "summary": "A boundary function:",
+      "title": "exact ingress/egress shape"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-711",
+      "profiles": [
+        "boundary"
+      ],
+      "strength": "MUST",
+      "summary": "The following are permitted only in named boundary-profile modules/functions:",
+      "title": "boundary-only mechanisms"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-712",
+      "profiles": [
+        "boundary"
+      ],
+      "strength": "MUST",
+      "summary": "Optional dependency import is lazy at the named adapter. Absence returns typed unavailability. It does not:",
+      "title": "optional dependency absence is typed"
+    },
+    {
+      "deviation": "exact_exception_register",
+      "id": "PY-713",
+      "profiles": [
+        "boundary"
+      ],
+      "strength": "MUST",
+      "summary": "A boundary may catch `Exception` only at the outermost call to an external provider/plugin/worker when narrower types cannot be trusted.",
+      "title": "external containment"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-714",
+      "profiles": [
+        "boundary"
+      ],
+      "strength": "MUST",
+      "summary": "Projection/rendering/reporting consumes typed semantic values/accounts. Projection output never becomes semantic input, identity, target selection, authority, or correctness evidence merely because it is convenient to parse.",
+      "title": "projection is one-way"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-715",
+      "profiles": [
+        "boundary"
+      ],
+      "strength": "MUST",
+      "summary": "A retained, hash-bearing, or crash-visible artifact MUST NOT become visible at its final identity until its complete bytes and integrity conditions are durably established under the declared storage model.",
+      "title": "retained artifact writes are atomic"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-716",
+      "profiles": [
+        "boundary"
+      ],
+      "strength": "MUST",
+      "summary": "A boundary retry:",
+      "title": "retry does not change the proposition"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-800",
+      "profiles": [
+        "tooling"
+      ],
+      "strength": "MUST",
+      "summary": "Tools and scripts may use reflection, dynamic imports, flexible dataframes, ordinary mappings, or exploratory code. They must not:",
+      "title": "tools do not become owners accidentally"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-801",
+      "profiles": [
+        "tooling"
+      ],
+      "strength": "MUST",
+      "summary": "Unit construction of a finding or result does not prove production liveness.",
+      "title": "tests prove the maintained path"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-802",
+      "profiles": [
+        "tooling"
+      ],
+      "strength": "MUST",
+      "summary": "Generated Python declares its generator, schema/input roots, regeneration command, and ownership. Generated output follows the profile of its consumers. A generator may not emit constructs forbidden to hand-written code.",
+      "title": "generated code is not an escape hatch"
+    },
+    {
+      "deviation": "not_permitted",
+      "id": "PY-803",
+      "profiles": [
+        "tooling"
+      ],
+      "strength": "MUST",
+      "summary": "Docstrings are locally explanatory projections. They may describe the proposition a symbol claims to implement; they do not establish that it does, and they grant no semantic, replay, publication, or compatibility authority.",
+      "title": "load-bearing docstring contract"
+    }
+  ],
+  "schema_id": "lawvm.python_rule_index",
+  "schema_version": 1,
+  "source": "notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md",
+  "standard_edition": "0.9"
+}
