@@ -263,7 +263,11 @@ Capability-level gates (not one scanner per token):
 - dangerous custom dunders that invent semantic protocols (PY-223);
 - `@lru_cache` / `@cache` / `@cached_property` in semantic-profile core+substrate
   (PY-320 / Packet1 #7): `cached_property` hard zero; decorator caches banked
-  shrink-only; intish key domains require `typed=True`.
+  shrink-only; intish key domains require `typed=True`;
+- structural class/mapping/sequence patterns in core+substrate (PY-142 /
+  Packet1 #3): hard-zero positional class patterns, mapping/sequence patterns,
+  class-pattern keyword binds that name `@property` attributes, and
+  class-pattern matches that end in a bare wildcard without `assert_never`.
 
 Static narrowing / `Protocol` satisfaction is not validation (PY-143).
 TypeGuard/TypeIs curtain (Packet1 #4): shrink-only bank in

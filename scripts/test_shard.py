@@ -1689,6 +1689,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Packet1 #2: shrink-only banked @property on frozen dataclass carriers;
         # hard-zero cached_property + custom __get__/__set__/__delete__.
         "test_descriptor_property_inertness_ratchet.py",
+        # Packet1 #3: hard-zero class/mapping/sequence patterns + property binds.
+        "test_class_pattern_profile_ratchet.py",
         # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
         # modules; pyarrow/ortools hard-zero in core+substrate.
         "test_third_party_object_protocols_ratchet.py",
@@ -2910,6 +2912,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_descriptor_property_inertness.py": ("core_discipline_gates",),
     "tests/data/descriptor_property_inertness_baseline.json": ("core_discipline_gates",),
     "tests/test_descriptor_property_inertness_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_class_pattern_profile.py": ("core_discipline_gates",),
+    "tests/data/class_pattern_profile_baseline.json": ("core_discipline_gates",),
+    "tests/test_class_pattern_profile_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_typeguard_predicates.py": ("core_discipline_gates",),
     "tests/data/typeguard_predicate_baseline.json": ("core_discipline_gates",),
     "tests/test_typeguard_predicate_ratchet.py": ("core_discipline_gates",),

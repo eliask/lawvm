@@ -1,0 +1,7 @@
+{
+  "_doc": "Class-pattern profile curtain (Packet1 #3). Hard-zero kinds are never banked; banked_sites is reserved for future shrink-only debt and must stay empty while production waist has no class/mapping/sequence patterns. Regenerate: uv run python scripts/inventory_class_pattern_profile.py --update-baseline",
+  "banked_sites": [],
+  "kind_counts": {},
+  "schema_id": "lawvm.class_pattern_profile",
+  "schema_version": 1
+}
