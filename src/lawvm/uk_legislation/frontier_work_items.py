@@ -1033,12 +1033,12 @@ def _uk_frontier_work_item_payload_from_manual_frontier_row(
     guidance_refs = _string_tuple(template.get("guidance_refs"))
     required_claim_kind = str(row.get("claim_kind") or "semantic_compile")
     executable = _bool_flag(
-        row.get("executable", execution_authorization.get("executable"))
+        row.get("executable", False)
     )
     effect_execution_authorization = _bool_flag(
         row.get(
             "effect_execution_authorization",
-            execution_authorization.get("effect_execution_authorization"),
+            False,
         )
     )
     authorization_status = str(

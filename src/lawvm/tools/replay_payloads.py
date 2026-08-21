@@ -162,8 +162,9 @@ def _uk_replay_adjudication_to_dict(adjudication: Any) -> dict[str, Any]:
     ).to_dict()
     payload["owner_phase"] = owner_phase
     payload["execution_authorization"] = authorization
-    payload["executable"] = authorization["executable"]
-    payload["effect_execution_authorization"] = authorization["effect_execution_authorization"]
+    payload["assessment_verdict"] = authorization["assessment_verdict"]
+    payload["executable"] = False
+    payload["effect_execution_authorization"] = False
     payload["authorization_status"] = authorization["authorization_status"]
     payload["authorization_rule_id"] = authorization["authorization_rule_id"]
     payload["required_proofs"] = authorization["required_proofs"]
@@ -266,8 +267,9 @@ def _with_uk_compile_authorization(
             owner_phase=owner_phase,
         ).to_dict()
         row["execution_authorization"] = authorization
-        row["executable"] = authorization["executable"]
-        row["effect_execution_authorization"] = authorization["effect_execution_authorization"]
+        row["assessment_verdict"] = authorization["assessment_verdict"]
+        row["executable"] = False
+        row["effect_execution_authorization"] = False
         row["authorization_status"] = authorization["authorization_status"]
         row["authorization_rule_id"] = authorization["authorization_rule_id"]
         row["required_proofs"] = authorization["required_proofs"]

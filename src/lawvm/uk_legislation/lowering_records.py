@@ -644,8 +644,9 @@ def append_manual_compile_frontier_diagnostic(
         quirks_disposition=coerce_quirks_disposition(record["quirks_disposition"]),
     ).to_dict()
     record["execution_authorization"] = authorization
-    record["executable"] = authorization["executable"]
-    record["effect_execution_authorization"] = authorization["effect_execution_authorization"]
+    record["assessment_verdict"] = authorization["assessment_verdict"]
+    record["executable"] = False
+    record["effect_execution_authorization"] = False
     record["authorization_status"] = authorization["authorization_status"]
     record["authorization_rule_id"] = authorization["authorization_rule_id"]
     record["required_proofs"] = authorization["required_proofs"]

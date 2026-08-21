@@ -155,7 +155,7 @@ def test_validate_manual_frontier_rows_marks_stale_and_still_blocked(
         "uk_effect_metadata_cross_container_renumber_rejected"
     ]
     assert rows[1]["current_suggested_claim_template_status"] == "available"
-    assert rows[0]["current_authorization_status"] == "effect_execution_authorization"
+    assert rows[0]["current_authorization_status"] == "assessment_satisfied"
     assert rows[0]["current_effect_execution_authorization"] is True
     assert rows[1]["current_authorization_status"] == "manual_claim_required"
     assert rows[1]["current_effect_execution_authorization"] is False

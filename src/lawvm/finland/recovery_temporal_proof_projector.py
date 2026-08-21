@@ -5,7 +5,7 @@ import json
 from typing import Any
 from collections.abc import Mapping
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.source_completeness import source_completeness_status_from_mapping
 from lawvm.core.temporal_resolution import (
     TEMPORAL_RECOVERY_FAMILY,
@@ -90,8 +90,7 @@ def recovery_execution_authorization_rows_from_projection_rows(
         seen.add(key)
         blocking = kind in fail_reason_set or rule.blocks_in_strict()
         authorization = dict(ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status="strict_recovery_blocked" if blocking else "recovery_projection_not_replay_authority",
             authorization_rule_id=f"fi_recovery_{kind_slug(kind)}",
             owner_phase=rule.owner_phase,

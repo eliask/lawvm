@@ -31,7 +31,7 @@ from lawvm.core.apply_seam import (
     MaterializeResult,
     apply_op,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -119,7 +119,7 @@ def test_minted_proof_names_the_amending_act() -> None:
     assert proof is not None
     assert isinstance(proof, ExecutionAuthorization)
     assert proof.authorization_rule_id == "eu_amending_act:32016R0466"
-    assert proof.effect_execution_authorization is True
+    assert proof.assessment_satisfied is True
     assert proof.detail["amending_act"] == "32016R0466"
     assert proof.detail["witness_rule_id"] == "EU_FMX4.WHOLE_SECTION_REPLACE"
 
@@ -145,9 +145,8 @@ def test_unknown_sentinel_yields_no_proof() -> None:
 def test_resolver_prefers_a_carried_proof() -> None:
     """A proof already minted onto the carrier wins over re-minting from source."""
     carried = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id="carried:rule",
         owner_phase="apply",
         strict_disposition="record",

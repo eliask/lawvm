@@ -34,6 +34,7 @@ from lawvm.core.evidence_kernel import (
 from lawvm.core.evidence_policy import EvidenceGraphPredicate
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import (
+    AssessmentVerdict,
     ExecutionAuthorization,
     execution_authorization_evidence_report,
     execution_authorization_from_kernel_result,
@@ -304,31 +305,29 @@ def query_state_from_store(
 def manual_claim_authorization_projection(
     result: AuthorizationResult,
     *,
-    executable: bool = False,
     owner_phase: str = "manual_claim_graph_authorization",
     authorization_rule_id: str = "",
     strict_disposition: str = "",
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     validator_status: str = "",
-    effect_execution_authorization_when_policy_satisfied: bool = False,
+    assessment_verdict: AssessmentVerdict | None = None,
 ) -> ExecutionAuthorization:
     """Project graph-native manual-claim authorization into the shared shape.
 
     EvidenceKernel success means an assertion satisfied a graph policy.  It is
     not replay authority by itself.  The default projection is therefore
-    non-executable and non-replay-authorized; callers that have a separate
-    phase-local proof must opt in explicitly.
+    ``UNSATISFIED``; callers that have a separate phase-local proof may pass
+    ``assessment_verdict=AssessmentVerdict.SATISFIED`` as a prerequisite only.
     """
 
     return execution_authorization_from_kernel_result(
         result,
-        executable=executable,
         owner_phase=owner_phase,
         authorization_rule_id=authorization_rule_id or result.policy_id,
         strict_disposition=strict_disposition,
         quirks_disposition=quirks_disposition,
         validator_status=validator_status,
-        effect_execution_authorization_when_policy_satisfied=effect_execution_authorization_when_policy_satisfied,
+        assessment_verdict=assessment_verdict,
         forbidden_shortcuts=_MANUAL_CLAIM_AUTHORIZATION_FORBIDDEN_SHORTCUTS,
         detail={
             "manual_claim_authorization": {
@@ -345,9 +344,8 @@ def manual_claim_authorization_evidence_report(
     *,
     jurisdiction: str,
     report_kind: str = "manual_claim_authorization",
-    executable: bool = False,
     owner_phase: str = "manual_claim_graph_authorization",
-    effect_execution_authorization_when_policy_satisfied: bool = False,
+    assessment_verdict: AssessmentVerdict | None = None,
 ) -> EvidenceSurfaceReport:
     """Report graph-native manual-claim authorization without promoting replay.
 
@@ -367,9 +365,8 @@ def manual_claim_authorization_evidence_report(
     authorizations = tuple(
         manual_claim_authorization_projection(
             result,
-            executable=executable,
             owner_phase=owner_phase,
-            effect_execution_authorization_when_policy_satisfied=effect_execution_authorization_when_policy_satisfied,
+            assessment_verdict=assessment_verdict,
         )
         for result in result_rows
     )

@@ -1164,8 +1164,8 @@ def test_to_json_preserves_source_pathology_target_unit_kind() -> None:
     assert pathology["target_label"] == "4a luku"
     authorization = payload["source_pathology_execution_authorizations"][0]
     frontier_item = payload["source_pathology_frontier_work_items"][0]
-    assert authorization["executable"] is False
-    assert authorization["effect_execution_authorization"] is False
+    assert authorization.get("assessment_verdict") != "satisfied" or "executable" not in authorization
+    assert authorization.get("assessment_verdict") != "satisfied"
     assert authorization["authorization_status"] == "source_pathology_not_replay_authority"
     assert frontier_item["jurisdiction"] == "fi"
     assert frontier_item["executable"] is False

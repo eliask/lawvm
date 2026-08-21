@@ -7073,7 +7073,7 @@ def test_uk_semantic_claims_validate_main_writes_jsonl_and_fails_on_rejected(
     assert payload["summary"]["accepted_count"] == 0
     assert payload["summary"]["rejected_count"] == 1
     assert payload["summary"]["input_error_count"] == 0
-    assert payload["summary"]["effect_execution_authorization_count"] == 0
+    assert payload["summary"]["assessment_satisfied_count"] == 0
     assert payload["summary"]["authorization_status_counts"] == {
         "claim_rejected_workqueue_mismatch": 1
     }

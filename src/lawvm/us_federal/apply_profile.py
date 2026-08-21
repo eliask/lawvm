@@ -59,7 +59,7 @@ from lawvm.core.char_span_metric import (
     CharSpanState,
 )
 from lawvm.core.coverage import CoverageClaim
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import LegalOperation, OperationSource
 from lawvm.core.phase_result import Observation
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -281,9 +281,8 @@ def _mint_us_execution_authorization(
             resolution = tag.split(":", 1)[1]
             break
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=rule_id,
         owner_phase="apply",
         strict_disposition="record",

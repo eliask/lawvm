@@ -1702,7 +1702,7 @@ def test_resolve_op_execution_authorization_is_neutral_never_effect_execution_au
             cast(Any, SimpleNamespace(op_id=op_id))
         )
         assert authorization is not None
-        assert authorization.effect_execution_authorization is False
+        assert authorization.assessment_satisfied is False
         assert authorization.required_proofs  # names the absent verifier
         # The rule_id is a fixed constant, NEVER derived from the op's identity.
         assert authorization.authorization_rule_id == _APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID

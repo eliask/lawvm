@@ -34,7 +34,7 @@ from lawvm.core.apply_seam import (
     apply_op,
     no_op_execution_authorization,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -228,9 +228,8 @@ def test_resolved_authorization_closes_the_gate() -> None:
     promote to a strict block per profile."""
     def _resolver(op: LegalOperation) -> ExecutionAuthorization:
         return ExecutionAuthorization(
-            executable=True,
-            effect_execution_authorization=True,
-            authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+            authorization_status="assessment_satisfied",
             authorization_rule_id=op.op_id or "rule",
             owner_phase="apply",
             strict_disposition="record",
@@ -248,8 +247,7 @@ def test_blocked_authorization_with_rule_id_does_not_close_the_gate() -> None:
 
     def _resolver(_op: LegalOperation) -> ExecutionAuthorization:
         return ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status="phase_replay_gate_blocked",
             authorization_rule_id="phase-gate/blocked",
             owner_phase="apply",

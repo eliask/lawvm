@@ -31,7 +31,7 @@ from lawvm.core.branch_authority import (
     LegalBranch,
     branch_edge_kind_for_action,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import structural_action_from_str
 from lawvm.core.source_document.proposal import CandidateOperation, ConditionalBranch
@@ -92,8 +92,7 @@ def _proposal_authorization() -> ExecutionAuthorization:
     the enacted timeline. Enactment authorizes replay through a different lane.
     """
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=PROPOSAL_AUTHORIZATION_STATUS,
         authorization_rule_id=PROPOSAL_AUTHORIZATION_RULE_ID,
         owner_phase=PROPOSAL_OWNER_PHASE,

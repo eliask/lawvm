@@ -816,7 +816,7 @@ def uk_effects_summary_counts(
                 manual_compile_rule_id=summary.manual_compile_rule_id,
                 owner_phase=owner_phase_key,
             )
-            if authorization.effect_execution_authorization is False:
+            if not authorization.assessment_satisfied:
                 manual_frontier_work_item_family_counts[manual_rule_key] = (
                     manual_frontier_work_item_family_counts.get(manual_rule_key, 0) + 1
                 )
@@ -1603,7 +1603,7 @@ def _effect_report_row_jsonable(
         ),
         "lowering_rejections": [dict(item) for item in lowering_rejections],
     }
-    if execution_authorization.get("effect_execution_authorization") is False:
+    if str(execution_authorization.get("assessment_verdict") or "") != "satisfied":
         payload["frontier_work_item"] = (
             uk_frontier_work_item_from_manual_frontier_row(
                 {
@@ -1611,8 +1611,7 @@ def _effect_report_row_jsonable(
                     "owner_phase": owner_phase,
                     "manual_compile_status": summary.manual_compile_status or "",
                     "manual_compile_rule_id": summary.manual_compile_rule_id or "",
-                    "executable": execution_authorization["executable"],
-                    "effect_execution_authorization": execution_authorization["effect_execution_authorization"],
+                    "assessment_verdict": execution_authorization["assessment_verdict"],
                     "authorization_status": execution_authorization[
                         "authorization_status"
                     ],

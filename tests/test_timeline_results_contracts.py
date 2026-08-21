@@ -14,7 +14,7 @@ from lawvm.core.ir import (
     ScopePredicate,
     TargetVersionDependency,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -646,8 +646,7 @@ def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> N
     assert rooted.input_account.complete
     promotion_subject = "test/input-account-v2|overlay|section|1"
     promotion = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="promoted",
         authorization_rule_id=promotion_subject,
         owner_phase="timeline_input_account_test",

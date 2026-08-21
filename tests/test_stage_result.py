@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_witness import DigestWitness, SourceWitness
@@ -136,8 +136,7 @@ def test_stage_result_default_authority_is_not_effect_execution_authorization() 
 
 def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
     granting = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="granted",
         authorization_rule_id="rule.x",
         owner_phase="apply",
@@ -146,12 +145,11 @@ def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
         safe_default="record",
     )
     surface = AuthoritySurface(authorization=granting)
-    assert surface.effect_execution_authorization is True
+    assert surface.assessment_satisfied is True
     assert surface.is_neutral is False
 
     non_granting = ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="blocked",
         authorization_rule_id="rule.y",
         owner_phase="apply",
@@ -159,7 +157,7 @@ def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
         required_proofs=("proof.a",),
         safe_default="block",
     )
-    assert AuthoritySurface(authorization=non_granting).effect_execution_authorization is False
+    assert AuthoritySurface(authorization=non_granting).assessment_satisfied is False
 
 
 def test_authority_surface_rejects_wrong_types() -> None:

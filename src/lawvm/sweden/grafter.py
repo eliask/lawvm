@@ -66,7 +66,7 @@ from lawvm.core.apply_seam import (
     apply_op,
     default_phase_local_admission,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.op_ordering import OrderingProfile, order_ops
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.diagnostic_records import diagnostic_detail, QuirksDisposition
@@ -4395,9 +4395,8 @@ def _mint_se_execution_authorization(
     if not statute_id:
         return None
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=f"se_affecting_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

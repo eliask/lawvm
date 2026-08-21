@@ -14,7 +14,7 @@ from lawvm.core.candidate_set_coverage import (
     CANDIDATE_SET_PARTIAL,
     CandidateSetCoverage,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
@@ -168,8 +168,7 @@ def test_execution_authorization_detail_survives_caller_nested_mutation() -> Non
         "nested": {"proofs": ["phase_local_replay_authorization"]},
     }
     authorization = ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="blocked",
         authorization_rule_id="rule-nested-freeze",
         owner_phase="apply",
@@ -309,8 +308,7 @@ def test_execution_authorization_detail_default_factory_guard_liveness() -> None
     assert detail_field.default_factory is FrozenDict
 
     authorization = ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="blocked",
         authorization_rule_id="rule-default-factory",
         owner_phase="apply",

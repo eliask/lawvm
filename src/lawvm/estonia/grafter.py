@@ -89,7 +89,7 @@ from lawvm.core.apply_seam import (
     apply_op,
     default_phase_local_admission,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
@@ -9687,9 +9687,8 @@ def _mint_ee_execution_authorization(
             rung = tag.split(":", 1)[1]
             break
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=f"ee_amending_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

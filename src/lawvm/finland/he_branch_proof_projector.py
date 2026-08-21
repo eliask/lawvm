@@ -19,7 +19,7 @@ from lawvm.core.branch_authority import (
 )
 from lawvm.core.branch_projection import BranchImpactProjection, branch_impact_projection_from_edges
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.contracts import WireValue
 from lawvm.finland.proof_surface_row_helpers import _field
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -210,8 +210,7 @@ def _he_branch_edge_kind(operation_kind: str) -> BranchEdgeKind:
 
 def _he_branch_proposed_op_row(op: Any) -> dict[str, Any]:
     authorization = ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="he_branch_proposal_not_replay_authority",
         authorization_rule_id="fi_he_branch_proposal_surface_only",
         owner_phase="surface_parse",
@@ -255,8 +254,7 @@ def _he_branch_finding_row(finding: Any) -> dict[str, Any]:
     owner_phase = "target_resolution" if is_target_finding else str(_field(finding, "phase", "surface_parse"))
     surface = "he_branch_target_resolution_finding" if is_target_finding else "he_branch_parse_finding"
     authorization = ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="he_branch_finding_not_replay_authority",
         authorization_rule_id="fi_he_branch_finding_surface_only",
         owner_phase=owner_phase,

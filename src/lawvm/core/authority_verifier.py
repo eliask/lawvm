@@ -43,7 +43,7 @@ from lawvm.core.apply_seam import (
     PhaseLocalAdmissionDecision,
     PhaseLocalAdmissionRequest,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import (
@@ -1465,7 +1465,7 @@ class AuthorityAuthorizationProjection:
         _hash(self.assessment_root, "assessment_root")
         if type(self.execution_authorization) is not ExecutionAuthorization:
             raise TypeError("execution_authorization must be exactly ExecutionAuthorization")
-        if self.execution_authorization.executable or self.execution_authorization.effect_execution_authorization:
+        if self.execution_authorization.assessment_verdict is AssessmentVerdict.SATISFIED:
             raise ValueError("authority foundation projection must remain non-granting")
         object.__setattr__(self, "replay_authorized", False)
 
@@ -1486,8 +1486,7 @@ def build_execution_authorization_projection(
         "authority_policy_assessment",
     )
     authorization = ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=(
             "policy_assessment_accepted_non_authorizing" if accepted else "policy_assessment_rejected"
         ),

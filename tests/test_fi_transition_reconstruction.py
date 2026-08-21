@@ -794,7 +794,7 @@ def test_production_verifier_detaches_manifest_before_shadow_execution(
     )
     monkeypatch.setattr(
         repeated_shadow_module,
-        "_invoke_registered_fi_pilot_runner",
+        "_invoke_registered_fi_draft_runner",
         observed_runner,
     )
     result = verify_fi_draft_dry_run_transition(
@@ -844,7 +844,7 @@ def test_production_verifier_accounts_manifest_failure_before_shadow(
     )
     monkeypatch.setattr(
         repeated_shadow_module,
-        "_invoke_registered_fi_pilot_runner",
+        "_invoke_registered_fi_draft_runner",
         forbidden_runner,
     )
     result = verify_fi_draft_dry_run_transition(

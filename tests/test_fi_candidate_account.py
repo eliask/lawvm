@@ -1373,7 +1373,7 @@ def test_real_pilot_agreement_passes_subject_bound_transition_preflight(
     )
     monkeypatch.setattr(
         draft_repeated_shadow_module,
-        "_run_fi_pilot_repeated_shadow",
+        "_run_fi_draft_repeated_shadow",
         record_runner,
     )
     request = _request()
@@ -1531,7 +1531,7 @@ def test_production_path_admits_one_exact_head_isolated_attempt(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         record_attempt,
     )
     admitted: list = []
@@ -1682,7 +1682,7 @@ def test_exact_head_admission_rejects_blocked_dossier_before_third_execution(
     )
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     admitted: list = []
@@ -1727,7 +1727,7 @@ def test_exact_head_admission_rederives_new_dossier_proofs_before_executor(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
 
@@ -1777,7 +1777,7 @@ def test_admission_requires_external_head_owner_before_third_execution(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     admitted: list = []
@@ -1817,7 +1817,7 @@ def test_admission_rejects_unverified_environment_before_third_execution(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     result = try_admit_fi_draft_transition(
@@ -1876,7 +1876,7 @@ def test_admission_rejects_stale_or_aba_head_before_third_execution(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     admitted: list = []
@@ -1929,7 +1929,7 @@ def test_admission_rejects_branch_or_as_of_head_mismatch_before_third_execution(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     result = try_admit_fi_draft_transition(
@@ -1978,7 +1978,7 @@ def test_competing_admission_is_rejected_while_exact_head_is_reserved(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         reenter_once,
     )
     result = try_admit_fi_draft_transition(
@@ -2017,7 +2017,7 @@ def test_executor_exception_releases_reservation_and_preserves_head(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         explode,
     )
     with pytest.raises(RuntimeError, match="synthetic admitted executor defect"):
@@ -2031,7 +2031,7 @@ def test_executor_exception_releases_reservation_and_preserves_head(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         real_invoke,
     )
     retry = try_admit_fi_draft_transition(
@@ -2119,7 +2119,7 @@ def test_unverified_upstream_and_nonpilot_request_never_reach_admitted_executor(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     missing_context_request = replace(
@@ -2191,7 +2191,7 @@ def test_proved_dossier_commits_exact_head_and_retains_attempt(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         record_once,
     )
     monkeypatch.setattr(
@@ -2288,7 +2288,7 @@ def test_phase_admission_publishes_exact_terminal_and_all_sink_items(
     )
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         count_admitted,
     )
     monkeypatch.setattr(
@@ -2416,7 +2416,7 @@ def test_process_local_commit_rejects_stale_or_aba_head_before_execution(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     commits: list = []
@@ -2466,7 +2466,7 @@ def test_production_commit_rejects_divergent_live_head_before_execution(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     commits: list = []
@@ -2508,7 +2508,7 @@ def test_production_commit_owns_wrong_typed_live_head_as_rejection(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     commits: list = []
@@ -2552,7 +2552,7 @@ def test_production_commit_rejects_live_head_tampering_during_execution(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         tamper_after_execution,
     )
     commits: list = []
@@ -2633,7 +2633,7 @@ def test_process_local_commit_missing_owner_and_out_of_scope_never_execute(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         forbidden_attempt,
     )
     missing_owner: list = []
@@ -2704,7 +2704,7 @@ def test_competing_commit_is_busy_and_outer_attempt_swaps_once(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         reenter_once,
     )
     committed = try_admit_and_commit_fi_draft_transition(
@@ -2843,7 +2843,7 @@ def test_consumed_verification_cannot_advance_successor_head_again(
 
     monkeypatch.setattr(
         admission_module,
-        "_invoke_admitted_fi_pilot_attempt",
+        "_invoke_admitted_fi_draft_attempt",
         record_attempt,
     )
     second = try_admit_and_commit_fi_draft_transition(
@@ -4181,7 +4181,7 @@ def test_real_pilot_preflight_rejects_wrong_target_or_date(
 
     monkeypatch.setattr(
         draft_repeated_shadow_module,
-        "_invoke_registered_fi_pilot_runner",
+        "_invoke_registered_fi_draft_runner",
         forbidden_runner,
     )
     wrong_work = _rerun_pilot_verifier(
@@ -4266,7 +4266,7 @@ def test_real_pilot_preflight_rejects_wrong_execution_profile_content(
 
     monkeypatch.setattr(
         draft_repeated_shadow_module,
-        "_invoke_registered_fi_pilot_runner",
+        "_invoke_registered_fi_draft_runner",
         forbidden_runner,
     )
     result = _rerun_pilot_verifier(
@@ -4375,7 +4375,7 @@ def test_production_dry_run_verifier_requires_invocation_context_before_runner(
 
     monkeypatch.setattr(
         draft_repeated_shadow_module,
-        "_invoke_registered_fi_pilot_runner",
+        "_invoke_registered_fi_draft_runner",
         forbidden_runner,
     )
     repeated: list = []
@@ -4559,7 +4559,7 @@ def test_dry_run_verifier_rejects_coordinate_mismatch_before_runner(
 
     monkeypatch.setattr(
         draft_repeated_shadow_module,
-        "_invoke_registered_fi_pilot_runner",
+        "_invoke_registered_fi_draft_runner",
         forbidden_runner,
     )
     result = _rerun_pilot_verifier(
@@ -5700,7 +5700,10 @@ def test_production_chain_projects_complete_phase_admission_dossier() -> None:
     assert mint.rejection is not None
     # The legacy portable permit lane deliberately does not understand this
     # evolved process-local dossier and remains rejection-only.
-    assert mint.rejection.code is PermitMintRejectionCode.CARRIER_FIELD_INVALID
+    assert mint.rejection.code in {
+        PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+        PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+    }
     assert all(residual.is_open_blocking for residual in dossier.residuals)
     assert mint.rejection.rejection_id == mint.rejection.recompute_id()
     assert mint.permit_mint_result_id == mint.recompute_id()

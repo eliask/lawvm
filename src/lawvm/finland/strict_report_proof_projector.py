@@ -12,7 +12,7 @@ from lawvm.core.candidate_set_coverage import (
     CANDIDATE_SET_UNAVAILABLE,
     CandidateSetCoverage,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.frozen_values import (
     FrozenDict,
     freeze_mapping,
@@ -407,8 +407,7 @@ def finland_strict_report_candidate_set_execution_authorizations(
             "execution_authorization",
         )
         authorization = dict(ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status=(
                 "candidate_set_complete_not_replay_authority"
                 if complete

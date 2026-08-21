@@ -14,7 +14,7 @@ from lawvm.core.apply_seam import (
     apply_op,
     default_phase_local_admission,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import (
     FilterConservationReport,
@@ -308,9 +308,8 @@ def _mint_eu_execution_authorization(
     if not statute_id or statute_id == _EU_UNKNOWN_SOURCE_SENTINEL:
         return None
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=f"eu_amending_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import LegalOperation
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
 
@@ -40,9 +40,8 @@ def uk_execution_authorization_from_manual_frontier(
     rule_id = str(manual_compile_rule_id or "")
     if status == "deterministic_frontend_supported":
         return ExecutionAuthorization(
-            executable=True,
-            effect_execution_authorization=True,
-            authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+            authorization_status="assessment_satisfied",
             authorization_rule_id="uk_execution_authorization_deterministic_supported",
             owner_phase=owner_phase,
             strict_disposition=strict_disposition,
@@ -213,8 +212,7 @@ def uk_execution_authorization_from_replay_adjudication(
     quirks_disposition = coerce_quirks_disposition(detail.get("quirks_disposition") or QuirksDisposition.RECORD)
     bucket_id = str(bucket or "unknown")
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=f"replay_adjudication_{bucket_id}",
         authorization_rule_id=f"uk_execution_authorization_replay_adjudication_{bucket_id}",
         owner_phase=owner_phase,
@@ -352,8 +350,7 @@ def uk_execution_authorization_from_residual_claim(
     kind = str(claim.get("selected_kind") or "unknown")
     status = f"residual_claim_{_status_token(tier)}"
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=status,
         authorization_rule_id="uk_execution_authorization_residual_claim_workqueue",
         owner_phase=owner_phase,
@@ -396,8 +393,7 @@ def _non_authorized_compile_record(
     record: Mapping[str, Any],
 ) -> ExecutionAuthorization:
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=authorization_status,
         authorization_rule_id=rule_id,
         owner_phase=owner_phase,
@@ -441,8 +437,7 @@ def _non_authorized_frontier(
     manual_compile_rule_id: str,
 ) -> ExecutionAuthorization:
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=authorization_status,
         authorization_rule_id=rule_id,
         owner_phase=owner_phase,
@@ -476,8 +471,7 @@ def _non_authorized_claim(
     safe_default: str,
 ) -> ExecutionAuthorization:
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=authorization_status,
         authorization_rule_id=rule_id,
         owner_phase=owner_phase,
@@ -548,9 +542,8 @@ def _mint_uk_execution_authorization(
     if not statute_id:
         return None
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=f"uk_affecting_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

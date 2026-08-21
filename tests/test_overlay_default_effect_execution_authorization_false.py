@@ -20,7 +20,7 @@ wire lands, this audit lives off the production lane (its
 ``module-role baseline`` entry acknowledges it as ``test_only_live``).
 """
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRNodeKind, IRStatute
 from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
     OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
@@ -58,8 +58,7 @@ def _overlay_node(
 
 def _promotion_for(subject_id: str) -> ExecutionAuthorization:
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="promoted",
         authorization_rule_id=subject_id,
         owner_phase="overlay_default_effect_execution_authorization_false_audit_test",

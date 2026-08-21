@@ -42,7 +42,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_acquisition import SourceBundleAdmission
@@ -496,9 +496,9 @@ class AuthoritySurface:
     :class:`SourceBundleAdmission` — whether the source bundle is admitted) WITHOUT
     reinventing them. Both are optional, and BOTH ABSENT is the default neutral
     surface: a surface/evidence object is NON-AUTHORITATIVE by construction (Pro §8
-    authority firewall) — ``effect_execution_authorization`` is False precisely because there is
-    no ``ExecutionAuthorization`` granting it. Authority must be EXPLICITLY attached
-    (an author may not set ``effect_execution_authorization=True`` by default).
+    authority firewall) — ``assessment_satisfied`` is False precisely because there is
+    no satisfied ``ExecutionAuthorization`` assessment attached. A satisfied assessment
+    is still only a prerequisite; phase-local admission owns mutation.
 
     Attributes:
         authorization: The execution authorization, or ``None`` (neutral = no
@@ -524,10 +524,24 @@ class AuthoritySurface:
             )
 
     @property
+    def assessment_satisfied(self) -> bool:
+        """True when an attached assessment carries verdict ``SATISFIED``.
+
+        This is a non-granting prerequisite signal only — not a portable
+        mutation permit.  Phase-local admission remains required.
+        """
+        return (
+            self.authorization is not None
+            and self.authorization.assessment_verdict is AssessmentVerdict.SATISFIED
+        )
+
+    @property
     def effect_execution_authorization(self) -> bool:
-        """The firewall: replay authority is granted ONLY by an explicit, granting
-        :class:`ExecutionAuthorization`. The neutral surface is False."""
-        return self.authorization is not None and self.authorization.effect_execution_authorization
+        """Compatibility alias of :attr:`assessment_satisfied`.
+
+        Kept only for staged callers; it is not a bearer capability.
+        """
+        return self.assessment_satisfied
 
     @property
     def is_neutral(self) -> bool:

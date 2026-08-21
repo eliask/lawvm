@@ -384,7 +384,7 @@ def uk_effect_report_jsonable(
         owner_phase=manual_frontier_owner_phase,
     ).to_dict()
     frontier_work_item: Mapping[str, Any] = {}
-    if execution_authorization["effect_execution_authorization"] is False:
+    if str(execution_authorization.get("assessment_verdict") or "") != "satisfied":
         frontier_work_item = uk_frontier_work_item_from_manual_frontier_row(
             {
                 "statute_id": statute_id,
@@ -467,8 +467,7 @@ def uk_effect_report_jsonable(
                 },
                 "suggested_claim_template": suggested_claim_template,
                 "execution_authorization": execution_authorization,
-                "executable": execution_authorization["executable"],
-                "effect_execution_authorization": execution_authorization["effect_execution_authorization"],
+                "assessment_verdict": execution_authorization["assessment_verdict"],
                 "authorization_status": execution_authorization[
                     "authorization_status"
                 ],
@@ -587,8 +586,7 @@ def uk_effect_report_jsonable(
         "manual_compile_rule_id": manual_frontier["rule_id"],
         "owner_phase": manual_frontier_owner_phase,
         "authorization_status": execution_authorization["authorization_status"],
-        "executable": execution_authorization["executable"],
-        "effect_execution_authorization": execution_authorization["effect_execution_authorization"],
+        "assessment_verdict": execution_authorization["assessment_verdict"],
         "candidate": candidate,
     }
     report_row = {

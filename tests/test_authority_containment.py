@@ -885,7 +885,7 @@ def test_effect_execution_authorization_ratchet_bites_alias_and_factory_grants()
     FACTORY (the two shapes sol showed slipping past the literal-name scan) are both
     flagged, while the factory with the un-set default (``False``) passes."""
     alias_ctor = (
-        "from lawvm.core.execution_authorization import ExecutionAuthorization as EA\n"
+        "from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization as EA\n"
         "x = EA(executable=True, effect_execution_authorization=True)\n"
     )
     rebind_alias = (
@@ -1545,11 +1545,10 @@ def test_gate_behaviorally_strict_blocks_even_an_exact_true_carrier(monkeypatch)
     from types import SimpleNamespace
 
     import lawvm.finland.apply_resolved_op as apply_mod
-    from lawvm.core.execution_authorization import ExecutionAuthorization
+    from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 
     exact_true_carrier = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="synthetic-exact-true",
         authorization_rule_id="synthetic-exact-true",
         owner_phase="apply",
@@ -1788,7 +1787,7 @@ def test_fire_drill_op_id_never_mints_replay_authorization() -> None:
         cast(Any, SimpleNamespace(op_id="forged-op-id"))
     )
     assert authorization is not None
-    assert authorization.effect_execution_authorization is False
+    assert authorization.assessment_satisfied is False
     # The absent-verifier proof is outstanding; no shortcut authorizes.
     assert authorization.required_proofs
     assert "op_id_as_execution_authorization" in authorization.forbidden_shortcuts

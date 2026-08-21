@@ -10,7 +10,7 @@ from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
 import lawvm.finland.apply_group_replay as apply_group_replay
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.elaboration_context import TargetContext, TargetUnitKind
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.temporal import (
@@ -8763,9 +8763,8 @@ def test_apply_group_withholds_item_insert_suffix_without_typed_substep_preceden
         source_statute=source.statute_id,
     )
     source_authorization = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id="fi.test.item_insert_suffix.source",
         owner_phase="canonical_op_compilation",
         strict_disposition="record",
