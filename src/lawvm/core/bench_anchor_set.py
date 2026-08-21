@@ -197,6 +197,15 @@ REPAIRS_NEEDED: tuple[dict[str, str], ...] = (
 # ---------------------------------------------------------------------------
 
 
+def _admit_exact_count(value: object, name: str) -> int:
+    """Admit a count/ordinal only when ``type(value) is int`` (bool rejected)."""
+    if type(value) is not int:
+        raise TypeError(
+            f"{name} requires type(x) is int (bool rejected); got {type(value).__name__}"
+        )
+    return value
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class BenchAnchorSet:
     """A frozen, content-addressed benchmark measurement set.
@@ -274,7 +283,10 @@ class BenchAnchorSet:
             "authority_regime": self.authority_regime,
             "policy_fingerprint": self.policy_fingerprint,
             "profile_fingerprint": self.profile_fingerprint,
-            "denominators": {k: int(v) for k, v in sorted(self.denominators.items())},
+            "denominators": {
+                k: _admit_exact_count(v, f"denominators[{k!r}]")
+                for k, v in sorted(self.denominators.items())
+            },
             "exclusions": sorted(self.exclusions),
             "diagnostic_registry_root": self.diagnostic_registry_root,
         }
@@ -318,13 +330,18 @@ class UnitResidualRecord:
                 f"UnitResidualRecord {self.sid!r} has residual families outside the unified "
                 f"taxonomy: {unknown_families}. Allowed: {sorted(RESIDUAL_VERDICT_FAMILIES)}"
             )
-        if any(int(v) < 0 for v in self.verdict.values()):
-            raise ValueError(f"UnitResidualRecord {self.sid!r} has a negative residual count")
+        for family, count in self.verdict.items():
+            admitted = _admit_exact_count(count, f"verdict[{family!r}]")
+            if admitted < 0:
+                raise ValueError(
+                    f"UnitResidualRecord {self.sid!r} has a negative residual count"
+                )
         if self.live_state_count < 0:
             raise ValueError(f"UnitResidualRecord {self.sid!r} has negative live_state_count")
 
     def count(self, family: str) -> int:
-        return int(self.verdict.get(family) or 0)
+        value = self.verdict.get(family, 0)
+        return _admit_exact_count(value, f"verdict[{family!r}]")
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

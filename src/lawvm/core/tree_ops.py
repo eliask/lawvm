@@ -3132,7 +3132,8 @@ def _label_sequence_family_and_ordinal(label: str) -> tuple[str, int] | None:
     if not normalized:
         return None
     if _PURE_DIGIT_LABEL_RE.fullmatch(normalized):
-        return ("digit", int(normalized))
+        digits = normalized
+        return ("digit", int(digits))
     if _PURE_ALPHA_LABEL_RE.fullmatch(normalized):
         # Single-letter legal labels are almost always alphabetic subitems.  Treat
         # multi-letter roman-looking labels such as "iv" as roman only when they

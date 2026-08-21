@@ -266,11 +266,18 @@ class AgreementSurface:
             _optional_string("profile_id", self.profile_id, owner="AgreementSurface"),
         )
         if self.exact_ratio is not None:
-            if not isinstance(self.exact_ratio, int | float) or isinstance(self.exact_ratio, bool):
-                raise ValueError("AgreementSurface.exact_ratio must be numeric when present")
-            if self.exact_ratio < 0 or self.exact_ratio > 1:
+            ratio = self.exact_ratio
+            if type(ratio) is float:
+                admitted = ratio
+            elif type(ratio) is int:
+                admitted = ratio + 0.0
+            else:
+                raise ValueError(
+                    "AgreementSurface.exact_ratio must be an exact int or float when present"
+                )
+            if admitted < 0 or admitted > 1:
                 raise ValueError("AgreementSurface.exact_ratio must be between 0 and 1")
-            object.__setattr__(self, "exact_ratio", float(self.exact_ratio))
+            object.__setattr__(self, "exact_ratio", admitted)
         if not isinstance(self.residuals, tuple):
             raise TypeError("AgreementSurface.residuals must be a tuple")
         residuals = self.residuals

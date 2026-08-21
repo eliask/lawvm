@@ -142,7 +142,12 @@ def aggregate_residue_buckets(
         if r.bench_unit_status is not BenchStatus.SCORED:
             continue
         for family, count in r.residue_buckets.items():
-            totals[family] += int(count)
+            if type(count) is not int:
+                raise TypeError(
+                    f"residue_buckets[{family!r}] count requires type(x) is int; "
+                    f"got {type(count).__name__}"
+                )
+            totals[family] += count
     return totals
 
 

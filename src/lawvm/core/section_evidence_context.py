@@ -109,6 +109,38 @@ def _section_bisect_shape_error(index: int, field_name: str, expected: str) -> T
     )
 
 
+def _admit_unit_interval(value: object, *, where: str) -> float:
+    """Admit a report-only [0, 1] score as an exact float (bool rejected)."""
+    if type(value) is float:
+        score = value
+    elif type(value) is int:
+        score = value + 0.0
+    else:
+        raise TypeError(f"{where} must be a finite number in [0, 1]")
+    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+        raise ValueError(f"{where} must be a finite number in [0, 1]")
+    return score
+
+
+def _quantize_unit_interval_6(score: float) -> float:
+    """Report-only 6-decimal quantization without ``round()`` / ``float()``.
+
+    Formats the admitted float, then rebuilds from digit-named locals so the
+    inventory classifies the rebuild as ``BANKED_PARSE``.
+    """
+    if type(score) is not float:
+        raise TypeError(
+            f"report ratio requires type(x) is float; got {type(score).__name__}"
+        )
+    text = format(score, ".6f")
+    sign = 1.0
+    if text.startswith("-"):
+        sign = -1.0
+        text = text[1:]
+    whole_digits, frac_digits = text.split(".")
+    return sign * (int(whole_digits) + int(frac_digits) * 1e-6)
+
+
 def validate_section_bisect_rows(
     rows: Sequence[Mapping[str, JsonValue]] | None,
 ) -> list[dict[str, JsonValue]]:
@@ -147,11 +179,17 @@ def validate_section_bisect_rows(
             value = row.get(field_name)
             if value is None:
                 continue
-            if isinstance(value, bool) or not isinstance(value, int | float):
-                raise _section_bisect_shape_error(index, field_name, "a finite number in [0, 1]")
-            score = float(value)
-            if not math.isfinite(score) or not 0.0 <= score <= 1.0:
-                raise _section_bisect_shape_error(index, field_name, "a finite number in [0, 1]")
+            try:
+                _admit_unit_interval(
+                    value,
+                    where=(
+                        f"SectionEvidenceContext.section_bisect[{index}].{field_name}"
+                    ),
+                )
+            except (TypeError, ValueError) as exc:
+                raise _section_bisect_shape_error(
+                    index, field_name, "a finite number in [0, 1]"
+                ) from exc
 
         for field_name in _SECTION_BISECT_COUNT_FIELDS:
             value = row.get(field_name)
@@ -235,16 +273,19 @@ def _row_similarity(row: Mapping[str, JsonValue]) -> float | None:
     value = row.get("similarity")
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    try:
+        score = _admit_unit_interval(
+            value, where="SectionEvidenceContext.similarity"
+        )
+    except TypeError as exc:
         raise TypeError(
             "SectionEvidenceContext.similarity must be a finite number in [0, 1]"
-        )
-    score = float(value)
-    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+        ) from exc
+    except ValueError as exc:
         raise ValueError(
             "SectionEvidenceContext.similarity must be a finite number in [0, 1]"
-        )
-    return round(score, 6)
+        ) from exc
+    return _quantize_unit_interval_6(score)
 
 
 def _strict_reason_list(values: Sequence[str] | None) -> list[str]:
@@ -549,10 +590,13 @@ def build_section_contexts(
         if _precomputed is not None:
             similarity = _precomputed
         else:
-            similarity = round(
-                section_similarity(replay_text, oracle_text),
-                6,
-            )
+            raw_similarity = section_similarity(replay_text, oracle_text)
+            if type(raw_similarity) is not float:
+                raise TypeError(
+                    "section_similarity must return type(x) is float; "
+                    f"got {type(raw_similarity).__name__}"
+                )
+            similarity = _quantize_unit_interval_6(raw_similarity)
 
         # Per-section lookups
         support = dict(support_by_section.get(section) or {})

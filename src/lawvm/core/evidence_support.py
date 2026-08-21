@@ -177,11 +177,14 @@ def _optional_score(support: Mapping[str, JsonValue], field_name: str) -> float 
     value = support.get(field_name)
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    if type(value) is float:
+        score = value
+    elif type(value) is int:
+        score = value + 0.0
+    else:
         raise TypeError(
             f"EvidenceSupport.{field_name} must be a finite number in [0, 1] when present"
         )
-    score = float(value)
     if not math.isfinite(score) or not 0.0 <= score <= 1.0:
         raise ValueError(
             f"EvidenceSupport.{field_name} must be a finite number in [0, 1] when present"

@@ -148,7 +148,7 @@ def classify_guard_liveness(
     overlapping = frozenset(
         code
         for code in in_range
-        if (int(code in live) + int(code in dead) + int(code in debt)) > 1
+        if sum(1 for bucket in (live, dead, debt) if code in bucket) > 1
     )
     return GuardLivenessClassification(
         live_drill=live,

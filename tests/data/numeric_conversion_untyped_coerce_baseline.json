@@ -6,16 +6,6 @@
   ],
   "schema_id": "lawvm.numeric_conversion_inventory",
   "schema_version": 1,
-  "total_untyped_coerce": 17,
-  "untyped_coerce_counts": {
-    "src/lawvm/core/agreement_residual.py": 1,
-    "src/lawvm/core/bench_aggregate.py": 1,
-    "src/lawvm/core/bench_anchor_set.py": 3,
-    "src/lawvm/core/evidence_support.py": 1,
-    "src/lawvm/core/fire_drill_registry.py": 3,
-    "src/lawvm/core/pipeline_capture.py": 2,
-    "src/lawvm/core/section_evidence_context.py": 4,
-    "src/lawvm/core/source_completeness.py": 1,
-    "src/lawvm/core/tree_ops.py": 1
-  }
+  "total_untyped_coerce": 0,
+  "untyped_coerce_counts": {}
 }

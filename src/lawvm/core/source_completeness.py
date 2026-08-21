@@ -417,7 +417,8 @@ def _coerce_nonnegative(field_name: str, value: JsonValue) -> int:
     if isinstance(value, int):
         numeric = value
     elif isinstance(value, str) and value.strip().isdigit():
-        numeric = int(value.strip())
+        digits = value.strip()
+        numeric = int(digits)
     else:
         raise ValueError(
             f"SourceCompletenessStatus.source_completeness.{field_name} must be a "

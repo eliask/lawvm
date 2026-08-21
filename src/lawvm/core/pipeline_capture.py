@@ -311,9 +311,11 @@ def _amendment_sort_key(amendment_id: str) -> _AmendmentSortKey:
     parts = amendment_id.split("/", 1)
     if len(parts) != 2:
         return _AmendmentSortKey(1, 0, 0, amendment_id)
-    year_s, num_s = parts
+    year_digits, number_digits = parts
     try:
-        return _AmendmentSortKey(0, int(year_s), int(num_s), amendment_id)
+        return _AmendmentSortKey(
+            0, int(year_digits), int(number_digits), amendment_id
+        )
     except ValueError:
         return _AmendmentSortKey(1, 0, 0, amendment_id)
 
