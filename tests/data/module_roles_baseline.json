@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 123,
-    "live": 1588,
+    "live": 1595,
     "test_only_live": 79
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 286,
-    "in_scope": 524
+    "cold": 290,
+    "in_scope": 528
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -242,6 +242,8 @@
     "lawvm.finland.divergence_core",
     "lawvm.finland.divergence_heuristics",
     "lawvm.finland.effect_terminal_account",
+    "lawvm.finland.exact_prestate_binding",
+    "lawvm.finland.exact_prestate_binding_check",
     "lawvm.finland.expression_lane",
     "lawvm.finland.fi_candidate_account",
     "lawvm.finland.fi_candidate_apply_join",
@@ -357,6 +359,8 @@
     "lawvm.finland.payload_realization_binding",
     "lawvm.finland.pdf_blob_guard",
     "lawvm.finland.periodic_table",
+    "lawvm.finland.phase_local_admission",
+    "lawvm.finland.phase_local_admission_check",
     "lawvm.finland.pool_mention_extractor",
     "lawvm.finland.pool_mention_primitive",
     "lawvm.finland.promotion_dependency",
@@ -671,6 +675,8 @@
     "lawvm.finland.elaboration_rule_registry": true,
     "lawvm.finland.empty_trailing_chapter_adoption": true,
     "lawvm.finland.evidence_projector": true,
+    "lawvm.finland.exact_prestate_binding": false,
+    "lawvm.finland.exact_prestate_binding_check": false,
     "lawvm.finland.execution_subject_adapter": true,
     "lawvm.finland.execution_subject_reconcile": true,
     "lawvm.finland.expected_expression": false,
@@ -903,6 +909,8 @@
     "lawvm.finland.pdf_spine_base": true,
     "lawvm.finland.pdf_text": true,
     "lawvm.finland.periodic_table": false,
+    "lawvm.finland.phase_local_admission": false,
+    "lawvm.finland.phase_local_admission_check": false,
     "lawvm.finland.pool_mention_extractor": false,
     "lawvm.finland.pool_mention_primitive": false,
     "lawvm.finland.post_process": true,

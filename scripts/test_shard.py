@@ -971,6 +971,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # and the maintained physical-occurrence account on one process seam.
         "test_fi_source_formula_carriage.py",
         "test_fi_amendment_member_effect.py",
+        "test_fi_exact_prestate_admission.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
