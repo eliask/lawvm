@@ -1699,6 +1699,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_descriptor_property_inertness_ratchet.py",
         # Packet1 #3: hard-zero class/mapping/sequence patterns + property binds.
         "test_class_pattern_profile_ratchet.py",
+        # C-02 / TASK-302: hard-zero frozen/plain/module __new__; bank metaclass.
+        "test_semantic_custom_new_ratchet.py",
+        # I-04 / TASK-303: bank module __getattr__ re-exports; tooling shims.
+        "test_module_getattr_lazy_export_ratchet.py",
         # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
         # modules; pyarrow/ortools hard-zero in core+substrate.
         "test_third_party_object_protocols_ratchet.py",
@@ -2932,6 +2936,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_class_pattern_profile.py": ("core_discipline_gates",),
     "tests/data/class_pattern_profile_baseline.json": ("core_discipline_gates",),
     "tests/test_class_pattern_profile_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_semantic_custom_new.py": ("core_discipline_gates",),
+    "tests/data/semantic_custom_new_baseline.json": ("core_discipline_gates",),
+    "tests/test_semantic_custom_new_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_module_getattr_lazy_exports.py": ("core_discipline_gates",),
+    "tests/data/module_getattr_lazy_export_baseline.json": ("core_discipline_gates",),
+    "tests/test_module_getattr_lazy_export_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_typeguard_predicates.py": ("core_discipline_gates",),
     "tests/data/typeguard_predicate_baseline.json": ("core_discipline_gates",),
     "tests/test_typeguard_predicate_ratchet.py": ("core_discipline_gates",),
@@ -3743,6 +3753,7 @@ TEST_SHARD_OWNER_OVERRIDES: dict[str, str] = {
     "test_semantic_effect_audit_harness.py": "core_discipline_gates",
     "test_semantic_effect_audit_perturbations.py": "core_discipline_gates",
     "test_semantic_decorator_caches_ratchet.py": "core_discipline_gates",
+    "test_semantic_custom_new_ratchet.py": "core_discipline_gates",
     "test_manual_semantic_caches_ratchet.py": "core_discipline_gates",
     "test_python_optimize_semantic_smoke.py": "core_discipline_gates",
 }

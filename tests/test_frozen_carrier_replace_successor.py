@@ -82,6 +82,7 @@ from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
     apply_disposition_overrides,
     disposition_debt_keys,
     load_replace_safe_register,
+    scan_source_text,
     scan_with_register,
 )
 
@@ -712,12 +713,61 @@ class TestFrozenCarrierReplaceSafeRegister:
             + "\n  ".join(forbidden)
         )
 
+    def test_custom_new_hard_zero_on_frozen_carriers(self) -> None:
+        """C-02: no frozen semantic carrier may define ``__new__`` (thin hard-zero)."""
+        records, _summary, _register = scan_with_register()
+        hits = [
+            f"{r.key} ({r.path}:{r.line}) disposition={r.disposition}"
+            for r in records
+            if r.has_custom_new
+        ]
+        assert hits == [], (
+            "Frozen-carrier custom __new__ must stay hard-zero "
+            "(cannot qualify REPLACE_SAFE):\n  " + "\n  ".join(hits)
+        )
+
+    def test_replace_safe_keys_never_have_custom_new(self) -> None:
+        records, _summary, register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        bad = [
+            key
+            for key in register.replace_safe
+            if by_key[key].has_custom_new
+        ]
+        assert bad == [], (
+            "replace_safe register keys must not define __new__:\n  "
+            + "\n  ".join(bad)
+        )
+
     def test_override_keys_exist_in_census(self) -> None:
         records, summary, register = scan_with_register()
         by_key = {record.key: record for record in records}
         missing = sorted(set(register.disposition_overrides) - set(by_key))
         assert missing == [], f"override keys missing from census: {missing}"
         assert summary["overrides_missing_from_census"] == []
+
+
+class TestCustomNewForbiddenShapeLiveness:
+    def test_custom_new_classifies_forbidden_not_replace_safe(self) -> None:
+        records = scan_source_text(
+            rel_path="src/lawvm/core/synthetic_custom_new.py",
+            text=(
+                "from dataclasses import dataclass\n"
+                "@dataclass(frozen=True)\n"
+                "class Weird:\n"
+                "    x: int\n"
+                "    def __new__(cls, x: int):\n"
+                "        self = object.__new__(cls)\n"
+                "        object.__setattr__(self, 'x', x)\n"
+                "        return self\n"
+            ),
+        )
+        assert len(records) == 1
+        record = records[0]
+        assert record.has_custom_new is True
+        assert record.heuristic_disposition == "FORBIDDEN_SHAPE"
+        assert "custom_new" in record.reasons
+        assert record.disposition != "REPLACE_SAFE"
 
 
 class TestFrozenCarrierDispositionDebtRatchet:

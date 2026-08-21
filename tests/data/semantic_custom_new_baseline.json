@@ -1,0 +1,18 @@
+{
+  "_doc": "Shrink-only bank for semantic-profile metaclass __new__ (atlas C-02 / TASK-302). frozen_dataclass / plain_class / module_level __new__ are hard-zero (cannot qualify REPLACE_SAFE). Regenerate: uv run python scripts/inventory_semantic_custom_new.py --update-baseline",
+  "schema_id": "lawvm.semantic_custom_new_baseline",
+  "schema_version": 1,
+  "scan_roots": [
+    "src/lawvm/core",
+    "src/lawvm/substrate"
+  ],
+  "banked_sites": [
+    "src/lawvm/core/source_instruction_scope.py:1351:metaclass:_FinalMeta"
+  ],
+  "site_notes": {
+    "src/lawvm/core/source_instruction_scope.py:1351:metaclass:_FinalMeta": "Metaclass finality helper (subclass forbid). Not a frozen carrier; does not mint REPLACE_SAFE. I-05 adjacent."
+  },
+  "kind_counts": {
+    "metaclass": 1
+  }
+}

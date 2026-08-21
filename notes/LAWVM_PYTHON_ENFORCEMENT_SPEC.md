@@ -294,6 +294,21 @@ hard-zero ``get_type_hints`` / ``get_annotations`` / ``annotationlib`` /
 tests/tooling exempt. Half-quoted ``"X" | T`` unions hard-zero in the same
 cone (``tests/test_half_quoted_union_ratchet.py``).
 
+Custom ``__new__`` curtain (atlas C-02 / TASK-302): hard-zero frozen-dataclass /
+plain-class / module-level ``__new__`` in core+substrate (cannot qualify
+REPLACE_SAFE); shrink-only bank metaclass ``__new__``
+(``tests/data/semantic_custom_new_baseline.json`` via
+``scripts/inventory_semantic_custom_new.py``). Companion hard-zero on the
+frozen-carrier census ``has_custom_new`` flag.
+
+Module ``__getattr__`` / lazy-export curtain (atlas I-04 / TASK-303 / PY-100):
+semantic cone banks package-level module ``__getattr__`` re-export shims
+shrink-only and hard-zeros class ``__getattr__`` / ``__getattribute__`` /
+``__delattr__`` (``tests/data/module_getattr_lazy_export_baseline.json`` via
+``scripts/inventory_module_getattr_lazy_exports.py``). Core reflection ratchet
+already hard-zeros core; tooling class shims are listed exempt under
+``tooling_shim_sites``.
+
 ### 4.6 Codec and I/O
 
 Gate retained/hash-bearing/public boundaries for:

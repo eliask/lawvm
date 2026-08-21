@@ -216,8 +216,14 @@ def _post_init_setattr_count(class_node: ast.ClassDef) -> tuple[bool, int]:
 
 
 def _has_custom_init_new(class_node: ast.ClassDef) -> tuple[bool, bool]:
-    has_init = any(isinstance(s, ast.FunctionDef) and s.name == "__init__" for s in class_node.body)
-    has_new = any(isinstance(s, ast.FunctionDef) and s.name == "__new__" for s in class_node.body)
+    has_init = any(
+        isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name == "__init__"
+        for s in class_node.body
+    )
+    has_new = any(
+        isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name == "__new__"
+        for s in class_node.body
+    )
     return has_init, has_new
 
 
@@ -276,15 +282,14 @@ def _classify(record: ClassRecord) -> tuple[str, tuple[str, ...]]:
     return "REPLACE_SAFE", tuple(reasons)
 
 
-def scan_file(path: Path, *, repo_root: Path) -> list[ClassRecord]:
-    rel = path.relative_to(repo_root).as_posix()
+def scan_source_text(*, rel_path: str, text: str) -> list[ClassRecord]:
+    """Parse ``text`` as if it lived at ``rel_path`` (census + liveness helper)."""
     try:
-        text = path.read_text(encoding="utf-8")
-        tree = ast.parse(text)
+        tree = ast.parse(text, filename=rel_path)
     except SyntaxError:
         return []
 
-    module = rel.replace("/", ".").removesuffix(".py")
+    module = rel_path.replace("/", ".").removesuffix(".py")
     if module.startswith("src."):
         module = module[4:]
     replace_calls = _count_replace_calls(tree, "")
@@ -309,7 +314,7 @@ def scan_file(path: Path, *, repo_root: Path) -> list[ClassRecord]:
         identity_fields = tuple(_identity_like_fields(fields))
         draft = ClassRecord(
             key=key,
-            path=rel,
+            path=rel_path,
             line=node.lineno,
             frozen=True,
             kw_only=kw_only,
@@ -338,6 +343,15 @@ def scan_file(path: Path, *, repo_root: Path) -> list[ClassRecord]:
             )
         )
     return records
+
+
+def scan_file(path: Path, *, repo_root: Path) -> list[ClassRecord]:
+    rel = path.relative_to(repo_root).as_posix()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return scan_source_text(rel_path=rel, text=text)
 
 
 def scan_roots(roots: list[Path], *, repo_root: Path) -> list[ClassRecord]:
