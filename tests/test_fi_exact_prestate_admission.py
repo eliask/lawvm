@@ -380,7 +380,50 @@ def test_process_path_observation_is_noninterfering() -> None:
     assert formula_rows and formula_rows_on
 
 
-def test_no_sink_means_no_replace_attempt_builder_call(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_without_source_formula_request_replace_attempt_builder_is_not_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Attempt/seal/consumer activate only on the source-formula selected-family route."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.phase_local_admission as admission_mod
+
+    calls = {"n": 0}
+    original = admission_mod.observe_finland_replace_attempt_population
+
+    def _counted(*args, **kwargs):
+        calls["n"] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(
+        admission_mod,
+        "observe_finland_replace_attempt_population",
+        _counted,
+    )
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(),
+    )
+    assert calls["n"] == 0
+
+
+def test_source_formula_route_builds_replace_attempts_without_attempt_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct consumer seals attempts on the source-formula route even without attempt sinks."""
+
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
     import lawvm.finland.phase_local_admission as admission_mod
@@ -415,7 +458,7 @@ def test_no_sink_means_no_replace_attempt_builder_call(monkeypatch: pytest.Monke
             source_formula_occurrence_results_out=[],
         ),
     )
-    assert calls["n"] == 0
+    assert calls["n"] == 1
 
 
 def test_builder_source_does_not_reference_deleted_rails() -> None:
