@@ -206,10 +206,12 @@ from lawvm.substrate.selection import (
     FinitePrecedenceOverride,
     FiniteSelectionBoundary,
     FiniteSelectionCell,
+    FiniteSelectionError,
+    FiniteSelectionIndex,
     FiniteSelectionInterval,
     FiniteSelectionRow,
     FiniteSelectionStatus,
-    ScopePredicate as SubstrateScopePredicate,
+    ScopePredicate,
 )
 from lawvm.substrate.selection_certification_rc import (
     SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
@@ -251,6 +253,17 @@ from lawvm.substrate.verification_identity import (
 from lawvm.substrate.roots import leaf_hash
 from lawvm.core.compile_facade import (
     CompileFacade,
+)
+from lawvm.core.source_instruction_scope import (
+    ScopeUniverse,
+    SourceInstructionScopeError,
+    build_self_declared_draft_manifest,
+)
+
+from tests.substrate.test_finite_selection_shadow import (
+    _dataset,
+    _fact,
+    _independent_expected_single_fact_index,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -2702,4 +2715,31 @@ def test_factory_batch5a_replace_safe_pays() -> None:
     root = IRNode(kind=IRNodeKind.SECTION, label="1", text="before")
     snapshot = IndexedTreeSnapshot.build(root)
     assert replace(snapshot, root_hash=snapshot.root_hash).root_hash == snapshot.root_hash
+
+def test_factory_batch5b_replace_safe_pays() -> None:
+    """Batch-5b factory-only REPLACE_SAFE pays: post_init validation/normalization only."""
+
+    universe = ScopeUniverse(
+        universe_kind="curated_slice",
+        enumeration_source_refs=("ref",),
+        enumeration_policy_id="policy",
+        closed_world_claim=False,
+    )
+    manifest = build_self_declared_draft_manifest(
+        manifest_scope_id="scope-1",
+        jurisdiction="fi",
+        universe=universe,
+        occurrences=(),
+        declaration_ref="decl-1",
+    )
+    assert replace(manifest, jurisdiction="ee").jurisdiction == "ee"
+    with pytest.raises(SourceInstructionScopeError):
+        replace(manifest, declaration_provenance="bogus")
+
+    dataset = _dataset((_fact("base"),))
+    index = _independent_expected_single_fact_index(dataset)
+    assert isinstance(index, FiniteSelectionIndex)
+    assert replace(index, fact_root=index.fact_root).fact_root == index.fact_root
+    with pytest.raises(FiniteSelectionError, match="domains must match"):
+        replace(index, rows={})
 
