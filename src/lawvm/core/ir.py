@@ -29,6 +29,9 @@ if TYPE_CHECKING:
 
 PROVISION_VERSION_DATE_RULE_ID = "core.provision_version.date_shape_v1"
 PROVISION_TIMELINE_CARRIER_RULE_ID = "core.provision_timeline.carrier_shape_v1"
+PROVISION_TIMELINE_CHRONOLOGICAL_SUCCESSOR_RULE_ID = (
+    "core.provision_timeline.chronological_successor_v1"
+)
 TIMELINE_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
     {
         "complete_subtree",
@@ -1190,6 +1193,42 @@ class ProvisionTimeline:
                     f"got {type(version).__name__}"
                 )
         object.__setattr__(self, "versions", versions)
+
+
+def reseal_provision_timeline_chronological_order(
+    timeline: ProvisionTimeline,
+) -> ProvisionTimeline:
+    """Named B+ owner for the incumbent chronological-order successor.
+
+    PY-124 §D (``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md``) and
+    Packet A V2 ``A-31``/``A-32``
+
+    require a named owner -- never a caller-visible raw
+    ``dataclasses.replace`` -- for any proposition that merges, appends, or
+    reorders an ordered ``ProvisionTimeline.versions`` history. This owner
+    covers exactly the incumbent chronological ``(effective, enacted)``
+    resort recorded as Q-8 incumbent debt: it preserves the exact subject
+    ``address``, computes the complete ordered successor version tuple
+    under that declared order relation, and constructs one fresh
+    ``ProvisionTimeline`` through the exact two-field constructor. It
+    authorizes no other successor shape -- append, filter, and merge remain
+    separate propositions and separate owners; the incumbent fold-time
+    append call site is unchanged and remains its own debt item.
+    """
+
+    if type(timeline) is not ProvisionTimeline:
+        raise TypeError(
+            f"{PROVISION_TIMELINE_CHRONOLOGICAL_SUCCESSOR_RULE_ID}: "
+            "reseal_provision_timeline_chronological_order requires an "
+            "exact ProvisionTimeline"
+        )
+    ordered_versions = tuple(
+        sorted(
+            timeline.versions,
+            key=lambda version: (version.effective, version.enacted),
+        )
+    )
+    return ProvisionTimeline(address=timeline.address, versions=ordered_versions)
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

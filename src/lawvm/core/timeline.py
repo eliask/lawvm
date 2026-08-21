@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from dataclasses import dataclass, replace as dc_replace
 from typing import Literal, NamedTuple, Any, cast
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from lawvm.core.ir import (
     IRNode,
@@ -32,6 +32,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     build_legal_operation_without_scope_confidence,
+    reseal_provision_timeline_chronological_order,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -107,6 +108,8 @@ from lawvm.core.timeline_occurrence import (
     selected_timeline_snapshot_ownership,
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
+    TimelineCompleteVersionIndexAccount,
+    assemble_timeline_complete_version_index,
     assemble_timeline_version_execution_account,
     assemble_timeline_version_index,
     assign_timeline_input_occurrence_refs,
@@ -130,6 +133,8 @@ from lawvm.core.timeline_results import (
     TimelineCompilationResult,
     TimelineCompilationInputAccount,
     TimelineCompilationInputResidual,
+    TimelineCompleteHistoryInputAccount,
+    TimelineContributionPolicy,
     TimelineIssue,
     TimelineIssueKind,
     TimelinePreExecutionObservation,
@@ -141,6 +146,7 @@ from lawvm.core.timeline_results import (
 )
 from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
+    TimelineHistoryOrderPolicy,
     TimelinePlanDependency,
     TimelinePlanEvent,
     TimelinePlanInputResidual,
@@ -992,6 +998,7 @@ def _build_timeline_base_seed_account(
             "lawvm.timeline_base_seed.addresses.v1", seeded_rows
         ),
         seeded_address_count=len(seeded_rows),
+        seeded_occurrence_roots=tuple(semantic_hash(row) for row in seeded_rows),
         title_root=title_root,
         supplements_root=supplements_root,
         label_normalization_root=input_account.label_normalization_root,
@@ -4249,15 +4256,12 @@ def compile_timelines(
     if version_execution_account_out is not None:
         version_execution_account_out.append(version_execution_account)
 
-    # Step 3: sort each timeline chronologically
+    # Step 3: sort each timeline chronologically through the named B+
+    # chronological-order successor owner (PY-124 §D; Packet A V2 A-31/A-32)
+    # rather than a caller-visible raw dataclasses.replace.
     for tl_address, tl in list(timelines.items()):
         timeline: ProvisionTimeline = tl
-        timelines[tl_address] = dc_replace(
-            timeline,
-            versions=tuple(
-                sorted(timeline.versions, key=lambda v: (v.effective, v.enacted))
-            ),
-        )
+        timelines[tl_address] = reseal_provision_timeline_chronological_order(timeline)
 
     version_index_account = assemble_timeline_version_index(
         version_execution_account,
@@ -4303,6 +4307,57 @@ def compile_timelines(
     return timelines
 
 
+@dataclass(frozen=True, slots=True, match_args=False)
+class TimelineCompilePhaseOrderEvaluation:
+    """Named compile-phase membership/dependency conflict evaluator outcome.
+
+    Packet A V2 `A-5`/`Q-2`: a distinct symbol from the legacy
+    ``TimelineCompilationPlan`` observer, sharing
+    :class:`TimelineHistoryOrderPolicy` with the PIT-phase evaluator
+    (``evaluate_pit_phase_order`` in ``timeline_selection.py``). This
+    evaluator classifies the exact same-moment target-version-dependency
+    withholding the incumbent ``compile_timelines`` fold already emits as
+    typed :class:`TimelineIssue` rows; it performs no separate
+    recomputation and changes no withholding decision (`A-6`, `A-7`).
+    """
+
+    policy_id: str
+    withheld_addresses: tuple[str, ...]
+
+    @property
+    def is_withheld(self) -> bool:
+        return bool(self.withheld_addresses)
+
+
+def evaluate_compile_phase_order(
+    issues: Sequence[TimelineIssue],
+    *,
+    policy: TimelineHistoryOrderPolicy | None = None,
+) -> TimelineCompilePhaseOrderEvaluation:
+    """Classify the incumbent compile-phase dependency-ambiguity withholding.
+
+    Reads only the already-emitted ``TimelineIssue`` population under the
+    shared order policy identity; it performs no recomputation and changes
+    no withholding decision (`A-6`, `A-7`).
+    """
+
+    active_policy = policy if policy is not None else TimelineHistoryOrderPolicy()
+    withheld_addresses = tuple(
+        sorted(
+            {
+                str(issue.address)
+                for issue in issues
+                if issue.kind == "same_moment_target_version_dependency_ambiguous"
+                and issue.address is not None
+            }
+        )
+    )
+    return TimelineCompilePhaseOrderEvaluation(
+        policy_id=active_policy.policy_id,
+        withheld_addresses=withheld_addresses,
+    )
+
+
 def compile_timelines_ex(
     base: IRStatute,
     ops: list[LegalOperation],
@@ -4321,6 +4376,13 @@ def compile_timelines_ex(
     version_index_account_out: list[TimelineVersionIndexAccount] | None = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
+    complete_history_input_account_out: (
+        list[TimelineCompleteHistoryInputAccount] | None
+    ) = None,
+    contribution_policy: TimelineContributionPolicy | None = None,
+    complete_version_index_account_out: (
+        list[TimelineCompleteVersionIndexAccount] | None
+    ) = None,
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues.
 
@@ -4335,6 +4397,15 @@ def compile_timelines_ex(
     version executor over those seeded items.  ``version_index_account_out``
     is the typed index of those already-executed bound versions.  None of
     these accounts authorize mutation.
+
+    ``complete_history_input_account_out`` is the Packet B (`A-34` scope 1)
+    canonical complete history-input account: an additive internal
+    compatibility wrapper around the exact legacy ``input_account`` plus the
+    committed-contribution population root/count and policy.  It is always
+    the proved-empty Packet B population; no current call site supplies a
+    nonempty ``contribution_policy``, and supplying one does not by itself
+    admit any contribution (`Q-6`).  Callers that do not request this sink
+    are byte-identical to pre-Packet-B behavior.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4348,6 +4419,13 @@ def compile_timelines_ex(
         authorizations=tuple(authorizations),
         migration_events=tuple(migration_events),
     )
+    if complete_history_input_account_out is not None:
+        complete_history_input_account_out.append(
+            TimelineCompleteHistoryInputAccount.from_legacy(
+                input_account,
+                contribution_policy=contribution_policy,
+            )
+        )
     issues: list[TimelineIssue] = []
     plan_out: list[TimelineCompilationPlan] | None = [] if include_plan else None
     compile_context_root_out: list[str] = []
@@ -4486,6 +4564,25 @@ def compile_timelines_ex(
     version_index_account = (
         version_index_account_out[-1] if version_index_account_out else None
     )
+    if complete_version_index_account_out is not None:
+        if version_index_account is None:
+            raise RuntimeError(
+                "complete_version_index_account_out requires an available "
+                "version_index_account"
+            )
+        if base_seed_account is None:
+            raise ValueError(
+                "complete_version_index_account_out requires include_plan=True "
+                "so the canonical complete index can conserve the base-seed "
+                "population (A-11); it is not silently built with base "
+                "receipts withheld"
+            )
+        complete_version_index_account_out.append(
+            assemble_timeline_complete_version_index(
+                version_index_account,
+                base_occurrence_roots=base_seed_account.seeded_occurrence_roots,
+            )
+        )
     return TimelineCompilationResult(
         timelines=timelines,
         issues=tuple(issues),

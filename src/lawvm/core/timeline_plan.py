@@ -18,6 +18,8 @@ from lawvm.substrate.canonical_json import JsonValue
 
 TIMELINE_PLAN_SCHEMA = "timeline_compilation_plan_observation.v1"
 TIMELINE_PLAN_RULE_ID = "timeline.compilation_plan_observation.v1"
+TIMELINE_HISTORY_ORDER_POLICY_SCHEMA = "lawvm.timeline_history_order_policy.v1"
+TIMELINE_HISTORY_ORDER_POLICY_ID = "lawvm.timeline_history_order_policy.v0_incumbent"
 TIMELINE_PLAN_STATUSES = frozenset({"complete", "degraded", "unavailable"})
 TIMELINE_PLAN_IDENTITY_CAPTURE_STATUSES = frozenset(
     {"complete", "partial", "unavailable"}
@@ -28,6 +30,42 @@ TIMELINE_PLAN_EXECUTION_OBSERVATION_STATUSES = frozenset(
 TIMELINE_PLAN_OPERATION_DISPOSITIONS = frozenset(
     {"planned", "withheld", "excluded_authority_context"}
 )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineHistoryOrderPolicy:
+    """Shared order/conflict policy identity (Packet A V2 `A-5`, `A-6`, `Q-2`).
+
+    Packet A V2 requires an authoritative plan/order/conflict owner that is
+    a **distinct symbol** from this module's legacy
+    :class:`TimelineCompilationPlan` observer, with one shared policy
+    identity consulted by two named phase-local evaluators: compile
+    planning owns dependency/membership conflicts
+    (``evaluate_compile_phase_order`` in ``timeline.py``), and PIT selection
+    owns active-frontier conflicts (``evaluate_pit_phase_order`` in
+    ``timeline_selection.py``). Packet B changes neither evaluator's
+    algorithm nor outcome (`Q-2`): this carrier only names the one policy
+    identity both evaluators already implicitly share today, so a later
+    packet can version it explicitly instead of reintroducing the same two
+    order relations under two unnamed defaults. It carries no permission,
+    capability, or authority field.
+    """
+
+    policy_id: str = TIMELINE_HISTORY_ORDER_POLICY_ID
+    schema: str = TIMELINE_HISTORY_ORDER_POLICY_SCHEMA
+
+    def __post_init__(self) -> None:
+        if self.schema != TIMELINE_HISTORY_ORDER_POLICY_SCHEMA:
+            raise ValueError("TimelineHistoryOrderPolicy.schema is not supported")
+        if self.policy_id != TIMELINE_HISTORY_ORDER_POLICY_ID:
+            raise ValueError(
+                "TimelineHistoryOrderPolicy.policy_id is not a registered "
+                "Packet B order policy"
+            )
+
+    @property
+    def policy_root(self) -> str:
+        return semantic_hash({"schema": self.schema, "policy_id": self.policy_id})
 TIMELINE_PLAN_DEPENDENCY_DISPOSITIONS = frozenset(
     {"none", "admitted", "withheld", "independent_new_insert"}
 )

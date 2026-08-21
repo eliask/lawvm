@@ -5,11 +5,13 @@ from typing import cast
 
 from lawvm.core.ir import (
     PROVISION_TIMELINE_CARRIER_RULE_ID,
+    PROVISION_TIMELINE_CHRONOLOGICAL_SUCCESSOR_RULE_ID,
     PROVISION_VERSION_DATE_RULE_ID,
     IRNode,
     LegalAddress,
     ProvisionTimeline,
     ProvisionVersion,
+    reseal_provision_timeline_chronological_order,
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_selection import select_active_version_ex
@@ -116,3 +118,32 @@ def test_invalid_version_cannot_reach_selector_as_absent_state() -> None:
         "2026-03-01",
     )
     assert result.selection_status == "selected"
+
+
+def test_reseal_provision_timeline_chronological_order_preserves_address_and_order() -> None:
+    """Packet B (`A-34` scope 6; PY-124 §D): named chronological successor owner.
+
+    The owner preserves the exact subject address, sorts by
+    ``(effective, enacted)`` -- reproducing the incumbent behaviour exactly
+    -- and constructs one fresh ``ProvisionTimeline`` through the exact
+    two-field constructor, never a caller-visible raw
+    ``dataclasses.replace``.
+    """
+    address = LegalAddress(path=(("section", "1"),))
+    later = ProvisionVersion(effective="2020-01-01", enacted="2020-01-01", content=_section())
+    earlier = ProvisionVersion(effective="2019-01-01", enacted="2019-01-01", content=_section())
+    tied_a = ProvisionVersion(effective="2019-06-01", enacted="2019-05-01", content=_section())
+    tied_b = ProvisionVersion(effective="2019-06-01", enacted="2019-05-02", content=_section())
+    timeline = ProvisionTimeline(address=address, versions=(later, earlier, tied_b, tied_a))
+
+    resealed = reseal_provision_timeline_chronological_order(timeline)
+
+    assert resealed.address is address
+    assert resealed.versions == (earlier, tied_a, tied_b, later)
+    # Idempotent: resealing an already-ordered timeline is a no-op on content.
+    assert reseal_provision_timeline_chronological_order(resealed).versions == resealed.versions
+
+
+def test_reseal_provision_timeline_chronological_order_rejects_non_timeline() -> None:
+    with pytest.raises(TypeError, match=PROVISION_TIMELINE_CHRONOLOGICAL_SUCCESSOR_RULE_ID):
+        reseal_provision_timeline_chronological_order(cast(ProvisionTimeline, "not-a-timeline"))

@@ -60,6 +60,21 @@ TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA = "timeline_preexecution_observation.v1
 TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID = "timeline.preexecution_observation.v1"
 TIMELINE_ABSENCE_ADMISSION_SCHEMA = "timeline.replay_bound_absence_admission.v1"
 TIMELINE_ABSENCE_ADMISSION_RULE_ID = "timeline.replay_bound_absence_admission.v1"
+TIMELINE_CONTRIBUTION_POLICY_SCHEMA = "lawvm.timeline_contribution_policy.v1"
+TIMELINE_CONTRIBUTION_POLICY_RULE_ID = "timeline.contribution_policy.v1"
+TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA = (
+    "lawvm.timeline_complete_history_input_account.v1"
+)
+TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID = (
+    "timeline.complete_history_input_account.v1"
+)
+# Packet B ships exactly one closed, proved-empty policy identity (Q-6).  A
+# later packet may register a further named id under its own reliance
+# review; this frozenset is the closed Packet B admission list and must not
+# silently widen to admit an enabling policy.
+_TIMELINE_CONTRIBUTION_POLICY_IDS = frozenset(
+    {"lawvm.timeline_contribution_policy.v0_empty"}
+)
 _TIMELINE_ABSENCE_COMPILE_TOKEN = object()
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
     {
@@ -422,6 +437,195 @@ class TimelineCompilationInputAccount:
             "authorization_count": self.authorization_count,
             "account_root": self.account_root,
             "residuals": [residual.to_wire() for residual in self.residuals],
+            "replay_authorized": self.replay_authorized,
+        }
+
+
+_EMPTY_CONTRIBUTION_POPULATION_ROOT = semantic_hash(
+    {"schema": "lawvm.timeline_input.contributions.v1", "rows": []}
+)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineContributionPolicy:
+    """Minimal frozen policy identity for the committed-contribution population.
+
+    Packet A V2 `Q-6` requires a real minimal frozen internal policy carrier
+    and root for the proved-empty contribution case, with no permission or
+    capability field and no way to enable a nonempty contribution
+    population. Packet B admits exactly one closed policy id -- the
+    proved-empty policy -- via ``_TIMELINE_CONTRIBUTION_POLICY_IDS``. A later
+    packet may register a further named policy id under its own reliance
+    review and Sol ``ACCEPT``; this carrier alone never grants admission.
+    """
+
+    policy_id: str = "lawvm.timeline_contribution_policy.v0_empty"
+    schema: str = TIMELINE_CONTRIBUTION_POLICY_SCHEMA
+
+    def __post_init__(self) -> None:
+        if self.schema != TIMELINE_CONTRIBUTION_POLICY_SCHEMA:
+            raise ValueError("TimelineContributionPolicy.schema is not supported")
+        if self.policy_id not in _TIMELINE_CONTRIBUTION_POLICY_IDS:
+            raise ValueError(
+                "TimelineContributionPolicy.policy_id is not a registered "
+                "Packet B contribution policy"
+            )
+
+    @property
+    def admits_nonempty_contribution(self) -> bool:
+        """Whether this policy identity may admit a nonempty contribution.
+
+        Fixed false for every policy id registered in Packet B (`A-22`):
+        no policy value in this carrier can itself enable Finland
+        contribution admission ahead of a future Packet C reliance review.
+        """
+
+        return False
+
+    @property
+    def policy_root(self) -> str:
+        return semantic_hash({"schema": self.schema, "policy_id": self.policy_id})
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "schema": self.schema,
+            "rule_id": TIMELINE_CONTRIBUTION_POLICY_RULE_ID,
+            "policy_id": self.policy_id,
+            "policy_root": self.policy_root,
+            "admits_nonempty_contribution": self.admits_nonempty_contribution,
+        }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCompleteHistoryInputAccount:
+    """Canonical complete history-input account (Packet A V2 `A-2`, `A-15`).
+
+    This is the new internal complete account required by `A-34` scope item
+    1: it accounts for every population that can change the returned
+    timelines, including the committed-contribution population and the
+    contribution policy in force, alongside the exact incumbent
+    :class:`TimelineCompilationInputAccount` retained as a named,
+    byte-identical legacy compatibility projection (`legacy_input_account`).
+    Packet B never supplies a nonempty contribution population at any call
+    site: ``contribution_count`` is always zero and
+    ``contribution_population_root`` is always the domain-separated empty
+    root, enforced by construction, not by convention. This carrier is
+    internal, provisional, and unserialized/unpersisted (`A-14`) -- it is
+    never substituted into the legacy ``input_account`` field, root, or
+    wire, and its own ``account_root`` is a distinct hash domain from
+    ``TimelineCompilationInputAccount.account_root`` (`A-15`, `Q-3`).
+    """
+
+    legacy_input_account: TimelineCompilationInputAccount
+    contribution_policy: TimelineContributionPolicy
+    contribution_population_root: str = _EMPTY_CONTRIBUTION_POPULATION_ROOT
+    contribution_count: int = 0
+    schema: str = TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if self.schema != TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA:
+            raise ValueError(
+                "TimelineCompleteHistoryInputAccount.schema is not supported"
+            )
+        if type(self.legacy_input_account) is not TimelineCompilationInputAccount:
+            raise TypeError(
+                "TimelineCompleteHistoryInputAccount.legacy_input_account must "
+                "be an exact TimelineCompilationInputAccount"
+            )
+        if type(self.contribution_policy) is not TimelineContributionPolicy:
+            raise TypeError(
+                "TimelineCompleteHistoryInputAccount.contribution_policy must "
+                "be an exact TimelineContributionPolicy"
+            )
+        _require_sha256_root(
+            self.contribution_population_root,
+            "TimelineCompleteHistoryInputAccount.contribution_population_root",
+        )
+        if (
+            type(self.contribution_count) is not int
+            or self.contribution_count < 0
+        ):
+            raise ValueError(
+                "TimelineCompleteHistoryInputAccount.contribution_count must "
+                "be a non-negative int"
+            )
+        if (
+            self.contribution_count != 0
+            or self.contribution_population_root != _EMPTY_CONTRIBUTION_POPULATION_ROOT
+        ):
+            raise ValueError(
+                "TimelineCompleteHistoryInputAccount admits only the "
+                "proved-empty Packet B contribution population; a nonempty "
+                "population is Packet C scope, not Packet B"
+            )
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "TimelineCompleteHistoryInputAccount.replay_authorized is "
+                "fixed false"
+            )
+
+    @classmethod
+    def from_legacy(
+        cls,
+        legacy_input_account: TimelineCompilationInputAccount,
+        *,
+        contribution_policy: TimelineContributionPolicy | None = None,
+    ) -> TimelineCompleteHistoryInputAccount:
+        """Compose the canonical complete account from the exact legacy account.
+
+        Packet B never supplies a nonempty contribution population at any
+        call site; the default policy is the sole registered Packet B
+        policy id.
+        """
+
+        return cls(
+            legacy_input_account=legacy_input_account,
+            contribution_policy=contribution_policy or TimelineContributionPolicy(),
+        )
+
+    @property
+    def complete(self) -> bool:
+        """Whether the legacy projection has no projection residuals.
+
+        The contribution population itself never contributes a residual in
+        Packet B: it is declared empty by construction, not merely
+        observed empty.
+        """
+
+        return self.legacy_input_account.complete
+
+    @property
+    def account_root(self) -> str:
+        """Domain-separated canonical complete-input root (`A-15`, `Q-3`).
+
+        This root is never substituted for
+        ``TimelineCompilationInputAccount.account_root``; it commits the
+        legacy account's own root plus the contribution population/policy
+        commitments the legacy account does not carry.
+        """
+
+        body: dict[str, WireValue] = {
+            "schema": self.schema,
+            "legacy_input_account_root": self.legacy_input_account.account_root,
+            "contribution_population_root": self.contribution_population_root,
+            "contribution_count": self.contribution_count,
+            "contribution_policy_root": self.contribution_policy.policy_root,
+            "replay_authorized": self.replay_authorized,
+        }
+        return semantic_hash(body)
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "schema": self.schema,
+            "rule_id": TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID,
+            "legacy_input_account": self.legacy_input_account.to_wire(),
+            "contribution_population_root": self.contribution_population_root,
+            "contribution_count": self.contribution_count,
+            "contribution_policy": self.contribution_policy.to_wire(),
+            "account_root": self.account_root,
             "replay_authorized": self.replay_authorized,
         }
 
@@ -814,6 +1018,13 @@ class TimelineBaseSeedAccount:
     label_normalization_root: str
     seed_status: Literal["complete", "degraded", "unavailable"] = "complete"
     residuals: tuple[TimelineCompilationInputResidual, ...] = ()
+    # Packet B (`A-34` scope 2) addition: the exact per-address base-seed
+    # identity root population in traversal order, used only to build the
+    # new canonical complete version-index base receipts
+    # (``assemble_timeline_complete_version_index``). It is additive: not
+    # included in ``account_root``/``to_wire()`` below, so the legacy
+    # account root and wire stay byte-identical (`A-15`, `Q-3`).
+    seeded_occurrence_roots: tuple[str, ...] = ()
     schema: str = TIMELINE_BASE_SEED_ACCOUNT_SCHEMA
     replay_authorized: bool = False
 
@@ -845,6 +1056,26 @@ class TimelineBaseSeedAccount:
         if type(self.seeded_address_count) is not int or self.seeded_address_count < 0:
             raise ValueError(
                 "TimelineBaseSeedAccount.seeded_address_count must be a non-negative int"
+            )
+        if type(self.seeded_occurrence_roots) is not tuple or any(
+            type(item) is not str for item in self.seeded_occurrence_roots
+        ):
+            raise TypeError(
+                "TimelineBaseSeedAccount.seeded_occurrence_roots must be a "
+                "tuple of str roots"
+            )
+        for occurrence_root in self.seeded_occurrence_roots:
+            _require_sha256_root(
+                occurrence_root,
+                "TimelineBaseSeedAccount.seeded_occurrence_roots item",
+            )
+        if (
+            self.seeded_occurrence_roots
+            and len(self.seeded_occurrence_roots) != self.seeded_address_count
+        ):
+            raise ValueError(
+                "TimelineBaseSeedAccount.seeded_occurrence_roots must "
+                "conserve seeded_address_count 1:1 when supplied"
             )
         if self.seed_status not in {"complete", "degraded", "unavailable"}:
             raise ValueError("TimelineBaseSeedAccount.seed_status is not supported")

@@ -25,15 +25,24 @@ from lawvm.core.temporal import (
     TemporalOperationSelector,
     TemporalScope,
 )
-from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+from lawvm.core.timeline import (
+    TimelineCompilePhaseOrderEvaluation,
+    compile_timelines_ex,
+    evaluate_compile_phase_order,
+    materialize_pit_ex,
+)
+from lawvm.core.timeline_plan import TimelineHistoryOrderPolicy
 from lawvm.core.timeline_results import TimelineIssue, timeline_issue_to_finding
 from lawvm.core.timeline_selection import (
     VERSION_SELECTION_COVERAGE_RULE_ID,
+    TimelineOccurrenceCompetitionOutcome,
+    TimelinePitPhaseOrderEvaluation,
     VersionSelectionCoverage,
     VersionSelectionCandidateState,
     VersionSelectionConflict,
     VersionSelectionRail,
     VersionSelectionResult,
+    evaluate_pit_phase_order,
     select_active_version_ex,
 )
 from lawvm.core.timeline_temporal_events import (
@@ -400,6 +409,128 @@ def test_active_selection_withholds_cross_source_same_moment_in_any_input_order(
         assert conflict.conflict_kind == "cross_source_same_moment"
         assert conflict.source_statutes == ("2023/10", "2023/11")
         assert conflict.operation_sequences == (2, 4)
+
+
+def test_pit_phase_order_evaluator_reproduces_cross_source_conflict() -> None:
+    """Packet B (`A-34` scope 3): distinct PIT-phase evaluator, same outcome.
+
+    ``evaluate_pit_phase_order`` must reproduce the exact incumbent
+    ``_selection_conflicts`` outcome under the shared order policy identity
+    -- it is evidence, not a second independent computation.
+    """
+    address = _address()
+    candidates = [
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text="First act text."),
+            source=OperationSource(statute_id="2023/10"),
+            operation_sequence=4,
+        ),
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Second act text."),
+            source=OperationSource(statute_id="2023/11"),
+            operation_sequence=2,
+        ),
+    ]
+
+    evaluation = evaluate_pit_phase_order(address, candidates)
+
+    assert isinstance(evaluation, TimelinePitPhaseOrderEvaluation)
+    assert evaluation.policy_id == TimelineHistoryOrderPolicy().policy_id
+    assert evaluation.is_withheld is True
+    assert evaluation.outcome == TimelineOccurrenceCompetitionOutcome.WITHHELD_CONFLICT
+    assert len(evaluation.conflicts) == 1
+    assert evaluation.conflicts[0].conflict_kind == "cross_source_same_moment"
+
+    # Reproduces select_active_version_ex's own withholding exactly.
+    result = select_active_version_ex(
+        ProvisionTimeline(address=address, versions=tuple(candidates)),
+        "2024-06-01",
+    )
+    assert result.precedence_conflicts == evaluation.conflicts
+
+
+def test_pit_phase_order_evaluator_empty_for_non_competing_candidates() -> None:
+    address = _address()
+    candidates = [_version()]
+
+    evaluation = evaluate_pit_phase_order(address, candidates)
+
+    assert evaluation.is_withheld is False
+    assert evaluation.conflicts == ()
+    assert evaluation.outcome == TimelineOccurrenceCompetitionOutcome.NOT_COMPETING
+
+
+def test_pit_phase_order_evaluator_state_equivalent_same_source_repeat() -> None:
+    """Two same-source candidates with identical content state never conflict."""
+    address = _address()
+    source = OperationSource(statute_id="2023/10")
+    same_content = IRNode(kind=IRNodeKind.SECTION, label="1", text="Identical text.")
+    candidates = [
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=same_content,
+            source=source,
+            operation_sequence=1,
+        ),
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=same_content,
+            source=source,
+            operation_sequence=1,
+        ),
+    ]
+
+    evaluation = evaluate_pit_phase_order(address, candidates)
+
+    assert evaluation.is_withheld is False
+    assert evaluation.conflicts == ()
+    assert (
+        evaluation.outcome
+        == TimelineOccurrenceCompetitionOutcome.SUPPRESSED_STATE_EQUIVALENT
+    )
+
+
+def test_compile_phase_order_evaluator_classifies_dependency_ambiguity_issue() -> None:
+    """Packet B (`A-34` scope 3): distinct compile-phase evaluator, same outcome.
+
+    ``evaluate_compile_phase_order`` classifies already-emitted
+    ``TimelineIssue`` rows under the shared order policy identity; it
+    performs no recomputation.
+    """
+    address = _address()
+    ambiguous_issue = TimelineIssue(
+        kind="same_moment_target_version_dependency_ambiguous",
+        message="withheld for test",
+        address=address,
+    )
+    unrelated_issue = TimelineIssue(
+        kind="missing_replace_payload",
+        message="unrelated",
+    )
+
+    evaluation = evaluate_compile_phase_order([ambiguous_issue, unrelated_issue])
+
+    assert isinstance(evaluation, TimelineCompilePhaseOrderEvaluation)
+    assert evaluation.policy_id == TimelineHistoryOrderPolicy().policy_id
+    assert evaluation.is_withheld is True
+    assert evaluation.withheld_addresses == (str(address),)
+
+
+def test_compile_phase_order_evaluator_empty_without_dependency_issues() -> None:
+    evaluation = evaluate_compile_phase_order([])
+    assert evaluation.is_withheld is False
+    assert evaluation.withheld_addresses == ()
+
+
+def test_timeline_history_order_policy_rejects_unregistered_id() -> None:
+    with pytest.raises(ValueError, match="not a registered"):
+        TimelineHistoryOrderPolicy(policy_id="lawvm.timeline_history_order_policy.rogue")
 
 
 def test_active_selection_ignores_superseded_equal_rank_collision() -> None:

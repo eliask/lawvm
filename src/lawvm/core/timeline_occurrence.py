@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from typing import TypeVar, Any
 
-from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
     IRNode,
@@ -44,6 +44,31 @@ class TimelineInputPopulationKind(StrEnum):
     OPERATION_ROW = "operation_row"
     TEMPORAL_EVENT = "temporal_event"
     MIGRATION_EVENT = "migration_event"
+
+
+class TimelineHistoryOriginKind(StrEnum):
+    """Closed discriminator over every population the common version-index
+    owner may receive (Packet A V2 `A-10`, `A-24`; `A-34` scope items 2, 5).
+
+    This is a distinct symbol from :class:`TimelineInputPopulationKind`
+    (`Q-1`/`A-2`): reusing that closed three-member executable-population
+    enum for a non-executing population would make committed contributions
+    look executable. Every member below is a population-level tag the
+    complete index owner assigns at construction from already-known
+    accounting context (which population a row came from) -- never a
+    heuristic inferred after the fact from an immutable
+    :class:`~lawvm.core.ir.ProvisionVersion`'s content, and never stored on
+    that carrier itself (its shape and wire stay byte-identical; `Q-5`).
+    Packet B never constructs a ``MIGRATION_PRODUCED`` or
+    ``COMMITTED_CONTRIBUTION`` receipt; both populations are declared here
+    and enforced empty by construction (`A-34` scope 8).
+    """
+
+    BASE_VERSION = "base_version"
+    EXECUTED_OPERATION = "executed_operation"
+    TEMPORAL_EVENT = "temporal_event"
+    MIGRATION_PRODUCED = "migration_produced"
+    COMMITTED_CONTRIBUTION = "committed_contribution"
 
 
 _T = TypeVar("_T")
@@ -1738,6 +1763,269 @@ def assemble_timeline_version_index(
         event_items=tuple(
             _index_item(execution) for execution in execution_account.event_executions
         ),
+    )
+
+
+TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA = (
+    "lawvm.timeline_complete_version_index_account.v1"
+)
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class TimelineHistoryOccurrenceReceipt:
+    """One terminal receipt for one candidate occurrence in the complete index.
+
+    `A-11` requires exactly one terminal receipt per candidate occurrence,
+    including base seeds, duplicate occurrences, and non-indexed
+    candidates. ``sequence`` is the occurrence's position within its own
+    declared population order; `A-17` fixes that this is source-local
+    accounting evidence, never a legal precedence relation.
+    """
+
+    population_kind: TimelineHistoryOriginKind
+    disposition: TimelineVersionIndexDisposition
+    sequence: int
+    occurrence_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.population_kind) is not TimelineHistoryOriginKind:
+            raise TypeError(
+                "TimelineHistoryOccurrenceReceipt.population_kind must be "
+                "TimelineHistoryOriginKind"
+            )
+        if type(self.disposition) is not TimelineVersionIndexDisposition:
+            raise TypeError(
+                "TimelineHistoryOccurrenceReceipt.disposition must be "
+                "TimelineVersionIndexDisposition"
+            )
+        if type(self.sequence) is not int or self.sequence < 0:
+            raise ValueError(
+                "TimelineHistoryOccurrenceReceipt.sequence must be a "
+                "non-negative int"
+            )
+        _require_account_root(self.occurrence_root)
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "population_kind": self.population_kind.value,
+            "disposition": self.disposition.value,
+            "sequence": self.sequence,
+            "occurrence_root": self.occurrence_root,
+        }
+
+
+def _index_item_occurrence_root(item: "TimelineVersionIndexItem") -> str:
+    """Local, self-contained identity root for one operation/event index item.
+
+    Deliberately does not import :mod:`lawvm.core.timeline_results` (which
+    imports this module) to avoid a cycle; this root is new internal
+    evidence, not a reuse of any existing wire root.
+    """
+
+    version = item.version
+    return semantic_hash(
+        {
+            "schema": "lawvm.timeline_history_occurrence.executed_or_event.v1",
+            "disposition": item.disposition.value,
+            "address": str(item.address) if item.address is not None else None,
+            "effective": version.effective if version is not None else None,
+            "enacted": version.enacted if version is not None else None,
+            "content_hash": version.content_hash if version is not None else None,
+            "operation_sequence": (
+                version.operation_sequence if version is not None else None
+            ),
+        }
+    )
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class TimelineCompleteVersionIndexAccount:
+    """One common semantic version-index owner (Packet A V2 `A-10`, `A-11`).
+
+    Wraps the exact legacy :class:`TimelineVersionIndexAccount` (unchanged,
+    byte-identical, retained as ``legacy_index_account``) and adds base-seed,
+    migration-produced, and committed-contribution receipts under one
+    canonical complete index root. Packet B's migration-produced and
+    committed-contribution populations are always empty and enforced empty
+    by construction (`A-34` scope items 2 and 8): base seeds and executed
+    operation/event rows are the only nonempty populations this account may
+    carry today.
+    """
+
+    legacy_index_account: TimelineVersionIndexAccount
+    base_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
+    operation_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
+    event_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
+    migration_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
+    contribution_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
+    schema: str = TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if self.schema != TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA:
+            raise ValueError(
+                "TimelineCompleteVersionIndexAccount.schema is not supported"
+            )
+        if type(self.legacy_index_account) is not TimelineVersionIndexAccount:
+            raise TypeError(
+                "TimelineCompleteVersionIndexAccount.legacy_index_account must "
+                "be an exact TimelineVersionIndexAccount"
+            )
+        for name, receipts, kind in (
+            ("base_receipts", self.base_receipts, TimelineHistoryOriginKind.BASE_VERSION),
+            (
+                "operation_receipts",
+                self.operation_receipts,
+                TimelineHistoryOriginKind.EXECUTED_OPERATION,
+            ),
+            (
+                "event_receipts",
+                self.event_receipts,
+                TimelineHistoryOriginKind.TEMPORAL_EVENT,
+            ),
+            (
+                "migration_receipts",
+                self.migration_receipts,
+                TimelineHistoryOriginKind.MIGRATION_PRODUCED,
+            ),
+            (
+                "contribution_receipts",
+                self.contribution_receipts,
+                TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION,
+            ),
+        ):
+            if type(receipts) is not tuple or any(
+                type(item) is not TimelineHistoryOccurrenceReceipt for item in receipts
+            ):
+                raise TypeError(
+                    f"TimelineCompleteVersionIndexAccount.{name} must contain "
+                    "exact TimelineHistoryOccurrenceReceipt values"
+                )
+            if any(item.population_kind is not kind for item in receipts):
+                raise ValueError(
+                    f"TimelineCompleteVersionIndexAccount.{name} must carry "
+                    f"only {kind.value} receipts"
+                )
+            if tuple(item.sequence for item in receipts) != tuple(
+                range(len(receipts))
+            ):
+                raise ValueError(
+                    f"TimelineCompleteVersionIndexAccount.{name} must number "
+                    "receipts by declared population order (A-17)"
+                )
+        if len(self.operation_receipts) != len(self.legacy_index_account.operation_items):
+            raise ValueError(
+                "operation_receipts must conserve the legacy operation_items "
+                "population 1:1"
+            )
+        if len(self.event_receipts) != len(self.legacy_index_account.event_items):
+            raise ValueError(
+                "event_receipts must conserve the legacy event_items "
+                "population 1:1"
+            )
+        if self.migration_receipts:
+            raise ValueError(
+                "TimelineCompleteVersionIndexAccount.migration_receipts is "
+                "declared but proved empty in Packet B; no migration-produced "
+                "version population exists at this compile stage today"
+            )
+        if self.contribution_receipts:
+            raise ValueError(
+                "TimelineCompleteVersionIndexAccount.contribution_receipts is "
+                "declared but must be empty in Packet B (A-34 scope 8)"
+            )
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "TimelineCompleteVersionIndexAccount.replay_authorized is "
+                "fixed false"
+            )
+
+    @property
+    def complete_index_root(self) -> str:
+        """Canonical complete index root over every population (`A-11`, `A-15`).
+
+        Domain-separated from ``legacy_index_account.input_account_root`` and
+        from the legacy account's own identity; never reused as or
+        substituted for either.
+        """
+
+        return semantic_hash(
+            {
+                "schema": self.schema,
+                "legacy_input_account_root": self.legacy_index_account.input_account_root,
+                "base_receipts": [r.to_wire() for r in self.base_receipts],
+                "operation_receipts": [r.to_wire() for r in self.operation_receipts],
+                "event_receipts": [r.to_wire() for r in self.event_receipts],
+                "migration_receipts": [r.to_wire() for r in self.migration_receipts],
+                "contribution_receipts": [
+                    r.to_wire() for r in self.contribution_receipts
+                ],
+                "replay_authorized": self.replay_authorized,
+            }
+        )
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def indexes_versions(self) -> bool:
+        return True
+
+
+def assemble_timeline_complete_version_index(
+    legacy_index_account: TimelineVersionIndexAccount,
+    *,
+    base_occurrence_roots: tuple[str, ...] = (),
+) -> TimelineCompleteVersionIndexAccount:
+    """Compose the one common semantic version-index owner (`A-10`, `A-11`).
+
+    ``base_occurrence_roots`` is the exact per-address base-seed identity
+    root population in its declared canonical traversal order; the caller
+    (the base-seed accounting owner) is the only party with that context, so
+    this builder accepts the already-computed roots rather than importing
+    the base-seed carrier type (which would create an import cycle with
+    :mod:`lawvm.core.timeline_results`). Migration-produced and
+    committed-contribution receipts are always empty in Packet B.
+    """
+
+    if type(legacy_index_account) is not TimelineVersionIndexAccount:
+        raise TypeError(
+            "assemble_timeline_complete_version_index requires an exact "
+            "TimelineVersionIndexAccount"
+        )
+    base_receipts = tuple(
+        TimelineHistoryOccurrenceReceipt(
+            population_kind=TimelineHistoryOriginKind.BASE_VERSION,
+            disposition=TimelineVersionIndexDisposition.INDEXED,
+            sequence=sequence,
+            occurrence_root=occurrence_root,
+        )
+        for sequence, occurrence_root in enumerate(base_occurrence_roots)
+    )
+    operation_receipts = tuple(
+        TimelineHistoryOccurrenceReceipt(
+            population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
+            disposition=item.disposition,
+            sequence=sequence,
+            occurrence_root=_index_item_occurrence_root(item),
+        )
+        for sequence, item in enumerate(legacy_index_account.operation_items)
+    )
+    event_receipts = tuple(
+        TimelineHistoryOccurrenceReceipt(
+            population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
+            disposition=item.disposition,
+            sequence=sequence,
+            occurrence_root=_index_item_occurrence_root(item),
+        )
+        for sequence, item in enumerate(legacy_index_account.event_items)
+    )
+    return TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        base_receipts=base_receipts,
+        operation_receipts=operation_receipts,
+        event_receipts=event_receipts,
     )
 
 

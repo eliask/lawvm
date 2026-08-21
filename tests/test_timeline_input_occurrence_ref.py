@@ -554,6 +554,144 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
     assert latest.text == "old"
 
 
+def test_complete_version_index_conserves_base_operation_and_event_receipts() -> None:
+    """Packet B (`A-34` scope 2): one common semantic version-index owner.
+
+    The canonical complete index conserves the base-seed population
+    (declared, not fabricated), conserves the exact legacy operation/event
+    items 1:1, and proves migration/contribution receipts empty by
+    construction.
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineHistoryOriginKind,
+        assemble_timeline_complete_version_index,
+    )
+
+    first_address = LegalAddress(path=(("section", "1"),))
+    second_address = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/t-complete-index",
+        title="Complete version index",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old-1"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old-2"),
+            ),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="ci-op-1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=first_address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new-1"),
+        source=OperationSource(statute_id="2024/ci", effective="2024-01-01"),
+        group_id="ci-group",
+    )
+    event = TemporalEvent(
+        event_id="ci-event",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(second_address,)),
+        effective="2024-01-01",
+        group_id="ci-group",
+    )
+    version_index_accounts: list[TimelineVersionIndexAccount] = []
+    complete_version_index_accounts: list[TimelineCompleteVersionIndexAccount] = []
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        include_plan=True,
+        version_index_account_out=version_index_accounts,
+        complete_version_index_account_out=complete_version_index_accounts,
+    )
+    assert compiled.base_seed_account is not None
+    assert compiled.base_seed_account.seeded_address_count == 2
+    assert len(compiled.base_seed_account.seeded_occurrence_roots) == 2
+    assert len(complete_version_index_accounts) == 1
+    complete_account = complete_version_index_accounts[0]
+    legacy_account = version_index_accounts[0]
+
+    assert complete_account.legacy_index_account is legacy_account
+    assert len(complete_account.base_receipts) == 2
+    assert all(
+        receipt.population_kind is TimelineHistoryOriginKind.BASE_VERSION
+        for receipt in complete_account.base_receipts
+    )
+    assert [receipt.sequence for receipt in complete_account.base_receipts] == [0, 1]
+    assert len(complete_account.operation_receipts) == len(legacy_account.operation_items)
+    assert len(complete_account.event_receipts) == len(legacy_account.event_items)
+    assert complete_account.migration_receipts == ()
+    assert complete_account.contribution_receipts == ()
+    assert complete_account.authorizes_mutation is False
+    assert complete_account.indexes_versions is True
+    assert complete_account.replay_authorized is False
+    assert complete_account.complete_index_root.startswith("sha256:")
+    assert complete_account.complete_index_root != legacy_account.input_account_root
+
+    # Rebuilding from the same legacy account + base roots reproduces the
+    # identical complete index root (determinism, A-11).
+    rebuilt = assemble_timeline_complete_version_index(
+        legacy_account,
+        base_occurrence_roots=compiled.base_seed_account.seeded_occurrence_roots,
+    )
+    assert rebuilt.complete_index_root == complete_account.complete_index_root
+
+
+def test_complete_version_index_rejects_nonempty_migration_or_contribution_receipts() -> None:
+    """A-34 scope 8: migration/contribution populations must stay empty."""
+    from lawvm.core.ir import IRNode, IRStatute
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineHistoryOccurrenceReceipt,
+        TimelineHistoryOriginKind,
+        TimelineVersionIndexDisposition,
+    )
+
+    base = IRStatute(
+        statute_id="test/t-complete-index-empty",
+        title="Empty complete index",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    version_index_accounts: list[TimelineVersionIndexAccount] = []
+    compile_timelines_ex(base, [], version_index_account_out=version_index_accounts)
+    legacy_account = version_index_accounts[0]
+    assert legacy_account.operation_items == ()
+    assert legacy_account.event_items == ()
+
+    stray_receipt = TimelineHistoryOccurrenceReceipt(
+        population_kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED,
+        disposition=TimelineVersionIndexDisposition.INDEXED,
+        sequence=0,
+        occurrence_root=_ROOT_B,
+    )
+    with pytest.raises(ValueError, match="proved empty in Packet B"):
+        TimelineCompleteVersionIndexAccount(
+            legacy_index_account=legacy_account,
+            migration_receipts=(stray_receipt,),
+        )
+    contribution_receipt = TimelineHistoryOccurrenceReceipt(
+        population_kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION,
+        disposition=TimelineVersionIndexDisposition.INDEXED,
+        sequence=0,
+        occurrence_root=_ROOT_B,
+    )
+    with pytest.raises(ValueError, match="A-34 scope 8"):
+        TimelineCompleteVersionIndexAccount(
+            legacy_index_account=legacy_account,
+            contribution_receipts=(contribution_receipt,),
+        )
+
+
 def _empty_plan(*, observation_status: Literal["complete", "unavailable"] = "complete"):
     from lawvm.core.timeline_plan import TimelineCompilationPlan
 

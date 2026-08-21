@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal, NamedTuple, cast
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -17,6 +18,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
+from lawvm.core.timeline_plan import TimelineHistoryOrderPolicy
 
 VersionSelectionStatus = Literal[
     "selected", "absent", "ambiguous_missing_scope", "ambiguous_equal_rank"
@@ -768,6 +770,80 @@ def _selection_conflicts(
             )
         )
     return tuple(conflicts)
+
+
+class TimelineOccurrenceCompetitionOutcome(StrEnum):
+    """Closed trichotomy over one address/frontier's candidate competition.
+
+    Packet A V2 `A-34` scope 4 requires typed internal outcomes for
+    same-instant competition, same-source state equivalence, and exact
+    repeated-occurrence disposition that reproduce current selection
+    behaviour bit-for-bit. This enum names the exact trichotomy the
+    incumbent :func:`_selection_conflicts` already proves (`A-19`, `A-20`):
+    fewer than two candidates, or one source group whose candidate states
+    are all identical, is never a conflict (``NOT_COMPETING`` /
+    ``SUPPRESSED_STATE_EQUIVALENT``); any distinct-state group -- same
+    source or cross source -- remains ``WITHHELD_CONFLICT``. It is a pure
+    classification of the already-computed conflict tuple, not a second
+    independent computation.
+    """
+
+    NOT_COMPETING = "not_competing"
+    SUPPRESSED_STATE_EQUIVALENT = "suppressed_state_equivalent"
+    WITHHELD_CONFLICT = "withheld_conflict"
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class TimelinePitPhaseOrderEvaluation:
+    """Named PIT-phase active-frontier conflict evaluator outcome.
+
+    Packet A V2 `A-5`/`Q-2`: a distinct symbol from the legacy
+    ``TimelineCompilationPlan`` observer, sharing
+    :class:`TimelineHistoryOrderPolicy` with the compile-phase evaluator
+    (``evaluate_compile_phase_order`` in ``timeline.py``). This evaluator
+    classifies the exact incumbent :func:`_selection_conflicts` active-
+    frontier precedence-conflict proof; it performs no separate
+    recomputation and changes no selection outcome (`A-6`, `A-7`, `A-19`,
+    `A-20`).
+    """
+
+    policy_id: str
+    candidate_count: int
+    conflicts: tuple[VersionSelectionConflict, ...]
+
+    @property
+    def is_withheld(self) -> bool:
+        return bool(self.conflicts)
+
+    @property
+    def outcome(self) -> TimelineOccurrenceCompetitionOutcome:
+        if self.candidate_count < 2:
+            return TimelineOccurrenceCompetitionOutcome.NOT_COMPETING
+        if self.conflicts:
+            return TimelineOccurrenceCompetitionOutcome.WITHHELD_CONFLICT
+        return TimelineOccurrenceCompetitionOutcome.SUPPRESSED_STATE_EQUIVALENT
+
+
+def evaluate_pit_phase_order(
+    address: LegalAddress,
+    candidates: list[ProvisionVersion],
+    *,
+    policy: TimelineHistoryOrderPolicy | None = None,
+) -> TimelinePitPhaseOrderEvaluation:
+    """Classify the incumbent PIT active-frontier competition outcome.
+
+    Calls the exact incumbent :func:`_selection_conflicts` proof under the
+    shared order policy identity; it does not compute a second, independent
+    conflict result and does not change today's selection behaviour.
+    """
+
+    active_policy = policy if policy is not None else TimelineHistoryOrderPolicy()
+    conflicts = _selection_conflicts(address, candidates)
+    return TimelinePitPhaseOrderEvaluation(
+        policy_id=active_policy.policy_id,
+        candidate_count=len(candidates),
+        conflicts=conflicts,
+    )
 
 
 def _pick_proven_candidate(versions: list[ProvisionVersion]) -> ProvisionVersion | None:
