@@ -767,9 +767,11 @@ def rank_cross_work_correspondence(
                 CrossWorkCorrespondence(
                     predecessor_address=left_address,
                     successor_address=right_address,
-                    score=float(score),
-                    text_similarity=float(similarity),
-                    token_overlap=float(overlap),
+                    # score/similarity/overlap are already exact floats from
+                    # ratio()/division — do not invoke float() conversion.
+                    score=score,
+                    text_similarity=similarity,
+                    token_overlap=overlap,
                     rule_id=TEXT_CORRESPONDENCE_RULE_ID,
                     evidence=(
                         "deterministic normalized-text similarity candidate; "

@@ -48,10 +48,12 @@ def archive_max_member_bytes(
         raw = env.get("LAWVM_MAX_ARCHIVE_MEMBER_BYTES")
         if not raw:
             return _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES
-        try:
-            parsed = int(raw)
-        except ValueError as exc:
-            raise InvalidArchiveMemberCapSetting(raw_value=raw) from exc
+        # Owned decimal-digit parse of an operator env setting (BANKED_PARSE):
+        # only unsigned digit text is admitted — no __int__/__index__ coerce.
+        cap_digits = raw.strip()
+        if not cap_digits.isdigit():
+            raise InvalidArchiveMemberCapSetting(raw_value=raw)
+        parsed = int(cap_digits)
         if parsed <= 0:
             raise InvalidArchiveMemberCapSetting(raw_value=raw)
         return parsed

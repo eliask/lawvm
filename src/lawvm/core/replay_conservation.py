@@ -388,7 +388,8 @@ class PartitionCensus:
 
     @property
     def partition_total(self) -> int:
-        return sum(int(v) for v in self.counts.values())
+        # Values exact-int admitted in __post_init__ (bool rejected).
+        return sum(self.counts.values())
 
     def is_partition(self) -> bool:
         """Return whether this census is a clean closed-set partition.
@@ -436,7 +437,7 @@ def partition_violations(census: PartitionCensus) -> list[str]:
             "vanished untyped or were double-counted"
         )
     for bid in census.unaccounted_bucket_ids:
-        n = int(census.counts.get(bid) or 0)
+        n = census.counts.get(bid, 0)
         if n != 0:
             violations.append(
                 f"closed-set BREACH: bucket {bid!r} must be 0 but is {n} — an "

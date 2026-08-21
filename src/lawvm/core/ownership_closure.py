@@ -276,6 +276,15 @@ def _int_mapping(field_name: str, value: JsonValue) -> Mapping[str, int]:
     return freeze_mapping(normalized)
 
 
+def _admit_exact_count(count: object, *, field: str) -> int:
+    """Count admission: exact ``int`` only (``bool`` rejected)."""
+    if type(count) is not int:
+        raise TypeError(
+            f"{field} requires type(x) is int; got {type(count).__name__}"
+        )
+    return count
+
+
 def _sum_count_maps(values: JsonValue) -> dict[str, int]:
     totals: dict[str, int] = {}
     for mapping in values:
@@ -283,7 +292,7 @@ def _sum_count_maps(values: JsonValue) -> dict[str, int]:
             dict_key = str(key)
             totals[dict_key] = (
                 totals[dict_key] if dict_key in totals else 0
-            ) + int(count)
+            ) + _admit_exact_count(count, field="ownership_closure count")
     return dict(sorted(totals.items()))
 
 

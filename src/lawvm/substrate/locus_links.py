@@ -301,6 +301,15 @@ class HarmonizationReport:
         )
 
 
+def _admit_exact_int(value: object, *, name: str) -> int:
+    """Exact ``int`` admission for counts/limits (``bool`` rejected)."""
+    if type(value) is not int:
+        raise TypeError(
+            f"{name} requires type(x) is int; got {type(value).__name__}"
+        )
+    return value
+
+
 def measure_harmonization(
     parquet_glob: str,
     *,
@@ -323,13 +332,16 @@ def measure_harmonization(
     """
     import importlib
 
+    thread_count = _admit_exact_int(threads, name="threads")
+    cluster_limit = _admit_exact_int(top_n, name="top_n")
+
     # Dynamic import: duckdb is the optional 'analytics' extra; importlib keeps
     # ty's verdict consistent regardless of whether the extra is installed.
     duckdb = importlib.import_module("duckdb")
 
     con = duckdb.connect()
     con.execute("SET enable_progress_bar=false")
-    con.execute(f"PRAGMA threads={int(threads)}")
+    con.execute(f"PRAGMA threads={thread_count}")
     g = f"read_parquet('{parquet_glob}')"
     wk = "(state||'|'||source_jurisdiction_type||'|'||coalesce(city,'')||'|'||coalesce(county,''))"
 
@@ -337,7 +349,9 @@ def measure_harmonization(
         # Aggregate (count/sum) queries always return one row; guard the
         # Optional fetchone() so the scalar read is type-safe.
         row = con.execute(sql).fetchone()
-        return int(row[0]) if row is not None else 0
+        if row is None:
+            return 0
+        return _admit_exact_int(row[0], name="duckdb scalar")
 
     n_works = _scalar(f"SELECT count(DISTINCT {wk}) FROM {g}")
 
@@ -357,7 +371,7 @@ def measure_harmonization(
     distinct_provisions = _scalar("SELECT count(*) FROM _provc")
     shared_provisions = _scalar("SELECT coalesce(sum(nr),0) FROM _provc WHERE nw>=2")
     top_prov = con.execute(
-        f"SELECT sample, nw, nr FROM _provc WHERE nw>=2 ORDER BY nw DESC, nr DESC LIMIT {int(top_n)}"
+        f"SELECT sample, nw, nr FROM _provc WHERE nw>=2 ORDER BY nw DESC, nr DESC LIMIT {cluster_limit}"
     ).fetchall()
 
     # -- section-title granularity ------------------------------------------- #
@@ -381,9 +395,15 @@ def measure_harmonization(
     shared_titles = _scalar("SELECT coalesce(sum(nr),0) FROM _ttlc WHERE nw>=2")
     top_ttl = con.execute(
         f"SELECT sample, nw, nr FROM _ttlc WHERE nw>=2 AND length(sample)>2 "
-        f"ORDER BY nw DESC, nr DESC LIMIT {int(top_n)}"
+        f"ORDER BY nw DESC, nr DESC LIMIT {cluster_limit}"
     ).fetchall()
     con.close()
+
+    def _cluster_counts(nw: object, nr: object) -> tuple[int, int]:
+        return (
+            _admit_exact_int(nw, name="cluster nw"),
+            _admit_exact_int(nr, name="cluster nr"),
+        )
 
     return HarmonizationReport(
         n_works=n_works,
@@ -397,6 +417,10 @@ def measure_harmonization(
         title_dedup=titles / distinct_titles if distinct_titles else 0.0,
         shared_titles=shared_titles,
         shared_title_pct=100.0 * shared_titles / titles if titles else 0.0,
-        top_title_clusters=[(str(s or ""), int(nw), int(nr)) for s, nw, nr in top_ttl],
-        top_provision_clusters=[(str(s or "")[:120], int(nw), int(nr)) for s, nw, nr in top_prov],
+        top_title_clusters=[
+            (str(s or ""), *_cluster_counts(nw, nr)) for s, nw, nr in top_ttl
+        ],
+        top_provision_clusters=[
+            (str(s or "")[:120], *_cluster_counts(nw, nr)) for s, nw, nr in top_prov
+        ],
     )

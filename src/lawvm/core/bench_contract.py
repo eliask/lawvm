@@ -196,7 +196,8 @@ def check_residue_reconciliation(result: BenchUnitResult) -> None:
         return
     if result.structural_err is None:
         return
-    residue_total = sum(int(v) for v in result.residue_buckets.values())
+    # Counts already exact-int admitted in BenchUnitResult.__post_init__.
+    residue_total = sum(result.residue_buckets.values())
     has_error = result.structural_err > 0.0
     if has_error and residue_total == 0:
         raise BenchContractError(

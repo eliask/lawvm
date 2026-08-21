@@ -1066,7 +1066,9 @@ class StageRuntime(Generic[PayloadT]):
             self._totals.cache_rejections += 1
         self._totals.cache_writes += cache_writes
         self._totals.parity_checks += metrics.parity_checks
-        self._totals.parity_mismatches += int(parity_status == "mismatch")
+        self._totals.parity_mismatches += (
+            1 if parity_status == "mismatch" else 0
+        )
         self._totals.retained_bytes += retained_bytes
         return StageRunResult(
             identity=self.identity,
