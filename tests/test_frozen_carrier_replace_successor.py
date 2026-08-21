@@ -29,6 +29,7 @@ from lawvm.core.cnf_selected_state_adapter import (
 )
 from lawvm.core.coverage import CoverageClaim, CoverageUnit
 from lawvm.core.candidate_set_coverage import (
+    CANDIDATE_SET_COMPLETE,
     CANDIDATE_SET_TRUNCATED,
     CandidateSetCoverage,
 )
@@ -73,8 +74,8 @@ from lawvm.core.ownership_closure import OwnershipClosureCoverage
 from lawvm.core.payload_elaboration import PayloadElaborationResult, SlotBinding
 from lawvm.core.payload_realization import PayloadRealizationUnit
 from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
-from lawvm.core.phase_result import Observation, Obligation, Violation
-from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
+from lawvm.core.phase_result import Finding, Observation, Obligation, Violation
+from lawvm.core.regex_recognition_coverage import REGEX_RECOGNITION_NO_MATCH, RegexRecognitionCoverage
 from lawvm.core.provision_identity import (
     IdentityCrosswalkRow,
     IdentityEquivalenceStatus,
@@ -103,7 +104,7 @@ from lawvm.core.public_claim_surface import (
 )
 from lawvm.core.provenance import ExpiryOverride, OperationSource
 from lawvm.core.source_acquisition import SourceBundleAdmission, SourceBundlePolicy
-from lawvm.core.source_unit_coverage import SourceUnitCoverage
+from lawvm.core.source_unit_coverage import SOURCE_UNIT_ENUMERATED, SourceUnitCoverage
 from lawvm.core.temporal_resolution import (
     TEMPORAL_SOURCE_BACKED_OVERRIDE,
     TemporalResolutionEvidence,
@@ -120,6 +121,8 @@ from lawvm.core.semantic_stream_store import (
     SemanticRecordReference,
     SemanticStreamAppendRequest,
 )
+from lawvm.core.stage_artifact_compare import compare_stage_artifacts
+from lawvm.core.stage_artifact_store import StageCacheScope, StageSpec
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
 from lawvm.core.temporal import (
     TRIGGER_COVERAGE_UNKNOWN,
@@ -1659,3 +1662,170 @@ def test_factory_batch3a_phase_result_rows_replace() -> None:
         detail={"op": "x"},
     )
     assert replace(viol, source_statute="1/2020").source_statute == "1/2020"
+
+def test_factory_batch3b_replace_safe_pays() -> None:
+    """Batch-3b factory-only REPLACE_SAFE pays: post_init/custom-init validation only."""
+
+    admission = SourceBundleAdmission(
+        assertion_id="assertion-1",
+        admitted=False,
+        admission_status="source_lane_blocked",
+        policy_id="fi.source_bundle.v1",
+        source_lane="official_xml",
+    )
+    assert replace(admission, source_lane="archive").source_lane == "archive"
+
+    surface = FrontendPhaseSurface(
+        jurisdiction="fi",
+        frontend="finland",
+        schema="lawvm.frontend_phase_surface.v1",
+        truth_claim="surface_only",
+        source_hash="sha256:" + ("a" * 64),
+        source_length=10,
+        authority_path=("source",),
+    )
+    assert replace(surface, source_length=20).source_length == 20
+
+    elaboration = PayloadElaborationResult(
+        result_id="per-1",
+        jurisdiction="fi",
+        owner_phase="elaboration",
+        elaboration_status="complete",
+        payload_surface_kind="section",
+        completeness_kind="complete",
+    )
+    assert replace(elaboration, rejected_op_count=2).rejected_op_count == 2
+
+    class _IntCodec:
+        payload_schema = "stage.payload.v1"
+
+        def encode(self, value: int) -> bytes:
+            return str(value).encode()
+
+        def decode(self, payload: bytes) -> int:
+            return int(payload.decode())
+
+    spec = StageSpec(
+        stage_id="fi.cited_scope",
+        stage_schema="fi.cited_scope.v1",
+        input_schema="fi.cited_scope.input.v1",
+        output_schema="stage.payload.v1",
+        implementation_root="impl-1",
+        semantic_input_root="semantic-1",
+        evidence_binding_root="evidence-1",
+        policy_root="policy-1",
+        profile_root="profile-1",
+        dependency_roots=(("frontend.registry", "registry-1"),),
+        cache_scope=StageCacheScope.NONE,
+        authority_revalidation_required=False,
+        codec=_IntCodec(),
+        validator=lambda _artifact: None,
+        comparator=compare_stage_artifacts,
+    )
+    assert replace(spec, stage_id="fi.other").stage_id == "fi.other"
+
+    closure = OwnershipClosureCoverage(
+        certificate_id="occ-1",
+        corpus_slice_id="slice-1",
+        source_bundle_hash="sha256:" + ("b" * 64),
+        profile_id="profile-1",
+        interpretation_policy_id="policy-1",
+        graph_snapshot_hash="sha256:" + ("c" * 64),
+        phase_report_ids={"parse": "report-1"},
+        closed=False,
+        failed_gates=("parse",),
+    )
+    assert replace(closure, corpus_slice_id="slice-2").corpus_slice_id == "slice-2"
+
+    candidate_cov = CandidateSetCoverage(
+        scope_id="scope-1",
+        candidate_set_kind="target_resolution",
+        phase="lower",
+        rule_id="rule-1",
+        reason="declared",
+        completeness_status=CANDIDATE_SET_COMPLETE,
+        candidate_count=1,
+        candidate_ids=("cand-1",),
+    )
+    assert replace(candidate_cov, candidate_count=2).candidate_count == 2
+
+    regex_cov = RegexRecognitionCoverage(
+        coverage_id="rrc-1",
+        jurisdiction="fi",
+        recognizer_id="rec-1",
+        owner_phase="parse",
+        source_artifact_id="art-1",
+        source_text_hash="sha256:" + ("d" * 64),
+        matched_span=(0, 4),
+        coverage_status=REGEX_RECOGNITION_NO_MATCH,
+    )
+    assert replace(regex_cov, matched_span=(1, 5)).matched_span == (1, 5)
+
+    unit_cov = SourceUnitCoverage(
+        coverage_id="suc-1",
+        jurisdiction="fi",
+        source_artifact_id="art-1",
+        source_unit_id="unit-1",
+        owner_phase="parse",
+        coverage_status=SOURCE_UNIT_ENUMERATED,
+        unit_family="section",
+        safe_default="record_without_replay_authority",
+    )
+    assert replace(unit_cov, refs=("ref-1",)).refs == ("ref-1",)
+
+    derived = DerivedCompatibilityArtifact(
+        artifact_id="dca-1",
+        jurisdiction="fi",
+        frontend_id="finland",
+        artifact_kind="parsed_op",
+        source_artifact_id="src-1",
+        source_artifact_kind="xml",
+        derivation_phase="lower",
+        phase_status="complete",
+        lossy=True,
+    )
+    assert replace(derived, preserved_fields=("op_id",)).preserved_fields == ("op_id",)
+
+    frontier = FrontierWorkItem(
+        work_item_id="fwi-1",
+        jurisdiction="fi",
+        source_artifact_id="art-1",
+        source_unit_id="unit-1",
+        owner_phase="parse",
+        frontier_family="manual_compilation",
+        frontier_status="open",
+        required_claim_kind="owned_claim",
+        safe_default="record_without_replay_authority",
+        authorization_status="projection_only_not_replay_authority",
+        required_proofs=("manual_claim",),
+        forbidden_shortcuts=("treat_frontier_item_as_replay_authority",),
+    )
+    assert replace(frontier, guidance_refs=("note-1",)).guidance_refs == ("note-1",)
+
+    observation = Observation(kind="ELAB.SOURCE_PATHOLOGY", stage="elab", detail={"k": 1})
+    assert replace(observation, source_statute="1/2020").source_statute == "1/2020"
+
+    obligation = Obligation(
+        kind="ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
+        stage="lower",
+        detail={"op": "x"},
+    )
+    assert replace(obligation, blocking=False).blocking is False
+
+    finding = Finding(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        role="observation",
+        stage="elab",
+        detail={"k": 1},
+    )
+    assert replace(finding, stage="lower").stage == "lower"
+
+    violation = Violation(kind="RUNTIME.VIOLATION", stage="replay", detail={"k": 1})
+    assert replace(violation, source_statute="2/2020").source_statute == "2/2020"
+
+    node_target = NodeTarget(address=LegalAddress((("section", "1"),)))
+    assert replace(node_target, address=LegalAddress((("section", "2"),))).address == LegalAddress(
+        (("section", "2"),)
+    )
+    with pytest.raises(ValueError, match="structural address"):
+        replace(node_target, address=LegalAddress((("section", "1"),), special="intro"))
