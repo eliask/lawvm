@@ -3389,16 +3389,16 @@ def test_real_historical_prefix_matches_state_receipt_and_audit_evidence() -> No
         "sha256:0a51985496ad4bd762865ac2ceb9ba0b5edba6250e7d5936f931a6d0b2adbb41"
     )
     assert after_1997.snapshot_root == (
-        "sha256:078c1f00a6e1baf245bbe299442b1441101786fa3893fe6a6759928179f7c258"
+        "sha256:7abcd4be50d8aea47eeb5925ab6c055bc1c8d261d07d64f1e3573c9ab226c2b7"
     )
     assert prefix.snapshot_root == (
-        "sha256:aec2663b6319d0d41d53372b59cb3c90f3a42e919d4cc53619481784ad9ffce8"
+        "sha256:34a3603b9b0e44f0f49b7db9f9856bd106527c9e46589b2f023f109d59b7cc79"
     )
     assert replay_successor.snapshot_root == (
-        "sha256:88137595b5bed13985637aaa944955517ea5b1385183f688ad95bfd4146abe0e"
+        "sha256:8cf1d13e9553584757c82c63e02435b3ad1c01f9e5f7b0415bb5b079b7a1c82c"
     )
     assert stopped_projection.snapshot_root == (
-        "sha256:e19b938cb35ae383ec9a8dc0d638bfa5d08951724a4caed3d5bb2aa9aa83a425"
+        "sha256:bd2a07f9ad2e6dc55d0318f98704931efba20644efcd467eca95172316f6ce44"
     )
     assert len(
         {

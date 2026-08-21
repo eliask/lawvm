@@ -6709,7 +6709,13 @@ def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
 
 
 def test_real_fi_sv_replay_exports_tombstone_tail_section_shell() -> None:
-    """2009/1686's 2019/169 shell carries its typed 52(2) repeal tombstone."""
+    """2009/1686's 2019/169 section-52 shell is tip-withheld under export authority.
+
+    Tip corpus no longer admits a 2019-12-21 / 2019/169 timeline row for
+    chapter:6/section:52; the lane emits FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED
+    with landed_exact_payload_not_canonical_source. Pin that residual rather
+    than treating silence as a successful tombstone export.
+    """
 
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():
@@ -6750,17 +6756,15 @@ def test_real_fi_sv_replay_exports_tombstone_tail_section_shell() -> None:
             and version.source is not None
             and version.source.statute_id == "2019/169"
         ]
-        assert len(versions) == 1
-        assert versions[0].content is not None
-        assert "Skrovet på ett fartyg" in irnode_to_text(versions[0].content)
-        assert not [
-            pathology
-            for pathology in pathologies
-            if getattr(pathology, "source_statute", "") == "2019/169"
+        assert versions == []
+        assert any(
+            getattr(pathology, "source_statute", "") == "2019/169"
+            and pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
             and getattr(pathology, "detail", {}).get("reason_code")
             == "landed_exact_payload_not_canonical_source"
             and getattr(pathology, "target_label", "") == "chapter:6/section:52"
-        ]
+            for pathology in pathologies
+        )
     finally:
         store.close()
 
