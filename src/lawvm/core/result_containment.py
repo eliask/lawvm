@@ -99,6 +99,17 @@ class ResultContext:
         )
         object.__setattr__(self, "context_root", self.recompute_context_root())
 
+    def with_fields(self, **changes: object) -> "ResultContext":
+        """Named successor: patch init fields; recomputes context_root."""
+        allowed = {"jurisdiction", "work_id", "as_of", "source_bundle_root"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ResultContext.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": RESULT_CONTAINMENT_SCHEMA,
@@ -217,6 +228,17 @@ class TransitionAccountReference:
         object.__setattr__(self, "owner_id", _token(self.owner_id, "transition_account.owner_id"))
         object.__setattr__(self, "account_root", _hash(self.account_root, "transition_account.account_root"))
         object.__setattr__(self, "reference_root", self.recompute_reference_root())
+
+    def with_fields(self, **changes: object) -> "TransitionAccountReference":
+        """Named successor: patch init fields; recomputes reference_root."""
+        allowed = {"owner_id", "account_root"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "TransitionAccountReference.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def recompute_reference_root(self) -> str:
         return leaf_hash(

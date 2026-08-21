@@ -46,8 +46,12 @@ from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.public_claim_evaluation import (
     AtomicAssessment,
     AtomicClaimKind,
+    AtomicClaimResult,
+    ClaimIssueCode,
     ContextBinding,
     EvaluationVerdict,
+    PublicClaimEvaluationRejection,
+    PublicClaimRule,
 )
 from lawvm.core.operation_calculus import OccurrenceIdentityBody
 from lawvm.core.operation_group import (
@@ -58,7 +62,14 @@ from lawvm.core.operation_group import (
 from lawvm.core.payload_elaboration import SlotBinding
 from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
 from lawvm.core.provenance import ExpiryOverride
-from lawvm.core.provision_identity import IdentityCrosswalkRow, IdentityEquivalenceStatus
+from lawvm.core.provision_identity import (
+    IdentityCrosswalkRow,
+    IdentityEquivalenceStatus,
+    IdentityNotComputedResidual,
+    IntrinsicIdentityResidual,
+    OccupancyBindingStatus,
+    SelectionDisposition,
+)
 from lawvm.core.public_claim_lifecycle import (
     LifecycleResidual,
     LifecycleResidualCode,
@@ -66,19 +77,32 @@ from lawvm.core.public_claim_lifecycle import (
     PublicClaimLifecycleStatus,
 )
 from lawvm.core.public_claim_surface import (
+    ClaimDependencyObservation,
+    PublicClaimBinding,
     PublicClaimImplication,
     PublicClaimSurfaceResidual,
+    PublicSchemaAuthority,
+    PublicSchemaContextBinding,
+    PublicSchemaDescriptor,
+    PublicSchemaPlane,
+    PublicSchemaRebuild,
     SurfaceResidualCode,
 )
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
-from lawvm.core.result_containment import BlockerEntry
+from lawvm.core.result_containment import BlockerEntry, ResultContext, TransitionAccountReference
+from lawvm.core.cnf_selected_state_qualification import (
+    CNFIdentityJoinRequirement,
+    CNFQualificationBlocker,
+    CNFQualificationCode,
+)
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
 from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode, TemporalScope
 from lawvm.core.timeline_selection import VersionSelectionCoverage
 from lawvm.core.unit_registry import UnitRegistry, UnitSpec
 from lawvm.core.text_instruction_scope import (
     SourceUnitCharSpan,
+    TextInstructionOccurrenceSourceBinding,
     TextInstructionScopeError,
     TextInstructionScopeIssue,
     TextSourceInstructionOccurrence,
@@ -992,11 +1016,211 @@ class TestNamedSuccessorCheapWithFields:
             "lawvm.core.operation_account:DeclaredFootprint",
             "lawvm.core.temporal:TemporalEvent",
             "lawvm.substrate.source_acquisition_crosswalk:SourceAcquisitionCrosswalkCheckResult",
+            "lawvm.core.cnf_selected_state_qualification:CNFQualificationBlocker",
+            "lawvm.core.cnf_selected_state_qualification:CNFIdentityJoinRequirement",
+            "lawvm.core.public_claim_surface:ClaimDependencyObservation",
+            "lawvm.core.public_claim_surface:PublicClaimBinding",
+            "lawvm.core.public_claim_surface:PublicSchemaContextBinding",
+            "lawvm.core.public_claim_surface:PublicSchemaDescriptor",
+            "lawvm.core.text_instruction_scope:TextInstructionOccurrenceSourceBinding",
+            "lawvm.core.provision_identity:IntrinsicIdentityResidual",
+            "lawvm.core.provision_identity:IdentityNotComputedResidual",
+            "lawvm.core.public_claim_evaluation.__init__:PublicClaimEvaluationRejection",
+            "lawvm.core.result_containment:ResultContext",
+            "lawvm.core.result_containment:TransitionAccountReference",
+            "lawvm.core.public_claim_evaluation.__init__:PublicClaimRule",
+            "lawvm.core.public_claim_evaluation.__init__:AtomicClaimResult",
         )
         for key in paid:
             record = by_key[key]
             assert record.disposition == "NAMED_SUCCESSOR_ONLY", key
             assert "with_fields" in record.named_successor_methods, key
+
+
+class TestNamedSuccessorBatch2WithFields:
+    """Batch-2 cheap NAMED_SUCCESSOR_ONLY pays: with_fields recomputes identity."""
+
+    def test_cnf_qualification_blocker_with_fields(self) -> None:
+        base = CNFQualificationBlocker(
+            code=CNFQualificationCode.MISSING_OWNER_BINDINGS,
+            owner_name="occupancy",
+            materialized_node_count=1,
+            supplied_binding_count=0,
+            lineage_event_count=0,
+            intrinsic_identity_residual_count=1,
+            timeline_row_count=0,
+            missing_fields=("owner_identity.entity_id",),
+            detail="missing owner binding",
+        )
+        patched = base.with_fields(detail="still missing")
+        assert patched.detail == "still missing"
+        assert patched.blocker_id != base.blocker_id
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(blocker_id="forged")
+
+    def test_cnf_identity_join_requirement_with_fields(self) -> None:
+        base = CNFIdentityJoinRequirement()
+        patched = base.with_fields(rule_id="cnf.selected_state.identity_join.custom")
+        assert patched.rule_id == "cnf.selected_state.identity_join.custom"
+        assert patched.requirement_id != base.requirement_id
+
+    def test_claim_dependency_observation_with_fields(self) -> None:
+        root = leaf_hash("dep", {"n": 1})
+        base = ClaimDependencyObservation(
+            evaluation_id=root,
+            dependency_kind="manifest",
+            expected_root=root,
+            observed_root=root,
+            status="stable",
+        )
+        other = leaf_hash("dep", {"n": 2})
+        patched = base.with_fields(observed_root=other, status="stale")
+        assert patched.status == "stale"
+        assert patched.observation_root != base.observation_root
+
+    def test_public_claim_binding_with_fields(self) -> None:
+        root = leaf_hash("bind", {"n": 1})
+        base = PublicClaimBinding(
+            manifest_root=root,
+            claim_id="claim-a",
+            claim_body_hash=root,
+            evaluation_id=root,
+            report_root=root,
+            context_id=root,
+            policy_root=root,
+        )
+        other = leaf_hash("bind", {"n": 2})
+        patched = base.with_fields(report_root=other)
+        assert patched.report_root == other
+        assert patched.binding_root != base.binding_root
+
+    def test_public_schema_context_binding_with_fields(self) -> None:
+        root = leaf_hash("schema-bind", {"n": 1})
+        base = PublicSchemaContextBinding(
+            schema_id="schema.a",
+            version="1",
+            descriptor_root=root,
+            registry_root=root,
+            context_id=root,
+        )
+        patched = base.with_fields(version="2")
+        assert patched.version == "2"
+        assert patched.binding_root != base.binding_root
+
+    def test_public_schema_descriptor_with_fields(self) -> None:
+        base = PublicSchemaDescriptor(
+            schema_id="schema.a",
+            version="1",
+            plane=PublicSchemaPlane.EVIDENCE,
+            authority=PublicSchemaAuthority.EVIDENCE_ONLY,
+            coverage=("row",),
+            rebuild=PublicSchemaRebuild.REBUILDABLE,
+            import_policy="offline",
+        )
+        patched = base.with_fields(version="2", coverage=("row", "col"))
+        assert patched.version == "2"
+        assert patched.descriptor_root != base.descriptor_root
+
+    def test_occurrence_source_binding_with_fields(self) -> None:
+        occurrence = TextSourceInstructionOccurrence(
+            source_unit_id=_UNIT_ID,
+            span=SourceUnitCharSpan(0, 4),
+        )
+        root = leaf_hash("occ-bind", {"n": 1})
+        base = TextInstructionOccurrenceSourceBinding(
+            occurrence=occurrence,
+            source_bundle_version_id=root,
+            source_witness_record_leaf_hash=root,
+            canonical_text_hash=root,
+            extraction_rule_id="extract.v1",
+            extraction_rule_version="1",
+            enumeration_rule_id="enum.v1",
+            enumeration_rule_version="1",
+        )
+        patched = base.with_fields(extraction_rule_version="2")
+        assert patched.extraction_rule_version == "2"
+        assert patched.binding_id != base.binding_id
+        assert patched.binding_id == patched.recompute_id()
+
+    def test_intrinsic_identity_residual_with_fields(self) -> None:
+        from_addr = LegalAddress(path=(("section", "1"),))
+        to_addr = LegalAddress(path=(("section", "2"),))
+        base = IntrinsicIdentityResidual(
+            event_id="evt-1",
+            kind="move",
+            source_statute="a/1",
+            effective="2020-01-01",
+            from_address=from_addr,
+            to_address=to_addr,
+        )
+        patched = base.with_fields(kind="renumber")
+        assert patched.kind == "renumber"
+        assert patched.residual_id != base.residual_id
+
+    def test_identity_not_computed_residual_with_fields(self) -> None:
+        base = IdentityNotComputedResidual(
+            owner_name="occupancy",
+            subject="node-1",
+            target_locator=None,
+            selection_disposition=SelectionDisposition.SELECTED,
+            occupancy_status=OccupancyBindingStatus.NOT_COMPUTED,
+            evidence_refs=("evidence-a",),
+        )
+        patched = base.with_fields(detail="still unbound", subject="node-2")
+        assert patched.subject == "node-2"
+        assert patched.residual_id != base.residual_id
+
+    def test_public_claim_evaluation_rejection_with_fields(self) -> None:
+        root = leaf_hash("rej", {"n": 1})
+        base = PublicClaimEvaluationRejection(
+            claim_id="claim-a",
+            code=ClaimIssueCode.UNKNOWN_CLAIM,
+            detail="unknown",
+            manifest_root=root,
+        )
+        patched = base.with_fields(detail="still unknown")
+        assert patched.detail == "still unknown"
+        assert patched.rejection_id != base.rejection_id
+
+    def test_result_context_with_fields(self) -> None:
+        base = ResultContext(jurisdiction="FI", work_id="work-1", as_of="2020-01-01")
+        patched = base.with_fields(as_of="2021-01-01")
+        assert patched.as_of == "2021-01-01"
+        assert patched.context_root != base.context_root
+        assert patched.context_root == patched.recompute_context_root()
+
+    def test_transition_account_reference_with_fields(self) -> None:
+        root = leaf_hash("acct", {"n": 1})
+        base = TransitionAccountReference(owner_id="owner-a", account_root=root)
+        other = leaf_hash("acct", {"n": 2})
+        patched = base.with_fields(account_root=other)
+        assert patched.account_root == other
+        assert patched.reference_root != base.reference_root
+        assert patched.reference_root == patched.recompute_reference_root()
+
+    def test_public_claim_rule_with_fields(self) -> None:
+        root = leaf_hash("rule", {"n": 1})
+        base = PublicClaimRule(
+            manifest_root=root,
+            claim_id="claim-a",
+            claim_body_hash=root,
+        )
+        patched = base.with_fields(claim_id="claim-b")
+        assert patched.claim_id == "claim-b"
+        assert patched.rule_id != base.rule_id
+
+    def test_atomic_claim_result_with_fields(self) -> None:
+        root = leaf_hash("atomic", {"n": 1})
+        base = AtomicClaimResult(
+            context_id=root,
+            atom=AtomicClaimKind.ARTIFACT_INTEGRITY,
+            evaluator_id="eval-a",
+            evaluator_contract_root=root,
+            verdict=EvaluationVerdict.ESTABLISHED,
+        )
+        patched = base.with_fields(evaluator_id="eval-b")
+        assert patched.evaluator_id == "eval-b"
+        assert patched.result_id != base.result_id
 
 
 def test_factory_cheap_strict_profile_replace_patches_and_rejects_invalid() -> None:

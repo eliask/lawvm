@@ -18,7 +18,7 @@ any existing ``ProvisionVersion`` or stored projection key is replaced.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import hashlib
 from typing import ClassVar
@@ -459,6 +459,24 @@ class IntrinsicIdentityResidual:
             ),
         )
 
+    def with_fields(self, **changes: object) -> "IntrinsicIdentityResidual":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {
+            "event_id",
+            "kind",
+            "source_statute",
+            "effective",
+            "from_address",
+            "to_address",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "IntrinsicIdentityResidual.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def to_projection(self) -> dict[str, JsonValue]:
         return {
             "residual_id": self.residual_id,
@@ -567,6 +585,26 @@ class IdentityNotComputedResidual:
                 },
             ),
         )
+
+    def with_fields(self, **changes: object) -> "IdentityNotComputedResidual":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {
+            "owner_name",
+            "subject",
+            "target_locator",
+            "selection_disposition",
+            "occupancy_status",
+            "occupancy",
+            "evidence_refs",
+            "detail",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "IdentityNotComputedResidual.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_projection(self) -> dict[str, JsonValue]:
         """Return an evidence projection with no synthetic identity key."""

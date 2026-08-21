@@ -185,6 +185,27 @@ class PublicSchemaDescriptor:
         object.__setattr__(self, "import_policy", import_policy)
         object.__setattr__(self, "descriptor_root", self.recompute_descriptor_root())
 
+    def with_fields(self, **changes: object) -> "PublicSchemaDescriptor":
+        """Named successor: patch init fields; recomputes descriptor_root."""
+        allowed = {
+            "schema_id",
+            "version",
+            "plane",
+            "authority",
+            "coverage",
+            "rebuild",
+            "import_policy",
+            "compatibility",
+            "consumers",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicSchemaDescriptor.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema_id": self.schema_id,
@@ -658,6 +679,23 @@ class PublicSchemaContextBinding:
         object.__setattr__(self, "schema_id", schema_id)
         object.__setattr__(self, "version", version)
         object.__setattr__(self, "binding_root", leaf_hash(_BINDING_DOMAIN, self._body()))
+
+    def with_fields(self, **changes: object) -> "PublicSchemaContextBinding":
+        """Named successor: patch init fields; recomputes binding_root."""
+        allowed = {
+            "schema_id",
+            "version",
+            "descriptor_root",
+            "registry_root",
+            "context_id",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicSchemaContextBinding.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -1213,6 +1251,23 @@ class ClaimDependencyObservation:
         object.__setattr__(self, "status", status)
         object.__setattr__(self, "observation_root", leaf_hash(_DEPENDENCY_DOMAIN, self._body()))
 
+    def with_fields(self, **changes: object) -> "ClaimDependencyObservation":
+        """Named successor: patch init fields; recomputes observation_root."""
+        allowed = {
+            "evaluation_id",
+            "dependency_kind",
+            "expected_root",
+            "observed_root",
+            "status",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ClaimDependencyObservation.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "evaluation_id": self.evaluation_id,
@@ -1276,6 +1331,25 @@ class PublicClaimBinding:
         claim_id = _token(self.claim_id, "binding.claim_id")
         object.__setattr__(self, "claim_id", claim_id)
         object.__setattr__(self, "binding_root", leaf_hash(_BINDING_DOMAIN, self._body()))
+
+    def with_fields(self, **changes: object) -> "PublicClaimBinding":
+        """Named successor: patch init fields; recomputes binding_root."""
+        allowed = {
+            "manifest_root",
+            "claim_id",
+            "claim_body_hash",
+            "evaluation_id",
+            "report_root",
+            "context_id",
+            "policy_root",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimBinding.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

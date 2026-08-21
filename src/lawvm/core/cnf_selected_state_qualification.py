@@ -18,7 +18,7 @@ text, and Python object identity are explicitly forbidden as semantic identity
 substitutes.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final
 
@@ -155,6 +155,22 @@ class CNFIdentityJoinRequirement:
             "requirement_id",
             leaf_hash("cnf.selected_state.identity_join_requirement", self.to_canonical_dict()),
         )
+
+    def with_fields(self, **changes: object) -> "CNFIdentityJoinRequirement":
+        """Named successor: patch init fields; recomputes requirement_id."""
+        allowed = {
+            "rule_id",
+            "binding_schema",
+            "required_fields",
+            "forbidden_derivations",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFIdentityJoinRequirement.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -450,6 +466,28 @@ class CNFQualificationBlocker:
             "blocker_id",
             leaf_hash("cnf.selected_state.qualification_blocker", self.to_canonical_dict()),
         )
+
+    def with_fields(self, **changes: object) -> "CNFQualificationBlocker":
+        """Named successor: patch init fields; recomputes blocker_id."""
+        allowed = {
+            "code",
+            "owner_name",
+            "materialized_node_count",
+            "supplied_binding_count",
+            "lineage_event_count",
+            "intrinsic_identity_residual_count",
+            "timeline_row_count",
+            "missing_fields",
+            "detail",
+            "crosswalk_root",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFQualificationBlocker.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

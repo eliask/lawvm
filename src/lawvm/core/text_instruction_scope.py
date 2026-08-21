@@ -290,6 +290,26 @@ class TextInstructionOccurrenceSourceBinding:
         )
         object.__setattr__(self, "binding_id", self.recompute_id())
 
+    def with_fields(self, **changes: object) -> "TextInstructionOccurrenceSourceBinding":
+        """Named successor: patch init fields; recomputes binding_id."""
+        allowed = {
+            "occurrence",
+            "source_bundle_version_id",
+            "source_witness_record_leaf_hash",
+            "canonical_text_hash",
+            "extraction_rule_id",
+            "extraction_rule_version",
+            "enumeration_rule_id",
+            "enumeration_rule_version",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "TextInstructionOccurrenceSourceBinding.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _identity_body(self) -> dict[str, JsonValue]:
         return {
             "occurrence_id": self.occurrence.recompute_id(),
