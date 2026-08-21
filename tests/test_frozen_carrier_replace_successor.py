@@ -2210,10 +2210,69 @@ class TestNamedSuccessorBatch5WithFields:
             assert "with_fields" in record.named_successor_methods, key
 
 
+_BATCH6_BANKED_NAMED_KEYS: tuple[str, ...] = (
+    "lawvm.core.authority_verifier:AccountLeaf",
+    "lawvm.core.authority_verifier:AuthorityAdmissionDecision",
+    "lawvm.core.authority_verifier:AuthorityAdmissionRequest",
+    "lawvm.core.authority_verifier:AuthorityAuthorizationProjection",
+    "lawvm.core.authority_verifier:AuthorityPolicy",
+    "lawvm.core.authority_verifier:AuthorityPolicyAssessment",
+    "lawvm.core.authority_verifier:AuthorityPolicyQualification",
+    "lawvm.core.authority_verifier:ExactStateSnapshot",
+    "lawvm.core.authority_verifier:ExpectedTransitionAccount",
+    "lawvm.core.authority_verifier:IndependentVerificationReport",
+    "lawvm.core.authority_verifier:IndependentVerifierInput",
+    "lawvm.core.authority_verifier:PrimitiveAccountObservation",
+    "lawvm.core.authority_verifier:SubjectSnapshot",
+    "lawvm.core.promotion_chain_carriers.candidate:CandidateClaim",
+    "lawvm.core.promotion_chain_carriers.candidate_set:CandidateRecord",
+    "lawvm.core.promotion_chain_carriers.candidate_set:CandidateSet",
+    "lawvm.core.promotion_chain_carriers.commitments:PinnedCheckpoint",
+    "lawvm.core.promotion_chain_carriers.commitments:TransitionContextDescriptor",
+    "lawvm.core.promotion_chain_carriers.dossier:PromotionDossier",
+    "lawvm.core.promotion_chain_carriers.evidence:AdjudicationDecision",
+    "lawvm.core.promotion_chain_carriers.evidence:AuthorizationAssessment",
+    "lawvm.core.promotion_chain_carriers.evidence:DryRunTransitionProof",
+    "lawvm.core.promotion_chain_carriers.execution_subject:ExecutionSubjectDescriptor",
+    "lawvm.core.promotion_chain_carriers.permit:LegacyExecutionPermitV1",
+    "lawvm.core.promotion_chain_carriers.permit:PermitMintRejection",
+    "lawvm.core.promotion_chain_carriers.permit:PermitMintResult",
+    "lawvm.core.promotion_chain_carriers.source_account_dependency:SourceAccountPromotionDependency",
+    "lawvm.core.promotion_chain_carriers.source_set:SourceWitnessRecord",
+    "lawvm.core.promotion_chain_carriers.source_set:SourceWitnessSet",
+    "lawvm.core.promotion_chain_carriers.transition_account:AcceptedAccountItem",
+    "lawvm.core.promotion_chain_carriers.transition_account:AuthorizedNoOpDisposition",
+    "lawvm.core.promotion_chain_carriers.transition_account:ClosedOperationSubjectRecord",
+    "lawvm.core.promotion_chain_carriers.transition_account:FindingAccountProjection",
+    "lawvm.core.promotion_chain_carriers.transition_account:MigrationAccountRecord",
+    "lawvm.core.promotion_chain_carriers.transition_account:MutationBoundaryProofAccountRecord",
+    "lawvm.core.promotion_chain_carriers.transition_account:ObservedWriteAuditAccountRecord",
+    "lawvm.core.promotion_chain_carriers.transition_account:OccupancyProofRecord",
+    "lawvm.core.promotion_chain_carriers.transition_account:ResolverBindingAccountRecord",
+    "lawvm.core.promotion_chain_carriers.transition_account:UnvalidatedTransitionAccountDraft",
+    "lawvm.core.promotion_chain_carriers.transition_account:WriteReceiptAccountRecord",
+    "lawvm.core.promotion_chain_carriers.transition_account:_TransitionAccountRC0",
+    "lawvm.core.promotion_chain_carriers.transition_account_validation:TransitionAccountPreflightRejection",
+    "lawvm.core.promotion_chain_carriers.transition_account_validation:TransitionSelectionCoordinates",
+    "lawvm.core.promotion_chain_carriers.types:PromotionResidual",
+    "lawvm.core.promotion_chain_carriers.types:PromotionResidualDisposition",
+)
 
 
+class TestNamedSuccessorBatch6BankedSlice:
+    """Batch-6 slice is authority/promotion spines — banked, not paid."""
 
-
+    def test_slice_keys_remain_without_with_fields(self) -> None:
+        records, _summary, _register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        assert len(_BATCH6_BANKED_NAMED_KEYS) == 45
+        for key in _BATCH6_BANKED_NAMED_KEYS:
+            record = by_key[key]
+            assert record.disposition == "NAMED_SUCCESSOR_ONLY", key
+            assert record.named_successor_methods == (), key
+            assert key.startswith(
+                ("lawvm.core.authority_verifier:", "lawvm.core.promotion_chain_carriers.")
+            ), key
 
 
 class TestFactoryCheapNamedWithFields:
