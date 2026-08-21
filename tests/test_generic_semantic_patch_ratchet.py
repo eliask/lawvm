@@ -47,7 +47,14 @@ class TestGenericSemanticPatchCurtain:
         hits, residuals = scan_tree(repo_root=_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
-        assert len(with_fields_site_keys(hits)) >= 1
+        # Tip may be fully paid down (0 defs). Non-empty banks must match the scan;
+        # empty banks + empty scan is the SUCCESSOR-1..3 success state.
+        banked_wf = {
+            str(k)
+            for k in baseline.get("banked_sites", [])
+            if isinstance(k, str) and ":with_fields_variadic_def:" in k
+        }
+        assert with_fields_site_keys(hits) == banked_wf
 
     def test_baseline_only_shrinks(self) -> None:
         hits, _residuals = scan_tree(repo_root=_REPO_ROOT)

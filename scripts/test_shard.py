@@ -1000,20 +1000,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_branch_conflicts.py",
         # `lawvm fi-he-branch`: farchive HE PDF → conditional branches (+ materialize).
         "test_fi_he_branch_cli.py",
-        
-        # Pro step 4: LawVM's own independent R0/R1 receiver validation of a
-        
-        # existing internal_lawvm_handoff/v0 payload+account consumer above.
-        # Pro step 5: derive a separately rooted, non-authorizing operation proposal
-        # set from the validated documentary package, with exact fact grounding.
-        # Consumer-operational census over the real emitter/receiver/proposal seam;
-        # remains nonauthorizing and keeps proposal refusals typed.
-        
-        # SourceValidationProjectionV2 (content + four structural dimensions) — the
-        # XML→DF projection→policy→issued authorization envelope→content+structure
-        # lowering→replay closer, run against the frozen cross-repo golden + mutations.
-        # Production operator path for both official-HE source-use policies. The
-        # command recomputes manifestation identity and can never authorize replay.
         "test_fi_he_branch_fail_loud.py",
         "test_fi_he_payload_adjudicate_fail_loud.py",
         "test_fi_he_rx_audit_packet_fail_loud.py",
@@ -1057,10 +1043,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # lineages), frozen census + occurrence conservation + the source-lowerer independence
         # firewall (skips cleanly if the farchive is absent; marked slow).
         "test_statute_ir_equivalence_census.py",
-        # #48 equivalence-census UNIVERSAL cross-repo STATUTE validation harness: emit every statute bundle,
-        
-        # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
-        
         # Phase 0 FI↔SV parallel authentic-expression SOURCE census: offline per-(work,language)
         # cell availability + PIT version-set arithmetic + sampled neutral structural-topology
         # alignment over a fake farchive; corpus-gated @slow smoke for the real archive.
@@ -1747,12 +1729,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_core_exc_lazy_async_ratchet.py",
         "test_exception_doctrine_falsifiers.py",
         "test_frozen_carrier_replace_successor.py",
-<<<<<<< HEAD
         "test_successor_producer_no_generic_patch.py",
-=======
         "test_successor_residual_no_generic_patch.py",
         "test_successor_patch_no_growth_ratchet.py",
->>>>>>> 4e0a24c69 (Delete residual generic with_fields on projection carriers)
         "test_python_capability_gates_ratchet.py",
         "test_inventory_ast_bindings.py",
         "test_semantic_effect_audit_harness.py",
@@ -2822,10 +2801,6 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tests/fi_conformance_corpus/", ("finland_sources",)),
     ("src/lawvm/finland/", ("finland",)),
     ("src/lawvm/japan/", ("japan",)),
-    (
-        "tests/fixtures/he_candidate_frontier_sources/",
-        ("finland_sources",),
-    ),
     # Neutral two-level PDF→IR ingest machinery (Track A move). Its tests did NOT
     # move (the finland compat shim keeps their imports working), so a change to
     # ingest source must trigger those tests — which live in BOTH the finland
@@ -3035,16 +3010,13 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_structural_pattern_matching.py": ("core_discipline_gates",),
     "scripts/inventory_frozen_carrier_successors.py": ("core_discipline_gates",),
     "tests/test_frozen_carrier_replace_successor.py": ("core_discipline_gates",),
-<<<<<<< HEAD
     "tests/test_successor_producer_no_generic_patch.py": ("core_discipline_gates",),
-=======
     "tests/test_successor_residual_no_generic_patch.py": ("core_discipline_gates",),
     "scripts/inventory_successor_patch_census.py": ("core_discipline_gates",),
     "tests/test_successor_patch_no_growth_ratchet.py": ("core_discipline_gates",),
     "tests/data/successor_generic_patch_no_growth_baseline.json": (
         "core_discipline_gates",
     ),
->>>>>>> 4e0a24c69 (Delete residual generic with_fields on projection carriers)
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
         "core_discipline_gates",
@@ -3574,7 +3546,6 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/uk_structural_review.py",
     ),
     ("us_federal",): (
-        "src/lawvm/us_federal/spec_ledger_catalog.py",
         "src/lawvm/tools/spec_ledger_us_catalog.py",
     ),
     ("us_federal", "tools_cli_debug"): (
