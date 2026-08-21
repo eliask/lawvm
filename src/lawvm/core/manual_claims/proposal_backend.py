@@ -79,6 +79,13 @@ class QuotedSource:
     cited_span_hash: str
     """Full SHA-256 of cited_span_bytes."""
 
+    def __post_init__(self) -> None:
+        if type(self.cited_span_bytes) is not bytes:
+            raise TypeError(
+                "QuotedSource.cited_span_bytes must be exact bytes "
+                "(copy buffer aliases at the admission boundary; PY-121)"
+            )
+
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class ClaimSchema:

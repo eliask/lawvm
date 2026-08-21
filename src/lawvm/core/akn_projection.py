@@ -121,6 +121,13 @@ class AknProjectionResult:
     query_type: ProjectionQueryType = "governing"
     territory: str | None = None
 
+    def __post_init__(self) -> None:
+        if type(self.xml) is not bytes:
+            raise TypeError(
+                "AknProjectionResult.xml must be exact bytes "
+                "(copy buffer aliases at the admission boundary; PY-121)"
+            )
+
     @property
     def diagnostic_count(self) -> int:
         return len(self.diagnostics)

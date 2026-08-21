@@ -83,6 +83,11 @@ class SourceSurfaceUnit:
     clause_index: _Phase7LensAttachment | None = None
 
     def __post_init__(self) -> None:
+        if self.source_bytes is not None and type(self.source_bytes) is not bytes:
+            raise TypeError(
+                "SourceSurfaceUnit.source_bytes must be exact bytes or None "
+                "(copy buffer aliases at the admission boundary; PY-121)"
+            )
         metadata = require_string_key_mapping(
             self.metadata,
             owner="SourceSurfaceUnit",

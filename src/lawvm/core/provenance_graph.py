@@ -182,8 +182,11 @@ class Signature:
             raise ValueError("Signature.algorithm must be non-empty")
         if not self.public_key:
             raise ValueError("Signature.public_key must be non-empty")
-        if not isinstance(self.signature_bytes, bytes):
-            raise TypeError("Signature.signature_bytes must be bytes")
+        if type(self.signature_bytes) is not bytes:
+            raise TypeError(
+                "Signature.signature_bytes must be exact bytes "
+                "(copy buffer aliases at the admission boundary; PY-121)"
+            )
 
 
 # ---------------------------------------------------------------------------

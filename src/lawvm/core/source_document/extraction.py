@@ -52,8 +52,11 @@ class SourceManifestation:
             raise ValueError('SourceManifestation.locator must be non-empty')
         if not self.source_role:
             raise ValueError('SourceManifestation.source_role must be non-empty')
-        if not isinstance(self.source_bytes, (bytes, bytearray)):
-            raise TypeError('SourceManifestation.source_bytes must be bytes')
+        if type(self.source_bytes) is not bytes:
+            raise TypeError(
+                'SourceManifestation.source_bytes must be exact bytes '
+                '(copy buffer aliases at the admission boundary; PY-121)'
+            )
         if not isinstance(self.fetched_at, datetime):
             raise TypeError('SourceManifestation.fetched_at must be a datetime')
 

@@ -18,10 +18,14 @@ from typing import Iterable
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_ID = "lawvm.deep_ownership_census"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_SCAN_ROOT = "src/lawvm/core"
 
-_MUTABLE_ROOT_NAMES = frozenset({"list", "dict", "set", "bytearray", "bytes"})
+# PY-121: immutable ``bytes`` is an owned semantic/retained value. Do not
+# classify ``bytes`` as a mutable nested root — that produced false LP-1 debt.
+# Live buffer aliases (bytearray/memoryview/mmap/array.array) are separate.
+_MUTABLE_ROOT_NAMES = frozenset({"list", "dict", "set"})
+_BUFFER_ALIAS_NAMES = frozenset({"bytearray", "memoryview", "mmap"})
 _MUTABLE_TYPING_NAMES = frozenset(
     {
         "List",
@@ -111,7 +115,11 @@ def _constant_bool(node: ast.expr) -> bool | None:
 
 
 def _annotation_mutable_roots(node: ast.expr | None) -> list[str]:
-    """Return mutable collection root names found in a field annotation."""
+    """Return mutable collection root names found in a field annotation.
+
+    ``bytes`` is intentionally omitted (PY-121 owned immutable bytes).
+    Buffer-protocol aliases use ``_annotation_buffer_aliases`` instead.
+    """
     if node is None:
         return []
     found: list[str] = []
@@ -124,6 +132,45 @@ def _annotation_mutable_roots(node: ast.expr | None) -> list[str]:
         if isinstance(n, ast.Attribute):
             if n.attr in _MUTABLE_TYPING_NAMES:
                 found.append(n.attr)
+            walk(n.value)
+            return
+        if isinstance(n, ast.Subscript):
+            walk(n.value)
+            if isinstance(n.slice, ast.Tuple):
+                for elt in n.slice.elts:
+                    walk(elt)
+            else:
+                walk(n.slice)
+            return
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr):
+            walk(n.left)
+            walk(n.right)
+
+    walk(node)
+    return found
+
+
+def _annotation_buffer_aliases(node: ast.expr | None) -> list[str]:
+    """Return live buffer-alias type names in a field annotation (PY-121).
+
+    Flags ``bytearray``, ``memoryview``, ``mmap``, and ``array.array`` (not
+    owned immutable ``bytes``).
+    """
+    if node is None:
+        return []
+    found: list[str] = []
+
+    def walk(n: ast.expr) -> None:
+        if isinstance(n, ast.Name):
+            if n.id in _BUFFER_ALIAS_NAMES:
+                found.append(n.id)
+            return
+        if isinstance(n, ast.Attribute):
+            # array.array / mmap.mmap style
+            if n.attr in _BUFFER_ALIAS_NAMES:
+                found.append(n.attr)
+            elif n.attr == "array" and isinstance(n.value, ast.Name) and n.value.id == "array":
+                found.append("array.array")
             walk(n.value)
             return
         if isinstance(n, ast.Subscript):
@@ -406,6 +453,24 @@ def _scan_class(
                         field_name=fname,
                         line=item.lineno,
                         detail=f"frozen field annotation uses {','.join(mutable_roots)}",
+                    )
+                )
+            buffer_aliases = _annotation_buffer_aliases(item.annotation)
+            if buffer_aliases and frozen:
+                sites.append(
+                    OwnershipSite(
+                        site_id=f"{symbol}.{fname}:buffer_alias_field_type",
+                        category="buffer_alias_field_type",
+                        path=path,
+                        module=module,
+                        class_name=node.name,
+                        field_name=fname,
+                        line=item.lineno,
+                        detail=(
+                            "frozen field annotation admits live buffer alias "
+                            f"{','.join(buffer_aliases)}; own bytes via copy/"
+                            ".tobytes() at admission (PY-121)"
+                        ),
                     )
                 )
             factory = _field_default_factory(item.value)

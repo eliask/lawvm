@@ -16,6 +16,27 @@ class BadCarrier:
         return bool(self.items)
 '''
 
+_BYTES_OWNED_FIXTURE = '''
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True)
+class OwnedBytesCarrier:
+    payload: bytes
+'''
+
+_BUFFER_ALIAS_FIXTURE = '''
+from dataclasses import dataclass
+import array
+import mmap
+
+@dataclass(frozen=True, slots=True)
+class LiveBufferCarrier:
+    view: memoryview
+    buf: bytearray
+    mm: mmap.mmap
+    arr: array.array
+'''
+
 _NEGATIVE_FIXTURE = '''
 from dataclasses import dataclass
 
@@ -93,6 +114,20 @@ def test_scanner_detects_mutable_nested_state_and_inert_dunder() -> None:
 def test_scanner_leaves_properly_frozen_carrier_unflagged() -> None:
     categories = _categories(_NEGATIVE_FIXTURE)
     assert categories == set()
+
+
+def test_owned_immutable_bytes_annotation_is_not_mutable_debt() -> None:
+    """PY-121: ``bytes`` is owned; LP-1 must not classify it as mutable root."""
+    sites = scan_source(_BYTES_OWNED_FIXTURE, path="<fixture>", module="fixture")
+    assert sites == []
+
+
+def test_live_buffer_alias_annotations_are_flagged() -> None:
+    """PY-121: memoryview/bytearray/mmap/array.array on frozen fields surface."""
+    sites = _sites_by_category(_BUFFER_ALIAS_FIXTURE, "buffer_alias_field_type")
+    names = {site.field_name for site in sites}
+    assert names == {"view", "buf", "mm", "arr"}
+    assert "mutable_nested_field_type" not in _categories(_BUFFER_ALIAS_FIXTURE)
 
 
 def test_callback_ambient_lambda_default_factory_is_flagged() -> None:

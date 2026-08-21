@@ -187,8 +187,11 @@ class StageArtifact:
         if self.artifact_schema != ARTIFACT_SCHEMA:
             raise ValueError(f"unsupported artifact schema: {self.artifact_schema!r}")
         _require_root("StageArtifact.payload_schema", self.payload_schema)
-        if not isinstance(self.payload, bytes):
-            raise TypeError("StageArtifact.payload must be bytes")
+        if type(self.payload) is not bytes:
+            raise TypeError(
+                "StageArtifact.payload must be exact bytes "
+                "(copy buffer aliases at the admission boundary; PY-121)"
+            )
         if not isinstance(self.identity, StageArtifactIdentity):
             raise TypeError("StageArtifact.identity must be StageArtifactIdentity")
         if not isinstance(self.plane_roots, StagePlaneRoots):

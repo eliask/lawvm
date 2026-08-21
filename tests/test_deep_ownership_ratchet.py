@@ -112,9 +112,10 @@ def _update_baseline() -> None:
         "_doc": (
             "Deep-ownership declining baseline for src/lawvm/core carriers "
             "(dataclass mutable nested/factory gates + "
-            "callback_default_factory + class_body_mutable_default). "
-            "site_ids may only shrink. Bytes/mutable-name factory categories "
-            "stay observation debt — do not coerce them away. Regenerate: "
+            "callback_default_factory + class_body_mutable_default + "
+            "buffer_alias_field_type). site_ids may only shrink. Owned "
+            "immutable bytes are not debt (PY-121); live buffer aliases "
+            "(bytearray/memoryview/mmap/array.array) are. Regenerate: "
             "PYTHONPATH=. uv run python "
             "tests/test_deep_ownership_ratchet.py --update-baseline"
         ),

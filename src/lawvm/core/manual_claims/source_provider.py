@@ -39,6 +39,13 @@ class FetchedSource:
     locator: SourceLocator
     span: tuple[int, int]
 
+    def __post_init__(self) -> None:
+        if type(self.bytes_) is not bytes:
+            raise TypeError(
+                "FetchedSource.bytes_ must be exact bytes "
+                "(copy buffer aliases at the admission boundary; PY-121)"
+            )
+
 
 class SourceBytesProvider(Protocol):
     """Fetches source bytes for a frontier row's cited span.
