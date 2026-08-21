@@ -13,6 +13,11 @@
 > rule bodies is **optional editorial hygiene** after 1.0; it does **not**
 > block edition ratification. Edition **0.9** normative text is citable as-is.
 >
+> **PY-124 (2026-08-22):** reconstruction vs semantic succession split —
+> replace-safe / `REPLACE_SAFE` is mechanical reconstruction only; production
+> same-type patch requires dual clearance + named owner (§D binds ordered
+> version-carrier merge).
+>
 > **Scope:** tracked production Python in `src/lawvm`, with profile-specific
 > rules for semantic code, boundary adapters, and tooling/tests. The same
 > rules are the greenfield mandate for any project that adopts this standard.
@@ -289,8 +294,10 @@ No generic wrapper, base-class method, descriptor, decorator, metaclass,
 context manager, or field-name-driven utility may expose or conceal this
 capability. The direct call remains visible to static inventory and review.
 An established semantic object is never modified through
-`object.__setattr__`; construct a successor value, normally with an exact
-constructor, factory, builder, or `dataclasses.replace`.
+`object.__setattr__`; construct a successor value through an exact
+constructor, named factory/builder, or a dual-cleared same-type patch under
+PY-124 (generic `dataclasses.replace` / `copy.replace` is never itself the
+semantic API).
 
 Routine post-construction conversion of `list` to `tuple`, `dict` to a frozen
 map, or another caller representation into a semantic value is discouraged in
@@ -466,31 +473,99 @@ Mutation is allowed inside one phase through a run-owned `Workspace` or
 Freeze once at the waist. Do not make every hot local update allocate a new
 semantic graph merely to appear pure.
 
-### PY-124 — copying and immutable replacement
+### PY-124 — reconstruction vs semantic succession
 
 Do not use `copy.copy` or `copy.deepcopy` to establish semantic ownership. They
 may invoke custom hooks, preserve hidden aliases, copy values a boundary should
 reject, or obscure which fields are meaningful. Prefer explicit field-by-field
 projection into owned carriers.
 
-**Replace-safe qualification.** A frozen carrier is *replace-safe* only when
-every admitted constructor field may be independently replaced, ``__post_init__``
-recomputes every ``init=False`` derived field from the replaced inputs alone,
-and no private compile seal, authority token, or identity boundary can be
-bypassed by a generic patch. All other frozen carriers require an exact
-constructor, named factory, or proposition-specific successor operation.
+**Governed capability.** The same rule covers generic same-type field patching,
+not only the token ``dataclasses.replace``:
 
-``dataclasses.replace`` is permitted only on replace-safe classes, and only when
-constructor validation reruns, every changed field is explicit, unchanged
-children are already immutable, and the call does not conceal an identity or
-authority transition. Identity- or authority-changing transitions use a named
-constructor/factory rather than a generic patch. Callers must not treat
-``replace`` as a categorical successor for classes with ``init=False`` roots,
-private ``compare=False`` seals, compile tokens, or named ``_from_*`` /
-``with_*`` successor surfaces.
+```text
+dataclasses.replace
+copy.replace
+custom __replace__
+generic with_fields(**changes) / copy_with / evolve / model-copy update APIs
+```
+
+Mechanical reconstruction safety and semantic successor permission are
+**independent axes**. A class may be reconstructable while still forbidding
+arbitrary same-type successors. Legacy *replace-safe* / ``REPLACE_SAFE``
+answers reconstruction only; it does **not** mint successor permission
+(default successor = ``NONE``).
+
+**A. Mechanical reconstruction (``RECONSTRUCTION_SAFE`` / replace-safe).** A
+frozen carrier qualifies only when:
+
+- the exact runtime class is known;
+- every admitted constructor field may be independently replaced and children
+  are already deeply owned/immutable;
+- constructor validation reruns;
+- ``__post_init__`` recomputes every ``init=False`` derived field from the
+  replaced inputs alone (no stale commitments from a changed field);
+- no ambient state, hidden cache, callback, registry, or mutable alias affects
+  reconstruction;
+- no private seal, authority token, identity boundary, ``InitVar``, or custom
+  constructor creates an unreviewed semantic change under a generic patch.
+
+This answers only: can a self-consistent instance be reconstructed? All other
+frozen carriers require an exact constructor, named factory, or
+proposition-specific successor owner — never a generic patch.
+
+**B. Semantic successor permission.** A production same-type patch is
+``SEMANTIC_SUCCESSOR_ALLOWED`` only when an exact owner- and
+proposition-bound policy binds at least: subject type, successor kind, owner
+symbol, maintained consumer, allowed changed fields, fields required to remain
+equal, preconditions/postconditions, identity and account/root effect, failure
+behavior, and falsifier tests. Class-wide labels are too coarse; positive
+entries should be operation-scoped (one proposition, one owner). Absence from
+the successor register means ``NONE``.
+
+**C. Admission (semantic-profile production).**
+
+```text
+generic same-type patch
+    is allowed iff
+reconstruction == SAFE
+    and
+the exact successor operation is registered and applicable
+```
+
+Even after dual clearance, the public semantic API is named
+(``append_…``, ``rebuild_…``, ``seal_…``, …). Generic patching, when
+permitted at all, remains an implementation detail inside that owner. Prefer an
+exact constructor when the carrier is small and field preservation must stay
+visible. Callers must not express identity, authority, admission, checker
+promotion, sealing/certification, lifecycle, state-head, migration/rebirth, or
+public-schema version transitions as raw field patches.
+
+Transitional LawVM enforcement may still admit explicit-keyword ``replace`` on
+reconstruction-``SAFE`` subjects alone; that is incomplete dual clearance and
+must not be read as the 1.0 doctrine (see enforcement §4.2).
 
 ``deepcopy`` remains useful in tests as an adversarial check that semantics do
 not depend on Python object identity.
+
+**D. Ordered version-carrier succession.** When a proposition merges, appends,
+or reorders members of an ordered version history on a frozen carrier, the
+public semantic API is a **named owner** — never a caller-visible generic
+same-type patch and never raw ``dataclasses.replace`` (or equivalent) as the
+architecture. The owner preserves the exact subject identity, validates
+predecessor and collision disposition, computes the complete ordered successor,
+constructs one fresh carrier, and emits receipt/account in the same owner.
+
+When the carrier is small and field preservation must stay visible (for example
+subject address plus an ordered version tuple), prefer an **exact constructor**
+as the initial mechanism. A later owner-internal generic patch is permitted only
+after dual clearance (§A **and** §B) and remains an implementation detail behind
+that owner.
+
+Incumbent production uses of generic patch on such carriers are **migration
+debt**, not precedent. No class-wide successor-register label (for example
+``APPEND_ONLY``) grants permission; positive entries remain operation-scoped per
+§B. Absence from the register means ``NONE``.
 
 ## 3.4 Closed outcomes and vocabularies
 
@@ -613,8 +688,8 @@ must not hide different policies, source regimes, authority contexts, or
 account strengths behind one name.
 
 Custom `__new__` on frozen semantic carriers is forbidden as a replace/successor
-escape (use constructor, named factory, or replace-safe `dataclasses.replace`
-under PY-124). Module-level `__getattr__` lazy export maps are not semantic
+escape (use constructor, named factory, or a dual-cleared same-type patch under
+PY-124). Module-level `__getattr__` lazy export maps are not semantic
 outcome APIs (PY-100 / PY-204); prefer eager imports or an explicit boundary
 loader.
 
@@ -1843,8 +1918,10 @@ These are part of the standard and are not exception entries:
 - local mutable workspace as constrained by PY-123;
 - ordinary exact field access;
 - exact type checks;
-- `dataclasses.replace` for immutable transitions on classes explicitly
-  qualified as replace-safe (PY-124);
+- generic same-type patch (`dataclasses.replace` / `copy.replace` / equivalent)
+  only under PY-124 dual clearance (reconstruction-safe **and** an exact
+  registered successor proposition); reconstruction-safe alone is not a
+  categorical production allowance;
 - local set/dict/list use whose semantics cannot escape and whose population is
   already conserved;
 - report-only performance floats outside semantic/account roots;
@@ -2098,7 +2175,8 @@ For a new semantic-profile package claiming this standard:
 - publish retained artifacts atomically (PY-715);
 - keep async, reflection, ambient clock/env, and lazy escapes at named
   boundaries only;
-- prefer named factories / replace-safe successors over generic patches.
+- prefer named factories / proposition-specific successors; treat generic
+  same-type patch as owner-internal mechanism under PY-124 dual clearance.
 
 **Don't**
 

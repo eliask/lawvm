@@ -226,12 +226,23 @@ tests for nested mutation and caller aliasing.
 **PY-124 replace / successor split (pointer):** mechanical reconstruction and
 semantic successor permission are independent axes
 (`scripts/inventory_replace_register_axes.py`; successor default `NONE`).
-Generic same-type field patching is a capability curtain
-(`scripts/inventory_generic_semantic_patch.py` — hard-zero growth on new
-`with_fields(**)` defs; remaining kinds shrink-only). The type-resolved
-`dataclasses.replace` call-site inventory remains a prototype: transitional
-admit uses reconstruction `SAFE` only and is **not** complete §6.3 dual
-clearance.
+Legacy `REPLACE_SAFE` / reconstruction `SAFE` answers reconstruction only and
+does **not** mint successor permission. Positive successor entries belong in
+`tests/data/frozen_carrier_successor_policy_register.json` and should become
+**operation-scoped** (subject + successor kind + owner + allowed/preserved
+fields + falsifiers) before the first production grant — a class-wide
+`APPEND_ONLY` label is too coarse (normative §D: ordered version-carrier merge
+uses a named owner and prefers exact constructor initially; no class-wide
+register entry). Generic same-type field patching is a
+capability curtain (`scripts/inventory_generic_semantic_patch.py` — hard-zero
+growth on new `with_fields(**)` defs; remaining kinds shrink-only). The
+type-resolved `dataclasses.replace` call-site inventory remains transitional:
+admit uses reconstruction `SAFE` only and is **not** complete language-standard
+dual clearance (`RECONSTRUCTION_SAFE` + registered `SEMANTIC_SUCCESSOR_ALLOWED`).
+`copy.replace` / `__replace__` are in the normative capability set but are not
+yet separately curtained (no current `src/` hits). See
+,
+,
 and the §3.1 “Generic same-type field patch” row.
 
 ### 4.3 Population, multiplicity, and order

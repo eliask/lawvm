@@ -158,7 +158,7 @@
       ],
       "strength": "MUST",
       "summary": "Do not use `copy.copy` or `copy.deepcopy` to establish semantic ownership. They may invoke custom hooks, preserve hidden aliases, copy values a boundary should reject, or obscure which fields are meaningful. Prefer explicit field-by-field…",
-      "title": "copying and immutable replacement"
+      "title": "reconstruction vs semantic succession"
     },
     {
       "deviation": "not_permitted",

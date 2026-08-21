@@ -1151,10 +1151,15 @@ class ProvisionTimeline:
     via ``__post_init__`` — this satisfies §1.9's immutable-carrier rule
     at both the type level (no ``append``/``sort``/``pop`` on the
     declared protocol) and runtime (tuple raises ``AttributeError`` on
-    any mutation attempt). Every append/sort/replace goes through
-    ``dataclasses.replace`` so historical state cannot silently mutate
-    across a phase seam. Callers may ergonomically pass either a list
-    or tuple literal at construction.
+    any mutation attempt).
+
+    Immutability of an incumbent instance is not the same as permission to
+    mint a successor. Semantic append/sort/history transitions belong to a
+    named Core owner (exact ``ProvisionTimeline(...)`` construction or a
+    dual-cleared owner-internal patch under PY-124). Do not treat raw
+    ``dataclasses.replace`` as the architecture for serving-history merge.
+    Callers may ergonomically pass either a list or tuple literal at
+    construction.
     """
 
     address: LegalAddress
