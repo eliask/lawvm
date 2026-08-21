@@ -41,9 +41,11 @@ occupancy AND LS-01 mutation-boundary to ``block`` — the first two enforcing
 apply-seam gates, each after measuring its corpus clean (occupancy-clean for
 LS-03; boundary-clean after closing a chapter-nesting declaration artifact for
 LS-01) — while the other tree frontends run those gates in observe/off stages.**
-The new PL-01 exact-request validator is wired in observe mode across all six
-ApplyProfile frontends; FI's bespoke battery and NZ's non-ApplyProfile chain
-remain explicit migration gaps. An invariant enforced in one frontend and only
+The PL-01 exact-request validator remains in observe mode across the six
+ApplyProfile frontends (each carries an explicit reliance nonclaim until its
+residual bench is clean enough to promote to block). FI's bespoke battery and
+NZ's non-ApplyProfile chain remain explicit migration gaps. The US structured
+pilot is the first ApplyProfile mutation lane promoted to block. An invariant enforced in one frontend and only
 observed/off in its siblings is exactly the silent-divergence object §0 makes
 first-class; ``classify_divergences`` lifts those, and the others, into typed
 :class:`InvariantCoverageDivergence` rows.
@@ -405,7 +407,7 @@ def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> dict[s
     # validator.  In particular, a profile that merely sets a mode while
     # retaining ``no_phase_local_admission`` must remain visibly ``off`` rather
     # than looking enforced.  The default mode is ``off`` until a frontend wires
-    # both halves of this seam and measures its residuals.
+    # both halves of this seam. Mutating production profiles must select block.
     if lits.has_phase_local_admission_validator:
         phase_local_admission: GateMode = _as_mode(
             lits.phase_local_admission_mode,
@@ -763,8 +765,9 @@ _RATIONALES: dict[tuple[str, str], str] = {
     ("PL-01", "absent-here"): (
         "STAGED migration gap: NZ has no ApplyProfile seam, and FI's bespoke "
         "per-op battery is not the core exact-request contract. The six tree/"
-        "char-span ApplyProfile frontends run the core validator in observe "
-        "mode; each promotion to block requires its own clean residual bench."
+        "char-span ApplyProfile frontends still run the core validator in observe "
+        "mode under an explicit reliance nonclaim; US structured is the first "
+        "block promotion. NZ/FI remain migration gaps."
     ),
 }
 

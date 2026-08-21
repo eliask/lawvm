@@ -75,7 +75,7 @@ def test_numbered_appendix_table_reference_is_typed_and_replayed() -> None:
         amending_statute_id="506AC0000000003",
     )
     assert lowered.value.operation is not None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert all(node.kind is not IRNodeKind.TABLE for node in replay.after.body.children)
     assert replay.after.body.children[0].text == "本文"
@@ -120,7 +120,7 @@ def test_numbered_appendix_structured_replace_uses_table_payload_kind() -> None:
     assert lowered.value.operation is not None
     assert lowered.value.operation.payload is not None
     assert lowered.value.operation.payload.kind is IRNodeKind.TABLE
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     replacement = next(
         node for node in replay.after.body.children if node.kind is IRNodeKind.TABLE

@@ -1,12 +1,13 @@
 """Closed per-stage dependency schemas for cacheable compiler waists.
 
-Wave B (Pro 21e §7 / item 5): dependency dimensions for a cacheable stage are
-owned by the stage as a closed schema, not assembled ad hoc by each caller
-closure.  A declaration is accepted only when every required role is bound
-and no unknown role appears.
+Dependency dimensions for a cacheable stage are owned by the stage as a
+closed schema, not assembled ad hoc by each caller closure.  A declaration
+is accepted only when every required role is bound and no unknown role
+appears.
 
-This module does **not** admit cache reuse.  Full ``StageReuseRequest`` /
-``StageReuseDecision`` admission remains Wave C; ``cache_admitter`` stays.
+Cache reuse admission lives in
+:mod:`lawvm.core.stage_reuse_admission` and consumes these schemas; this
+module does not decide serve/reject.
 """
 
 from collections.abc import Mapping

@@ -472,7 +472,7 @@ def test_replay_backtracks_duplicate_label_path_without_hijacking_sibling() -> N
         ),
     )
 
-    replay = replay_japanese_operation(statute, operation)
+    replay = replay_japanese_operation(statute, operation, authorize=True)
 
     assert replay.applied
     first, second = replay.after.body.children[0].children
@@ -918,7 +918,7 @@ def test_exact_quote_lowering_and_core_receipt() -> None:
     )
     assert lowered.value.operation is not None
     assert any(item.kind == "japan_lowering_temporal_not_admitted" for item in lowered.residuals)
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert replay.receipt is not None
     assert replay.invariant_account is not None
@@ -1279,7 +1279,7 @@ def test_dossier_projects_core_receipt_and_independent_audit() -> None:
         amending_statute_id="501AC0000000001",
     )
     assert lowered.value.operation is not None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     dossier = build_quote_dossier(
         edge_id="jp-edge:test-dossier",
         manifestation=manifestation,
@@ -1512,7 +1512,7 @@ def test_chapter_target_repeal_uses_typed_structural_level() -> None:
         amending_statute_id="501AC0000000001",
     )
     assert lowered.value.operation is not None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert not replay.after.body.children
 
@@ -1540,7 +1540,8 @@ def test_structural_repeal_and_insert_replay_use_scoped_core_operations() -> Non
     )
     assert lowered_repeal.value.operation is not None
     after_repeal = replay_japanese_operation(
-        _synthetic_statute(), lowered_repeal.value.operation
+        _synthetic_statute(), lowered_repeal.value.operation,
+        authorize=True,
     )
     assert after_repeal.applied
     assert all(child.label != "5" for child in after_repeal.after.body.children[0].children)
@@ -1557,7 +1558,8 @@ def test_structural_repeal_and_insert_replay_use_scoped_core_operations() -> Non
     assert lowered_insert.value.operation is not None
     assert lowered_insert.value.operation.insert_order is InsertOrder.AFTER_ANCHOR
     after_insert = replay_japanese_operation(
-        _synthetic_statute(), lowered_insert.value.operation
+        _synthetic_statute(), lowered_insert.value.operation,
+        authorize=True,
     )
     assert after_insert.applied
     assert any(child.label == "5_2" for child in after_insert.after.body.children[0].children)
@@ -1652,7 +1654,7 @@ def test_child_insert_uses_sorted_family_parent_placement() -> None:
     assert lowered.value.operation is not None
     assert lowered.value.operation.insert_order is InsertOrder.SORTED_FAMILY
     assert lowered.value.operation.anchor is None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     subsection = replay.after.body.children[0].children[0].children[0]
     assert [child.label for child in subsection.children] == ["5", "6"]
@@ -1767,7 +1769,7 @@ def test_move_parser_lowering_and_replay_reparents_one_typed_subtree() -> None:
     assert lowered.value.operation.destination.path == (("chapter", "2"),)
     assert [event.kind for event in lowered.value.migration_events] == ["move"]
 
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert all(child.label != "5" for child in replay.after.body.children[0].children)
     moved_chapter = replay.after.body.children[1]
@@ -1793,14 +1795,14 @@ def test_move_rejects_an_occupied_destination_without_deleting_source() -> None:
         target=LegalAddress(path=(("chapter", "1"), ("section", "5"))),
         destination=LegalAddress(path=(("chapter", "2"),)),
     )
-    replay = replay_japanese_operation(statute, operation)
+    replay = replay_japanese_operation(statute, operation, authorize=True)
     assert not replay.applied
     assert replay.invariant_account is not None
     assert replay.invariant_account.recovery_reason_code == (
         "japan_replay_move_destination_occupied"
     )
     with pytest.raises(ApplySeamRecoveryRaised):
-        replay_japanese_operation(statute, operation, strict=True)
+        replay_japanese_operation(statute, operation, strict=True, authorize=True)
     assert statute.body.children[0].children[0].label == "5"
 
 
@@ -3850,7 +3852,7 @@ def test_japanese_insert_before_anchor_uses_typed_order() -> None:
         insert_order=InsertOrder.BEFORE_ANCHOR,
         payload=IRNode(kind=IRNodeKind.ITEM, label="4", text="新しい項"),
     )
-    replay = replay_japanese_operation(statute, operation)
+    replay = replay_japanese_operation(statute, operation, authorize=True)
     assert replay.applied
     items = replay.after.body.children[0].children[0].children[0].children
     assert [item.label for item in items] == ["4", "5"]
@@ -3882,7 +3884,7 @@ def test_japanese_insert_without_typed_order_is_blocked() -> None:
         anchor=anchor,
         payload=IRNode(kind=IRNodeKind.ITEM, label="4", text="新しい項"),
     )
-    replay = replay_japanese_operation(statute, operation)
+    replay = replay_japanese_operation(statute, operation, authorize=True)
     assert not replay.applied
     assert replay.invariant_account is not None
     assert replay.invariant_account.recovery_reason_code == (

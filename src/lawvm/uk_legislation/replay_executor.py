@@ -1,5 +1,11 @@
 """UK replay executor and public replay API."""
 
+# Diagnostic/migration apply lane: materializes for corpus work but does not
+# make a reliance-grade legal-state mutation claim while phase-local admission
+# remains in observe mode.
+UK_APPLY_RELIANCE_NONCLAIM = "uk_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+
+
 import os
 from typing import cast, override
 

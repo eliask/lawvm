@@ -37,6 +37,10 @@ from lawvm.core.stage_dependency_schema import (
 )
 if TYPE_CHECKING:
     from lawvm.core.stage_artifact_compare import StageArtifactComparison
+    from lawvm.core.stage_reuse_admission import (
+        StageReuseAccount,
+        StageReuseRequest,
+    )
 
 CacheStatus: TypeAlias = Literal["hit", "miss", "rejected"]
 STORE_SCHEMA = "lawvm.stage_artifact_store.v1"
@@ -539,7 +543,9 @@ class StageSpec(Generic[PayloadT]):
     ``dependency_schema`` is the stage-owned closed set of dependency roles.
     ``dependency_roots`` is the caller's binding for those roles and is
     validated against the schema at construction; omitting a required role
-    fails closed.  This is not yet typed cache-reuse admission (Wave C).
+    fails closed.  Cache serving additionally requires a positive
+    :class:`~lawvm.core.stage_reuse_admission.StageReuseDecision` for an
+    active :class:`~lawvm.core.stage_reuse_admission.StageReuseRequest`.
     """
 
     stage_id: str
@@ -782,8 +788,14 @@ class StageRunResult:
     comparison: "StageArtifactComparison | None"  # pep649-forward-ref: import cycle with stage_artifact_compare
     metrics: StageRunMetrics
     served_result: ServedResult = "reference"
+    reuse_account: "StageReuseAccount | None" = None
 
     def __post_init__(self) -> None:
+        from lawvm.core.stage_reuse_admission import (
+            StageReuseAccount as reuse_account_cls,
+            decision_admits_serve,
+        )
+
         if self.artifact.identity != self.identity:
             raise ValueError("StageRunResult artifact identity does not match result identity")
         if self.served_result not in {"reference", "cache"}:
@@ -792,6 +804,18 @@ class StageRunResult:
             raise ValueError("StageRunResult served result disagrees with metrics")
         if self.served_result == "cache" and self.comparison is not None:
             raise ValueError("cache-served result cannot carry reference parity")
+        if self.served_result == "cache":
+            if self.reuse_account is None:
+                raise ValueError("cache-served result requires a StageReuseAccount")
+            if not decision_admits_serve(
+                self.reuse_account.decision, self.reuse_account.request
+            ):
+                raise ValueError(
+                    "cache-served result requires a positive StageReuseDecision "
+                    "bound to the active request"
+                )
+        if self.reuse_account is not None and type(self.reuse_account) is not reuse_account_cls:
+            raise TypeError("StageRunResult.reuse_account must be StageReuseAccount")
         if self.comparison is None and self.metrics.parity_status != "not_checked":
             raise ValueError("checked parity requires a comparison")
         if self.comparison is not None:
@@ -825,23 +849,14 @@ class StageAuthorityRevalidationError(RuntimeError):
     """Typed rejection from the current exact-subject/state admission probe."""
 
 
-class StageCacheAdmissionError(RuntimeError):
-    """Typed rejection from a phase-local exact-cache admission probe.
-
-    A serving caller must raise this error when the cached artifact is not
-    valid for the current request/state.  Other exceptions are intentionally
-    not swallowed: a broken admission probe is an implementation failure, not
-    a cache miss that may be hidden by recomputation.
-    """
-
-
 class StageRuntime(Generic[PayloadT]):
     """Reference-gated exact stage runtime.
 
     The default path validates a would-be cache hit, recomputes the reference
-    stage, compares complete artifacts, and returns the reference artifact.  A
-    caller that has a phase-local admission proof may explicitly request a
-    verified cache serve; that opt-in path is still inert and never grants
+    stage, compares complete artifacts, and returns the reference artifact.
+    Serving a cached artifact requires an explicit :class:`StageReuseRequest`
+    that yields a positive :class:`~lawvm.core.stage_reuse_admission.StageReuseDecision`
+    bound to that request.  Reuse admission is inert and never grants
     legal-state authority.  A mismatch remains visible in ``StageRunResult``;
     it cannot silently alter legal state.  Cache misses and rejected records
     likewise cannot alter the reference result.
@@ -949,48 +964,51 @@ class StageRuntime(Generic[PayloadT]):
         reference_builder: Callable[[], StageArtifact],
         *,
         authority_revalidator: Callable[[StageArtifact], None] | None = None,
-        serve_verified_cache: bool = False,
-        cache_admitter: Callable[[StageArtifact], None] | None = None,
+        reuse_request: "StageReuseRequest | None" = None,
     ) -> StageRunResult:
-        """Run one stage and return a reference or explicitly admitted result.
+        """Run one stage and return a reference or positively admitted cache.
 
-        ``serve_verified_cache`` is deliberately opt-in.  The caller must
-        provide a phase-local ``cache_admitter`` that checks the exact subject,
-        upstream state, policy, and any current proof required by that stage.
-        The normal reference-gated behavior is unchanged when the flag is
-        false.  A cache hit is never served merely because its envelope or
-        authority assessment decoded successfully.
+        Cache serving is opt-in via ``reuse_request``.  The runtime evaluates
+        that request against the candidate and serves only when
+        :func:`~lawvm.core.stage_reuse_admission.decision_admits_serve` is
+        true.  Reject/unchecked dispositions fall through to the reference
+        path; exceptions from the reuse checker are protocol failures and
+        are not converted into serve/reject semantics.  A cache hit is never
+        served merely because its envelope or authority assessment decoded
+        successfully.
         """
 
         if not callable(reference_builder):
             raise TypeError("StageRuntime.run expects a callable reference_builder")
-        if type(serve_verified_cache) is not bool:
-            raise TypeError("StageRuntime.run serve_verified_cache must be bool")
-        if serve_verified_cache and not callable(cache_admitter):
-            raise StageCacheAdmissionError(
-                "verified cache serving requires a phase-local cache_admitter"
+        from lawvm.core.stage_reuse_admission import (
+            StageReuseError,
+            StageReuseRequest as reuse_request_cls,
+            account_stage_reuse,
+            decision_admits_serve,
+        )
+
+        if reuse_request is not None and type(reuse_request) is not reuse_request_cls:
+            raise TypeError("StageRuntime.run reuse_request must be StageReuseRequest")
+        if reuse_request is not None and reuse_request.artifact_identity != self.identity:
+            raise StageReuseError(
+                "StageReuseRequest.artifact_identity must equal the active StageRuntime identity"
+            )
+        if (
+            reuse_request is not None
+            and reuse_request.dependency_schema != self.spec.dependency_schema
+        ):
+            raise StageReuseError(
+                "StageReuseRequest.dependency_schema must equal StageSpec.dependency_schema"
             )
         cache_explanation, cached, observed = self._read_cache(authority_revalidator)
         cache_status: RuntimeCacheStatus = (
             "disabled" if cache_explanation is None else cache_explanation.status
         )
+        reuse_account = None
 
-        if cached is not None and serve_verified_cache:
-            if cache_admitter is None:
-                raise StageCacheAdmissionError(
-                    "verified cache serving requires a phase-local cache_admitter"
-                )
-            try:
-                cache_admitter(cached)
-            except (StageCacheAdmissionError, StageAuthorityRevalidationError) as exc:
-                cache_explanation = CacheExplanation(
-                    "rejected",
-                    self.identity.digest,
-                    f"cache_admission:{type(exc).__name__}",
-                )
-                cache_status = "rejected"
-                cached = None
-            else:
+        if cached is not None and reuse_request is not None:
+            reuse_account = account_stage_reuse(reuse_request, cached)
+            if decision_admits_serve(reuse_account.decision, reuse_request):
                 retained_bytes = (
                     len(cached.payload)
                     if self.spec.cache_scope
@@ -1020,7 +1038,15 @@ class StageRuntime(Generic[PayloadT]):
                     comparison=None,
                     metrics=metrics,
                     served_result="cache",
+                    reuse_account=reuse_account,
                 )
+            cache_explanation = CacheExplanation(
+                "rejected",
+                self.identity.digest,
+                f"stage_reuse:{reuse_account.decision.reason_code}",
+            )
+            cache_status = "rejected"
+            cached = None
 
         reference = reference_builder()
         self._validate_artifact(reference)
@@ -1081,6 +1107,8 @@ class StageRuntime(Generic[PayloadT]):
             cache_explanation=cache_explanation,
             comparison=comparison,
             metrics=metrics,
+            served_result="reference",
+            reuse_account=reuse_account,
         )
 
     @property
@@ -1169,14 +1197,23 @@ __all__ = [
     "StageArtifactIdentity",
     "StageAuthorityRevalidationError",
     "StageAuthorityRevalidationRequired",
-    "StageCacheAdmissionError",
     "StageCacheScope",
     "StageDependencySchema",
     "StagePayloadCodec",
     "StagePlaneRoots",
+    "StageReuseAccount",
+    "StageReuseError",
+    "StageReuseRequest",
     "StageRunMetrics",
     "StageRunResult",
     "StageRuntime",
     "StageRuntimeTotals",
     "StageSpec",
 ]
+
+# Re-export reuse carriers after this module's types exist (avoids import cycle).
+from lawvm.core.stage_reuse_admission import (  # noqa: E402
+    StageReuseAccount,
+    StageReuseError,
+    StageReuseRequest,
+)

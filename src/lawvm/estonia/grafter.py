@@ -30,6 +30,12 @@ Data source:
 See also: docs/estonia-pilot.md for full recon.
 """
 
+# Diagnostic/migration apply lane: materializes for corpus work but does not
+# make a reliance-grade legal-state mutation claim while phase-local admission
+# remains in observe mode.
+EE_APPLY_RELIANCE_NONCLAIM = "ee_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+
+
 import html as _html
 import re
 from collections import Counter

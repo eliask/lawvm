@@ -107,7 +107,7 @@ def test_range_expansion_lowers_to_atomic_replay_and_keeps_proof_non_authorizing
         for item in lowered.residuals
     )
 
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert [child.label for child in replay.after.body.children[0].children] == [
         "9",

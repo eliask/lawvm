@@ -358,7 +358,7 @@ def test_production_lowerer_promotes_admitted_event_and_projects_it() -> None:
         == lowered.value.operation.op_id
     )
 
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     dossier = build_quote_dossier(
         edge_id="jp-edge:temporal-event-lowerer",
         manifestation=manifestation,

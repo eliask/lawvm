@@ -41,6 +41,12 @@ the oracle). The boundary audit is pure projection over strings. Typed, frozen,
 deterministic; an unlocatable target surfaces a finding, never a silent pass.
 """
 
+# Diagnostic/migration apply lane: materializes for corpus work but does not
+# make a reliance-grade legal-state mutation claim while phase-local admission
+# remains in observe mode.
+US_CHAR_SPAN_APPLY_RELIANCE_NONCLAIM = "us_char_span_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+
+
 from dataclasses import dataclass
 
 from typing import cast

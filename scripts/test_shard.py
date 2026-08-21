@@ -2051,6 +2051,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_apply_seam_boundary_unification.py",
         "test_apply_seam_invariant_account.py",
         "test_apply_seam_phase_local_admission.py",
+        "test_mutating_apply_profile_admission_block.py",
         "test_apply_seam_occupancy_gate.py",
         "test_apply_seam_provenance_gate.py",
         "test_ee_occupancy_enforcement.py",
@@ -2154,8 +2155,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_performance_manifest.py",
         "test_performance_dossier.py",
         "test_stage_artifact_runtime.py",
-        # Closed per-stage dependency schemas for cacheable stages (Pro 21e Wave B).
+        # Closed per-stage dependency schemas for cacheable stages.
         "test_stage_dependency_schema.py",
+        # Typed stage-cache reuse admission.
+        "test_stage_reuse_admission.py",
         # IAE materialization account qualification consumes the existing
         # ReplayProducts materialization stage and belongs with its bounded
         # stage-artifact/proof-transaction owner.
@@ -3118,6 +3121,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/manual_claims/native.py": ("substrate",),
     "src/lawvm/core/manual_claims/composer.py": ("substrate",),
     "src/lawvm/core/semantic_stream_store.py": ("substrate",),
+    "src/lawvm/core/authority_verifier.py": ("evidence_claims",),
+    "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
+    "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
+    "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),
+    "src/lawvm/core/legal_state_commit/store.py": ("substrate",),
     "src/lawvm/core/pipeline_capture.py": ("core_compile_projection",),
     "src/lawvm/core/proof_surfaces.py": ("core_compile_projection",),
     "src/lawvm/tools/export_fi_refs.py": ("substrate",),

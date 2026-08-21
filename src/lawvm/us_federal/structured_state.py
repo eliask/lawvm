@@ -26,7 +26,13 @@ from lawvm.core.apply_seam import (
     MaterializeResult,
     NoOpRecord,
     apply_op,
+    default_phase_local_admission,
 )
+from lawvm.core.execution_authorization import (
+    AssessmentVerdict,
+    ExecutionAuthorization,
+)
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.operation_calculus import OperationOutcome
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -2205,6 +2211,41 @@ def _structured_receipt_landed_path(
     return candidate if any(path == host_path for path in observed_paths) else None
 
 
+def _structured_operation_assessment(
+    operation: LegalOperation,
+) -> ExecutionAuthorization | None:
+    """Non-granting assessment for an already-typed structured US operation.
+
+    The structured pilot only admits operations that already carry a typed
+    action and a non-empty target path.  The assessment is evidence for the
+    phase-local admission validator; it is not a portable mutation permit.
+    """
+
+    if operation.execution_authorization is not None:
+        return operation.execution_authorization
+    if not operation.target.path:
+        return None
+    return ExecutionAuthorization(
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="typed_us_structured_operation_assessment",
+        authorization_rule_id="us_federal.structured_state.typed_operation.v1",
+        owner_phase="us_federal.structured.apply",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        required_proofs=("typed_action", "non_empty_target_path"),
+        safe_default="execute_only_after_phase_local_admission",
+        forbidden_shortcuts=(
+            "raw_xml_mutation_outside_structured_seam",
+            "portable_execution_authorization_boolean",
+        ),
+        detail={
+            "frontend": "us_federal.structured_state",
+            "op_id": operation.op_id,
+            "action": operation.action.value,
+        },
+    )
+
+
 def _structured_apply_profile() -> ApplyProfile[IRNode]:
     return ApplyProfile(
         jurisdiction="us_federal",
@@ -2215,6 +2256,9 @@ def _structured_apply_profile() -> ApplyProfile[IRNode]:
         receipt_helper_prefix="us_structured_state.apply",
         receipt_landed_path_resolver=_structured_receipt_landed_path,
         receipt_landed_path_rule_id=STRUCTURED_CHILD_APPEND_RULE_ID,
+        authorization_resolver=_structured_operation_assessment,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="block",
     )
 
 

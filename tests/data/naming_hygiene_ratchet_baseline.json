@@ -262,7 +262,7 @@
     "sparse_slot_candidate_certificates",
     "sv_expression_certificate"
   ],
-  "public_schema_count": 285,
+  "public_schema_count": 288,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -501,6 +501,9 @@
     "lawvm.stage_dependency_schema.v1",
     "lawvm.stage_finding_ledger.v0",
     "lawvm.stage_residual_ledger.v0",
+    "lawvm.stage_reuse.exact_context.v1",
+    "lawvm.stage_reuse.require_positive_decision.v1",
+    "lawvm.stage_reuse_admission.v1",
     "lawvm.state.v1",
     "lawvm.state_root.v0",
     "lawvm.stats.v1",
