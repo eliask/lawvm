@@ -78,6 +78,7 @@ CORE_EXECUTION_SHARDS_SORTED = [
     "core_replay_timeline",
     "core_surface_semantic",
     "core_tree_apply",
+    "producer_closed_owners",
 ]
 
 ESTONIA_EXECUTION_SHARDS = [
@@ -291,6 +292,7 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         "core_materialization_invariants",
         "core_replay_timeline",
         "core_surface_semantic",
+        "producer_closed_owners",
         *EVIDENCE_EXECUTION_SHARDS,
         "properties",
         "properties_timeline",
@@ -504,6 +506,7 @@ def test_test_shard_group_plan_is_jsonable() -> None:
         "core_materialization_invariants",
         "core_replay_timeline",
         "core_surface_semantic",
+        "producer_closed_owners",
         *EVIDENCE_EXECUTION_SHARDS,
         "properties",
         "properties_timeline",
@@ -1601,7 +1604,13 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
         "tools_cli_debug",
     ]
     assert module.affected_shards(["src/lawvm/semantic/model.py"]) == [
-        *CORE_EXECUTION_SHARDS_SORTED,
+        "core_compile_projection",
+        "core_discipline_gates",
+        "core_ir_contracts",
+        "core_materialization_invariants",
+        "core_replay_timeline",
+        "core_surface_semantic",
+        "core_tree_apply",
         "finland_parse_payload",
         "finland_replay_compile",
         "finland_replay_grafter",
@@ -1609,10 +1618,17 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
         "finland_replay_products_support",
         "finland_replay_rules",
         "finland_sources",
+        "producer_closed_owners",
         "tools_cli_debug",
     ]
     assert module.affected_shards(["src/lawvm/xml_ingest.py"]) == [
-        *CORE_EXECUTION_SHARDS_SORTED,
+        "core_compile_projection",
+        "core_discipline_gates",
+        "core_ir_contracts",
+        "core_materialization_invariants",
+        "core_replay_timeline",
+        "core_surface_semantic",
+        "core_tree_apply",
         "finland_parse_payload",
         "finland_replay_compile",
         "finland_replay_grafter",
@@ -1620,6 +1636,7 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
         "finland_replay_products_support",
         "finland_replay_rules",
         "finland_sources",
+        "producer_closed_owners",
         "tools_cli_debug",
     ]
     assert module.affected_shards(["src/lawvm/us_federal/bootstrap.py"]) == ["us_federal"]
@@ -1841,7 +1858,13 @@ def test_test_shard_affected_plan_explains_shared_non_core_shards() -> None:
             "src/lawvm/us_federal/bootstrap.py",
         ],
         "shards": [
-            *CORE_EXECUTION_SHARDS_SORTED,
+            "core_compile_projection",
+            "core_discipline_gates",
+            "core_ir_contracts",
+            "core_materialization_invariants",
+            "core_replay_timeline",
+            "core_surface_semantic",
+            "core_tree_apply",
             "finland_parse_payload",
             "finland_replay_compile",
             "finland_replay_grafter",
@@ -1849,6 +1872,7 @@ def test_test_shard_affected_plan_explains_shared_non_core_shards() -> None:
             "finland_replay_products_support",
             "finland_replay_rules",
             "finland_sources",
+            "producer_closed_owners",
             "tools_cli_debug",
             "us_federal",
         ],

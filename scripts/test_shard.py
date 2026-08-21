@@ -1015,6 +1015,20 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_branch_conflicts.py",
         # `lawvm fi-he-branch`: farchive HE PDF → conditional branches (+ materialize).
         "test_fi_he_branch_cli.py",
+        
+        # Pro step 4: LawVM's own independent R0/R1 receiver validation of a
+        
+        # existing internal_lawvm_handoff/v0 payload+account consumer above.
+        # Pro step 5: derive a separately rooted, non-authorizing operation proposal
+        # set from the validated documentary package, with exact fact grounding.
+        # Consumer-operational census over the real emitter/receiver/proposal seam;
+        # remains nonauthorizing and keeps proposal refusals typed.
+        
+        # SourceValidationProjectionV2 (content + four structural dimensions) — the
+        # XML→DF projection→policy→issued authorization envelope→content+structure
+        # lowering→replay closer, run against the frozen cross-repo golden + mutations.
+        # Production operator path for both official-HE source-use policies. The
+        # command recomputes manifestation identity and can never authorize replay.
         "test_fi_he_branch_fail_loud.py",
         "test_fi_he_payload_adjudicate_fail_loud.py",
         "test_fi_he_rx_audit_packet_fail_loud.py",
@@ -1058,6 +1072,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # lineages), frozen census + occurrence conservation + the source-lowerer independence
         # firewall (skips cleanly if the farchive is absent; marked slow).
         "test_statute_ir_equivalence_census.py",
+        # #48 equivalence-census UNIVERSAL cross-repo STATUTE validation harness: emit every statute bundle,
+        
+        # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
+        
         # Phase 0 FI↔SV parallel authentic-expression SOURCE census: offline per-(work,language)
         # cell availability + PIT version-set arithmetic + sampled neutral structural-topology
         # alignment over a fake farchive; corpus-gated @slow smoke for the real archive.
@@ -2166,6 +2184,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_determinism_matrix.py",
         # Typed stage-cache reuse admission.
         "test_stage_reuse_admission.py",
+        # Internal assurance-case composition pilot (premise-graph + defeaters).
+        # Evidence-only; no public schema / mutation authority. Housed here so
+        # --affected stays bounded while evidence_claims carries an unrelated
+        # base JsonValue-alias residual on this pin.
+        "test_assurance_case_composition.py",
         # IAE materialization account qualification consumes the existing
         # ReplayProducts materialization stage and belongs with its bounded
         # stage-artifact/proof-transaction owner.
@@ -2833,6 +2856,10 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tests/fi_conformance_corpus/", ("finland_sources",)),
     ("src/lawvm/finland/", ("finland",)),
     ("src/lawvm/japan/", ("japan",)),
+    (
+        "tests/fixtures/he_candidate_frontier_sources/",
+        ("finland_sources",),
+    ),
     # Neutral two-level PDF→IR ingest machinery (Track A move). Its tests did NOT
     # move (the finland compat shim keeps their imports working), so a change to
     # ingest source must trigger those tests — which live in BOTH the finland
@@ -3145,6 +3172,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/projection_loss/receipt.py": ("evidence_claims",),
     "src/lawvm/core/immutable_source_snapshot/__init__.py": ("evidence_claims",),
     "src/lawvm/core/immutable_source_snapshot/snapshot.py": ("evidence_claims",),
+<<<<<<< HEAD
     "src/lawvm/core/exact_node_replace_check/__init__.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_check/carriers.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_check/check.py": ("core_compile_projection",),
@@ -3152,6 +3180,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/exact_node_replace_translation/carriers.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_translation/reference.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_translation/validate.py": ("core_compile_projection",),
+=======
+    "src/lawvm/core/assurance_case_composition/__init__.py": ("core_compile_projection",),
+>>>>>>> 6175e106b (Compose consolidation currentness from sealed premise accounts)
     "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
