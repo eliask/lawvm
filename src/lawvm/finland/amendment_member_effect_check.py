@@ -18,7 +18,6 @@ from lawvm.core.occupancy import OccupancyPolicy
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_member_effect import (
-    SEEDED_MEMBER_LABELS,
     FinlandMemberInvalidInputCommitment,
     FinlandMemberInvalidInputKind,
     FinlandAmendmentMemberDisposition,
@@ -833,12 +832,12 @@ def check_finland_amendment_member_effect_population(
     )
     if account.account_root != expected_account_root:
         raise ValueError("payload lookup account root is not reproducible")
-    if tuple(member.label for member in population.members) != SEEDED_MEMBER_LABELS:
-        raise ValueError("checker requires the seeded two-member source order")
-    identities = [member.member_identity for member in population.members]
-    if len(set(identities)) != 2:
-        raise ValueError("checker rejects collapsed member identities")
     expected_labels = population.request.source_expression_request.expected_labels
+    if tuple(member.label for member in population.members) != expected_labels:
+        raise ValueError("checker requires request expected labels in source order")
+    identities = [member.member_identity for member in population.members]
+    if len(set(identities)) != len(expected_labels):
+        raise ValueError("checker rejects collapsed member identities")
     owned = 0
     for index, member in enumerate(population.members):
         attempt = account.attempts[index]

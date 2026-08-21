@@ -916,23 +916,35 @@ def _exact_profile_tokens(
     tokens: list[Token],
     span: tuple[int, int],
 ) -> tuple[Token, ...] | None:
-    """Validate the bounded profile's complete parser-token correspondence."""
+    """Validate exact whole-section REPLACE parser-token correspondence.
+
+    Family-generic shapes:
+
+    - one member: ``NUM PYKALA END_SENTINEL_SPAN``
+    - two-or-more members: ``NUM (CONJ NUM)+ PYKALA END_SENTINEL_SPAN``
+      with each conjunction exactly Finnish ``ja``
+    """
 
     if span[0] < 0 or span[1] > len(tokens) or span[0] >= span[1]:
         return None
     selected = tuple(tokens[span[0] : span[1]])
-    expected_categories = (
-        "NUM",
-        "CONJ",
-        "NUM",
-        "PYKALA",
-        "END_SENTINEL_SPAN",
-    )
-    if tuple(token.cat for token in selected) != expected_categories:
+    if len(selected) < 3:
         return None
-    if selected[-1].text != "[END]":
+    if selected[-1].cat != "END_SENTINEL_SPAN" or selected[-1].text != "[END]":
         return None
-    if selected[1].text != "ja" or selected[1].lemma != "ja":
+    if selected[-2].cat != "PYKALA":
+        return None
+    body = selected[:-2]
+    if not body or body[0].cat != "NUM":
+        return None
+    index = 1
+    while index < len(body):
+        if body[index].cat != "CONJ" or body[index].text != "ja" or body[index].lemma != "ja":
+            return None
+        if index + 1 >= len(body) or body[index + 1].cat != "NUM":
+            return None
+        index += 2
+    if index != len(body):
         return None
     previous_end = -1
     for token in selected[:-1]:
@@ -1245,7 +1257,8 @@ def build_finland_source_coordinate_provenance(
     expected_labels = population.request.expected_labels
     profile_matches = (
         population.request.expected_action is SourceVerb.MUUTTAA
-        and expected_labels == ("3", "4")
+        and type(expected_labels) is tuple
+        and bool(expected_labels)
         and population.identity_status is SourceExpressionIdentityStatus.NOT_COMPUTED
         and is_exact_source_expression_profile(expression, population.request)
     )

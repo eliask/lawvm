@@ -1,9 +1,10 @@
 """Finland-local exact whole-section REPLACE member-effect population.
 
-This owner fans one producer-validated formula account into two seeded
-source members, detaches one attrs-inclusive immutable IR payload per
-accepted member, and assembles existing Core ``CanonicalIntent.Replace``.
-The population remains observation-only / non-authorizing.
+This owner fans one producer-validated formula account into the request's
+expected source members (family-generic cardinality), detaches one
+attrs-inclusive immutable IR payload per accepted member, and assembles
+existing Core ``CanonicalIntent.Replace``. The population remains
+observation-only / non-authorizing.
 """
 
 from dataclasses import dataclass, field, replace
@@ -67,7 +68,25 @@ if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
     from lawvm.finland.metadata import FinlandOperativeClauseSelection
 
+# Primary-witness label coordinates only (regression factory). Runtime
+# populations seed from the request's expected_labels.
 SEEDED_MEMBER_LABELS = FINLAND_SOURCE_FORMULA_LABELS
+_MAX_MEMBER_LABELS = 64
+
+
+def _request_member_labels(
+    request: FinlandSourceFormulaOccurrenceRequest,
+) -> tuple[str, ...]:
+    labels = request.source_expression_request.expected_labels
+    if type(labels) is not tuple or not labels:
+        raise ValueError("request expected_labels must be a non-empty tuple")
+    if len(labels) > _MAX_MEMBER_LABELS:
+        raise ValueError("request expected_labels exceed the bounded member count")
+    if any(type(label) is not str or not label or not label.strip() for label in labels):
+        raise ValueError("request expected_labels must be non-empty text")
+    if len(set(labels)) != len(labels):
+        raise ValueError("request expected_labels must be identity-distinct")
+    return labels
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +178,8 @@ def build_finland_member_payload_lookup_account(
     no payload IR or source tree crosses this seam.
     """
 
+    expected_labels = _request_member_labels(member_effect_inputs.request)
+    expected_count = len(expected_labels)
     population = member_effect_inputs.source_expression_population
     observed_members: tuple[SourceExpressionMemberReference, ...] = ()
     if (
@@ -179,6 +200,7 @@ def build_finland_member_payload_lookup_account(
                 _detached_lookup_attempt(
                     order=order,
                     member=member,
+                    expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.MISSING,
@@ -200,6 +222,7 @@ def build_finland_member_payload_lookup_account(
                 _detached_lookup_attempt(
                     order=order,
                     member=member,
+                    expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.BINDING,
@@ -216,6 +239,7 @@ def build_finland_member_payload_lookup_account(
                 _detached_lookup_attempt(
                     order=order,
                     member=member,
+                    expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
@@ -241,6 +265,7 @@ def build_finland_member_payload_lookup_account(
                 _detached_lookup_attempt(
                     order=order,
                     member=member,
+                    expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
@@ -250,17 +275,18 @@ def build_finland_member_payload_lookup_account(
                 )
             )
             continue
-        if order >= len(SEEDED_MEMBER_LABELS):
+        if order >= expected_count:
             attempts.append(
                 _detached_lookup_attempt(
                     order=order,
                     member=member,
+                    expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.EXCESS,
                     payload_binding_observation=binding_observation,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
                         exception_type="ExcessSourceMember",
-                        detail="source member exceeds the fixed formula denominator",
+                        detail="source member exceeds the formula denominator",
                     ),
                 )
             )
@@ -270,6 +296,7 @@ def build_finland_member_payload_lookup_account(
                 _detached_lookup_attempt(
                     order=order,
                     member=member,
+                    expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
@@ -289,6 +316,7 @@ def build_finland_member_payload_lookup_account(
                 _detached_lookup_attempt(
                     order=order,
                     member=member,
+                    expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
@@ -302,17 +330,19 @@ def build_finland_member_payload_lookup_account(
             _detached_lookup_attempt(
                 order=order,
                 member=member,
+                    expected_labels=expected_labels,
                 terminal=FinlandMemberPayloadLookupTerminal.OBSERVED,
                 payload_binding_observation=binding_observation,
                 detached_payload=detached_payload,
                 payload_value_root=payload_value_root,
             )
         )
-    for order in range(len(attempts), len(SEEDED_MEMBER_LABELS)):
+    for order in range(len(attempts), expected_count):
         attempts.append(
             _detached_lookup_attempt(
                 order=order,
                 member=None,
+                expected_labels=expected_labels,
                 terminal=FinlandMemberPayloadLookupTerminal.MISSING,
                 failure=FinlandMemberPayloadLookupFailure(
                     phase=FinlandMemberPayloadLookupPhase.MISSING,
@@ -322,9 +352,9 @@ def build_finland_member_payload_lookup_account(
             )
         )
     return FinlandMemberPayloadLookupAccount(
-        expected_count=len(SEEDED_MEMBER_LABELS),
+        expected_count=expected_count,
         supplied_count=len(observed_members),
-        missing_count=max(0, len(SEEDED_MEMBER_LABELS) - len(observed_members)),
+        missing_count=max(0, expected_count - len(observed_members)),
         attempts=tuple(attempts),
     )
 
@@ -934,8 +964,6 @@ class FinlandMemberPayloadLookupAttempt:
         if type(self.terminal) is not FinlandMemberPayloadLookupTerminal:
             raise TypeError("lookup attempt terminal must be exactly typed")
         if self.terminal is FinlandMemberPayloadLookupTerminal.OBSERVED:
-            if self.source_order >= len(SEEDED_MEMBER_LABELS):
-                raise ValueError("observed attempt has the wrong positional role")
             if (
                 self.member_reference is None
                 or self.payload_binding_observation is None
@@ -954,8 +982,6 @@ class FinlandMemberPayloadLookupAttempt:
             ):
                 raise ValueError("observed detached payload must be the exact section value")
         elif self.terminal is FinlandMemberPayloadLookupTerminal.MISSING:
-            if self.source_order >= len(SEEDED_MEMBER_LABELS):
-                raise ValueError("missing attempt has the wrong positional role")
             if self.member_reference is not None:
                 raise ValueError("missing attempt cannot carry a produced member reference")
             if self.chapter_scope is not None or self.part_scope is not None:
@@ -971,8 +997,6 @@ class FinlandMemberPayloadLookupAttempt:
             FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
             FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
         }:
-            if self.source_order >= len(SEEDED_MEMBER_LABELS):
-                raise ValueError("failed attempt has the wrong positional role")
             if (
                 self.payload_binding_observation is not None
                 or self.detached_payload is not None
@@ -981,8 +1005,6 @@ class FinlandMemberPayloadLookupAttempt:
             ):
                 raise ValueError("failed attempt must carry only typed failure evidence")
         elif self.terminal is FinlandMemberPayloadLookupTerminal.EXCESS:
-            if self.source_order < len(SEEDED_MEMBER_LABELS):
-                raise ValueError("excess attempt has the wrong positional role")
             if (
                 self.member_reference is None
                 or self.payload_binding_observation is None
@@ -1104,8 +1126,12 @@ class FinlandMemberPayloadLookupAccount:
     account_root: str = field(init=False)
 
     def __post_init__(self) -> None:
-        if self.expected_count != len(SEEDED_MEMBER_LABELS):
-            raise ValueError("lookup account expected count must be two")
+        if (
+            type(self.expected_count) is not int
+            or self.expected_count < 1
+            or self.expected_count > _MAX_MEMBER_LABELS
+        ):
+            raise ValueError("lookup account expected count must be a bounded positive int")
         if type(self.supplied_count) is not int or self.supplied_count < 0:
             raise ValueError("lookup account supplied count must be non-negative")
         if type(self.missing_count) is not int or self.missing_count < 0:
@@ -1184,14 +1210,17 @@ def _detached_lookup_attempt(
     *,
     order: int,
     member: SourceExpressionMemberReference | None,
+    expected_labels: tuple[str, ...],
     terminal: FinlandMemberPayloadLookupTerminal,
     payload_binding_observation: FinlandMemberPayloadBindingObservation | None = None,
     detached_payload: IRNode | None = None,
     payload_value_root: str | None = None,
     failure: FinlandMemberPayloadLookupFailure | None = None,
 ) -> FinlandMemberPayloadLookupAttempt:
+    if type(expected_labels) is not tuple or not expected_labels:
+        raise ValueError("detached lookup requires non-empty expected_labels")
     if member is None:
-        label = SEEDED_MEMBER_LABELS[order] if order < len(SEEDED_MEMBER_LABELS) else "excess"
+        label = expected_labels[order] if order < len(expected_labels) else "excess"
         chapter = None
         part = None
     else:
@@ -1271,8 +1300,8 @@ class FinlandAmendmentMemberEffect:
     effect_root: str = field(init=False)
 
     def __post_init__(self) -> None:
-        if self.label not in SEEDED_MEMBER_LABELS:
-            raise ValueError("member label is outside the seeded two-member universe")
+        if type(self.label) is not str or not self.label or not self.label.strip() or len(self.label) > 80:
+            raise ValueError("member label must be non-empty bounded text")
         _require_hash(self.member_identity, "member_identity")
         _optional_hash(
             self.source_expression_observation_root,
@@ -1502,18 +1531,19 @@ class FinlandAmendmentMemberEffectPopulation:
         _optional_hash(self.coordinate_observation_root, "coordinate_observation_root")
         if type(self.payload_lookup_account) is not FinlandMemberPayloadLookupAccount:
             raise TypeError("payload_lookup_account must be exactly typed")
-        if type(self.members) is not tuple or len(self.members) != 2:
-            raise ValueError("population must account for exactly two seeded members")
+        expected_labels = _request_member_labels(self.request)
+        if type(self.members) is not tuple or len(self.members) != len(expected_labels):
+            raise ValueError("population must account for every request expected label")
         if self.formula_account is None and any(
             member.disposition is not FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
             for member in self.members
         ):
             raise ValueError("invalid formula projection requires integrity terminals")
         labels = tuple(member.label for member in self.members)
-        if labels != SEEDED_MEMBER_LABELS:
-            raise ValueError("population members must be the seeded labels in source order")
+        if labels != expected_labels:
+            raise ValueError("population members must be the request labels in source order")
         identities = tuple(member.member_identity for member in self.members)
-        if len(set(identities)) != 2:
+        if len(set(identities)) != len(expected_labels):
             raise ValueError("seeded members must remain identity-distinct")
         if any(
             member.source_expression_observation_root
@@ -1526,10 +1556,10 @@ class FinlandAmendmentMemberEffectPopulation:
             for member in self.members
         ):
             raise ValueError("members must join one coordinate observation root")
-        if self.coverage_total != 2:
-            raise ValueError("population coverage total must be 2")
-        if self.coverage_owned + self.coverage_residual != 2:
-            raise ValueError("population coverage must partition the two seeded members")
+        if self.coverage_total != len(expected_labels):
+            raise ValueError("population coverage total must equal request member count")
+        if self.coverage_owned + self.coverage_residual != len(expected_labels):
+            raise ValueError("population coverage must partition the request members")
         owned_from_terminals = sum(
             1
             for member in self.members
@@ -2100,9 +2130,11 @@ def _build_finland_amendment_member_effect_population_impl(
     coordinate_observation: FinlandSourceCoordinateObservation | None,
     payload_lookup_account: FinlandMemberPayloadLookupAccount | None = None,
 ) -> FinlandAmendmentMemberEffectPopulation:
-    """Propose the two-member effect population from a detached lookup account."""
+    """Propose the request-driven effect population from a detached lookup account."""
 
     validate_finland_source_formula_occurrence_request(request)
+    expected_labels = _request_member_labels(request)
+    member_count = len(expected_labels)
     if payload_lookup_account is None:
         payload_lookup_account = _fallback_lookup_account(
             FinlandMemberEffectCompileInputs(
@@ -2169,7 +2201,7 @@ def _build_finland_amendment_member_effect_population_impl(
 
     if integrity_causes:
         detail = _bounded_integrity_detail(integrity_causes)
-        for index, label in enumerate(SEEDED_MEMBER_LABELS):
+        for index, label in enumerate(expected_labels):
             member_reference = (
                 source_expression_members[index]
                 if index < len(source_expression_members)
@@ -2197,9 +2229,9 @@ def _build_finland_amendment_member_effect_population_impl(
             source_expression_observation_root=source_expression_root,
             coordinate_observation_root=coordinate_root,
             members=tuple(members),
-            coverage_total=2,
+            coverage_total=member_count,
             coverage_owned=0,
-            coverage_residual=2,
+            coverage_residual=member_count,
             payload_lookup_account=payload_lookup_account,
             invalid_input_commitments=invalid_input_commitments,
         )
@@ -2208,7 +2240,7 @@ def _build_finland_amendment_member_effect_population_impl(
         detail = (
             "upstream formula account is not verified; members are unavailable"
         )
-        for index, label in enumerate(SEEDED_MEMBER_LABELS):
+        for index, label in enumerate(expected_labels):
             members.append(
                 _terminal_member(
                     request=request,
@@ -2234,15 +2266,15 @@ def _build_finland_amendment_member_effect_population_impl(
             source_expression_observation_root=source_expression_root,
             coordinate_observation_root=coordinate_root,
             members=tuple(members),
-            coverage_total=2,
+            coverage_total=member_count,
             coverage_owned=0,
-            coverage_residual=2,
+            coverage_residual=member_count,
             payload_lookup_account=payload_lookup_account,
             invalid_input_commitments=invalid_input_commitments,
         )
 
     identity_seen: dict[str, str] = {}
-    for index, label in enumerate(SEEDED_MEMBER_LABELS):
+    for index, label in enumerate(expected_labels):
         # The expected label is only a denominator coordinate.  A binding
         # observation is retained only after the ordered source and coordinate
         # rows have joined it at the same source order.
@@ -2318,12 +2350,12 @@ def _build_finland_amendment_member_effect_population_impl(
         )
         closed_payload: IRNode | None = None
         closed_payload_root: str | None = None
-        if payload_lookup_account.supplied_count > len(SEEDED_MEMBER_LABELS):
+        if payload_lookup_account.supplied_count > member_count:
             binding_observation = None
             residual = FinlandAmendmentMemberDisposition.CONTRADICTION
             residual_detail = (
                 "ordered payload lookup input has exact excess count "
-                f"{payload_lookup_account.supplied_count - len(SEEDED_MEMBER_LABELS)}"
+                f"{payload_lookup_account.supplied_count - member_count}"
             )
         elif (
             lookup_attempt is None
@@ -2464,9 +2496,9 @@ def _build_finland_amendment_member_effect_population_impl(
         source_expression_observation_root=source_expression_root,
         coordinate_observation_root=coordinate_root,
         members=tuple(members),
-        coverage_total=2,
+        coverage_total=member_count,
         coverage_owned=owned,
-        coverage_residual=2 - owned,
+        coverage_residual=member_count - owned,
         payload_lookup_account=payload_lookup_account,
         invalid_input_commitments=invalid_input_commitments,
     )
@@ -2495,10 +2527,12 @@ def _fallback_lookup_account(
     member_effect_inputs: FinlandMemberEffectCompileInputs,
     detail: str,
 ) -> FinlandMemberPayloadLookupAccount:
+    expected_labels = _request_member_labels(member_effect_inputs.request)
     attempts = tuple(
         _detached_lookup_attempt(
             order=index,
             member=None,
+            expected_labels=expected_labels,
             terminal=FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
             failure=FinlandMemberPayloadLookupFailure(
                 phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
@@ -2506,12 +2540,12 @@ def _fallback_lookup_account(
                 detail=detail,
             ),
         )
-        for index in range(len(SEEDED_MEMBER_LABELS))
+        for index in range(len(expected_labels))
     )
     return FinlandMemberPayloadLookupAccount(
-        expected_count=len(SEEDED_MEMBER_LABELS),
+        expected_count=len(expected_labels),
         supplied_count=0,
-        missing_count=len(SEEDED_MEMBER_LABELS),
+        missing_count=len(expected_labels),
         attempts=attempts,
     )
 

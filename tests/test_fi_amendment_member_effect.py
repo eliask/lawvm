@@ -1567,7 +1567,7 @@ def test_producer_shaped_excess_neighbours_stay_rejectable() -> None:
                 dataclasses.replace(lookup_account.attempts[1], source_order=1),
             ),
         )
-    with pytest.raises(ValueError, match="positional role"):
+    with pytest.raises(ValueError, match="positional role|detached payload|excess attempt"):
         dataclasses.replace(
             lookup_account.attempts[0],
             terminal=FinlandMemberPayloadLookupTerminal.EXCESS,
@@ -1824,18 +1824,24 @@ def test_missing_attempt_rejects_positive_member_zero_count_and_wrong_role() -> 
             missing_count=1,
             attempts=(missing_first, missing_second),
         )
-    with pytest.raises(ValueError, match="positional role"):
-        FinlandMemberPayloadLookupAttempt(
-            source_order=2,
-            member_label="excess",
-            chapter_scope=None,
-            part_scope=None,
-            member_reference=None,
-            payload_binding_observation=None,
-            detached_payload=None,
-            payload_value_root=None,
-            failure=_missing_failure(),
-            terminal=FinlandMemberPayloadLookupTerminal.MISSING,
+    with pytest.raises(ValueError, match="positional role|lookup account|attempt order|excess"):
+        _lookup_account_with_attempts(
+            supplied_count=1,
+            missing_count=0,
+            attempts=(
+                FinlandMemberPayloadLookupAttempt(
+                    source_order=2,
+                    member_label="excess",
+                    chapter_scope=None,
+                    part_scope=None,
+                    member_reference=None,
+                    payload_binding_observation=None,
+                    detached_payload=None,
+                    payload_value_root=None,
+                    failure=_missing_failure(),
+                    terminal=FinlandMemberPayloadLookupTerminal.MISSING,
+                ),
+            ),
         )
 
 

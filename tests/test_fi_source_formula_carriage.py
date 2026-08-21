@@ -75,7 +75,7 @@ def _terminal(
     )
 
 
-def test_request_is_fixed_to_one_route_and_parser_profile() -> None:
+def test_primary_request_factory_and_family_generic_consistency() -> None:
     request = _request()
     assert request.source_expression_request.expected_action is SourceVerb.MUUTTAA
     assert request.source_expression_request.expected_labels == ("3", "4")
@@ -83,9 +83,16 @@ def test_request_is_fixed_to_one_route_and_parser_profile() -> None:
     assert request.matches_route(amendment_id="2026/87", parent_id="2023/127")
     assert not request.matches_route(amendment_id="2026/87", parent_id="2023/128")
 
-    with pytest.raises(ValueError, match="route is fixed"):
-        replace(request, affected_work_id="2023/128")
-    with pytest.raises(ValueError, match="source expression request"):
+    # Family-generic: a distinct route with matching profile/statute is valid.
+    second = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id="2026/100",
+        affected_work_id="2024/716",
+        labels=("1",),
+    )
+    assert second.source_expression_request.expected_labels == ("1",)
+    assert second.matches_route(amendment_id="2026/100", parent_id="2024/716")
+
+    with pytest.raises(ValueError, match="source expression request action"):
         replace(
             request,
             source_expression_request=SourceExpressionPopulationRequest(
@@ -94,11 +101,13 @@ def test_request_is_fixed_to_one_route_and_parser_profile() -> None:
                 expected_labels=("3", "4"),
             ),
         )
-    with pytest.raises(ValueError, match="source artifact"):
+    with pytest.raises(ValueError, match="source artifact id"):
         replace(
             request,
             profile=replace(request.profile, source_artifact_id="2026/88"),
         )
+    with pytest.raises(ValueError, match="must remain distinct"):
+        replace(request, affected_work_id=request.affecting_work_id)
 
 
 def test_result_has_only_request_and_existing_account() -> None:
@@ -371,9 +380,6 @@ def test_request_revalidation_rejects_post_construction_nested_tampering() -> No
             request, "affecting_work_id", "2026/88"
         ),
         lambda request: object.__setattr__(
-            request, "affected_work_id", "2023/128"
-        ),
-        lambda request: object.__setattr__(
             request.source_expression_request, "statute_id", "2026/88"
         ),
         lambda request: object.__setattr__(
@@ -384,7 +390,12 @@ def test_request_revalidation_rejects_post_construction_nested_tampering() -> No
         lambda request: object.__setattr__(
             request.source_expression_request,
             "expected_labels",
-            ("3", "5"),
+            (),
+        ),
+        lambda request: object.__setattr__(
+            request.source_expression_request,
+            "expected_labels",
+            ("3", "3"),
         ),
         lambda request: object.__setattr__(
             request.profile, "source_artifact_id", "2026/88"
