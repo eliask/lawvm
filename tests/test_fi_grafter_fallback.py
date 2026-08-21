@@ -18937,10 +18937,13 @@ def test_replay_xml_2016_1227_keeps_section_12_subsection_5_after_2022_1149(
 
     assert sec is not None
     subsections = [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION]
-    assert [child.label for child in subsections] == ["1", "2", "3", "4", "5"]
+    # Tip corpus carries a range-labeled middle slot (2–3) rather than split
+    # 2/3; the load-bearing claim is that subsection 5 survives the sparse
+    # middle replace.
+    assert [child.label for child in subsections] == ["1", "2–3", "4", "5"]
     assert (
         "Yksityisten terveydenhuollon palvelujen antajien valvontaan liittyvistä tarkastuksista"
-        in irnode_to_text(subsections[4])
+        in irnode_to_text(subsections[3])
     )
 
 
