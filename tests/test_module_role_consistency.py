@@ -301,6 +301,85 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     FrontierOwnership(
+        module="lawvm.core.public_reliance",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending the public reliance certificate until a production "
+            "publication/compile consumer binds mint_public_reliance_certificate "
+            "and the reliance query surfaces."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Public reliance identity binds assumption root, machine expiry "
+            "assessments, policy, external checker identity/result, source "
+            "currentness, and lifecycle head without minting mutation authority."
+        ),
+        deletion_trigger=(
+            "Wire into a maintained reliance publication consumer and shrink this "
+            "frontier row, or delete if a different canonical reliance owner "
+            "replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.public_reliance.assumption_expiry",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop adding expiry predicate kinds until a production consumer "
+            "evaluates AssumptionWorldSnapshot at reliance mint time."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Typed expiry predicates assess AssumptionRegister entries on the "
+            "reliance plane without perturbing semantic object hashes."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production reliance minting "
+            "consumes these assessments."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.public_reliance.certificate",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop minting additional certificate fields until a production "
+            "consumer binds the closed identity tuple."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Reliance certificate carriers keep authorizes_mutation permanently "
+            "false and separate reliance identity from semantic output roots."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production publication "
+            "consumes PublicRelianceCertificate."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.public_reliance.queries",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending reliance lifecycle queries until a production "
+            "consumer owns current/stale/historical/withdrawn projections."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Reliance-certificate lifecycle queries only; not the D3 "
+            "artifact-family lifecycle store."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when a production reliance query "
+            "entrypoint consumes PublicRelianceLedger."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.core.legal_state_commit",
         classification="test_only_live",
         owner="core/legal-state-commit",
