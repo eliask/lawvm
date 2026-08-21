@@ -26,14 +26,19 @@ from lawvm.core.operation_group import (
     OperationGroupIssue,
     OperationGroupIssueCode,
 )
+from lawvm.core.stage_result import Residual
+from lawvm.core.temporal import TemporalScope
 from lawvm.core.text_instruction_scope import (
     SourceUnitCharSpan,
     TextInstructionScopeError,
+    TextInstructionScopeIssue,
     TextSourceInstructionOccurrence,
     _fresh_occurrence,
     canonical_text_hash,
 )
 from lawvm.core.timeline_invariants import TimelineInvariantViolation
+from lawvm.core.token_tape import TokenLexeme
+from lawvm.core.verification_contracts import CoverageAttribution, DivergencePartition
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
@@ -277,6 +282,63 @@ def test_promoted_operation_group_admission_replace_patches_and_rejects_invalid(
     assert patched.ordinals == (0, 1)
     with pytest.raises(ValueError, match="accepted operation group cannot carry issues"):
         replace(base, accepted=True)
+
+
+def test_promoted_residual_replace_patches_and_rejects_invalid() -> None:
+    """Partition-2 Residual: replace re-runs kind/reason + span validation."""
+    base = Residual(kind="typed_residual", reason="leftover", blocking=False)
+    patched = replace(base, reason="still leftover")
+    assert patched.reason == "still leftover"
+    with pytest.raises(ValueError, match="non-empty"):
+        replace(base, kind="")
+
+
+def test_promoted_temporal_scope_replace_patches_and_rejects_invalid() -> None:
+    """Partition-2 TemporalScope: replace re-runs address tuple coerce."""
+    addr = LegalAddress(path=(("section", "1"),))
+    base = TemporalScope(target_statute="1999/1", exact_addresses=(addr,))
+    patched = replace(base, exact_addresses=())
+    assert patched.exact_addresses == ()
+    with pytest.raises(ValueError, match="LegalAddress"):
+        replace(base, exact_addresses=("not-an-address",))  # type: ignore[arg-type]
+
+
+def test_promoted_text_instruction_scope_issue_replace_rejects_unstripped() -> None:
+    """Partition-2 TextInstructionScopeIssue: replace re-runs exact stripped-text checks."""
+    base = TextInstructionScopeIssue(code="shortfall", subject_id="s1", detail="d")
+    patched = replace(base, detail="more")
+    assert patched.detail == "more"
+    with pytest.raises(TextInstructionScopeError, match="stripped"):
+        replace(base, detail="  more  ")
+    with pytest.raises(TextInstructionScopeError, match="non-empty"):
+        replace(base, code="")
+
+
+def test_promoted_token_lexeme_replace_patches_and_rejects_invalid() -> None:
+    """Partition-2 TokenLexeme: replace re-runs category normalize + span checks."""
+    base = TokenLexeme(text="a", lemma="a", category="WORD", char_start=0, char_end=1)
+    patched = replace(base, lemma="b")
+    assert patched.lemma == "b"
+    with pytest.raises(ValueError, match="char_end"):
+        replace(base, char_start=2, char_end=1)
+
+
+def test_promoted_divergence_partition_replace_patches_and_rejects_invalid() -> None:
+    """Partition-2 DivergencePartition: replace re-runs filtered type checks."""
+    base = DivergencePartition(primary=("a",), filtered=())
+    patched = replace(base, primary=("a", "b"))
+    assert patched.primary == ("a", "b")
+    with pytest.raises(ValueError, match="FilteredDivergenceRecord"):
+        replace(base, filtered=("bad",))  # type: ignore[arg-type]
+
+
+def test_promoted_coverage_attribution_replace_rejects_negative() -> None:
+    """Partition-2 CoverageAttribution: replace re-runs non-negative count checks."""
+    base = CoverageAttribution(touched_path_count=1)
+    patched = replace(base, touched_path_count=2)
+    assert patched.touched_path_count == 2
+    with pytest.raises(ValueError, match="non-negative"):
+        replace(base, touched_path_count=-1)
 
 
 def _load_debt_baseline() -> dict[str, object]:
