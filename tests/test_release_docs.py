@@ -181,6 +181,8 @@ def test_release_hygiene_accounts_each_stage_before_returning_failure() -> None:
         'run_stage 4 "developer-local paths in tracked files" stage_developer_paths',
         'run_stage 5 "tracked generated/local artifact paths" stage_artifact_paths',
         'run_stage 6 "large tracked files" stage_large_files',
+        'run_stage 7 "distribution manifest and required semantic gates" '
+        "stage_distribution_and_gates",
     ):
         assert stage_call in script
 
@@ -204,10 +206,12 @@ def test_release_hygiene_runs_later_stages_after_early_failure(tmp_path: Path) -
 
     output = result.stdout + result.stderr
     assert result.returncode == 1
-    for stage in range(1, 7):
-        assert f"=== [{stage}/6]" in output
+    for stage in range(1, 8):
+        assert f"=== [{stage}/7]" in output
     assert "Failed stages (later stages were still run)" in output
     assert "PASS: stage 6 (large tracked files)" in output
+    # Stage 7 also uses `uv`, so the stub makes it fail after stage 6 passes.
+    assert "FAIL: stage 7 (distribution manifest and required semantic gates)" in output
 
 
 def _tracked_markdown_files() -> tuple[Path, ...]:

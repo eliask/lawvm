@@ -54,7 +54,7 @@ run_stage() {
     local function_name="$3"
     local rc=0
 
-    printf '\n=== [%s/6] %s ===\n' "$number" "$label"
+    printf '\n=== [%s/7] %s ===\n' "$number" "$label"
     if "$function_name"; then
         echo "PASS: stage $number ($label)"
     else
@@ -323,12 +323,17 @@ print("PASS: no tracked files over 25 MiB")
 PY
 )
 
+stage_distribution_and_gates() (
+    uv run python scripts/check_distribution_release_gates.py
+)
+
 run_stage 1 "release docs" stage_release_docs
 run_stage 2 "package build metadata" stage_package_build
 run_stage 3 "credential patterns in tracked files" stage_credentials
 run_stage 4 "developer-local paths in tracked files" stage_developer_paths
 run_stage 5 "tracked generated/local artifact paths" stage_artifact_paths
 run_stage 6 "large tracked files" stage_large_files
+run_stage 7 "distribution manifest and required semantic gates" stage_distribution_and_gates
 
 if [ "${#stage_failures[@]}" -ne 0 ]; then
     printf '\n=== DETERMINISTIC RELEASE HYGIENE FAILED ===\n' >&2

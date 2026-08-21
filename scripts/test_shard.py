@@ -2640,6 +2640,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_helpers.py",
         "test_publication_guarantees.py",
         "test_release_docs.py",
+        "test_distribution_release_gates.py",
         # Public wording/runtime contract is a release-facing projection
         # guard; it has no jurisdiction replay dependency.
         "test_public_runtime_contract.py",
@@ -3146,6 +3147,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/public_reliance/queries.py": ("substrate",),
     "src/lawvm/core/determinism_matrix.py": ("core_compile_projection",),
     "tests/test_determinism_matrix.py": ("core_compile_projection",),
+    "src/lawvm/core/distribution_manifest.py": ("tools_audit_release",),
+    "src/lawvm/core/required_semantic_gates.py": ("tools_audit_release",),
+    "scripts/check_distribution_release_gates.py": ("tools_audit_release",),
+    "docs/distribution_manifest.json": ("tools_audit_release",),
+    "docs/security-privacy.md": ("tools_audit_release",),
+    "notes/SEMANTIC_RELEASE_HYGIENE.md": ("tools_audit_release",),
     "src/lawvm/core/assumption_register.py": ("evidence_core", "substrate"),
     "src/lawvm/core/pipeline_capture.py": ("core_compile_projection",),
     "src/lawvm/core/proof_surfaces.py": ("core_compile_projection",),
