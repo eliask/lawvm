@@ -1892,6 +1892,11 @@ def prove_finland_member_payload_binding(
     Every fact used here is carried by the observed source member, lookup, or
     its already-validated binding.  This seam deliberately does not rescan
     source bytes/XML and does not recover a missing binding from a label.
+
+    On proved-binding success the disposition channel is ``None``: binding is
+    proved, and attrs-inclusive payload / ``Replace`` assembly is the builder's
+    next stage.  ``MEMBER_PAYLOAD_VALUE_NOT_COMPUTED`` is reserved for
+    hand-built residual carriers, not for this success return.
     """
 
     if type(member_reference) is not SourceExpressionMemberReference:
@@ -2082,8 +2087,8 @@ def prove_finland_member_payload_binding(
     )
     return (
         observation,
-        FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
-        "payload binding proved; attrs-inclusive payload value is not computed",
+        None,
+        "payload binding proved; payload/Replace is the builder's next stage",
     )
 
 
