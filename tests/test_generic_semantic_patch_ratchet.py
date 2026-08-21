@@ -54,7 +54,7 @@ class TestGenericSemanticPatchCurtain:
             for k in baseline.get("banked_sites", [])
             if isinstance(k, str) and ":with_fields_variadic_def:" in k
         }
-        assert with_fields_site_keys(hits) == banked_wf
+        assert set(with_fields_site_keys(hits)) == banked_wf
 
     def test_baseline_only_shrinks(self) -> None:
         hits, _residuals = scan_tree(repo_root=_REPO_ROOT)
