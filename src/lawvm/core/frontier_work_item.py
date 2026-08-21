@@ -935,7 +935,7 @@ def _claim_target_seed_value(row: Mapping[str, JsonValue], field_name: str) -> J
             target_witness.get("affected_target")
             or target_witness.get("target_label")
             or target_witness.get("target")
-            or (candidate_targets[0] if candidate_targets else "")
+            or (candidate_targets[0] if candidate_targets else "")  # Banked:
             or row.get("source_unit_id")
         )
     if field_name == "source_pathology_code":
