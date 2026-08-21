@@ -85,7 +85,8 @@ def _reuse_request(runtime: StageRuntime[int]):
         request_root="request-1",
         subject_root="subject-1",
         upstream_roots=runtime.spec.dependency_roots,
-        upstream_heads=(),
+        # Enumerated live heads required for every bound root (P0 quarantine).
+        upstream_heads=runtime.spec.dependency_roots,
         policy_root=runtime.spec.policy_root,
         profile_root=runtime.spec.profile_root,
         lifecycle_root="lifecycle-1",
