@@ -31,6 +31,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable
 from math import trunc
+from typing import Any, cast
 
 from lawvm.core.interlinks import INTERLINK_ROW_COLUMNS
 from lawvm.core.ir import IRNode
@@ -122,16 +123,22 @@ class LawvmInterlinkRow:
         char_start: int,
         char_end: int,
     ) -> "LawvmInterlinkRow":
-        return dataclasses.replace(
-            self,
-            interlink_id=interlink_id,
-            rendered_statute_id=statute_id,
-            rendered_effective_date=effective_date,
-            rendered_address=address,
-            rendered_segment_index=segment_index,
-            rendered_char_start=char_start,
-            rendered_char_end=char_end,
+        values = {
+            field.name: getattr(self, field.name)
+            for field in dataclasses.fields(self)
+        }
+        values.update(
+            {
+                "interlink_id": interlink_id,
+                "rendered_statute_id": statute_id,
+                "rendered_effective_date": effective_date,
+                "rendered_address": address,
+                "rendered_segment_index": segment_index,
+                "rendered_char_start": char_start,
+                "rendered_char_end": char_end,
+            }
         )
+        return LawvmInterlinkRow(**cast(Any, values))
 
     def with_target_enrichment(
         self,
@@ -139,14 +146,21 @@ class LawvmInterlinkRow:
         target_url: str | None,
         detail_json: str,
     ) -> "LawvmInterlinkRow":
-        return dataclasses.replace(
-            self,
-            target_url=target_url,
-            detail_json=detail_json,
-        )
+        values = {
+            field.name: getattr(self, field.name)
+            for field in dataclasses.fields(self)
+        }
+        values["target_url"] = target_url
+        values["detail_json"] = detail_json
+        return LawvmInterlinkRow(**cast(Any, values))
 
     def with_detail_json(self, detail_json: str) -> "LawvmInterlinkRow":
-        return dataclasses.replace(self, detail_json=detail_json)
+        values = {
+            field.name: getattr(self, field.name)
+            for field in dataclasses.fields(self)
+        }
+        values["detail_json"] = detail_json
+        return LawvmInterlinkRow(**cast(Any, values))
 
 
 @dataclasses.dataclass(frozen=True, slots=True, match_args=False)

@@ -697,7 +697,8 @@ def bind_timeline_named_source_target(
         and normalized.path
         and normalized.path[0][0].casefold() == "schedule"
     ):
-        legacy_target = dc_replace(normalized, root=None)
+        normalized_address: LegalAddress = normalized
+        legacy_target = dc_replace(normalized_address, root=None)
         if legacy_target in owned_addresses:
             return TimelineNamedTargetBinding(
                 named_source_target=named_source_target,

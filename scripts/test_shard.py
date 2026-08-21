@@ -3068,6 +3068,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_deep_ownership_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_replace_call_sites.py": ("core_discipline_gates",),
     "tests/test_replace_call_site_curtain.py": ("core_discipline_gates",),
+    "tests/data/replace_call_site_transitional_bank.json": ("core_discipline_gates",),
     "scripts/inventory_replace_register_axes.py": ("core_discipline_gates",),
     "tests/test_replace_register_axes.py": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_policy_register.json": (

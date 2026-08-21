@@ -151,10 +151,11 @@ def materialize_temporal_write_windows(
         if interval_and_payload is None:
             unresolved.append(item)
             continue
-        timeline = next_timelines.get(interval_and_payload.interval.target_address)
-        if timeline is None or not _window_has_deferred_occupant(item, timeline):
+        candidate = next_timelines.get(interval_and_payload.interval.target_address)
+        if candidate is None or not _window_has_deferred_occupant(item, candidate):
             unresolved.append(item)
             continue
+        timeline: ProvisionTimeline = candidate
         interval = interval_and_payload.interval
         if not (interval.effective and interval.expires and interval.effective < interval.expires):
             unresolved.append(item)

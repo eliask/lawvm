@@ -3416,8 +3416,9 @@ def derive_finite_selection_cell(
         for fact in eligible_facts:
             if fact.fact_id == selected_fact.fact_id:
                 continue
+            dominated: FiniteCandidateRecord = records[fact.fact_id]
             records[fact.fact_id] = replace(
-                records[fact.fact_id],
+                dominated,
                 disposition=FiniteCandidateDisposition.LOWER_PRECEDENCE,
                 eligible=False,
                 rejected_reason=f"dominated by selected fact {selected_fact.fact_id}",
@@ -3429,8 +3430,9 @@ def derive_finite_selection_cell(
         } if precedence_cycle else maximal_ids
         for fact in eligible_facts:
             if fact.fact_id in conflict_ids:
+                conflicted: FiniteCandidateRecord = records[fact.fact_id]
                 records[fact.fact_id] = replace(
-                    records[fact.fact_id],
+                    conflicted,
                     disposition=FiniteCandidateDisposition.PRECEDENCE_CONFLICT,
                     eligible=False,
                     rejected_reason="no unique proved maximal candidate",
@@ -3444,8 +3446,9 @@ def derive_finite_selection_cell(
                     ),
                 )
             elif fact.fact_id in dominated_ids:
+                dominated_maximal: FiniteCandidateRecord = records[fact.fact_id]
                 records[fact.fact_id] = replace(
-                    records[fact.fact_id],
+                    dominated_maximal,
                     disposition=FiniteCandidateDisposition.LOWER_PRECEDENCE,
                     eligible=False,
                     rejected_reason="dominated by at least one maximal candidate",

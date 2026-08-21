@@ -1825,10 +1825,10 @@ def rekey_timelines_with_migration_events(
             )
             if not tail:
                 return []
-            first = tail[0]
+            first_bucket: TimelineSplitBucket = tail[0]
             return [
                 dc_replace(
-                    first,
+                    first_bucket,
                     force_native=first_force_native,
                     native_boundary=(
                         boundary_effective if first_force_native else ""
@@ -2012,7 +2012,10 @@ def rekey_timelines_with_migration_events(
             existing_version_keys.add(version_key)
         if merge_bucket_cleanup_fn is not None:
             merged_versions = merge_bucket_cleanup_fn(merged_versions)
-        rekeyed[migrated_address] = dc_replace(bucket, versions=tuple(merged_versions))
+        existing_timeline: ProvisionTimeline = bucket
+        rekeyed[migrated_address] = dc_replace(
+            existing_timeline, versions=tuple(merged_versions)
+        )
     for timeline_address, timeline in list(rekeyed.items()):
         rekeyed[timeline_address] = dc_replace(
             timeline,

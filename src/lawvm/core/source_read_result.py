@@ -312,11 +312,12 @@ class SourceReadResult:
             disposition=disposition,
             reason=reason,
         )
+        account: SourceReadAccount = self.account
         return replace(
             self,
             value=unavailable,
             account=replace(
-                self.account,
+                account,
                 terminal_disposition=disposition,
                 evidence=EvidenceBundle(),
                 authority=AuthoritySurface(),

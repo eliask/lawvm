@@ -2,8 +2,7 @@
 
 Design: .
 Scanner: ``scripts/inventory_replace_call_sites.py``.
-
-Evidence only. Does not authorize replay or install a hard-zero ratchet.
+Hard-zero bank: ``tests/data/replace_call_site_transitional_bank.json``.
 """
 
 import ast
@@ -15,13 +14,23 @@ from scripts.inventory_frozen_carrier_successors import (
     _count_replace_calls,
 )
 from scripts.inventory_replace_call_sites import (
+    TransitionalReplaceException,
     build_payload,
+    hard_zero_violations,
+    kpi_b_hard_zero_numerator,
     kpi_b_illegal_production,
     kpi_c_required_successor_missing,
+    load_axis_maps,
+    load_transitional_exception_bank,
+    scan_roots,
     scan_source_text,
+    stale_transitional_exceptions,
+    _DEFAULT_PRODUCTION_ROOTS,
+    _REPO_ROOT,
 )
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+_REPO_ROOT_PATH = Path(__file__).resolve().parents[1]
+_BANK_PATH = _REPO_ROOT_PATH / "tests/data/replace_call_site_transitional_bank.json"
 
 
 def _disp(key: str, disposition: str) -> dict[str, str]:
@@ -305,8 +314,8 @@ def test_payload_exposes_three_kpis() -> None:
         [],
         [],
         records=records,
-        roots=[_REPO_ROOT / "src" / "lawvm" / "core"],
-        repo_root=_REPO_ROOT,
+        roots=[_REPO_ROOT_PATH / "src" / "lawvm" / "core"],
+        repo_root=_REPO_ROOT_PATH,
     )
     assert payload["schema_id"] == "lawvm.replace_call_site_inventory"
     kpi_raw = payload["kpi"]
@@ -348,3 +357,151 @@ def inc(leaf: Leaf) -> Leaf:
     assert sites[0].verdict == "admitted"
     assert sites[0].reconstruction == "SAFE"
     assert sites[0].successor == "NONE"
+
+
+def test_replace_assignment_does_not_poison_type_env() -> None:
+    """Falsifier: ``x = replace(...)`` must not bind subject_key dataclasses:replace."""
+    text = '''\
+from dataclasses import dataclass, replace
+from other_mod import Plan
+
+def go(plan: Plan) -> Plan:
+    plan = replace(plan, a=1)
+    return replace(plan, b=2)
+'''
+    key = "other_mod:Plan"
+    sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "REPLACE_SAFE"),
+        reconstruction_by_key={key: "SAFE"},
+    )
+    assert len(sites) == 2
+    assert all(s.subject_key == key for s in sites)
+    assert all(s.verdict == "admitted" for s in sites)
+
+
+def test_optional_union_annotation_resolves_non_none_arm() -> None:
+    text = '''\
+from dataclasses import dataclass, replace
+from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+def go(plan: TimelineCompilationPlan | None) -> TimelineCompilationPlan | None:
+    if plan is None:
+        return None
+    return replace(plan, input_residuals=())
+'''
+    key = "lawvm.core.timeline_plan:TimelineCompilationPlan"
+    sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "REPLACE_SAFE"),
+        reconstruction_by_key={key: "SAFE"},
+    )
+    assert len(sites) == 1
+    assert sites[0].subject_key == key
+    assert sites[0].verdict == "admitted"
+
+
+def test_production_factory_only_replace_is_hard_zero_violation() -> None:
+    """Guard-liveness: production illegal replace fails the hard-zero numerator."""
+    text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Op:
+    target: str
+
+def retarget(op: Op) -> Op:
+    return replace(op, target="x")
+'''
+    key = "lawvm.core.sample:Op"
+    sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "FACTORY_ONLY"),
+    )
+    assert kpi_b_hard_zero_numerator(sites)
+    assert hard_zero_violations(sites, bank=()) == sites
+
+
+def test_nearby_replace_safe_is_not_hard_zero_violation() -> None:
+    """Negative: REPLACE_SAFE production replace stays admitted / outside numerator."""
+    text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Leaf:
+    n: int
+
+def inc(leaf: Leaf) -> Leaf:
+    return replace(leaf, n=leaf.n + 1)
+'''
+    key = "lawvm.core.sample:Leaf"
+    sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "REPLACE_SAFE"),
+        reconstruction_by_key={key: "SAFE"},
+    )
+    assert sites[0].verdict == "admitted"
+    assert kpi_b_hard_zero_numerator(sites) == []
+    assert hard_zero_violations(sites, bank=()) == []
+
+
+def test_semantic_production_hard_zero_is_clear() -> None:
+    disposition, reconstruction, successor, _records = load_axis_maps(
+        repo_root=_REPO_ROOT
+    )
+    sites, _residuals = scan_roots(
+        _DEFAULT_PRODUCTION_ROOTS,
+        repo_root=_REPO_ROOT,
+        disposition_by_key=disposition,
+        reconstruction_by_key=reconstruction,
+        successor_by_key=successor,
+    )
+    bank = load_transitional_exception_bank(_BANK_PATH)
+    assert bank == ()
+    violations = hard_zero_violations(sites, bank=bank)
+    assert violations == [], (
+        "semantic-production replace hard-zero must stay clear:\n"
+        + "\n".join(
+            f"  {s.path}:{s.line} {s.verdict} {s.subject_key or s.resolution}"
+            for s in violations
+        )
+    )
+    assert stale_transitional_exceptions(sites, bank) == []
+
+
+def test_transitional_bank_is_exact_and_shrink_only() -> None:
+    site_text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Row:
+    detail: str
+
+def with_detail(row: Row, detail: str) -> Row:
+    return replace(row, detail=detail)
+'''
+    key = "lawvm.core.sample:Row"
+    sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=site_text,
+        disposition_by_key=_disp(key, "NAMED_SUCCESSOR_ONLY"),
+    )
+    assert len(sites) == 1
+    matching = TransitionalReplaceException(
+        path=sites[0].path,
+        line=sites[0].line,
+        subject_key=key,
+        reason="reviewed named-successor body",
+    )
+    assert hard_zero_violations(sites, bank=(matching,)) == []
+    stale = TransitionalReplaceException(
+        path="src/lawvm/core/sample.py",
+        line=9999,
+        subject_key=key,
+        reason="paid down",
+    )
+    assert stale_transitional_exceptions(sites, (stale,)) == [stale]

@@ -608,14 +608,17 @@ def adapt_materialized_ir_to_selected_state(
     # Conservatively block every row so a caller cannot ignore the adapter
     # report and obtain a positive CNF projection from a partial join.
     if residuals:
-        units = [
-            replace(
-                unit,
-                requested_disposition="blocked",
-                disposition_rule_id=_BLOCK_RULE_ID,
+        blocked_units: list[CNFStateUnit] = []
+        for raw_unit in units:
+            unit: CNFStateUnit = raw_unit
+            blocked_units.append(
+                replace(
+                    unit,
+                    requested_disposition="blocked",
+                    disposition_rule_id=_BLOCK_RULE_ID,
+                )
             )
-            for unit in units
-        ]
+        units = blocked_units
 
     selected_state = CNFSelectedState(
         context=context,

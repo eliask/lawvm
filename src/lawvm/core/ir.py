@@ -725,6 +725,116 @@ class LegalOperation:
                     "no-proof firewall-hole witness)"
                 )
 
+
+def build_legal_operation_retargeting_scope(
+    operation: LegalOperation,
+    *,
+    target: LegalAddress,
+    anchor: LegalAddress | None,
+) -> LegalOperation:
+    """Exact factory: re-apply chapter/act scope onto target and optional anchor.
+
+    ``LegalOperation`` is FACTORY_ONLY (PY-124): generic ``dataclasses.replace``
+    is forbidden. Constructor validation re-runs on the rebuilt carrier.
+    """
+    return LegalOperation(
+        op_id=operation.op_id,
+        sequence=operation.sequence,
+        action=operation.action,
+        target=target,
+        payload=operation.payload,
+        anchor=anchor,
+        destination=operation.destination,
+        source=operation.source,
+        applicability=operation.applicability,
+        provenance_tags=operation.provenance_tags,
+        text_patch=operation.text_patch,
+        group_id=operation.group_id,
+        witness_rule_id=operation.witness_rule_id,
+        parse_witness=operation.parse_witness,
+        scope_confidence=operation.scope_confidence,
+        move_destination=operation.move_destination,
+        raw_text=operation.raw_text,
+        execution_authorization=operation.execution_authorization,
+        target_version_dependency=operation.target_version_dependency,
+        text_split=operation.text_split,
+        parameter_update=operation.parameter_update,
+        insert_order=operation.insert_order,
+        range_migration=operation.range_migration,
+        snapshot_ownership=operation.snapshot_ownership,
+    )
+
+
+def build_legal_operation_for_statute_audit_roots(
+    operation: LegalOperation,
+    *,
+    target: LegalAddress,
+    destination: LegalAddress | None,
+    range_migration: "RangeMigrationSpec | None",
+) -> LegalOperation:
+    """Exact factory: root address fields used by statute-audit path projection."""
+    return LegalOperation(
+        op_id=operation.op_id,
+        sequence=operation.sequence,
+        action=operation.action,
+        target=target,
+        payload=operation.payload,
+        anchor=operation.anchor,
+        destination=destination,
+        source=operation.source,
+        applicability=operation.applicability,
+        provenance_tags=operation.provenance_tags,
+        text_patch=operation.text_patch,
+        group_id=operation.group_id,
+        witness_rule_id=operation.witness_rule_id,
+        parse_witness=operation.parse_witness,
+        scope_confidence=operation.scope_confidence,
+        move_destination=operation.move_destination,
+        raw_text=operation.raw_text,
+        execution_authorization=operation.execution_authorization,
+        target_version_dependency=operation.target_version_dependency,
+        text_split=operation.text_split,
+        parameter_update=operation.parameter_update,
+        insert_order=operation.insert_order,
+        range_migration=range_migration,
+        snapshot_ownership=operation.snapshot_ownership,
+    )
+
+
+def build_legal_operation_without_scope_confidence(
+    operation: LegalOperation,
+) -> LegalOperation:
+    """Exact factory: drop frontend ``scope_confidence`` for core compile hashing."""
+    if operation.scope_confidence is None:
+        return operation
+    return LegalOperation(
+        op_id=operation.op_id,
+        sequence=operation.sequence,
+        action=operation.action,
+        target=operation.target,
+        payload=operation.payload,
+        anchor=operation.anchor,
+        destination=operation.destination,
+        source=operation.source,
+        applicability=operation.applicability,
+        provenance_tags=operation.provenance_tags,
+        text_patch=operation.text_patch,
+        group_id=operation.group_id,
+        witness_rule_id=operation.witness_rule_id,
+        parse_witness=operation.parse_witness,
+        scope_confidence=None,
+        move_destination=operation.move_destination,
+        raw_text=operation.raw_text,
+        execution_authorization=operation.execution_authorization,
+        target_version_dependency=operation.target_version_dependency,
+        text_split=operation.text_split,
+        parameter_update=operation.parameter_update,
+        insert_order=operation.insert_order,
+        range_migration=operation.range_migration,
+        snapshot_ownership=operation.snapshot_ownership,
+    )
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class _ProvisionWriteOriginSeal:
     """Private compile-time binding to the exact LegalOperation occurrence.

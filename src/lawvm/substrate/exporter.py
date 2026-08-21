@@ -654,6 +654,7 @@ def export_work_pack(
     of the dense SQLite db.
     """
     from lawvm.substrate.transition_graph_replay import (
+        ReplayBundle,
         _index_ops_by_date,
         _index_ops_by_expiry_date,
         _ops_for_covering,
@@ -675,8 +676,9 @@ def export_work_pack(
         print(f"[pack-work] replaying {engine_id} (engine authority)...", flush=True)
     import dataclasses as _dc
 
+    replay_bundle: ReplayBundle = adapter.replay_runner(engine_id, profile=profile)
     bundle = _dc.replace(
-        adapter.replay_runner(engine_id, profile=profile),
+        replay_bundle,
         statute_id=canonical_id,
         engine_id=engine_id,
     )

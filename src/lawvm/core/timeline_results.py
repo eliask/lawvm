@@ -1,7 +1,7 @@
 """Shared timeline/materialization result carriers."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace as dc_replace
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, final, get_args
 
@@ -16,6 +16,7 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
     ScopePredicate,
+    build_legal_operation_without_scope_confidence,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
@@ -442,11 +443,7 @@ def _absence_operation_population_root(
 
     rows = []
     for operation in operations:
-        core_operation = (
-            dc_replace(operation, scope_confidence=None)
-            if operation.scope_confidence is not None
-            else operation
-        )
+        core_operation = build_legal_operation_without_scope_confidence(operation)
         rows.append(to_wire_jsonable(closed_legal_operation_projection(core_operation)))
     return semantic_hash(
         {
