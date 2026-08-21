@@ -1,5 +1,11 @@
 """EU Replay Pipeline for orchestrating statute replay using Cellar metadata."""
 
+# Diagnostic/migration apply lane: materializes for corpus work but does not
+# make a reliance-grade legal-state mutation claim while phase-local admission
+# remains in observe mode.
+EU_APPLY_RELIANCE_NONCLAIM = "eu_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+
+
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter

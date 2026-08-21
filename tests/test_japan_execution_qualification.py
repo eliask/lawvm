@@ -77,7 +77,7 @@ def test_execution_matrix_conserves_unattempted_parser_clauses() -> None:
         amending_statute_id=_revision().amendment_law_id or "",
     )
     assert lowered.value.operation is not None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     observation = observe_japan_clause_execution(clause, lowered, replay)
     matrix = build_japan_execution_qualification_matrix(parsed.value, (observation,))
 

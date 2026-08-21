@@ -41,6 +41,12 @@ Actionables
   extending the local ``classification`` string enumeration.
 """
 
+# Diagnostic/migration apply lane: materializes for corpus work but does not
+# make a reliance-grade legal-state mutation claim while phase-local admission
+# remains in observe mode.
+SE_APPLY_RELIANCE_NONCLAIM = "se_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+
+
 from collections import Counter
 import contextvars
 from dataclasses import dataclass, field, replace

@@ -79,7 +79,7 @@ def test_division_reference_is_not_collapsed_to_an_article() -> None:
         amending_statute_id="506AC0000000003",
     )
     assert lowered.value.operation is not None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert replay.after.body.children[0].children == ()
 

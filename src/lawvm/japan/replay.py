@@ -1,4 +1,7 @@
-"""Thin Japan adapter over the shared core apply seam."""
+"""Thin Japan adapter over the shared core apply seam.
+
+Reliance nonclaim: see JAPAN_REPLAY_RELIANCE_NONCLAIM — this adapter materializes experimental/corpus state only; it does not make a reliance-grade legal-state mutation claim.
+"""
 
 from dataclasses import dataclass, replace
 from collections.abc import Callable
@@ -31,6 +34,16 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.stage_result import Residual
 from lawvm.core import tree_ops
+
+# Japan replay can materialize statutes for experimental/corpus work, but it is
+# not a reliance-grade legal-state mutation lane. Phase-local admission stays in
+# observe mode so boundary residuals remain visible without pretending the lane
+# closes a production reliance claim (phase-local admission policy).
+JAPAN_REPLAY_RELIANCE_NONCLAIM = (
+    "japan.replay.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+)
+
+
 
 @dataclass(frozen=True, slots=True)
 class JPReplayResult:
@@ -271,7 +284,7 @@ def replay_japanese_operation(
         emit_receipts=True,
         authorization_resolver=read_op_execution_authorization,
         phase_local_admission_validator=default_phase_local_admission,
-        phase_local_admission_mode="block" if admission is not None else "off",
+        phase_local_admission_mode="observe",
         renumber_migration_rule_ids=(
             (operation.range_migration.rule_id,)
             if operation.range_migration is not None
@@ -335,6 +348,24 @@ def replay_japanese_operation_group(
         raise TypeError("statute must be exactly IRStatute")
     if type(group) is not OperationGroup:
         raise TypeError("group must be exactly OperationGroup")
+    # Stamp ephemeral, non-portable assessments onto members so phase-local
+    # block admission can evaluate them. Group admission remains the group
+    # gate; these assessments are not portable mutation permits.
+    stamped_group = replace(
+        group,
+        members=tuple(
+            replace(
+                member,
+                operation=replace(
+                    member.operation,
+                    execution_authorization=_group_member_assessment(
+                        group.group_id, member.operation
+                    ),
+                ),
+            )
+            for member in group.members
+        ),
+    )
     profile = ApplyProfile(
         jurisdiction="JP",
         materializer=_materialize_japanese_operation,
@@ -346,12 +377,12 @@ def replay_japanese_operation_group(
         emit_receipts=True,
         authorization_resolver=read_op_execution_authorization,
         phase_local_admission_validator=default_phase_local_admission,
-        phase_local_admission_mode="off",
+        phase_local_admission_mode="observe",
         renumber_migration_rule_ids=("japan.renumber.migration.v1",),
     )
     result = apply_operation_group(
         statute,
-        group,
+        stamped_group,
         profile=profile,
         source_statute=statute.statute_id,
     )
@@ -915,6 +946,34 @@ def _replace_owned_subtree(node: IRNode, old: str, replacement: str) -> IRNode:
 
 def _contains_text(node: IRNode, text: str) -> bool:
     return text in node.text or any(_contains_text(child, text) for child in node.children)
+
+
+
+def _group_member_assessment(group_id: str, operation: LegalOperation) -> ExecutionAuthorization:
+    """Ephemeral non-granting assessment bound to one admitted group member."""
+
+    return ExecutionAuthorization(
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="japan_operation_group_member_assessment",
+        authorization_rule_id="japan.replay.operation_group.member.v1",
+        owner_phase="japan.replay",
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+        required_proofs=(
+            "japan.replay.operation_group_admission",
+            "japan.replay.exact_member_operation",
+        ),
+        safe_default="reject_without_group_admission_and_phase_local_gate",
+        forbidden_shortcuts=(
+            "group_membership_as_portable_execution_authorization",
+            "raw_text_as_operation_authority",
+        ),
+        detail={
+            "frontend": "japan",
+            "group_id": group_id,
+            "op_id": operation.op_id,
+        },
+    )
 
 
 def _positive_assessment(

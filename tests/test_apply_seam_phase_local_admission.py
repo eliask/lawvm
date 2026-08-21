@@ -265,3 +265,46 @@ def test_default_validator_blocks_unknown_execution_assessment() -> None:
     required = _findings(applied, PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE)
     assert required
     assert "execution_authorization_assessment" in required[0].detail["required_proofs"]
+
+
+def test_unevaluated_candidate_cannot_land_under_block_profile() -> None:
+    """A mutating production block profile must refuse an unevaluated admission."""
+
+    before = _body()
+    applied = apply_op(
+        before,
+        _op(),
+        provenance=None,
+        profile=_profile(mode="block", validator=no_phase_local_admission),
+        source_statute="2099/1",
+    )
+    assert not applied.applied
+    assert applied.new_state is before
+    assert applied.invariant_account.phase_local_admission_status == "not_evaluated"
+    assert "phase_local_admission_required" in (
+        applied.invariant_account.invariant_rejection_codes
+    )
+
+
+def test_diagnostic_off_profile_cannot_claim_reliance_grade_mutation() -> None:
+    """``off`` remains diagnostic-only: writes may land, but admission is not enforced.
+
+    Reliance-grade mutation claims require ``block`` plus an exact-state
+    validator. This test pins that ``off`` leaves admission ``not_evaluated``
+    even when a write lands, so callers cannot treat the landed write as
+    phase-local-admitted.
+    """
+
+    before = _body()
+    applied = apply_op(
+        before,
+        _op(),
+        provenance=None,
+        profile=_profile(mode="off", validator=no_phase_local_admission),
+        source_statute="2099/1",
+    )
+    assert applied.applied
+    assert applied.invariant_account.phase_local_admission_mode == "off"
+    assert applied.invariant_account.phase_local_admission_status == "not_evaluated"
+    assert not applied.invariant_account.invariant_rejection_codes
+

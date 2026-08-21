@@ -6,6 +6,12 @@ anchors and unsupported payload shapes are typed findings and leave the input
 state unchanged for that operation.
 """
 
+# Diagnostic/migration apply lane: materializes for corpus work but does not
+# make a reliance-grade legal-state mutation claim while phase-local admission
+# remains in observe mode.
+POLAND_REPLAY_RELIANCE_NONCLAIM = "poland_replay.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+
+
 from dataclasses import dataclass
 from dataclasses import replace
 from typing import cast
@@ -534,7 +540,7 @@ def replay_poland_operations(
         footprint_mode="observe",
         authorization_resolver=_poland_authorization,
         phase_local_admission_validator=default_phase_local_admission,
-        phase_local_admission_mode="block" if strict else "observe",
+        phase_local_admission_mode="observe",
     )
     current = state
     steps: list[PLReplayStep] = []

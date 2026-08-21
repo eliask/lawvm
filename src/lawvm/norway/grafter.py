@@ -11,6 +11,12 @@ That means Norway should be compiler-first but not NLP-first. The main task is
 to normalize Lovdata structure into IR trees and LegalOperation objects.
 """
 
+# Diagnostic/migration apply lane: materializes for corpus work but does not
+# make a reliance-grade legal-state mutation claim while phase-local admission
+# remains in observe mode.
+NO_APPLY_RELIANCE_NONCLAIM = "no_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
+
+
 import contextvars
 import copy
 import os

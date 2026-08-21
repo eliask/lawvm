@@ -94,7 +94,7 @@ def test_supplementary_exact_quote_resolves_and_replays_in_supplements() -> None
         amending_statute_id="506AC0000000003",
     )
     assert lowered.value.operation is not None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert replay.after.body.children[0].text == "本文"
     assert replay.after.supplements[0].children[0].children[0].text == "新文言"
@@ -245,7 +245,7 @@ def test_supplementary_structural_repeal_does_not_touch_body() -> None:
         amending_statute_id="506AC0000000003",
     )
     assert lowered.value.operation is not None
-    replay = replay_japanese_operation(statute, lowered.value.operation)
+    replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert replay.after.body.children[0].text == "本文"
     assert replay.after.supplements[0].children == ()
