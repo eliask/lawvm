@@ -67,16 +67,11 @@ class FrozenDict(dict[str, JsonValue]):
         return (FrozenDict, (dict(self),))
 
 
-type FrozenDiagnosticValue = (
-    str
-    | int
-    | float
-    | bool
-    | None
-    | tuple["FrozenDiagnosticValue", ...]
-    | frozenset["FrozenDiagnosticValue"]
-    | FrozenDict
-)
+# Static checker waist: ty collapses recursive diagnostic aliases into Divergent
+# (same class as JsonValue / astral-sh/ty#3699). Annotate as Any for the type
+# checker; ``require_frozen_diagnostic_mapping`` / freeze walks remain the
+# runtime recursive shape gate.
+type FrozenDiagnosticValue = Any
 
 FROZEN_DIAGNOSTIC_VALUE_RULE_ID = "frozen_values.diagnostic_value"
 

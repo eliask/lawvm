@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
-from typing import Literal, cast, final
+from typing import Any, Literal, cast, final
 
 from lawvm.core.frozen_values import FrozenDict
 
@@ -21,7 +21,10 @@ STATUS_KINDS = frozenset({"complete", "partial", "blocked", "failed"})
 
 
 type WireScalar = None | bool | int | float | str
-type WireValue = WireScalar | list["WireValue"] | dict[str, "WireValue"]
+# Static checker waist: ty collapses recursive wire aliases into Divergent
+# (astral-sh/ty#3699). Annotate as Any; ``to_wire_jsonable`` remains the
+# runtime recursive shape gate.
+type WireValue = Any
 
 
 class WireEncodingError(TypeError):
