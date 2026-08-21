@@ -1,0 +1,321 @@
+"""Falsifiers for type-resolved PY-124 replace call-site curtain (Option G).
+
+Design: .
+Scanner: ``scripts/inventory_replace_call_sites.py``.
+
+Evidence only. Does not authorize replay or install a hard-zero ratchet.
+"""
+
+import ast
+from pathlib import Path
+from typing import cast
+
+from scripts.inventory_frozen_carrier_successors import (
+    ClassRecord,
+    _count_replace_calls,
+)
+from scripts.inventory_replace_call_sites import (
+    build_payload,
+    kpi_b_illegal_production,
+    kpi_c_required_successor_missing,
+    scan_source_text,
+)
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _disp(key: str, disposition: str) -> dict[str, str]:
+    return {key: disposition}
+
+
+def test_dc_replace_alias_on_factory_only_is_forbidden() -> None:
+    text = '''\
+from dataclasses import dataclass, replace as dc_replace
+
+@dataclass(frozen=True, slots=True)
+class Bag:
+    x: int
+
+def bump(b: Bag) -> Bag:
+    return dc_replace(b, x=b.x + 1)
+'''
+    key = "lawvm.core.sample:Bag"
+    sites, _residuals = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "FACTORY_ONLY"),
+    )
+    assert len(sites) == 1
+    assert sites[0].verdict == "forbidden"
+    assert sites[0].subject_key == key
+    assert sites[0].surface == "production"
+
+
+def test_str_replace_is_not_a_generic_replace_site() -> None:
+    text = '''\
+def clean(s: str) -> str:
+    return s.replace("\\n", " ")
+'''
+    sites, residuals = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key={},
+    )
+    assert sites == []
+    assert residuals == []
+
+
+def test_self_in_named_successor_resolves_to_class_key() -> None:
+    text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Profile:
+    name: str
+
+    def with_name(self, name: str) -> "Profile":
+        return replace(self, name=name)
+'''
+    key = "lawvm.core.sample:Profile"
+    sites, _residuals = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "NAMED_SUCCESSOR_ONLY"),
+    )
+    assert len(sites) == 1
+    assert sites[0].subject_key == key
+    assert sites[0].verdict == "forbidden"
+    assert sites[0].inside_successor_method is True
+    assert sites[0].enclosing == "Profile.with_name"
+
+
+def test_replace_safe_subject_is_admitted() -> None:
+    text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Leaf:
+    n: int
+
+def inc(leaf: Leaf) -> Leaf:
+    return replace(leaf, n=leaf.n + 1)
+'''
+    key = "lawvm.core.sample:Leaf"
+    sites, _residuals = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "REPLACE_SAFE"),
+    )
+    assert len(sites) == 1
+    assert sites[0].verdict == "admitted"
+
+
+def test_untyped_subject_is_unresolved_not_admitted() -> None:
+    text = '''\
+from dataclasses import replace
+
+def patch(obj):
+    return replace(obj, x=1)
+'''
+    sites, residuals = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key={},
+    )
+    assert len(sites) == 1
+    assert sites[0].verdict == "unresolved"
+    assert any(r.kind == "unresolved_subject" for r in residuals)
+
+
+def test_tests_surface_is_not_kpi_b_numerator() -> None:
+    text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Bag:
+    x: int
+
+def test_bump():
+    b: Bag = Bag(1)
+    return replace(b, x=2)
+'''
+    key = "tests.test_sample:Bag"
+    sites, _residuals = scan_source_text(
+        rel_path="tests/test_sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "FACTORY_ONLY"),
+    )
+    assert len(sites) == 1
+    assert sites[0].surface == "tests"
+    assert sites[0].verdict == "forbidden"
+    assert kpi_b_illegal_production(sites) == []
+
+
+def test_file_level_replace_count_cannot_establish_kpi_b() -> None:
+    """Document why carrier-inventory ``_count_replace_calls`` is insufficient."""
+    text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Alpha:
+    a: int
+
+@dataclass(frozen=True, slots=True)
+class Beta:
+    b: int
+
+def only_alpha(x: Alpha) -> Alpha:
+    return replace(x, a=0)
+'''
+    tree = ast.parse(text)
+    # File-level counter stamps the same count on every class — cannot tell
+    # Alpha vs Beta for KPI B.
+    assert _count_replace_calls(tree, "Alpha") == 1
+    assert _count_replace_calls(tree, "Beta") == 1
+
+    sites, _residuals = scan_source_text(
+        rel_path="src/lawvm/core/multi.py",
+        text=text,
+        disposition_by_key={
+            "lawvm.core.multi:Alpha": "FACTORY_ONLY",
+            "lawvm.core.multi:Beta": "REPLACE_SAFE",
+        },
+    )
+    assert len(sites) == 1
+    assert sites[0].subject_key == "lawvm.core.multi:Alpha"
+    assert sites[0].verdict == "forbidden"
+
+
+def test_admit_forbid_matrix_covers_dispositions() -> None:
+    cases = (
+        ("REPLACE_SAFE", "admitted"),
+        ("NAMED_SUCCESSOR_ONLY", "forbidden"),
+        ("FACTORY_ONLY", "forbidden"),
+        ("FORBIDDEN_SHAPE", "forbidden"),
+        ("CONSTRUCTION_ONLY", "forbidden"),
+    )
+    for disposition, expected in cases:
+        text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    v: int
+
+def go(item: Item) -> Item:
+    return replace(item, v=0)
+'''
+        key = "lawvm.core.matrix:Item"
+        sites, _ = scan_source_text(
+            rel_path="src/lawvm/core/matrix.py",
+            text=text,
+            disposition_by_key=_disp(key, disposition),
+        )
+        assert sites[0].verdict == expected, disposition
+
+
+def test_kpi_c_only_when_successor_and_factory_absent() -> None:
+    illegal_site_text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class NeedsHelp:
+    v: int
+
+def go(x: NeedsHelp) -> NeedsHelp:
+    return replace(x, v=1)
+'''
+    key = "lawvm.core.help:NeedsHelp"
+    sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/help.py",
+        text=illegal_site_text,
+        disposition_by_key=_disp(key, "NAMED_SUCCESSOR_ONLY"),
+    )
+    bare = ClassRecord(
+        key=key,
+        path="src/lawvm/core/help.py",
+        line=4,
+        frozen=True,
+        kw_only=False,
+        disposition="NAMED_SUCCESSOR_ONLY",
+        heuristic_disposition="NAMED_SUCCESSOR_ONLY",
+        init_false_fields=(),
+        initvar_fields=(),
+        has_post_init=False,
+        post_init_setattr_count=0,
+        has_custom_init=False,
+        has_custom_new=False,
+        compare_false_fields=(),
+        identity_like_fields=(),
+        named_successor_methods=(),
+        factory_methods=(),
+        replace_call_count=0,
+        reasons=("named_successor_plus_derived_identity",),
+    )
+    with_successor = ClassRecord(
+        key=bare.key,
+        path=bare.path,
+        line=bare.line,
+        frozen=bare.frozen,
+        kw_only=bare.kw_only,
+        disposition=bare.disposition,
+        heuristic_disposition=bare.heuristic_disposition,
+        init_false_fields=bare.init_false_fields,
+        initvar_fields=bare.initvar_fields,
+        has_post_init=bare.has_post_init,
+        post_init_setattr_count=bare.post_init_setattr_count,
+        has_custom_init=bare.has_custom_init,
+        has_custom_new=bare.has_custom_new,
+        compare_false_fields=bare.compare_false_fields,
+        identity_like_fields=bare.identity_like_fields,
+        named_successor_methods=("with_v",),
+        factory_methods=bare.factory_methods,
+        replace_call_count=bare.replace_call_count,
+        reasons=bare.reasons,
+    )
+    assert kpi_c_required_successor_missing(sites, [bare]) == [key]
+    assert kpi_c_required_successor_missing(sites, [with_successor]) == []
+
+
+def test_payload_exposes_three_kpis() -> None:
+    records = [
+        ClassRecord(
+            key="lawvm.core.x:A",
+            path="src/lawvm/core/x.py",
+            line=1,
+            frozen=True,
+            kw_only=False,
+            disposition="FACTORY_ONLY",
+            heuristic_disposition="FACTORY_ONLY",
+            init_false_fields=(),
+            initvar_fields=("seed",),
+            has_post_init=False,
+            post_init_setattr_count=0,
+            has_custom_init=False,
+            has_custom_new=False,
+            compare_false_fields=(),
+            identity_like_fields=(),
+            named_successor_methods=(),
+            factory_methods=(),
+            replace_call_count=0,
+            reasons=("initvar",),
+        )
+    ]
+    payload = build_payload(
+        [],
+        [],
+        records=records,
+        roots=[_REPO_ROOT / "src" / "lawvm" / "core"],
+        repo_root=_REPO_ROOT,
+    )
+    assert payload["schema_id"] == "lawvm.replace_call_site_inventory"
+    kpi_raw = payload["kpi"]
+    assert isinstance(kpi_raw, dict)
+    kpi = cast(dict[str, object], kpi_raw)
+    a_raw = kpi.get("A_non_replace_safe_carrier_inventory")
+    assert isinstance(a_raw, dict)
+    a = cast(dict[str, object], a_raw)
+    assert a.get("count") == 1
+    assert a.get("zero_target") is None
+    assert "B_illegal_generic_replace_call_sites" in kpi
+    assert "C_required_successor_missing" in kpi
