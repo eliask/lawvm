@@ -4,6 +4,11 @@ The default LawVM replay lane is enacted law. Drafts, bills, proposals, and
 consultation texts can still be represented as executable claims, but they must
 carry an explicit non-enacted branch context so they cannot leak into ordinary
 point-in-time materialization by accident.
+
+Absent provenance (``OperationSource is None``) is never treated as enacted.
+It resolves to ``UNKNOWN_AUTHORITY_CONTEXT`` (authority layer ``unbound``).
+Only an explicit enacted ``OperationSource`` or an intentional
+``DEFAULT_ENACTED_CONTEXT`` query selector admits ordinary materialization.
 """
 
 from dataclasses import dataclass
@@ -22,6 +27,7 @@ AuthorityLayer = Literal[
     "consultation",
     "editorial",
     "oracle",
+    "unbound",
 ]
 
 LegalStatus = Literal[
@@ -60,6 +66,7 @@ DRAFT_AUTHORITY: AuthorityLayer = "draft"
 CONSULTATION_AUTHORITY: AuthorityLayer = "consultation"
 EDITORIAL_AUTHORITY: AuthorityLayer = "editorial"
 ORACLE_AUTHORITY: AuthorityLayer = "oracle"
+UNBOUND_AUTHORITY: AuthorityLayer = "unbound"
 
 COMMENCED_STATUS: LegalStatus = "commenced"
 UNCOMMENCED_STATUS: LegalStatus = "uncommenced"
@@ -98,6 +105,7 @@ _AUTHORITY_VALUES = frozenset({
     CONSULTATION_AUTHORITY,
     EDITORIAL_AUTHORITY,
     ORACLE_AUTHORITY,
+    UNBOUND_AUTHORITY,
 })
 
 _STATUS_VALUES = frozenset({
@@ -178,8 +186,18 @@ class BranchContext:
             and not self.scenario_id
         )
 
+    @property
+    def is_unbound(self) -> bool:
+        return self.authority_layer == UNBOUND_AUTHORITY
+
 
 DEFAULT_ENACTED_CONTEXT = BranchContext()
+
+# Missing provenance is unbound / unknown — never silently enacted.
+UNKNOWN_AUTHORITY_CONTEXT = BranchContext(
+    authority_layer=UNBOUND_AUTHORITY,
+    legal_status=UNKNOWN_STATUS,
+)
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -357,14 +375,33 @@ class BranchLifecycleEvent:
             "derived_enacted_source_id": self.derived_enacted_source_id,
         }
 def branch_context_from_source(source: "OperationSource | None") -> BranchContext:  # pep649-forward-ref: import cycle with provenance
+    """Resolve branch context from provenance.
+
+    ``None`` yields ``UNKNOWN_AUTHORITY_CONTEXT`` (unbound). It does **not**
+    manufacture enacted law. Callers that need the historical default must use
+    :func:`legacy_test_default_enacted_context` in scoped tests only.
+    """
+
     if source is None:
-        return DEFAULT_ENACTED_CONTEXT
+        return UNKNOWN_AUTHORITY_CONTEXT
     return BranchContext(
         authority_layer=source.authority_layer,
         legal_status=source.legal_status,
         branch_id=source.branch_id,
         scenario_id=source.scenario_id,
     )
+
+
+def legacy_test_default_enacted_context() -> BranchContext:
+    """Named legacy/test adapter: manufacture ``DEFAULT_ENACTED_CONTEXT``.
+
+    Ordinary materialization, public dossiers, and production callers must not
+    use this. Prefer an explicit enacted ``OperationSource`` on fixtures that
+    exercise the enacted lane. The returned context must not be injected into
+    ``enacted_materialization_ops`` via a sourceless ``LegalOperation``.
+    """
+
+    return DEFAULT_ENACTED_CONTEXT
 
 
 def branch_context_from_operation(op: "LegalOperation") -> BranchContext:  # pep649-forward-ref: import cycle with ir via provenance
@@ -376,9 +413,14 @@ def operation_matches_branch_context(op: "LegalOperation", context: BranchContex
 
 
 def source_matches_overlay_context(source: "OperationSource | None", context: BranchContext) -> bool:  # pep649-forward-ref: import cycle with provenance
-    """Return True when a source belongs in the selected materialization lane."""
+    """Return True when a source belongs in the selected materialization lane.
+
+    Unbound / missing provenance never matches the enacted default lane.
+    """
 
     source_context = branch_context_from_source(source)
+    if source_context.is_unbound:
+        return False
     if context.is_enacted_default:
         return source_context.is_enacted_default
     return source_context.is_enacted_default or source_context == context
@@ -389,7 +431,10 @@ def operation_matches_overlay_context(op: "LegalOperation", context: BranchConte
 
 
 def enacted_materialization_ops(ops: Sequence["LegalOperation"]) -> tuple["LegalOperation", ...]:  # pep649-forward-ref: import cycle with ir via provenance
-    """Return operations eligible for ordinary enacted/current materialization."""
+    """Return operations eligible for ordinary enacted/current materialization.
+
+    Sourceless operations resolve to unbound authority and are excluded.
+    """
 
     return tuple(op for op in ops if branch_context_from_operation(op).is_enacted_default)
 

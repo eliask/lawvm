@@ -47,7 +47,33 @@ def test_default_operation_source_is_enacted_materialization_context() -> None:
     enacted = _op("enacted", source=OperationSource(statute_id="2025/1"))
     sourceless = _op("sourceless")
 
-    assert enacted_materialization_ops([enacted, sourceless]) == (enacted, sourceless)
+    assert enacted_materialization_ops([enacted, sourceless]) == (enacted,)
+
+
+def test_absent_source_is_unbound_never_enacted() -> None:
+    from lawvm.core.branch_authority import (
+        UNKNOWN_AUTHORITY_CONTEXT,
+        UNBOUND_AUTHORITY,
+        branch_context_from_source,
+        legacy_test_default_enacted_context,
+    )
+
+    unbound = branch_context_from_source(None)
+    assert unbound == UNKNOWN_AUTHORITY_CONTEXT
+    assert unbound.authority_layer == UNBOUND_AUTHORITY
+    assert unbound.is_unbound
+    assert not unbound.is_enacted_default
+
+    sourceless = _op("sourceless")
+    assert enacted_materialization_ops([sourceless]) == ()
+    assert sourceless not in enacted_materialization_ops([sourceless, _op("e", source=OperationSource(statute_id="1"))])
+
+    # Named legacy/test adapter manufactures the old default without resurrecting
+    # the None→enacted bridge on ordinary materialization paths.
+    legacy = legacy_test_default_enacted_context()
+    assert legacy.is_enacted_default
+    assert legacy is not unbound
+    assert enacted_materialization_ops([sourceless]) == ()
 
 
 def test_proposal_operation_does_not_leak_into_enacted_materialization() -> None:
