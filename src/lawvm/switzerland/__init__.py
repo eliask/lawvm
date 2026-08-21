@@ -36,7 +36,7 @@ from lawvm.switzerland.sources import (
 )
 from lawvm.switzerland.transitions import assemble_transition_bundle
 from lawvm.switzerland.identity import (
-    CHIdentityCrosswalk,
+    CHIdentityCrosswalk as CHIdentityCrosswalk,
     CHSourceRecordV1,
     CHWorkKind,
     adapt_expression_ref,
@@ -155,6 +155,7 @@ __all__ = [
     "CHArtifactWitness",
     "CHConsolidationVersion",
     "CHFinding",
+    "CHIdentityCrosswalk",
     "CHImpactDisposition",
     "CHImpactInventoryRow",
     "CHImpactWitness",
