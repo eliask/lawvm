@@ -4,8 +4,6 @@
   "scan_root": "src/lawvm/core",
   "schema_id": "lawvm.population_first_last_subscript_baseline",
   "schema_version": 1,
-  "site_count": 1,
-  "site_keys": [
-    "src/lawvm/core/frontier_work_item.py:938:16:population_first_last_subscript/subscript_first"
-  ]
+  "site_count": 0,
+  "site_keys": []
 }

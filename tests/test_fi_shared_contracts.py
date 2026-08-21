@@ -2476,6 +2476,7 @@ def test_frontier_work_item_claim_template_is_passive_review_scaffold() -> None:
         "source_statute": "2020/1",
         "affected_target": "section:2",
     }
+    assert template["detail"]["affected_target_seed_disposition"] == "unique_candidate"
     assert template["claim_kind"] == "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION"
     assert template["registered_claim_kind"] is True
     assert template["semantic_compilation_claim"] is True
@@ -2530,6 +2531,9 @@ def test_frontier_work_item_with_claim_template_attaches_available_template() ->
         "source_statute": "2020/1",
         "affected_target": "section:2",
     }
+    assert item["suggested_claim_template"]["detail"][
+        "affected_target_seed_disposition"
+    ] == "source_unit_fallback"
     assert item["suggested_claim_template"]["executable"] is False
     assert item["suggested_claim_template"]["effect_execution_authorization"] is False
 
@@ -2541,6 +2545,72 @@ def test_frontier_work_item_with_claim_template_attaches_available_template() ->
     assert report["summary"]["suggested_claim_template_kind_counts"] == {
         "fi.v1.FAILED_OPERATION_RESOLUTION": 1
     }
+
+
+def test_frontier_work_item_claim_seed_omits_soft_pick_when_candidates_ambiguous() -> None:
+    import lawvm.finland.claim_kinds as fi_claim_kinds
+
+    assert fi_claim_kinds is not None
+
+    ambiguous = frontier_work_item_claim_template(
+        FrontierWorkItem(
+            work_item_id="fi-frontier-ambiguous-targets",
+            jurisdiction="fi",
+            source_artifact_id="2020/1",
+            source_unit_id="section:99",
+            owner_phase="typed_elaboration",
+            frontier_family="fi_sparse_item_body_missing",
+            frontier_status="manual_claim_needed",
+            candidate_targets=("section:2", "section:3"),
+            required_claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+            required_validator_checks=("validate_sparse_slot_payload_claim",),
+            required_proofs=("payload_identity_proof",),
+            safe_default="block_until_validated_claim_authorizes_replay",
+            forbidden_shortcuts=("manual_claim_as_replay_authorization",),
+            authorization_status="blocked_manual_claim_required",
+        )
+    )
+    assert ambiguous["candidate_targets"] == ["section:2", "section:3"]
+    assert "affected_target" not in ambiguous["claim_target_seed"]
+    assert ambiguous["claim_target_seed"]["frontier_ref"] == "fi-frontier-ambiguous-targets"
+    assert ambiguous["detail"]["affected_target_seed_disposition"] == "ambiguous_candidates"
+    assert ambiguous["executable"] is False
+    assert ambiguous["effect_execution_authorization"] is False
+
+    explicit = frontier_work_item_claim_template(
+        FrontierWorkItem(
+            work_item_id="fi-frontier-explicit-target",
+            jurisdiction="fi",
+            source_artifact_id="2020/1",
+            source_unit_id="section:99",
+            target_witness={"affected_target": "section:7"},
+            owner_phase="typed_elaboration",
+            frontier_family="fi_sparse_item_body_missing",
+            frontier_status="manual_claim_needed",
+            candidate_targets=("section:2", "section:3"),
+            required_claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+            required_validator_checks=("validate_sparse_slot_payload_claim",),
+            required_proofs=("payload_identity_proof",),
+            safe_default="block_until_validated_claim_authorizes_replay",
+            forbidden_shortcuts=("manual_claim_as_replay_authorization",),
+            authorization_status="blocked_manual_claim_required",
+        )
+    )
+    assert explicit["claim_target_seed"]["affected_target"] == "section:7"
+    assert explicit["detail"]["affected_target_seed_disposition"] == "explicit_witness"
+
+    from lawvm.core.frontier_work_item import _affected_target_claim_seed
+
+    value, disposition = _affected_target_claim_seed(
+        {
+            "work_item_id": "fi-frontier-absent-target",
+            "candidate_targets": (),
+            "target_witness": {},
+            "source_unit_id": "",
+        }
+    )
+    assert value is None
+    assert disposition == "absent"
 
 
 def test_frontier_work_item_claim_closure_report_keeps_phase_gate_closed() -> None:

@@ -9,6 +9,7 @@ from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
+from lawvm.core.population_admission import require_unique_element
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_sequence,
@@ -456,7 +457,7 @@ def frontier_work_item_claim_template(
             )
         )
     )
-    target_seed = _claim_target_seed(row, target_fields)
+    target_seed, affected_target_seed_disposition = _claim_target_seed(row, target_fields)
     return {
         "schema": "lawvm.frontier_work_item_claim_template.v1",
         "template_id": f"{row.get('work_item_id')}:claim-template",
@@ -502,6 +503,7 @@ def frontier_work_item_claim_template(
                 "source_artifact_id": str(row.get("source_artifact_id") or ""),
                 "source_unit_id": str(row.get("source_unit_id") or ""),
                 "claim_target_seed_status": "partial_review_seed",
+                "affected_target_seed_disposition": affected_target_seed_disposition,
             },
             path="FrontierWorkItem.claim_template.detail",
         ),
@@ -909,13 +911,56 @@ def _template_claim_kind(row: Mapping[str, JsonValue]) -> str:
 def _claim_target_seed(
     row: Mapping[str, JsonValue],
     target_fields: tuple[str, ...],
-) -> Mapping[str, JsonValue]:
+) -> tuple[Mapping[str, JsonValue], str]:
     seed: dict[str, JsonValue] = {"frontier_ref": str(row.get("work_item_id") or "")}
+    affected_value, affected_target_seed_disposition = _affected_target_claim_seed(row)
     for field_name in target_fields:
-        value = _claim_target_seed_value(row, field_name)
+        if field_name == "affected_target":
+            value: JsonValue | None = affected_value
+        else:
+            value = _claim_target_seed_value(row, field_name)
         if value not in ("", None):
             seed[field_name] = value
-    return seed
+    return seed, affected_target_seed_disposition
+
+
+def _affected_target_claim_seed(
+    row: Mapping[str, JsonValue],
+) -> tuple[JsonValue | None, str]:
+    """Seed affected_target without first/last soft-pick among candidates.
+
+    zero candidates -> absent from the candidate path (optional source_unit fallback);
+    one candidate -> that target;
+    many -> omit scalar (retain full set on template.candidate_targets).
+    """
+
+    target_witness = _mapping(row.get("target_witness"))
+    explicit = (
+        target_witness.get("affected_target")
+        or target_witness.get("target_label")
+        or target_witness.get("target")
+    )
+    if explicit not in ("", None):
+        return explicit, "explicit_witness"
+    candidate_targets = tuple(
+        item
+        for item in _sequence(row.get("candidate_targets"))
+        if isinstance(item, str) and item.strip()
+    )
+    if len(candidate_targets) > 1:
+        return None, "ambiguous_candidates"
+    if not candidate_targets:
+        source_unit_id = row.get("source_unit_id")
+        if source_unit_id not in ("", None):
+            return source_unit_id, "source_unit_fallback"
+        return None, "absent"
+    return (
+        require_unique_element(
+            candidate_targets,
+            subject="FrontierWorkItem.claim_template.candidate_targets",
+        ),
+        "unique_candidate",
+    )
 
 
 def _claim_target_seed_value(row: Mapping[str, JsonValue], field_name: str) -> JsonValue | None:
@@ -930,14 +975,8 @@ def _claim_target_seed_value(row: Mapping[str, JsonValue], field_name: str) -> J
             or source_witness.get("artifact_id")
         )
     if field_name == "affected_target":
-        candidate_targets = _sequence(row.get("candidate_targets"))
-        return (
-            target_witness.get("affected_target")
-            or target_witness.get("target_label")
-            or target_witness.get("target")
-            or (candidate_targets[0] if candidate_targets else "")  # Banked:
-            or row.get("source_unit_id")
-        )
+        value, _disposition = _affected_target_claim_seed(row)
+        return value
     if field_name == "source_pathology_code":
         pathology = _mapping(detail.get("source_pathology"))
         return (
