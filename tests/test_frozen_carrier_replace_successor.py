@@ -2210,6 +2210,12 @@ class TestNamedSuccessorBatch5WithFields:
             assert "with_fields" in record.named_successor_methods, key
 
 
+
+
+
+
+
+
 class TestFactoryCheapNamedWithFields:
     def test_token_tape_with_fields_recomputes_source_hash(self) -> None:
         base = TokenTape(source_text="hi", lexemes=())
