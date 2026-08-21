@@ -650,6 +650,7 @@ def process_muutoslaki_resolved(
     migration_events_out = process_call.migration_events_out
     canonical_op_stages = process_call.canonical_op_stages
     member_effect_populations_out = process_call.member_effect_populations_out
+    replace_attempt_populations_out = process_call.replace_attempt_populations_out
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
@@ -2016,9 +2017,9 @@ def process_muutoslaki_resolved(
             else canonical_op_stages
         )
         call_member_effect_populations: list | None = None
-        if (
-            member_effect_inputs is not None
-            and member_effect_populations_out is not None
+        if member_effect_inputs is not None and (
+            member_effect_populations_out is not None
+            or replace_attempt_populations_out is not None
         ):
             call_member_effect_populations = []
         with muutos_node_lookup_cache_scope():
@@ -2042,6 +2043,23 @@ def process_muutoslaki_resolved(
         if call_member_effect_populations is not None:
             if member_effect_populations_out is not None:
                 member_effect_populations_out.extend(call_member_effect_populations)
+            if (
+                replace_attempt_populations_out is not None
+                and call_member_effect_populations
+            ):
+                from lawvm.finland.phase_local_admission import (
+                    observe_finland_replace_attempt_population,
+                )
+
+                for population in call_member_effect_populations:
+                    replace_attempt_populations_out.append(
+                        observe_finland_replace_attempt_population(
+                            member_effect_population=population,
+                            immediate_state=state.ir,
+                            state_revision=state.revision,
+                            admission_mode="observe",
+                        )
+                    )
         resolved = compile_result.output
         expression_source_gap = process_call.expression_source_gap
         if expression_source_gap is not None:

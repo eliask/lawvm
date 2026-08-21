@@ -93,6 +93,9 @@ if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
+    from lawvm.finland.phase_local_admission import (
+        FinlandReplaceAttemptPopulation,
+    )
 
 @dataclass(frozen=True, slots=True)
 class ResolvedProcessAmendmentCall:
@@ -166,6 +169,7 @@ class ResolvedProcessAmendmentCall:
     source_formula_occurrence_request: FinlandSourceFormulaOccurrenceRequest | None = None
     source_formula_occurrence_sink: _FinlandSourceFormulaOccurrenceSink | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
+    replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
 
 
 def resolve_process_amendment_call(
@@ -293,6 +297,10 @@ def resolve_process_amendment_call(
                 "member_effect_populations_out",
                 sinks.member_effect_populations_out,
             ),
+            (
+                "replace_attempt_populations_out",
+                sinks.replace_attempt_populations_out,
+            ),
         )
         for sink_name, sink in other_sinks:
             if sink is source_formula_output:
@@ -398,4 +406,5 @@ def resolve_process_amendment_call(
         source_formula_occurrence_request=source_formula_request,
         source_formula_occurrence_sink=source_formula_sink,
         member_effect_populations_out=sinks.member_effect_populations_out,
+        replace_attempt_populations_out=sinks.replace_attempt_populations_out,
     )

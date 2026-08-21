@@ -60,6 +60,9 @@ if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
+    from lawvm.finland.phase_local_admission import (
+        FinlandReplaceAttemptPopulation,
+    )
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -258,6 +261,10 @@ class ProcessAmendmentSinks:
     # The private process sink appends exactly one row when explicitly requested.
     source_formula_occurrence_results_out: list["FinlandSourceFormulaOccurrenceResult"] | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
+    # Evidence-only exact-prestate + phase-local admission attempt accounts for
+    # closed Replace members. Replay never consumes this sink; it grants no
+    # serving write, portable permit, or history/PIT authority.
+    replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
 
 
 @dataclass(slots=True)
