@@ -1457,6 +1457,64 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
+        module="lawvm.core.exact_node_replace_check",
+        classification="test_only_live",
+        owner="core/exact-node-replace-check",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop widening the exact whole-node REPLACE checker until a later "
+            "sealing consumer requires checker acceptance on production transitions."
+        ),
+        banked_artifact="tests/test_exact_node_replace_check.py",
+        parity_or_replacement=(
+            "The checker verifies detached hashes/paths/footprints/identity "
+            "effects only; acceptance never grants mutation, replay, or serving "
+            "authority."
+        ),
+        deletion_trigger=(
+            "Wire through a maintained transition-sealing consumer and shrink "
+            "this frontier, or delete if a successor owner replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.exact_node_replace_check.carriers",
+        classification="test_only_live",
+        owner="core/exact-node-replace-check",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop extending carrier fields until production sealing consumes "
+            "ExactNodeReplaceTransition as the independent check subject."
+        ),
+        banked_artifact="tests/test_exact_node_replace_check.py",
+        parity_or_replacement=(
+            "Carriers stay language-neutral detached facts and never import "
+            "executor, resolver, or live-tree mutation paths."
+        ),
+        deletion_trigger=(
+            "Wire with the package sealing consumer or delete when a successor "
+            "owner preserves the closed result-union parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.exact_node_replace_check.check",
+        classification="test_only_live",
+        owner="core/exact-node-replace-check",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop expanding check clauses until adversarial mutation coverage "
+            "and a sealing consumer are owned separately."
+        ),
+        banked_artifact="tests/test_exact_node_replace_check.py",
+        parity_or_replacement=(
+            "Checker results are evidence only; Checked is not admission or a "
+            "portable permit."
+        ),
+        deletion_trigger=(
+            "Wire with the package sealing consumer or delete when a successor "
+            "owner preserves reject-class parity."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.core.immutable_source_snapshot",
         classification="test_only_live",
         owner="ops/immutable-source-snapshot",

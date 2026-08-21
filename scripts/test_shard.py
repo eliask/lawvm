@@ -2176,6 +2176,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_proof_transaction.py",
         "test_transition_artifact.py",
         "test_transition_artifact_compare.py",
+        # Standalone exact whole-node REPLACE transition checker (detached
+        # language-neutral facts; never imports apply/replay mutation paths).
+        "test_exact_node_replace_check.py",
         # Read-only CNF projection and independent expected-universe checks.
         "test_cnf_checker.py",
         "test_cnf_congruence.py",
@@ -2856,6 +2859,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/uk_legislation/", ("uk",)),
     ("src/lawvm/us_federal/", ("us_federal",)),
     ("src/lawvm/api/", ("api",)),
+    ("src/lawvm/core/exact_node_replace_check/", ("core_compile_projection",)),
     ("src/lawvm/core/", ("all",)),
     # LAWVM-PY-CONTRACT-1 tooling package: static extraction only; gate on
     # discipline shard (not the generic tools_cli_debug catch-all).
@@ -3137,6 +3141,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/projection_loss/receipt.py": ("evidence_claims",),
     "src/lawvm/core/immutable_source_snapshot/__init__.py": ("evidence_claims",),
     "src/lawvm/core/immutable_source_snapshot/snapshot.py": ("evidence_claims",),
+    "src/lawvm/core/exact_node_replace_check/__init__.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_check/carriers.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_check/check.py": ("core_compile_projection",),
+    "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),

@@ -48,9 +48,12 @@ def _normalize_root_pairs(
         items = list(pairs)
     normalized: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for role, root in items:
+    for item in items:
+        if type(item) is not tuple or len(item) != 2:
+            raise TypeError(f"{name} entries must be (role, root) pairs")
+        role, root = item[0], item[1]
         if type(role) is not str or type(root) is not str:
-            raise TypeError(f"{name} pairs must be (str, str)")
+            raise TypeError(f"{name} role and root must be str")
         role_text = _require_text(f"{name}.role", role)
         root_text = _require_text(f"{name}[{role_text}]", root)
         if role_text in seen:
