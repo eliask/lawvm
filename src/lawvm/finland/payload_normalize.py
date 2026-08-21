@@ -313,6 +313,37 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
     def __len__(self) -> int:
         return len(self._by_op_id)
 
+    def __eq__(self, other: object) -> bool:
+        """Compare semantic bindings, not process-local ``id(op)`` keys.
+
+        ``_by_op_id`` is keyed by Python object identity and therefore differs
+        across honest independent replays of the same amendment. Stable-op-id
+        bindings are the cross-run comparable lane; when both sides lack
+        stable ids, compare the bound IRNode values as an unordered multiset.
+        """
+
+        if type(other) is not SubsectionSlotMap:
+            return NotImplemented
+        if self._by_stable_op_id != other._by_stable_op_id:
+            return False
+        if self._by_stable_op_id:
+            return True
+        left = list(self._by_op_id.values())
+        right = list(other._by_op_id.values())
+        if len(left) != len(right):
+            return False
+        # IRNode equality is value-based; order of identity-keyed insertion is
+        # not semantic.
+        unmatched = list(right)
+        for node in left:
+            for idx, candidate in enumerate(unmatched):
+                if node == candidate:
+                    del unmatched[idx]
+                    break
+            else:
+                return False
+        return not unmatched
+
     @override
     def items(self):
         return self._by_op_id.items()

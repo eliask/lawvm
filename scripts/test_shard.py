@@ -3168,7 +3168,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/exact_node_replace_translation/reference.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_translation/validate.py": ("core_compile_projection",),
     "src/lawvm/core/assurance_case_composition/__init__.py": ("core_compile_projection",),
-    "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),

@@ -239,7 +239,7 @@ for raw in subprocess.check_output(("git", "ls-files", "-z")).split(b"\0"):
     if not raw:
         continue
     name = raw.decode()
-    if name in excluded_paths or name.startswith(excluded_prefixes):
+    if name in excluded_paths or name.split("/", 1)[0] == "notes_internal" or name.startswith(excluded_prefixes):
         continue
     path = Path(name)
     if not path.exists() or not path.is_file():

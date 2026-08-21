@@ -1712,6 +1712,30 @@ class SourceDescendantScopeResult:
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError(f"{type(self).__name__} is immutable")
 
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not SourceDescendantScopeResult:
+            return NotImplemented
+        return (
+            self._disposition is other._disposition
+            and self._target_address == other._target_address
+            and self._source_statute == other._source_statute
+            and self._source_text_hash == other._source_text_hash
+            and self._cue_text == other._cue_text
+            and self._parser_auth_tag == other._parser_auth_tag
+        )
+
+    def __hash__(self) -> int:
+        return hash(
+            (
+                self._disposition,
+                self._target_address,
+                self._source_statute,
+                self._source_text_hash,
+                self._cue_text,
+                self._parser_auth_tag,
+            )
+        )
+
     @property
     def disposition(self) -> "SourceDescendantScopeDisposition":
         return self._disposition

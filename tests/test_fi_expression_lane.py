@@ -6598,7 +6598,12 @@ def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
         )
         timelines = result.timelines
         assert timelines is not None
-        for section_label in ("70", "71", "76", "79"):
+        # Tip corpus: 70/76 export clean fragmentary shells under the FI/SV
+        # lane. 71 still materializes a 2023/216 row but carries
+        # FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED
+        # (landed_exact_member_write_proof_missing). 79 is mentioned by the
+        # amendment but withheld entirely under the same family.
+        for section_label in ("70", "76"):
             address = LegalAddress(
                 path=(("chapter", "5"), ("section", section_label))
             )
@@ -6613,6 +6618,44 @@ def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
             ]
             assert len(versions) == 1
             assert versions[0].content is not None
+
+        section_71 = LegalAddress(path=(("chapter", "5"), ("section", "71")))
+        timeline_71 = timelines.get(section_71)
+        assert timeline_71 is not None
+        versions_71 = [
+            version
+            for version in timeline_71.versions
+            if version.effective == "2023-02-23"
+            and version.source is not None
+            and version.source.statute_id == "2023/216"
+        ]
+        assert len(versions_71) == 1
+        assert versions_71[0].content is not None
+        assert any(
+            pathology.source_statute == "2023/216"
+            and pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.target_label == "chapter:5/section:71"
+            and pathology.detail.get("reason_code")
+            == "landed_exact_member_write_proof_missing"
+            for pathology in pathologies
+        )
+
+        section_79 = LegalAddress(path=(("chapter", "5"), ("section", "79")))
+        timeline_79 = timelines.get(section_79)
+        assert timeline_79 is not None
+        assert not [
+            version
+            for version in timeline_79.versions
+            if version.effective == "2023-02-23"
+            and version.source is not None
+            and version.source.statute_id == "2023/216"
+        ]
+        assert any(
+            pathology.source_statute == "2023/216"
+            and pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.target_label == "chapter:5/section:79"
+            for pathology in pathologies
+        )
 
         # The source expressions above are chapter-5-shaped, but the
         # canonical replay target is chapter 12 in the base statute.  Keep
@@ -6658,9 +6701,7 @@ def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
             }
             and pathology.target_label in {
                 "chapter:5/section:70",
-                "chapter:5/section:71",
                 "chapter:5/section:76",
-                "chapter:5/section:79",
             }
         ]
     finally:

@@ -60,7 +60,14 @@ _CENSUS_REL = "notes/SEQUENCE_A_HE_OP_CENSUS.md"
 
 def _tracked_markdown() -> tuple[Path, ...]:
     out = subprocess.check_output(("git", "ls-files", "*.md"), text=True)
-    return tuple(Path(line) for line in out.splitlines() if line)
+    # Internal notes are deliberation material, not current public prose — Pro
+    # reviews often quote overstatement predicates while describing the ratchet
+    # itself, which must not fail the public-trust language gate.
+    return tuple(
+        Path(line)
+        for line in out.splitlines()
+        if line and Path(line).parts[0:1] != ("notes_internal",)
+    )
 
 
 def find_wire_rx_overstatements(text: str) -> list[str]:

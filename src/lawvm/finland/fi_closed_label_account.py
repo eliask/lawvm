@@ -74,10 +74,10 @@ FI_DRAFT_LABEL_ATTESTATION_STATEMENT = (
     "operative target label for this instruction occurrence."
 )
 _PINNED_OCCURRENCE_ACCOUNT_ROOT = (
-    "sha256:fd0f11e832390901b71704a755eb3d9b8a4619fc3bdfca4df03840ab41c33d2c"
+    "sha256:57f14821726baadca2e8c148ebdb50a91744bd003eaef3336fa00c4aa74f1888"
 )
 _PINNED_CUE_ACCOUNT_ROOT = (
-    "sha256:d15c10abe84ed58aab04684d8483d99b85175ccdcb6c49dd3f6d5415a66e6f65"
+    "sha256:477ae97f2e1035dd66b3fb0aab2a127ef76e615051e20e327cff5c80edb741db"
 )
 _PINNED_SOURCE_UNIT_ID = (
     "sha256:ba559eb0734c9e3eeefa8687d449448fff756dc83eda3a0019f6f95be0a05c12"

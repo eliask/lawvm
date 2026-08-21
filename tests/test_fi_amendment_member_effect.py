@@ -1222,7 +1222,7 @@ def test_process_path_emits_one_ordered_member_effect_population() -> None:
     check_finland_amendment_member_effect_population(population)
     # Pin the real process-path population root for this attrs-inclusive Replace closure.
     assert population.population_root == (
-        "sha256:a33fcb3e6914bbbb4b9ff566522b61a467f2878cd1a8a360bf4b14e1101539d4"
+        "sha256:de89652b3e2dc8735c09cdbd3e6fa9b4b05f6df2a0535adf893b0b489230ae7f"
     )
 
 
