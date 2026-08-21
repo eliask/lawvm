@@ -27,6 +27,11 @@ from lawvm.core.stage_artifact_store import (
     StagePlaneRoots,
     StageSpec,
 )
+from lawvm.core.stage_dependency_schema import (
+    StageDependencyDimension,
+    StageDependencySchema,
+    bind_stage_dependencies,
+)
 from lawvm.finland.cited_scope_artifact import (
     CitedScopeQueryProduct,
     CitedScopeQueryProductCodec,
@@ -35,8 +40,23 @@ from lawvm.finland.cited_scope_artifact import (
 CITED_SCOPE_QUERY_STAGE_ID: Final = "fi.cited_scope.query_product"
 CITED_SCOPE_QUERY_STAGE_SCHEMA: Final = "fi.cited_scope.query_product.stage.v1"
 CITED_SCOPE_QUERY_INPUT_SCHEMA: Final = "fi.cited_scope.query_product.input.v1"
+CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA_ID: Final = (
+    "fi.cited_scope.query_product.dependency.v1"
+)
 CITED_SCOPE_QUERY_AUTHORITY_SCHEMA: Final = (
     "lawvm.fi.cited_scope.query_product.authority.v1"
+)
+
+CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA: Final = StageDependencySchema(
+    schema_id=CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA_ID,
+    stage_id=CITED_SCOPE_QUERY_STAGE_ID,
+    dimensions=(
+        StageDependencyDimension(role="cited_id"),
+        StageDependencyDimension(role="parent_id"),
+        StageDependencyDimension(role="parse_totality_policy"),
+        StageDependencyDimension(role="source_sha256"),
+        StageDependencyDimension(role="topology_digest"),
+    ),
 )
 
 
@@ -163,11 +183,17 @@ class CitedScopeQueryStageKey:
         )
 
     def dependency_roots(self) -> tuple[tuple[str, str], ...]:
-        return (
-            ("cited_id", _root(self.cited_id)),
-            ("parent_id", _root(self.parent_id)),
-            ("source_sha256", self.source_sha256),
-            ("topology_digest", _root(self.topology_digest)),
+        """Bind every role required by the stage-owned dependency schema."""
+
+        return bind_stage_dependencies(
+            CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA,
+            {
+                "cited_id": _root(self.cited_id),
+                "parent_id": _root(self.parent_id),
+                "parse_totality_policy": _root(self.parse_totality_policy_key),
+                "source_sha256": self.source_sha256,
+                "topology_digest": _root(self.topology_digest),
+            },
         )
 
 
@@ -325,6 +351,7 @@ def cited_scope_query_stage_spec(
         evidence_binding_root=key.evidence_binding_root(),
         policy_root=key.policy_root(),
         profile_root=key.profile_root(),
+        dependency_schema=CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA,
         dependency_roots=key.dependency_roots(),
         cache_scope=cache_scope,
         authority_revalidation_required=False,
@@ -351,6 +378,8 @@ def cited_scope_query_stage_identity(
 
 
 __all__ = [
+    "CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA",
+    "CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA_ID",
     "CITED_SCOPE_QUERY_INPUT_SCHEMA",
     "CITED_SCOPE_QUERY_STAGE_ID",
     "CITED_SCOPE_QUERY_STAGE_SCHEMA",
