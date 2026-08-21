@@ -28,8 +28,16 @@ from lawvm.core.cnf_selected_state_adapter import (
     CNFSelectedStateAdapterError,
 )
 from lawvm.core.coverage import CoverageClaim, CoverageUnit
+from lawvm.core.candidate_set_coverage import (
+    CANDIDATE_SET_TRUNCATED,
+    CandidateSetCoverage,
+)
+from lawvm.core.canonical_intent import NodeTarget
+from lawvm.core.chain_completeness import ChainCompletenessStatus
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow
+from lawvm.core.frontend_contract import DerivedCompatibilityArtifact
+from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow, FrontendPhaseSurface
+from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.indexed_tree_snapshot import SiblingFacts, SnapshotEntry, SnapshotLookup
 from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, ScopePredicate
 from lawvm.core.operation_account import DeclaredFootprint, ObservedFootprint
@@ -43,6 +51,8 @@ from lawvm.core.compile_result import (
     StrictProfile,
 )
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.public_claim_evaluation import (
     AtomicAssessment,
     AtomicClaimKind,
@@ -59,10 +69,12 @@ from lawvm.core.operation_group import (
     OperationGroupIssue,
     OperationGroupIssueCode,
 )
-from lawvm.core.payload_elaboration import SlotBinding
+from lawvm.core.ownership_closure import OwnershipClosureCoverage
+from lawvm.core.payload_elaboration import PayloadElaborationResult, SlotBinding
 from lawvm.core.payload_realization import PayloadRealizationUnit
 from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
-from lawvm.core.provenance import ExpiryOverride, OperationSource
+from lawvm.core.phase_result import Observation, Obligation, Violation
+from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.provision_identity import (
     IdentityCrosswalkRow,
     IdentityEquivalenceStatus,
@@ -89,7 +101,13 @@ from lawvm.core.public_claim_surface import (
     PublicSchemaRebuild,
     SurfaceResidualCode,
 )
-from lawvm.core.source_acquisition import SourceBundlePolicy
+from lawvm.core.provenance import ExpiryOverride, OperationSource
+from lawvm.core.source_acquisition import SourceBundleAdmission, SourceBundlePolicy
+from lawvm.core.source_unit_coverage import SourceUnitCoverage
+from lawvm.core.temporal_resolution import (
+    TEMPORAL_SOURCE_BACKED_OVERRIDE,
+    TemporalResolutionEvidence,
+)
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
 from lawvm.core.result_containment import BlockerEntry, ResultContext, TransitionAccountReference
@@ -1469,3 +1487,175 @@ class TestFactoryBatch2NamedWithFields:
         assert patched.result_root == patched.recompute_result_root()
         with pytest.raises(TypeError, match="unexpected field"):
             base.with_fields(result_root="forged")
+
+
+def test_factory_batch3a_temporal_resolution_evidence_replace() -> None:
+    base = TemporalResolutionEvidence(
+        rule_id="test_rule",
+        phase="lowering",
+        reason="witness",
+        temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
+        effective_date="2025-01-02",
+        source_locator="source://instrument",
+    )
+    patched = replace(base, reason="patched")
+    assert patched.reason == "patched"
+    with pytest.raises(ValueError, match="requires effective_date"):
+        replace(base, effective_date="")
+
+
+def test_factory_batch3a_candidate_set_coverage_replace() -> None:
+    base = CandidateSetCoverage(
+        scope_id="scope:1",
+        candidate_set_kind="demo",
+        phase="tooling",
+        rule_id="demo_rule",
+        reason="bounded",
+        completeness_status=CANDIDATE_SET_TRUNCATED,
+        candidate_count=1,
+        candidate_ids=("a",),
+    )
+    patched = replace(base, candidate_count=2, candidate_ids=("a", "b"))
+    assert patched.candidate_count == 2
+    assert patched.candidate_ids == ("a", "b")
+
+
+def test_factory_batch3a_node_target_and_chain_completeness_replace() -> None:
+    addr = LegalAddress(path=(("section", "1"),))
+    target = NodeTarget(addr)
+    patched_target = replace(target, address=LegalAddress(path=(("section", "2"),)))
+    assert patched_target.address.path == (("section", "2"),)
+    with pytest.raises(ValueError, match="structural address"):
+        NodeTarget(LegalAddress(path=(("section", "1"),), special=FacetKind.HEADING))
+
+    status = ChainCompletenessStatus(section_label="1 §", is_complete=True)
+    assert status.blockers == ()
+    patched_status = replace(status, section_label="2 §")
+    assert patched_status.section_label == "2 §"
+
+
+def test_factory_batch3a_coverage_and_closure_replace() -> None:
+    regex = RegexRecognitionCoverage(
+        coverage_id="rx:1",
+        jurisdiction="fi",
+        recognizer_id="demo",
+        owner_phase="parse",
+        source_artifact_id="a1",
+        source_text_hash="sha256:" + ("a" * 64),
+        matched_span=(0, 4),
+        coverage_status="fully_classified",
+    )
+    assert replace(regex, recognizer_id="demo2").recognizer_id == "demo2"
+
+    unit = SourceUnitCoverage(
+        coverage_id="su:1",
+        jurisdiction="fi",
+        source_artifact_id="a1",
+        source_unit_id="u1",
+        owner_phase="parse",
+        coverage_status="enumerated",
+        unit_family="section",
+        safe_default="treat_as_enumerated_not_replay_authority",
+    )
+    assert replace(unit, source_unit_id="u2").source_unit_id == "u2"
+
+    closure = OwnershipClosureCoverage(
+        certificate_id="oc:1",
+        corpus_slice_id="slice",
+        source_bundle_hash="sha256:" + ("b" * 64),
+        profile_id="p1",
+        interpretation_policy_id="pol",
+        graph_snapshot_hash="sha256:" + ("c" * 64),
+        phase_report_ids={"parse": "r1"},
+        closed=False,
+        detail=FrozenDict({"closure_dimensions": ("source",)}),
+    )
+    assert replace(closure, closed=False, failed_gates=("gate",)).failed_gates == ("gate",)
+
+
+def test_factory_batch3a_frontier_frontend_payload_replace() -> None:
+    frontier = FrontierWorkItem(
+        work_item_id="fw:1",
+        jurisdiction="fi",
+        source_artifact_id="2020/1",
+        source_unit_id="section:1",
+        owner_phase="elaboration",
+        frontier_family="manual",
+        frontier_status="open",
+        required_claim_kind="claim",
+        safe_default="block",
+        authorization_status="blocked",
+        required_proofs=("proof",),
+        forbidden_shortcuts=("shortcut",),
+    )
+    assert replace(frontier, frontier_status="closed").frontier_status == "closed"
+
+    surface = FrontendPhaseSurface(
+        jurisdiction="fi",
+        frontend="finland",
+        schema="lawvm.frontend_phase_surface.v1",
+        truth_claim="phase diagnostics only",
+        source_hash="abc",
+        source_length=3,
+        authority_path=("source_text",),
+    )
+    assert replace(surface, source_length=4).source_length == 4
+
+    artifact = DerivedCompatibilityArtifact(
+        artifact_id="art:1",
+        jurisdiction="fi",
+        frontend_id="fi",
+        artifact_kind="ParsedOp",
+        source_artifact_id="src:1",
+        source_artifact_kind="ClauseAST",
+        derivation_phase="lowering",
+        phase_status="reported",
+        lossy=True,
+    )
+    assert replace(artifact, lossy=False).lossy is False
+
+    payload = PayloadElaborationResult(
+        result_id="per:1",
+        jurisdiction="fi",
+        owner_phase="elaboration",
+        elaboration_status="complete",
+        payload_surface_kind="section",
+        completeness_kind="full",
+    )
+    assert replace(payload, elaborated_op_count=2).elaborated_op_count == 2
+
+
+def test_factory_batch3a_source_bundle_admission_replace() -> None:
+    base = SourceBundleAdmission(
+        assertion_id="assert:1",
+        admitted=False,
+        admission_status="blocked",
+        policy_id="pol:1",
+        source_lane="archive",
+    )
+    patched = replace(base, admission_status="admitted", admitted=True)
+    assert patched.admitted is True
+    assert patched.admission_status == "admitted"
+
+
+def test_factory_batch3a_phase_result_rows_replace() -> None:
+    obs = Observation(
+        kind="APPLY.CHAPTER_MEMBERSHIP_MIGRATION",
+        stage="apply",
+        detail={"k": 1},
+    )
+    assert replace(obs, detail={"k": 2}).detail == {"k": 2}
+
+    obl = Obligation(
+        kind="APPLY.FAILED_OPERATION",
+        stage="apply",
+        detail={"op": "x"},
+    )
+    assert replace(obl, blocking=False).blocking is False
+
+    viol = Violation(
+        kind="APPLY.GRANULARITY_ESCALATION_AT_OP",
+        stage="apply",
+        detail={"op": "x"},
+    )
+    assert replace(viol, source_statute="1/2020").source_statute == "1/2020"
