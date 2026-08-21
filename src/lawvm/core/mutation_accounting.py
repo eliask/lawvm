@@ -12,7 +12,6 @@ from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary import (
     TreePath,
-    TreePathStep,
     TreePaths,
     dedupe_tree_paths,
     path_has_prefix,
@@ -321,7 +320,9 @@ class MutationInvariantReport:
         object.__setattr__(self, "results", results)
 
 
-def _normalize_tree_paths(field_name: str, paths: Iterable[Iterable[TreePathStep | str]]) -> TreePaths:
+def _normalize_tree_paths(field_name: str, paths: object) -> TreePaths:
+    if not isinstance(paths, IterableABC):
+        raise ValueError(f"{field_name} must be an iterable of tree paths")
     normalized: list[TreePath] = []
     for index, path in enumerate(paths):
         if isinstance(path, str):

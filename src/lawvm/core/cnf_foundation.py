@@ -27,7 +27,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
 import unicodedata
-from typing import ClassVar, Final, TypeGuard
+from typing import ClassVar, Final, TypeGuard, cast
 
 from lawvm.substrate.canonical_json import JsonValue
 from collections.abc import Iterable, Mapping, Sequence
@@ -242,7 +242,7 @@ def _tuple_attributes(
     result = tuple(values)
     if any(type(value) is not CNFAttribute for value in result):
         raise CNFError("attributes must contain exact CNFAttribute carriers")
-    return result
+    return cast(tuple[CNFAttribute, ...], result)
 
 
 def _tuple_facets(values: Sequence["CNFFacet"] | None) -> tuple["CNFFacet", ...]:

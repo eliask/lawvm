@@ -18,7 +18,7 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Any, cast
 from collections.abc import Callable
 
 from lawvm.core.ir import (
@@ -4172,7 +4172,7 @@ def compile_timelines(
             for issue in execution.issues:
                 _record_timeline_issue(
                     issue_sink,
-                    kind=issue.kind,
+                    kind=cast(Any, issue.kind),
                     message=issue.message,
                     address=issue.address,
                     source_statute=issue.source_statute,

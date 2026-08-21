@@ -1,7 +1,7 @@
 """Shared passive source-unit coverage accounting surface."""
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Any, cast
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -272,11 +272,14 @@ def _source_unit_coverage_mapping(
         owner_phase=require_mapping_string(
             value.get("owner_phase"), owner="SourceUnitCoverage", field_name="owner_phase", required=True
         ),
-        coverage_status=require_mapping_string(
-                value.get("coverage_status"),
-                owner="SourceUnitCoverage",
-                field_name="coverage_status",
-                required=True,
+        coverage_status=cast(
+                Any,
+                require_mapping_string(
+                    value.get("coverage_status"),
+                    owner="SourceUnitCoverage",
+                    field_name="coverage_status",
+                    required=True,
+                ),
             ),
         unit_family=require_mapping_string(
             value.get("unit_family"), owner="SourceUnitCoverage", field_name="unit_family", required=True

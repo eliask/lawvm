@@ -15,6 +15,7 @@ When multiple competing claims target the same projection slot:
 
 Design: fail loud on missing or malformed file (AGENTS.md §1.10: no broad try/except).
 """
+from typing import Any, cast
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Sequence
@@ -236,7 +237,7 @@ def load_precedence_registry(yaml_path: Path) -> PrecedenceRegistry:
     for i, item in enumerate(parsed):
         if not isinstance(item, dict):
             raise ValueError(f"Rule at index {i} must be a YAML dict, got {type(item).__name__!r}")
-        rule_item = item
+        rule_item = cast(dict[str, Any], item)
         required = ("layer", "rule", "rationale")
         missing = [k for k in required if k not in rule_item]
         if missing:

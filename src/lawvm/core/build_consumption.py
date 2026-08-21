@@ -38,7 +38,7 @@ emission sidecar.
 """
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Any, cast
 from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -409,7 +409,7 @@ class BuildConsumptionEdgePayload:
                     f"BuildConsumptionEdgePayload.{field_name} must be a sequence of strings"
                 )
             try:
-                normalized = tuple(values)
+                normalized = tuple(cast(Any, values))
             except TypeError as exc:
                 raise BuildConsumptionError(
                     f"BuildConsumptionEdgePayload.{field_name} must be a sequence of strings"

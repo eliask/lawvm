@@ -6,7 +6,7 @@ and provides shared projection helpers for replay_fold and audit scripts.
 
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
-from typing import Protocol
+from typing import Protocol, Any, cast
 from collections.abc import Callable, Iterable
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -61,7 +61,9 @@ class _ReplayProfileMetaSink(Protocol):
     established in-memory shape.
     """
 
-    def __setitem__(self, key: str, value, /) -> None: ...
+    def __setitem__(self, key: str, value: object, /) -> None: ...
+
+    def setdefault(self, key: str, default: object = None, /) -> object: ...
 
 def _meta_setdefault(
     sink: _ReplayProfileMetaSink,
@@ -305,9 +307,9 @@ def project_transition_detector_findings(
         if runner is None:
             continue
         if detector == "descendant_sibling_loss":
-            results = runner(before_ir, operations)
+            results = cast(Any, runner)(before_ir, operations)
         else:
-            results = runner(operations)
+            results = cast(Any, runner)(operations)
         for result in results:
             replay_print(f"WARNING transition detector: {result.message}")
             finding = _transition_detector_finding(

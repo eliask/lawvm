@@ -9,9 +9,8 @@ callbacks so this module stays cycle-free.
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import NamedTuple, Any
 
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.branch_authority import BranchContext, branch_context_from_source
 from lawvm.core.ir import (
     LegalAddress,
@@ -1498,7 +1497,7 @@ def _record_standalone_selection_conflicts(
     *,
     event: TemporalEvent,
     address: LegalAddress,
-    issue_sink: list[dict[str, JsonValue]] | None,
+    issue_sink: list[Any] | None,
     emit_warnings: bool,
     record_issue: IssueRecorder,
 ) -> bool:
@@ -1539,7 +1538,7 @@ def apply_standalone_temporal_event(
     timelines: dict[LegalAddress, ProvisionTimeline],
     *,
     target_statute: str,
-    issue_sink: list[dict[str, JsonValue]] | None,
+    issue_sink: list[Any] | None,
     emit_warnings: bool,
     record_issue: IssueRecorder,
     latest_eligible_version_without_scope: LatestEligibleVersionPicker,

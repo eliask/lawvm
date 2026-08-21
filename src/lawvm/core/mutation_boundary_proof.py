@@ -8,7 +8,7 @@ required before promoting evidence to execution.
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Literal, final
+from typing import Literal, final, Any, cast
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -1069,7 +1069,7 @@ def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, JsonVal
         operation_id=_mapping_required_string(value, "operation_id"),
         owner_phase=_mapping_required_string(value, "owner_phase"),
         rule_id=_mapping_required_string(value, "rule_id"),
-        boundary_proof_status=_mapping_required_string(value, "boundary_proof_status"),
+        boundary_proof_status=cast(Any, _mapping_required_string(value, "boundary_proof_status")),
         source_artifact_id=_mapping_optional_string(value, "source_artifact_id"),
         action=_mapping_optional_string(value, "action"),
         intrinsic_operation_id=_mapping_optional_string(value, "intrinsic_operation_id"),

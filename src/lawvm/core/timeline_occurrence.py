@@ -18,7 +18,7 @@ mutation remains forbidden.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
-from typing import TypeVar
+from typing import TypeVar, Any
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
@@ -668,7 +668,7 @@ class TimelineTargetBindingAccount:
 def bind_timeline_named_source_target(
     named_source_target: LegalAddress,
     *,
-    owned_addresses: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
+    owned_addresses: Mapping[LegalAddress, Any],
     normalize: Callable[[LegalAddress], LegalAddress] | None = None,
     schedule_root_alias: LegalAddress | None = None,
 ) -> TimelineNamedTargetBinding:
@@ -723,7 +723,7 @@ def bind_timeline_named_source_target(
 def bind_timeline_binding_work_account(
     work_account: TimelineBindingWorkAccount,
     *,
-    owned_addresses: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
+    owned_addresses: Mapping[LegalAddress, Any],
     normalize: Callable[[LegalAddress], LegalAddress] | None = None,
     schedule_root_alias_for: Callable[[LegalAddress], LegalAddress | None] | None = None,
 ) -> TimelineTargetBindingAccount:
@@ -900,7 +900,7 @@ class TimelineBoundVersionSeedAccount:
 
 
 def _timeline_versions_at(
-    versions_by_address: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
+    versions_by_address: Mapping[LegalAddress, Any],
     address: LegalAddress,
 ) -> tuple[ProvisionVersion, ...]:
     if address not in versions_by_address:
@@ -922,7 +922,7 @@ def _timeline_versions_at(
 def seed_timeline_target_binding_account(
     binding_account: TimelineTargetBindingAccount,
     *,
-    versions_by_address: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
+    versions_by_address: Mapping[LegalAddress, Any],
 ) -> TimelineBoundVersionSeedAccount:
     """Seed the current ProvisionVersion at each accepted bound address."""
 
@@ -1690,7 +1690,7 @@ class TimelineVersionIndexAccount:
 def assemble_timeline_version_index(
     execution_account: TimelineVersionExecutionAccount,
     *,
-    versions_by_address: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
+    versions_by_address: Mapping[LegalAddress, Any],
 ) -> TimelineVersionIndexAccount:
     """Index each executed bound version against the completed address map."""
 
@@ -1751,7 +1751,7 @@ def timeline_snapshot_ownership_key(
     if type(version) is not ProvisionVersion:
         raise TypeError("version must be an exact ProvisionVersion")
     return (
-        address,
+        str(address),
         version.effective,
         version.enacted,
         version.operation_sequence,

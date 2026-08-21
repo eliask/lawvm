@@ -23,7 +23,7 @@ import json
 from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Any, cast
 
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -178,7 +178,7 @@ def _required_producer_kind(
             f"{owner}.{field_name} has unsupported producer kind {value!r}; "
             f"rule_id={rule_id}"
         )
-    return value
+    return cast(Any, value)
 
 
 def _required_json_int_pair(

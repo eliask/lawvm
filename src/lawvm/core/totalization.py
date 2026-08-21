@@ -41,7 +41,7 @@ frontends). Typed, frozen, deterministic; fail-loud on shape-invalid input
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import final
+from typing import final, Any, cast
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.frozen_values import FrozenDict
@@ -278,7 +278,7 @@ class TotalizationTable:
         # maps used elsewhere in core; θ cells deliberately use a typed enum
         # pair as their key.  The cast documents that this local immutable
         # wrapper preserves the non-string cell key rather than serializing it.
-        frozen_rows = FrozenDict(rows_snapshot)
+        frozen_rows = FrozenDict(cast(Any, rows_snapshot))
         object.__setattr__(
             self,
             "rows",

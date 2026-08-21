@@ -27,7 +27,7 @@ are the authoritative model.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Any, cast
 
 from lawvm.core.target_scope import matching_sections_for_scope, resolve_internal_target_scope
 from lawvm.core.projection_rows import require_string_sequence
@@ -421,7 +421,7 @@ def compute_chain_completeness(
         for kind, sources in boundary_violation_sources.items():
             blockers.extend(
                 _sources_to_blockers(
-                    kind=kind,
+                    kind=cast(Any, kind),
                     section_label=label,
                     sources=sources,
                 )

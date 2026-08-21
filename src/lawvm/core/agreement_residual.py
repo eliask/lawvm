@@ -1,7 +1,7 @@
 """Shared agreement residual projection contract."""
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, cast
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -437,20 +437,26 @@ def _agreement_surface(surface: AgreementSurface | Mapping[str, JsonValue]) -> A
             field_name="comparison_kind",
             required=True,
         ),
-        materialization_kind=require_mapping_string(
-                surface.get("materialization_kind"),
-                owner="AgreementSurface",
-                field_name="materialization_kind",
-                required=False,
-            )
-            or "legal_text_state",
-        comparison_materialization_kind=require_mapping_string(
-                surface.get("comparison_materialization_kind"),
-                owner="AgreementSurface",
-                field_name="comparison_materialization_kind",
-                required=False,
-            )
-            or "unknown",
+        materialization_kind=_materialization_kind(
+                "materialization_kind",
+                require_mapping_string(
+                    surface.get("materialization_kind"),
+                    owner="AgreementSurface",
+                    field_name="materialization_kind",
+                    required=False,
+                )
+                or "legal_text_state",
+            ),
+        comparison_materialization_kind=_materialization_kind(
+                "comparison_materialization_kind",
+                require_mapping_string(
+                    surface.get("comparison_materialization_kind"),
+                    owner="AgreementSurface",
+                    field_name="comparison_materialization_kind",
+                    required=False,
+                )
+                or "unknown",
+            ),
         surface_id=require_mapping_string(
             surface.get("surface_id"),
             owner="AgreementSurface",
@@ -518,17 +524,23 @@ def _residual(row: AgreementResidual | Mapping[str, JsonValue]) -> AgreementResi
             field_name="agreement_surface",
             required=True,
         ),
-        family=require_mapping_string(
-                row.get("family"),
-                owner="AgreementResidual",
-                field_name="family",
-                required=True,
+        family=cast(
+                AgreementResidualFamily,
+                require_mapping_string(
+                    row.get("family"),
+                    owner="AgreementResidual",
+                    field_name="family",
+                    required=True,
+                ),
             ),
-        agreement_residual_status=require_mapping_string(
-                row.get("agreement_residual_status"),
-                owner="AgreementResidual",
-                field_name="agreement_residual_status",
-                required=True,
+        agreement_residual_status=cast(
+                AgreementResidualStatus,
+                require_mapping_string(
+                    row.get("agreement_residual_status"),
+                    owner="AgreementResidual",
+                    field_name="agreement_residual_status",
+                    required=True,
+                ),
             ),
         owner_phase=require_mapping_string(
             row.get("owner_phase"),
@@ -614,7 +626,7 @@ def _materialization_kind(field_name: str, value) -> MaterializationKind:
             "AgreementSurface.materialization kind must be one of "
             f"{sorted(_VALID_MATERIALIZATION_KINDS)}"
         )
-    return text
+    return cast(MaterializationKind, text)
 
 
 def _require_nonnegative_int(field_name: str, value) -> None:

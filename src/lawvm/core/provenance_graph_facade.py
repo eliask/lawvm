@@ -23,6 +23,7 @@ API tier
 --------
 Step 1 conversion boundary.
 """
+from typing import Any, cast
 from datetime import date
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -246,7 +247,7 @@ def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":  
 
     return Finding(
         kind=str(original_kind),
-        role=str(original_role),
+        role=cast(Any, str(original_role)),
         stage=str(original_stage),
         detail=original_detail if isinstance(original_detail, dict) else {},
         blocking=bool(original_blocking),

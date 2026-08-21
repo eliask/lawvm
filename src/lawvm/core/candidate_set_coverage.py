@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from lawvm.substrate.canonical_json import JsonValue
-from typing import Literal
+from typing import Literal, Any, cast
 from collections.abc import Mapping, Iterable
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -265,7 +265,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, JsonValue]
         phase=_required_string("phase", value.get("phase")),
         rule_id=_required_string("rule_id", value.get("rule_id")),
         reason=_required_string("reason", value.get("reason")),
-        completeness_status=value.get("completeness_status"),
+        completeness_status=cast(Any, value.get("completeness_status")),
         candidate_count=_required_nonnegative_int_value("candidate_count", value.get("candidate_count")),
         candidate_ids=require_string_sequence(
             value.get("candidate_ids"),
