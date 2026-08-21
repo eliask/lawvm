@@ -11,6 +11,7 @@ harness; AST call/attribute inventory only.
 """
 
 import argparse
+from typing import Any, cast
 import ast
 import json
 import sys
@@ -61,6 +62,28 @@ _ENVIRONMENT_ATTRS = frozenset(
 )
 
 _CWD_ATTRS = frozenset({("os", "getcwd"), ("Path", "cwd")})
+
+
+
+def _as_str_object_mapping(value: object) -> dict[str, Any] | None:
+    """Narrow JSON/object dict rows for ty (isinstance alone stays Top[dict])."""
+    if not isinstance(value, dict):
+        return None
+    return cast(dict[str, Any], value)
+
+
+
+def _require_sized_list(payload: dict[str, object], key: str) -> list[Any]:
+    value = payload[key]
+    if not isinstance(value, list):
+        raise TypeError(f"{key} must be a list")
+    return cast(list[Any], value)
+
+
+def _require_object_list(value: object) -> list[Any]:
+    if not isinstance(value, list):
+        raise TypeError("expected a list")
+    return cast(list[Any], value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,8 +245,9 @@ def _semantic_core_modules(repo_root: Path) -> dict[str, Path]:
 
     semantic_modules = {
         str(row["module"])
-        for row in assignments
-        if isinstance(row, dict) and row.get("primary_profile") == "semantic"
+        for raw in assignments
+        if (row := _as_str_object_mapping(raw)) is not None
+        and row.get("primary_profile") == "semantic"
     }
 
     selected: dict[str, Path] = {}
@@ -286,15 +310,16 @@ def build_ambient_effects_report(repo_root: Path | None = None) -> dict[str, obj
     }
 
 
-def hard_zero_residuals(report: dict[str, object]) -> list[dict[str, object]]:
+def hard_zero_residuals(report: dict[str, object]) -> list[dict[str, Any]]:
     rows = report.get("residuals")
     if not isinstance(rows, list):
         return []
-    return [
-        row
-        for row in rows
-        if isinstance(row, dict) and str(row.get("kind", "")) in _HARD_ZERO_RESIDUAL_KINDS
-    ]
+    out: list[dict[str, Any]] = []
+    for raw in rows:
+        row = _as_str_object_mapping(raw)
+        if row is not None and str(row.get("kind", "")) in _HARD_ZERO_RESIDUAL_KINDS:
+            out.append(row)
+    return out
 
 
 def bankable_site_keys(report: dict[str, object]) -> set[str]:
@@ -302,8 +327,9 @@ def bankable_site_keys(report: dict[str, object]) -> set[str]:
     if not isinstance(hits, list):
         return set()
     keys: set[str] = set()
-    for row in hits:
-        if not isinstance(row, dict):
+    for raw in hits:
+        row = _as_str_object_mapping(raw)
+        if row is None:
             continue
         kind = str(row.get("kind", ""))
         if kind not in KNOWN_KINDS:
@@ -457,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
             encoding="utf-8",
         )
         print(
-            f"wrote {baseline_path} (banked={len(payload['banked_sites'])}, "
+            f"wrote {baseline_path} (banked={len(_require_sized_list(payload, 'banked_sites'))}, "
             f"kinds={report['kind_counts']})"
         )
         return 0
@@ -494,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
             "kind_counts": report["kind_counts"],
             "residual_counts": Counter(
                 str(row.get("kind", ""))
-                for row in report.get("residuals", [])
+                for row in _require_object_list(report.get("residuals", []))
                 if isinstance(row, dict)
             ),
         }

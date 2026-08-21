@@ -37,7 +37,7 @@ def _load_statute_body(statute_id: str) -> tuple[Any, Any]:
     from farchive import Farchive
     from lawvm.finland.legal_surface.bundle import build_surface_bundle
     from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.export_fi_interlinks import _get_statute_xml
+    from lawvm.finland.interlink_projection import _get_statute_xml
     from lawvm.tools.parse_bench import _archive_path
 
     store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))

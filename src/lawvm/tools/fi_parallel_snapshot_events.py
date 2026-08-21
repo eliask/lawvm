@@ -124,7 +124,7 @@ def _semantic_state_root(payload: bytes) -> tuple[str, dict[str, str]] | None:
 
     from lawvm.core.ir_helpers import structural_subtree_hash
     from lawvm.xml_ingest import xml_to_ir_node
-    from lawvm.tools.export_transition_graph import _unique_child_label
+    from lawvm.substrate.transition_graph_replay import _unique_child_label
 
     try:
         tree = etree.fromstring(payload)

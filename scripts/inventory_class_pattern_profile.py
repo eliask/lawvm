@@ -316,7 +316,10 @@ def main(argv: list[str] | None = None) -> int:
         args.baseline.write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
-        print(f"Wrote baseline ({len(payload['banked_sites'])} banked) to {args.baseline}")
+        banked_sites = payload['banked_sites']
+        if not isinstance(banked_sites, list):
+            raise TypeError('baseline payload banked_sites must be a list')
+        print(f"Wrote baseline ({len(banked_sites)} banked) to {args.baseline}")
         return 0
     payload = {
         "schema_id": SCHEMA_ID,

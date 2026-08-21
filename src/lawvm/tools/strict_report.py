@@ -62,7 +62,7 @@ from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.ops import FailedOp
 from lawvm.replay_adjudication import SourceAdjudication
 from lawvm.tools._compile_report_record import report_record_from_facade
-from lawvm.finland.replay_entrypoint import FiReplayCompileMetadata
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 
 _SOURCE_COMPLETENESS_ISSUE_KINDS: frozenset[str] = frozenset({
     "ELAB.SOURCE_PATHOLOGY",

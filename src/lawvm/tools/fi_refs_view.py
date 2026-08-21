@@ -221,7 +221,7 @@ def _load_references(statute_id: str) -> tuple[str, list[dict[str, Any]], str]:
     the id (via ``_load_statute_body``).
     """
     from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
-    from lawvm.tools.export_fi_interlinks import _get_statute_xml
+    from lawvm.finland.interlink_projection import _get_statute_xml
     from lawvm.tools.parse_bench import _archive_path
     from lawvm.finland.transparent_store import TransparentCorpusStore
     from farchive import Farchive

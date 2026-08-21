@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, TextIO
+from typing import cast, Any, TextIO
 
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
 from lawvm.core.phase_result import Finding
@@ -188,7 +188,7 @@ def compile_provision_state_runtime(
         migration_events=tuple(master.migration_events or ()),
         absence_admission_context=absence_admission_context,
         base=base_ir,
-        timeline_breaks=scheduled.unresolved_breaks,
+        timeline_breaks=cast(tuple[TimelineBreak, ...], scheduled.unresolved_breaks),
         temporal_schedule_deltas=scheduled.deltas,
         findings=tuple(getattr(master, "findings", ()) or ()),
         source_xml_provider=source_xml_provider,

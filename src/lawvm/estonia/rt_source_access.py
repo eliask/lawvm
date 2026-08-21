@@ -16,7 +16,7 @@ class RtSourceAccess:
         [str, str, Any, list[RedactionsFeedDiagnostic] | None],
         str | None,
     ]
-    open_rt_archive: Callable[[Path | None], Any]
+    open_rt_archive: Callable[..., Any]
 
 
 _INSTALLED: RtSourceAccess | None = None

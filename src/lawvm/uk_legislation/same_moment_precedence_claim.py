@@ -316,5 +316,5 @@ def validate_same_moment_precedence_claim(
         validated=validation.validated,
         rule_id=validation.rule_id,
         reason=validation.reason,
-        detail=validation.detail,
+        detail=dict(validation.detail),
     )

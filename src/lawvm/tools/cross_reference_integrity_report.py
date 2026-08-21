@@ -40,13 +40,15 @@ silent truncation (a capped findings list always states "showing top N of M").
 import argparse
 import sys
 
-from lawvm.tools.dangling_references import (
+from lawvm.finland.legal_surface.existence_oracle import (
     REASON_DANGLING_ABSENT,
     REASON_PRESENT,
     REASON_UNKNOWN_ACT_ABSENT,
     REASON_UNKNOWN_CONTENT_ABSENT,
     REASON_UNKNOWN_NO_STATUTE_ID,
     REASON_UNKNOWN_UNPARSEABLE_XML,
+)
+from lawvm.tools.dangling_references import (
     DanglingReferenceReport,
     DanglingReferenceRow,
 )

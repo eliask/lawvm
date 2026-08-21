@@ -39,7 +39,7 @@ from lawvm.core.selector import (
     section_scope_locator,
     to_locator_string,
 )
-from lawvm.tools.section_keys import _clean_section_text
+from lawvm.finland.section_keys import _clean_section_text
 
 # Agree threshold — matches the existing dedup thresholds elsewhere in the tool.
 _AGREE_RATIO = 0.995

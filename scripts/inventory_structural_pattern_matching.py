@@ -138,7 +138,7 @@ def _pattern_kind(node: ast.pattern) -> tuple[str, str]:
         if node.patterns:
             detail = f"{detail} positional={len(node.patterns)}"
         if node.kwd_patterns:
-            keys = ",".join(key.arg or "?" for key in node.kwd_patterns)
+            keys = ",".join(attr or "?" for attr in node.kwd_attrs)
             detail = f"{detail} keywords={keys}"
         return "class", detail
     if isinstance(node, ast.MatchMapping):

@@ -15,7 +15,7 @@ from the harness; the per-finding tail (audit_finding_kind, audit_role,
 audit_stage, audit_blocking, finding_detail, audit_rule_id,
 authorizations_supplied_count) flows through ``extra_detail``.
 """
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRStatute
@@ -81,7 +81,7 @@ def probe_uk_overlay_authorization(
         return []
     statute_id = str(source_statute or replayed.statute_id or "")
     try:
-        findings: Iterator[Finding] = (
+        findings: Iterable[Finding] = (
             iter_overlay_default_effect_execution_authorization_false_violations(
                 replayed,
                 authorizations=authorizations,

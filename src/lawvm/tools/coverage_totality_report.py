@@ -163,7 +163,7 @@ def carriers_from_ops(
         claims.append(
             CoverageClaim(
                 claim_kind="explicit",
-                target=op,
+                target=op.target,
                 covered_unit_ids=frozenset({unit_id}),
                 evidence=(f"op_id={op.op_id}",),
             )

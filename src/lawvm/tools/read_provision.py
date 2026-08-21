@@ -111,7 +111,7 @@ def _provision_state_is_invalid(payload: dict[str, Any]) -> bool:
 
 
 def _emit_invalid_provision_state_diagnostic(payload: dict[str, Any]) -> None:
-    from lawvm.tools.provision_state import _emit_cli_diagnostic
+    from lawvm.provision_state_response import _emit_cli_diagnostic
 
     _emit_cli_diagnostic(payload, stream=sys.stderr)
 

@@ -3415,8 +3415,10 @@ class LocalService:
             runtime = self._runtime_for(engine)
             from lawvm.core.timeline import materialize_pit_ex
 
+            from lawvm.core.timeline_results import Timelines
+
             materialized = materialize_pit_ex(
-                runtime.timelines,
+                cast(Timelines, runtime.timelines),
                 as_of,
                 base=runtime.base,
                 query_type=normalized_type,

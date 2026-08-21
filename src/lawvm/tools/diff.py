@@ -42,7 +42,8 @@ from lawvm.finland.corpus import (
     get_consolidated_oracle_context,
     get_corpus,
 )
-from lawvm.finland.replay_entrypoint import FiReplayCompileMetadata, replay_xml
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 
