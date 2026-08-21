@@ -1703,6 +1703,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_semantic_custom_new_ratchet.py",
         # I-04 / TASK-303: bank module __getattr__ re-exports; tooling shims.
         "test_module_getattr_lazy_export_ratchet.py",
+        # O-06 / TASK-300: hard-zero exact-name for + same-container mutation.
+        "test_mutation_during_iteration_ratchet.py",
         # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
         # modules; pyarrow/ortools hard-zero in core+substrate.
         "test_third_party_object_protocols_ratchet.py",
@@ -2942,6 +2944,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_module_getattr_lazy_exports.py": ("core_discipline_gates",),
     "tests/data/module_getattr_lazy_export_baseline.json": ("core_discipline_gates",),
     "tests/test_module_getattr_lazy_export_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_mutation_during_iteration.py": ("core_discipline_gates",),
+    "tests/test_mutation_during_iteration_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_typeguard_predicates.py": ("core_discipline_gates",),
     "tests/data/typeguard_predicate_baseline.json": ("core_discipline_gates",),
     "tests/test_typeguard_predicate_ratchet.py": ("core_discipline_gates",),
