@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireEncodingError
+from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireEncodingError
 from lawvm.core.compile_facade import (
     CompileFacade,
 )
@@ -1955,7 +1955,7 @@ class TestWireArtifact:
             version="wire-1",
         )
 
-        assert isinstance(artifact, ArtifactEnvelope)
+        assert isinstance(artifact, TransportEnvelope)
         assert artifact.schema == "lawvm.compile_facade"
         assert artifact.producer == "tests.compile_facade"
         assert artifact.version == "wire-1"

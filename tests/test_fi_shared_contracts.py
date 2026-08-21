@@ -1,5 +1,5 @@
 import json
-from dataclasses import replace
+from dataclasses import MISSING, fields, replace
 from typing import override
 from typing import Any, cast
 
@@ -142,7 +142,7 @@ from lawvm.core.source_unit_coverage import (
     source_unit_coverage_evidence_report,
 )
 from lawvm.core.token_tape import AnnotatedTokenView, TokenAnnotation, TokenLexeme, TokenTape
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
+from lawvm.contracts import TransportEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.ir import IRNode
 from lawvm.core.replay_contracts import (
     ReplayAmendmentStep,
@@ -4814,9 +4814,35 @@ def test_processing_status_validates_degraded_blockers() -> None:
         ProcessingStatus(kind="partial", blockers=cast(Any, [object()]))
 
 
-def test_artifact_envelope_validates_identity_fields() -> None:
+def test_transport_envelope_validates_identity_fields() -> None:
     with pytest.raises(ValueError, match="schema"):
-        ArtifactEnvelope(schema="", producer="tests", version="1", payload={})
+        TransportEnvelope(
+            schema="",
+            producer="tests",
+            version="1",
+            payload={},
+            processing_status=ProcessingStatus(kind="partial", blockers=("identity.check",)),
+        )
+
+
+def test_transport_envelope_requires_explicit_processing_status() -> None:
+    """Falsifier: no silent complete-by-default public transport route."""
+    import lawvm.contracts as contracts
+
+    status_field = next(f for f in fields(TransportEnvelope) if f.name == "processing_status")
+    assert status_field.default is MISSING
+    assert status_field.default_factory is MISSING
+
+    with pytest.raises(TypeError, match="processing_status"):
+        TransportEnvelope(**cast(Any, {
+            "schema": "lawvm.test",
+            "producer": "tests",
+            "version": "1",
+            "payload": {},
+        }))
+
+    with pytest.raises(AttributeError, match="renamed to TransportEnvelope"):
+        _ = contracts.ArtifactEnvelope
 
 
 def test_replay_summary_to_dict_is_json_friendly() -> None:
@@ -5871,8 +5897,8 @@ def test_to_wire_jsonable_rejects_implicit_runtime_shape_coercions() -> None:
         to_wire_jsonable({"nested": {"value": Weird()}})
 
 
-def test_artifact_envelope_to_wire_jsonable_serializes_schema_and_status() -> None:
-    envelope = ArtifactEnvelope(
+def test_transport_envelope_to_wire_jsonable_serializes_schema_and_status() -> None:
+    envelope = TransportEnvelope(
         schema="lawvm.test",
         producer="tests",
         version="1",

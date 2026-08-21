@@ -41,7 +41,7 @@ from datetime import datetime
 from typing import Literal
 from collections.abc import Callable, Mapping
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable, WireValue
+from lawvm.contracts import TransportEnvelope, ProcessingStatus, to_wire_jsonable, WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
 from lawvm.core.compile_metadata import CompileMetadata, build_compile_metadata
 from lawvm.core.compile_result import (
@@ -363,8 +363,8 @@ class CompileFacade:
         *,
         producer: str = "lawvm.core.compile_facade",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, JsonValue]]:
-        """Wrap the facade wire projection in a versioned artifact envelope."""
+    ) -> TransportEnvelope[dict[str, JsonValue]]:
+        """Wrap the facade wire projection in a non-reliance transport envelope."""
         verdict_payload: dict[str, JsonValue] | None = None
         if self.verdict is not None:
             verdict_payload = {
@@ -403,7 +403,7 @@ class CompileFacade:
             effect_lifecycle_events=self.bundle.effect_lifecycle_events,
             detail_converter=_effect_detail_wire,
         )
-        return ArtifactEnvelope(
+        return TransportEnvelope(
             schema="lawvm.compile_facade",
             producer=producer,
             version=version,

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal, final, get_args
 if TYPE_CHECKING:
     from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
+from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
@@ -1787,8 +1787,8 @@ class MaterializationResult:
         *,
         producer: str = "lawvm.core.timeline",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, JsonValue]]:
-        """Wrap the complete PIT materialization account in a durable artifact."""
+    ) -> TransportEnvelope[dict[str, JsonValue]]:
+        """Wrap the PIT materialization account in a non-reliance transport envelope."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
         account_blockers: list[str] = []
         if self.materialization_status == "degraded_missing_scope":
@@ -1813,7 +1813,7 @@ class MaterializationResult:
                 "ambiguous_address_count": self.certificate.ambiguous_address_count,
                 "required_dimensions": self.certificate.required_dimensions,
             }
-        return ArtifactEnvelope(
+        return TransportEnvelope(
             schema="lawvm.materialization_result",
             producer=producer,
             version=version,
@@ -2075,11 +2075,11 @@ class TimelineCompilationResult:
         *,
         producer: str = "lawvm.core.timeline",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, JsonValue]]:
-        """Wrap timeline compilation metadata and issues in a durable artifact."""
+    ) -> TransportEnvelope[dict[str, JsonValue]]:
+        """Wrap timeline compilation metadata in a non-reliance transport envelope."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")
-        return ArtifactEnvelope(
+        return TransportEnvelope(
             schema="lawvm.timeline_compilation_result",
             producer=producer,
             version=version,
