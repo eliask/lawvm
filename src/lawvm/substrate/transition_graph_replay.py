@@ -441,3 +441,8 @@ class ReplayBundle:
     failed_ops: list[Any] = dataclasses.field(default_factory=list)
     source_pathologies: list[Any] = dataclasses.field(default_factory=list)
     materialization_cache: dict[object, object] = dataclasses.field(default_factory=dict)
+
+    def clear_materialization_cache(self) -> None:
+        """Drop bundle-lifetime materialization acceleration entries."""
+
+        self.materialization_cache.clear()

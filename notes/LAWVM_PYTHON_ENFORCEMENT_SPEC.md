@@ -276,8 +276,9 @@ Capability-level gates (not one scanner per token):
 - manual (non-decorator) caches in semantic-profile core+substrate (PY-320):
   module-global ``*_cache`` / ``_CACHE`` dicts banked shrink-only with named
   invalidation owners via ``scripts/inventory_manual_semantic_caches.py``;
-  lifecycle-owned instance/local/known_type sites may be elevated into the same
-  bank with ``site_notes``; remaining instance/local hits stay observation-first;
+  lifecycle-owned instance/local/known_type sites are elevated into the same
+  bank with ``site_notes`` (locals default to ``call_scope_drop``; request/
+  bundle bags expose ``clear_*``); observation residual target is 0;
 - structural class/mapping/sequence patterns in core+substrate (PY-142 /
   Packet1 #3): hard-zero positional class patterns, mapping/sequence patterns,
   class-pattern keyword binds that name `@property` attributes, and

@@ -7,10 +7,11 @@ function-local ``*_cache`` dicts, and known service types (``StateHeadCache``).
 
 Shrink-only bank: **module globals** are always bankable (must stay registered).
 Lifecycle-owned instance/local/known_type hits may be **elevated** into the same
-``banked_sites`` list with ``site_notes`` (named invalidation / owner). Remaining
-hits stay observation-first. Evidence only — does not authorize replay or claim
-every hit is a defect. Does not replace the decorator curtain
-(``inventory_semantic_decorator_caches.py``).
+``banked_sites`` list with ``site_notes`` (named invalidation / owner). Locals
+without an explicit ``.clear``/``.pop`` default to ``call_scope_drop``. Request/
+bundle bags expose ``clear_*`` seams. Observation residual target is **0**.
+Evidence only — does not authorize replay or claim every hit is a defect. Does
+not replace the decorator curtain (``inventory_semantic_decorator_caches.py``).
 """
 
 from __future__ import annotations
@@ -204,6 +205,15 @@ def scan_source(
         if site in seen:
             return
         seen.add(site)
+        hint = invalidation.get(name, "")
+        if not hint and isinstance(value, ast.Call):
+            # Local/instance construction of a known service inherits its clear.
+            func = value.func
+            if isinstance(func, ast.Name) and func.id in KNOWN_SERVICE_TYPE_NAMES:
+                hint = invalidation.get(func.id, f"{func.id}.clear")
+        if not hint and scope == "local":
+            # Function-local memo: lifetime ends with the frame (honest owner).
+            hint = "call_scope_drop"
         hits.append(
             ManualCacheHit(
                 path=rel_path,
@@ -213,7 +223,7 @@ def scan_source(
                 scope=scope,
                 kind=kind,
                 key_type_hint=_key_type_hint(ann, value),
-                invalidation_hint=invalidation.get(name, ""),
+                invalidation_hint=hint,
                 snippet=snippet[:200],
             )
         )
@@ -364,13 +374,15 @@ def baseline_payload(
         "_doc": (
             "Shrink-only banked manual caches in semantic-profile core+substrate "
             "(PY-320). Module-global *_cache / _CACHE dicts must stay banked. "
-            "Lifecycle-owned instance/local/known_type sites may be elevated "
-            "into banked_sites with site_notes (named invalidation/owner). "
-            "Other observation hits stay unbanked. New unbanked module globals "
-            "fail; removed banked sites must shrink the baseline. Regenerate "
-            "with `uv run python scripts/inventory_manual_semantic_caches.py "
-            "--update-baseline` after paydown or conscious elevation. Does not "
-            "authorize replay or prove full cache-key lifecycle completeness."
+            "Lifecycle-owned instance/local/known_type sites are elevated into "
+            "banked_sites with site_notes (named invalidation/owner). Locals "
+            "without an explicit clear/pop use call_scope_drop; request/bundle "
+            "bags expose clear_* seams. Observation residual target is 0. New "
+            "unbanked module globals fail; removed banked sites must shrink the "
+            "baseline. Regenerate with `uv run python "
+            "scripts/inventory_manual_semantic_caches.py --update-baseline` "
+            "after paydown or conscious elevation. Does not authorize replay or "
+            "prove full cache-key lifecycle completeness."
         ),
         "schema_id": SCHEMA_ID,
         "schema_version": SCHEMA_VERSION,

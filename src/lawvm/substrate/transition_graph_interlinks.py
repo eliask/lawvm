@@ -193,6 +193,11 @@ class InterlinkTargetPreviewContext:
     corpus: object | None
     preview_cache: dict[str, object] = dataclasses.field(default_factory=dict)
 
+    def clear_preview_cache(self) -> None:
+        """Drop request-scoped preview dedup entries (mutable bag, frozen shell)."""
+
+        self.preview_cache.clear()
+
 
 InterlinkTargetResolverWithContext = Callable[
     [LawvmInterlinkTargetRef, InterlinkTargetPreviewContext],

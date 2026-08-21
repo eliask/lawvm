@@ -5,7 +5,8 @@ Baseline: ``tests/data/manual_semantic_caches_baseline.json``.
 
 Shrink-only bank: module globals required; lifecycle-owned instance/local/
 known_type sites may be elevated into ``banked_sites`` with ``site_notes``.
-Remaining observation hits stay unbanked. Hard-zero: parse failures.
+Call-scoped locals use ``call_scope_drop``; request/bundle bags expose
+``clear_*`` seams. Hard-zero: parse failures. Observation residual target: 0.
 
 One cold/warm falsifier pins the ``active_selection_cache`` local memo pattern
 used by timeline compile (warm hit must equal cold ``select_active_version_ex``).
@@ -29,7 +30,6 @@ from scripts.inventory_manual_semantic_caches import (
     ManualCacheCurtainError,
     ManualCacheHit,
     all_site_keys,
-    bankable_site_keys,
     baseline_payload,
     default_site_note,
     evaluate_against_baseline,
@@ -93,21 +93,18 @@ class TestManualSemanticCacheCurtain:
         with pytest.raises(ManualCacheCurtainError, match="New unbanked"):
             evaluate_against_baseline(hits, [], {"banked_sites": [], "site_notes": {}})
 
-    def test_unbanked_instance_fields_remain_observation(self) -> None:
+    def test_observation_residual_is_zero(self) -> None:
         hits, _residuals = scan_tree(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         banked_raw = baseline.get("banked_sites", [])
         assert isinstance(banked_raw, list)
         banked = {str(item) for item in banked_raw}
-        instance = [h for h in hits if h.scope == "instance"]
-        assert instance, "expected instance *_cache fields"
-        observation = [h for h in instance if h.site_key not in banked]
-        # preview_cache + materialization_cache stay observation (call/bundle scope)
-        assert observation, (
-            "expected at least one unbanked observation instance field"
+        observation = [h for h in hits if h.site_key not in banked]
+        assert observation == [], (
+            "manual-cache observation residual must be empty; elevate with "
+            "clear()/call_scope_drop notes or shrink the hit:\n  "
+            + "\n  ".join(h.site_key for h in observation)
         )
-        for h in observation:
-            assert h.site_key not in bankable_site_keys(hits)
 
     def test_elevated_sites_have_notes_and_invalidation(self) -> None:
         hits, _residuals = scan_tree(_REPO_ROOT)
@@ -168,6 +165,42 @@ class TestManualSemanticCacheCurtain:
         assert placer._cache == {}
         assert placer._segment_groups_cache == {}
         assert placer._occurrence_cache == {}
+
+    def test_preview_and_materialization_clear_seams(self) -> None:
+        from lawvm.substrate.transition_graph_interlinks import (
+            InterlinkTargetPreviewContext,
+        )
+        from lawvm.substrate.transition_graph_replay import ReplayBundle
+
+        preview = InterlinkTargetPreviewContext(
+            source_statute_id="1/2000",
+            corpus=None,
+        )
+        preview.preview_cache["k"] = object()
+        preview.clear_preview_cache()
+        assert preview.preview_cache == {}
+
+        bundle = ReplayBundle(
+            statute_id="1/2000",
+            engine_id="2000/1",
+            title="t",
+            result=None,
+            lo_ops=[],
+            timelines={},
+            change_dates=[],
+        )
+        bundle.materialization_cache["k"] = object()
+        bundle.clear_materialization_cache()
+        assert bundle.materialization_cache == {}
+
+    def test_local_cache_defaults_to_call_scope_drop(self) -> None:
+        src = "def f():\n    plan_ref_cache: dict[int, str] = {}\n    return plan_ref_cache\n"
+        hits, residual = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=src
+        )
+        assert residual is None
+        local = [h for h in hits if h.symbol == "plan_ref_cache"]
+        assert local and local[0].invalidation_hint == "call_scope_drop"
 
     def test_active_selection_cache_cold_warm_parity(self) -> None:
         """Local memo pattern from timeline compile: warm == cold (PY-320).
