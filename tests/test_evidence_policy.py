@@ -57,7 +57,7 @@ def test_policy_expr_rejects_non_string_argument_keys_and_snapshots_mapping() ->
 
 def test_policy_expr_canonical_dict_sorted():
     expr = PolicyExpr(op="exists", args={"z": 1, "a": 2})
-    d = cast(dict[str, Any], expr.canonical_dict())
+    d = expr.canonical_dict()
     keys = list(d["args"].keys())
     assert keys == sorted(keys)
 
@@ -245,10 +245,7 @@ def test_registry_from_dict_rejects_malformed_predicates_shape(bad_predicates: o
     pred = EvidenceGraphPredicate(
         predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
     )
-    payload = cast(
-        dict[str, Any],
-        registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,))),
-    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
     payload["predicates"] = bad_predicates
 
     with pytest.raises((KeyError, TypeError), match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):
@@ -259,10 +256,7 @@ def test_registry_from_dict_rejects_malformed_policy_clause_sequences() -> None:
     pred = EvidenceGraphPredicate(
         predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
     )
-    payload = cast(
-        dict[str, Any],
-        registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,))),
-    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
     payload["predicates"][0]["required"] = "not-an-array"
 
     with pytest.raises(TypeError, match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):
@@ -273,10 +267,7 @@ def test_registry_from_dict_rejects_scalar_expression_fields() -> None:
     pred = EvidenceGraphPredicate(
         predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
     )
-    payload = cast(
-        dict[str, Any],
-        registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,))),
-    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
     payload["predicates"][0]["required"][0]["args"] = []
 
     with pytest.raises(TypeError, match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):
@@ -287,10 +278,7 @@ def test_registry_from_dict_rejects_missing_expression_args() -> None:
     pred = EvidenceGraphPredicate(
         predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
     )
-    payload = cast(
-        dict[str, Any],
-        registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,))),
-    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
     del payload["predicates"][0]["required"][0]["args"]
 
     with pytest.raises(KeyError, match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):

@@ -389,7 +389,7 @@ def test_reject_legacy_permit_whitelist_passes_exact_scalars_and_containers() ->
     for scalar in ("text", b"bytes", bytearray(b"ba"), 42, 3.14, True, False, None):
         reject_legacy_execution_permit(cast(Any, scalar))
     reject_legacy_execution_permit({})
-    reject_legacy_execution_permit(["a", 1, 3.14, True, None, b"x"])
+    reject_legacy_execution_permit(cast(Any, ["a", 1, 3.14, True, None, b"x"]))
     reject_legacy_execution_permit(
         {"a": "text", "b": 1, "c": [None, True, 2.0], "d": {"e": b"x"}}
     )

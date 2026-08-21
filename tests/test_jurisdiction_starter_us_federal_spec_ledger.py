@@ -37,7 +37,7 @@ from lawvm.tools.spec_ledger import (
     run_ledger,
 )
 from lawvm.tools.spec_ledger_discovery import format_uncataloged, locate_rule_ids
-from lawvm.tools.spec_ledger_us_catalog import (
+from lawvm.us_federal.spec_ledger_catalog import (
     _US_RULE_SPECS,
     US_NON_RULE_LITERALS,
 )
@@ -523,7 +523,7 @@ def test_us_shared_bench_loader_returns_window_keys_without_archive(
 
 def test_us_confidence_certain_is_the_cataloged_non_heuristic_complement() -> None:
     """A cataloged, non-heuristic rule resolves to ``certain`` (behaviour preserved)."""
-    from lawvm.tools.spec_ledger_us_catalog import (
+    from lawvm.us_federal.spec_ledger_catalog import (
         US_CONFIDENCE_CERTAIN,
         US_CONFIDENCE_HEURISTIC,
         us_confidence,
@@ -543,7 +543,7 @@ def test_us_confidence_fails_loud_on_uncataloged_rule() -> None:
     map and the believed-spec catalog raises a distinct named error so a typo /
     never-classified rule cannot masquerade as a maximum-confidence fact.
     """
-    from lawvm.tools.spec_ledger_us_catalog import (
+    from lawvm.us_federal.spec_ledger_catalog import (
         USConfidenceClassificationError,
         us_confidence,
     )
@@ -560,7 +560,7 @@ def test_every_cataloged_us_rule_resolves_without_raising() -> None:
     believed-spec rule, with no cataloged rule falling through to the fail-loud
     raise.
     """
-    from lawvm.tools.spec_ledger_us_catalog import (
+    from lawvm.us_federal.spec_ledger_catalog import (
         US_CONFIDENCE_CERTAIN,
         US_CONFIDENCE_HEURISTIC,
         us_confidence,
@@ -573,7 +573,7 @@ def test_every_cataloged_us_rule_resolves_without_raising() -> None:
 
 def test_no_dead_heuristic_confidence_entries() -> None:
     """Every heuristic-registered rule must be cataloged (no stale confidence keys)."""
-    from lawvm.tools.spec_ledger_us_catalog import (
+    from lawvm.us_federal.spec_ledger_catalog import (
         _US_RULE_CONFIDENCE,
     )
 

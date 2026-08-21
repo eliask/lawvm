@@ -210,7 +210,7 @@ def test_frontend_phase_surface_mapping_projection_keeps_wire_lists() -> None:
             ],
         }
     )
-    report_data = cast(dict[str, Any], report.to_dict())
+    report_data = report.to_dict()
 
     summary = cast(dict[str, Any], report_data["summary"])
     rows = cast(list[dict[str, Any]], report_data["rows"])

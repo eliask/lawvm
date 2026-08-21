@@ -32,6 +32,26 @@ class StructuredTable:
     def cell_texts(self) -> tuple[str, ...]:
         return tuple(c.text for c in self.cells)
 
+    def to_jsonable(self) -> dict[str, object]:
+        return {
+            "locator": self.locator,
+            "page_num": self.page_num,
+            "table_index": self.table_index,
+            "n_rows": self.n_rows,
+            "n_cols": self.n_cols,
+            "caption": self.caption,
+            "cells": [
+                {
+                    "row": cell.row,
+                    "col": cell.col,
+                    "text": cell.text,
+                    "is_header": cell.is_header,
+                    "bbox": cell.bbox,
+                }
+                for cell in self.cells
+            ],
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class TableCellDivergence:

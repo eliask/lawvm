@@ -1,6 +1,7 @@
 """Full-production-path tests for the canonical per-op invariant account."""
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
@@ -272,7 +273,7 @@ def test_recovery_skip_accounts_changed_failed_state() -> None:
         return MaterializeResult(
             new_state=changed,
             applied=True,
-            findings=("typed-failure-witness",),
+            findings=cast(Any, ("typed-failure-witness",)),
             failure=ApplyFailure(
                 op=operation,
                 reason_code="SYNTHETIC.FAILURE",

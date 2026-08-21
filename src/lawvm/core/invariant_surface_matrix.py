@@ -5,8 +5,8 @@ and provides shared projection helpers for replay_fold and audit scripts.
 """
 
 from dataclasses import dataclass
-from collections.abc import Mapping, Sequence
-from typing import Protocol
+from collections.abc import Mapping, MutableMapping, Sequence
+from typing import Any, cast
 from collections.abc import Callable, Iterable
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -52,22 +52,17 @@ _WARNING_META_KEYS: dict[ReplayWarningFamily, str] = {
 
 REPLAY_PROFILE_META_SHAPE_RULE_ID = "invariant_surface_matrix.replay_profile_meta_shape"
 
-class _ReplayProfileMetaSink(Protocol):
-    """Minimal mutable metadata seam owned by replay projection helpers.
+# Phase-local mutable meta bag. Heterogeneous rows are validated by each
+# writer; keep this out of public ``dict[str, JsonValue]`` without a custom
+# Protocol that rejects ordinary ``dict[str, object]`` / ``MutableMapping``.
+_ReplayProfileMetaSink = MutableMapping[str, object]
 
-    Metadata remains a phase-local compatibility surface whose heterogeneous
-    rows are validated by each writer.  The named mapping protocol keeps that
-    seam out of public ``dict[str, JsonValue]`` signatures without changing its
-    established in-memory shape.
-    """
-
-    def __setitem__(self, key: str, value, /) -> None: ...
 
 def _meta_setdefault(
     sink: _ReplayProfileMetaSink,
     key: str,
-    default,
-) -> JsonValue:
+    default: object,
+) -> object:
     """Use the mutable mapping operation at this local compatibility seam."""
 
     return sink.setdefault(key, default)
@@ -143,7 +138,7 @@ def record_replay_profile(
             "replay_invariant_profiles must be a list of mapping rows; "
             f"rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
         )
-    rows = profiles
+    rows = cast(list[dict[str, Any]], profiles)
     profile_row = surface.replay_profile.to_dict()
     if profile_row not in rows:
         rows.append(profile_row)
@@ -305,9 +300,9 @@ def project_transition_detector_findings(
         if runner is None:
             continue
         if detector == "descendant_sibling_loss":
-            results = runner(before_ir, operations)
+            results = cast(Any, runner)(before_ir, operations)
         else:
-            results = runner(operations)
+            results = cast(Any, runner)(operations)
         for result in results:
             replay_print(f"WARNING transition detector: {result.message}")
             finding = _transition_detector_finding(
@@ -323,7 +318,12 @@ def project_transition_detector_findings(
 
     if replay_meta_out is not None and rows:
         existing = _meta_setdefault(replay_meta_out, "transition_detector_violations", [])
-        existing.extend(rows)
+        if not isinstance(existing, list):
+            raise TypeError(
+                "transition_detector_violations must be a list; "
+                f"rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
+            )
+        cast(list[object], existing).extend(rows)
 
 
 __all__ = [

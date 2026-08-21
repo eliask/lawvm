@@ -43,6 +43,8 @@ deterministic; an unlocatable target surfaces a finding, never a silent pass.
 
 from dataclasses import dataclass
 
+from typing import cast
+from lawvm.core.phase_result import Finding
 from lawvm.core.apply_seam import (
     ApplyProfile,
     AppliedOp,
@@ -169,9 +171,9 @@ def _us_materializer_factory(
             # Refused: no write landed, state unchanged (mirrors the loop's
             # ``composed_refused`` continue). The refusal is the materializer's
             # finding witness.
-            return MaterializeResult(
+            return MaterializeResult[CharSpanState](
                 new_state=state,
-                findings=(outcome,),
+                findings=cast(tuple[Finding, ...], (outcome,)),
                 applied=False,
             )
         materialized, signal_rule_id, _signal_disposition = outcome
@@ -179,7 +181,7 @@ def _us_materializer_factory(
             # Match-not-found residual: the op did not land a write against the
             # running text (mirrors the loop's residual_signal break). State
             # unchanged; the residual rule id is the witness.
-            return MaterializeResult(
+            return MaterializeResult[CharSpanState](
                 new_state=state,
                 applied=False,
             )
@@ -190,7 +192,7 @@ def _us_materializer_factory(
         # is left ``None`` (the next op locates against its own before).
         new_text = _normalize_text(materialized)
         if new_text == before_text:
-            return MaterializeResult(
+            return MaterializeResult[CharSpanState](
                 new_state=state,
                 applied=False,
                 no_op=NoOpRecord(
@@ -198,7 +200,7 @@ def _us_materializer_factory(
                     reason_code=_US_CONTENT_IDENTICAL_NOOP_REASON,
                 ),
             )
-        return MaterializeResult(
+        return MaterializeResult[CharSpanState](
             new_state=CharSpanState(section_text=new_text, located_node_text=None),
             applied=True,
         )

@@ -86,10 +86,11 @@ def _exact_tree_path_issues(
                 f"{field_name}[{index}] must be an exact pair of strings"
             )
             continue
-        kind, label = step
-        if not kind or kind != kind.strip():
+        kind_text = str(step[0])
+        label_text = str(step[1])
+        if not kind_text or kind_text != kind_text.strip():
             issues.append(f"{field_name}[{index}] kind must be canonical")
-        if label != label.strip():
+        if label_text != label_text.strip():
             issues.append(f"{field_name}[{index}] label must be canonical")
     return tuple(issues)
 

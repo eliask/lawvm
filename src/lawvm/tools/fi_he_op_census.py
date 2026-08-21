@@ -8,7 +8,7 @@ from pathlib import Path
 from lawvm.core.assessment_bundle import STRICT_EQUIVALENCE_SPEC_REF
 from lawvm.finland import he_op_equivalence_slice as slice_mod
 from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
-from lawvm.tools.fi_he_ir_compare import split_locus_key
+from lawvm.finland.he_proposed_effect_reading import split_locus_key
 
 @dataclass(frozen=True, slots=True)
 class RxCell:

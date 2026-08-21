@@ -15,7 +15,7 @@ from lawvm.finland.fi_fi_dossiers import (
 )
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import SemanticStructureNode
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 def _ledger(
     section_keys: tuple[str, ...] = ("1", "2"),

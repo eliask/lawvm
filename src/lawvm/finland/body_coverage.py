@@ -18,6 +18,7 @@ pathologies.
 """
 
 from dataclasses import dataclass
+from typing import cast
 
 import lxml.etree as etree
 
@@ -30,6 +31,7 @@ from lawvm.core.coverage import (
     CoverageReport,
 )
 from lawvm.core.filter_result import FilterResult
+from lawvm.core.ir import LegalAddress
 from lawvm.core.stage_result import PartitionResult, Residual
 from lawvm.finland.op_provenance import Recovered, RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp
@@ -504,7 +506,9 @@ def collect_coverage_claims_partition(
             rejected_claims.append(
                 CoverageRejectedClaim(
                     reason="missing_target_section",
-                    target=op,
+                    # Coverage carriers annotate ``target`` as LegalAddress; the
+                    # Finland claim waist still stores the op for evidence.
+                    target=cast(LegalAddress, op),
                     evidence=(f"op_id={op.op_id}", f"op_type={op.op_type}"),
                 )
             )
@@ -525,7 +529,7 @@ def collect_coverage_claims_partition(
             rejected_claims.append(
                 CoverageRejectedClaim(
                     reason="unsupported_target_unit_kind",
-                    target=op,
+                    target=cast(LegalAddress, op),
                     evidence=(
                         f"op_id={op.op_id}",
                         f"op_type={op.op_type}",
@@ -567,7 +571,7 @@ def collect_coverage_claims_partition(
         claims.append(
             CoverageClaim(
                 claim_kind=claim_kind,
-                target=op,
+                target=cast(LegalAddress, op),
                 covered_unit_ids=frozenset({base_unit_id}),
                 evidence=tuple(evidence_parts),
             )

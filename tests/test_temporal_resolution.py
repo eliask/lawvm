@@ -157,7 +157,7 @@ def test_temporal_resolution_evidence_freezes_detail_payload() -> None:
     assert evidence.detail["trigger_coverage"]["sources"] == (
         "coverage://2026-04-07",
     )
-    diagnostic_detail = cast(dict[str, Any], evidence.to_diagnostic_detail())
+    diagnostic_detail = evidence.to_diagnostic_detail()
     trigger_coverage = cast(dict[str, Any], diagnostic_detail["trigger_coverage"])
     assert trigger_coverage["sources"] == (
         "coverage://2026-04-07",

@@ -271,7 +271,7 @@ def test_corpus_surface_token_totality_smoke(statute_id: str) -> None:
         assemble_source_syntax_graph_for_unit,
     )
     from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.export_fi_interlinks import _get_statute_xml
+    from lawvm.finland.interlink_projection import _get_statute_xml
     from lawvm.tools.parse_bench import _archive_path
 
     store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))

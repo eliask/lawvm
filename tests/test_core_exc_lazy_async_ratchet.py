@@ -19,6 +19,7 @@ Does not claim effect-audit harness completeness.
 import argparse
 import json
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.inventory_semantic_exc_lazy_async import (
     BANKABLE_KINDS,
@@ -77,7 +78,7 @@ class TestSemanticExcLazyAsyncScanIntegrity:
 
 class TestSemanticExcLazyAsyncRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = build_exc_lazy_async_report(_REPO_ROOT)
+        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero residuals (parse_failure/unknown_kind) must be empty. "
@@ -85,7 +86,7 @@ class TestSemanticExcLazyAsyncRatchet:
         )
 
     def test_no_hard_zero_hits(self) -> None:
-        report = build_exc_lazy_async_report(_REPO_ROOT)
+        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
         hard = hard_zero_hits(report)
         assert hard == [], (
             "Hard-zero hit kinds (async, bare except, except*, ExceptionGroup, "
@@ -102,15 +103,15 @@ class TestSemanticExcLazyAsyncRatchet:
             "`uv run python scripts/inventory_semantic_exc_lazy_async.py "
             "--update-baseline`."
         )
-        report = assert_exc_lazy_async_gate(_REPO_ROOT, baseline_path=_BASELINE_PATH)
-        assert report["semantic_module_count"] > 0
+        report = cast(dict[str, Any], assert_exc_lazy_async_gate(_REPO_ROOT, baseline_path=_BASELINE_PATH))
+        assert cast(int, report["semantic_module_count"]) > 0
         assert isinstance(report["kind_counts"], dict)
 
     def test_baseline_only_shrinks(self) -> None:
-        report = build_exc_lazy_async_report(_REPO_ROOT)
-        baseline = load_baseline(_BASELINE_PATH)
-        current = bankable_site_keys(report)
-        banked = {str(item) for item in baseline.get("banked_sites", [])}
+        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
+        baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
+        current = bankable_site_keys(cast(dict[str, object], report))
+        banked = {str(item) for item in cast(list[object], baseline.get("banked_sites", []))}
         stale = sorted(banked - current)
         assert stale == [], (
             "Baseline lists paid-down sites — shrink the baseline:\n  "
@@ -132,7 +133,7 @@ class TestSemanticExcLazyAsyncRatchet:
             "residuals": [],
         }
         baseline = {"banked_sites": []}
-        violations = evaluate_against_baseline(report, baseline)
+        violations = evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline))
         assert any(item.startswith("NEW bankable site:") for item in violations)
 
     def test_hard_zero_hit_fails_evaluation(self) -> None:
@@ -150,7 +151,7 @@ class TestSemanticExcLazyAsyncRatchet:
             "residuals": [],
         }
         baseline = {"banked_sites": []}
-        violations = evaluate_against_baseline(report, baseline)
+        violations = evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline))
         assert any(item.startswith("HARD-ZERO async_def:") for item in violations)
 
 
@@ -220,7 +221,7 @@ class TestSemanticExcLazyAsyncGuardLiveness:
         hits, _ = scan_source(
             rel_path=_SAMPLE,
             module="lawvm.core.tree_ops",
-            text="from typing import assert_never\ndef f(v):\n    assert_never(v)\n",
+            text="from typing import Any, cast, assert_never\ndef f(v):\n    assert_never(v)\n",
         )
         assert not any(hit.kind == "exc_production_assert" for hit in hits)
 
@@ -353,8 +354,8 @@ class TestSemanticExcLazyAsyncGuardLiveness:
         assert hits == []
 
     def test_injected_offender_exceeds_baseline(self) -> None:
-        report = build_exc_lazy_async_report(_REPO_ROOT)
-        baseline = {"banked_sites": list(bankable_site_keys(report))}
+        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
+        baseline = {"banked_sites": list(bankable_site_keys(cast(dict[str, object], report)))}
         injected_report = dict(report)
         injected_hits = list(report["hits"]) if isinstance(report["hits"], list) else []
         injected_hits.append(
@@ -368,7 +369,7 @@ class TestSemanticExcLazyAsyncGuardLiveness:
             }
         )
         injected_report["hits"] = injected_hits
-        violations = evaluate_against_baseline(injected_report, baseline)
+        violations = evaluate_against_baseline(cast(dict[str, object], injected_report), cast(dict[str, object], baseline))
         assert any("NEW bankable site:" in item for item in violations)
 
 
@@ -386,7 +387,7 @@ class TestSemanticExcLazyAsyncShardOwnership:
 
 
 def _update_baseline() -> None:
-    report = build_exc_lazy_async_report(_REPO_ROOT)
+    report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
     if hard_zero_residuals(report) or hard_zero_hits(report):
         raise SystemExit(
             f"Refusing to bank hard-zero residuals/hits: "
@@ -398,7 +399,7 @@ def _update_baseline() -> None:
         encoding="utf-8",
     )
     print(
-        f"wrote {_BASELINE_PATH} (banked={len(payload['banked_sites'])}, "
+        f"wrote {_BASELINE_PATH} (banked={len(cast(list[object], payload['banked_sites']))}, "
         f"kinds={report['kind_counts']})"
     )
 

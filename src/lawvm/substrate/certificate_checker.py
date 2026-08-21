@@ -467,7 +467,7 @@ def _read_json_value(
         _violate(violations, CertificateEnvelopeViolationCode.MISSING_ARTIFACT, subject, str(exc))
         return None
     try:
-        return cast(JsonValue, json.loads(text))
+        return json.loads(text)
     except json.JSONDecodeError as exc:
         _violate(
             violations,
@@ -493,7 +493,7 @@ def _read_jsonl_file(
         if not line.strip():
             continue
         try:
-            value = cast(JsonValue, json.loads(line))
+            value = json.loads(line)
         except json.JSONDecodeError as exc:
             _violate(
                 violations,
@@ -721,7 +721,7 @@ def _check_source_roots(
     violations: list[CertificateEnvelopeViolation],
 ) -> None:
     try:
-        root = set_root(SOURCE_BUNDLE_DOMAIN, [leaf_hash(SOURCE_ARTIFACT_DOMAIN, cast(dict[str, JsonValue], dict(identity))) for identity in identities])
+        root = set_root(SOURCE_BUNDLE_DOMAIN, [leaf_hash(SOURCE_ARTIFACT_DOMAIN, dict(identity)) for identity in identities])
     except RootError as exc:
         _violate(violations, CertificateEnvelopeViolationCode.ROOT_MISMATCH, "source_bundle_root", str(exc))
         return
@@ -736,7 +736,7 @@ def _check_base_root(
     recomputed: dict[str, str],
     violations: list[CertificateEnvelopeViolation],
 ) -> None:
-    root = leaf_hash(BASE_TREE_DOMAIN, cast(dict[str, JsonValue], dict(base_tree)))
+    root = leaf_hash(BASE_TREE_DOMAIN, dict(base_tree))
     recomputed["base_tree_root"] = root
     _check_descriptor_root(artifacts, "base_tree", root, violations)
 
@@ -753,7 +753,7 @@ def _check_ledger_roots(
         ("finding_ledger", FINDING_DOMAIN, finding_rows, "finding_root"),
     ):
         try:
-            root = set_root(domain, [leaf_hash(domain, cast(dict[str, JsonValue], dict(row))) for row in rows])
+            root = set_root(domain, [leaf_hash(domain, dict(row)) for row in rows])
         except RootError as exc:
             _violate(violations, CertificateEnvelopeViolationCode.RESIDUE_MISMATCH, key, str(exc))
             continue
@@ -1033,13 +1033,13 @@ def _check_stage_accounts(
             _violate(violations, CertificateEnvelopeViolationCode.STAGE_ACCOUNT_MISMATCH, subject, "stage account row has malformed nested rows")
             continue
         try:
-            residual_root = set_root(STAGE_RESIDUAL_DOMAIN, [leaf_hash(STAGE_RESIDUAL_DOMAIN, cast(dict[str, JsonValue], dict(item))) for item in residual_rows])
-            finding_root = set_root(STAGE_FINDING_DOMAIN, [leaf_hash(STAGE_FINDING_DOMAIN, cast(dict[str, JsonValue], dict(item))) for item in finding_rows])
+            residual_root = set_root(STAGE_RESIDUAL_DOMAIN, [leaf_hash(STAGE_RESIDUAL_DOMAIN, dict(item)) for item in residual_rows])
+            finding_root = set_root(STAGE_FINDING_DOMAIN, [leaf_hash(STAGE_FINDING_DOMAIN, dict(item)) for item in finding_rows])
         except RootError as exc:
             _violate(violations, CertificateEnvelopeViolationCode.STAGE_ACCOUNT_MISMATCH, subject, str(exc))
             continue
         coverage_mapping = cast(Mapping[str, JsonValue], coverage)
-        coverage_root = leaf_hash(STAGE_COVERAGE_DOMAIN, cast(dict[str, JsonValue], dict(coverage_mapping)))
+        coverage_root = leaf_hash(STAGE_COVERAGE_DOMAIN, dict(coverage_mapping))
         if row.get("residual_subroot") != residual_root or row.get("finding_subroot") != finding_root or row.get("coverage_subroot") != coverage_root:
             _violate(violations, CertificateEnvelopeViolationCode.STAGE_ACCOUNT_MISMATCH, subject, "stage subroots do not recompute")
         _check_coverage_arithmetic(coverage_mapping, subject, violations)
@@ -1267,7 +1267,7 @@ def _check_certificate_id(
         _violate(violations, CertificateEnvelopeViolationCode.MALFORMED_ARTIFACT, "certificate.certificate_id", "certificate_id must be a sha256 digest")
         return
     without_id = {key: value for key, value in envelope.items() if key != "certificate_id"}
-    expected = leaf_hash(CERTIFICATE_ROOT_DOMAIN, cast(dict[str, JsonValue], without_id))
+    expected = leaf_hash(CERTIFICATE_ROOT_DOMAIN, without_id)
     if expected != certificate_id:
         _violate(violations, CertificateEnvelopeViolationCode.CERTIFICATE_ID_MISMATCH, "certificate.certificate_id", "certificate id does not recompute from envelope", expected=expected, actual=certificate_id)
 

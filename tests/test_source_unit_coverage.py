@@ -108,7 +108,7 @@ def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -
         },
         jurisdiction="fi",
     )
-    report_data = cast(dict[str, Any], report.to_dict())
+    report_data = report.to_dict()
 
     rows = cast(list[dict[str, Any]], report_data["rows"])
     assert rows[0]["refs"] == ["2020/1"]

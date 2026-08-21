@@ -339,11 +339,11 @@ def test_parse_clause_phase_surface_projects_to_shared_report_read_model() -> No
         result.phase_surface,
         report_kind="finland_johtolause_phase_surface",
     )
-    data = cast(dict[str, Any], report.to_dict())
+    data = report.to_dict()
     data_filters = cast(dict[str, Any], data["filters"])
     data_summary = cast(dict[str, Any], data["summary"])
     data_rows = cast(list[dict[str, Any]], data["rows"])
-    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_surface = proof_surface_from_evidence_report(report).to_dict()
     proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert data["report_kind"] == "finland_johtolause_phase_surface"
@@ -421,10 +421,10 @@ def test_finland_johtolause_frontend_capability_is_clause_scoped() -> None:
     assert "capability_declaration_does_not_authorize_replay" in data["caveats"]
 
     report = frontend_capability_evidence_report(FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY)
-    report_data = cast(dict[str, Any], report.to_dict())
+    report_data = report.to_dict()
     report_summary = cast(dict[str, Any], report_data["summary"])
     report_rows = cast(list[dict[str, Any]], report_data["rows"])
-    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_surface = proof_surface_from_evidence_report(report).to_dict()
     proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert report_data["replay_claims"] is False
@@ -440,10 +440,10 @@ def test_finland_johtolause_frontend_capability_projects_to_matrix() -> None:
         (FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY,),
         jurisdiction="fi",
     )
-    data = cast(dict[str, Any], report.to_dict())
+    data = report.to_dict()
     data_summary = cast(dict[str, Any], data["summary"])
     data_rows = cast(list[dict[str, Any]], data["rows"])
-    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_surface = proof_surface_from_evidence_report(report).to_dict()
     proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert data["report_kind"] == "frontend_capability_matrix"

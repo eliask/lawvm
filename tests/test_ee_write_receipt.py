@@ -228,7 +228,7 @@ def test_non_renumber_receipt_divergence_explained_by_equality() -> None:
 
 def test_receipt_sink_is_byte_identical() -> None:
     ops = _landing_ops()
-    without = apply_ee_ops(_statute(), ops)
+    without = apply_ee_ops(_statute(), list(ops))
     sink: list[WriteReceipt] = []
     with_sink = apply_ee_ops(_statute(), ops, write_receipts_out=sink)
     assert structural_subtree_hash(without.body) == structural_subtree_hash(with_sink.body)

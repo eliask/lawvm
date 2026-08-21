@@ -867,7 +867,7 @@ def _project_execution_provenance(rop: ResolvedOp) -> dict[str, JsonValue]:
         raise _block("serialized provenance already carries a 'variant' key")
     projection: dict[str, JsonValue] = {}
     for key, value in serialized.items():
-        projection["variant" if key == "kind" else key] = cast("JsonValue", value)
+        projection["variant" if key == "kind" else key] = value
     if not isinstance(projection.get("variant"), str):  # pragma: no cover - kind is a str
         raise _block("serialized provenance is missing its variant discriminant")
     return projection

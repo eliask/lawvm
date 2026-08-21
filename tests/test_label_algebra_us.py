@@ -32,6 +32,7 @@ guardrail that keeps the declared algebra honest until any routing lands.
 import functools
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.label_algebra import LabelAlgebra, ParsedLabel
 from lawvm.core.tree_ops import default_label_sort_key, normalized_label_key
@@ -109,14 +110,14 @@ class TestUSSuccessorConformance:
 
     def test_first_letter_after_bare_stem(self) -> None:
         # Insert a letter sibling after §106 (no suffix): fresh label is 106A.
-        fresh = US_LABEL_ALGEBRA.successor_set([], anchor="106")
+        fresh = US_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "106"))
         assert fresh.collision_key == "106a"
         assert fresh.stem == "106"
         assert fresh.components == (("letter", "a"),)
 
     def test_next_letter_past_greatest(self) -> None:
         # §106A present → fresh is 106B, one letter past.
-        fresh = US_LABEL_ALGEBRA.successor_set([], anchor="106A")
+        fresh = US_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "106A"))
         assert fresh.collision_key == "106b"
         assert fresh.components == (("letter", "b"),)
 
@@ -125,32 +126,32 @@ class TestUSSuccessorConformance:
         ``default_label_sort_key`` decomposition of ``stem + next_letter`` — the
         synthesized successor is pinned to the real primitive it is built from."""
         for anchor, expect in [("106", "106A"), ("106A", "106B"), ("3", "3A")]:
-            fresh = US_LABEL_ALGEBRA.successor_set([], anchor=anchor)
+            fresh = US_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, anchor))
             assert fresh.sort_key == default_label_sort_key(expect)
             assert fresh.collision_key == normalized_label_key(expect)
 
     def test_successor_infers_greatest_sibling_without_anchor(self) -> None:
         existing = [US_LABEL_ALGEBRA.parse("106"), US_LABEL_ALGEBRA.parse("106A")]
-        fresh = US_LABEL_ALGEBRA.successor_set(existing)
+        fresh = US_LABEL_ALGEBRA.successor_set(cast(Any, existing))
         assert fresh.collision_key == "106b"
 
     def test_successor_fails_loud_on_exhausted_series(self) -> None:
         # No admissible fresh single-letter label past 'z'.
         with pytest.raises(ValueError):
-            US_LABEL_ALGEBRA.successor_set([], anchor="106Z")
+            US_LABEL_ALGEBRA.successor_set(cast(Any, []), anchor=cast(Any, "106Z"))
 
     def test_successor_fails_loud_without_anchor_or_siblings(self) -> None:
         with pytest.raises(ValueError):
-            US_LABEL_ALGEBRA.successor_set([])
+            US_LABEL_ALGEBRA.successor_set(cast(Any, []))
 
     def test_successor_fails_loud_on_multi_stem_without_anchor(self) -> None:
         existing = [US_LABEL_ALGEBRA.parse("106"), US_LABEL_ALGEBRA.parse("107")]
         with pytest.raises(ValueError):
-            US_LABEL_ALGEBRA.successor_set(existing)
+            US_LABEL_ALGEBRA.successor_set(cast(Any, existing))
 
     def test_fresh_successor_does_not_collide(self) -> None:
         existing = [US_LABEL_ALGEBRA.parse("106"), US_LABEL_ALGEBRA.parse("106A")]
-        fresh = US_LABEL_ALGEBRA.successor_set(existing, anchor="106A")
+        fresh = US_LABEL_ALGEBRA.successor_set(cast(Any, existing), anchor=cast(Any, "106A"))
         assert not US_LABEL_ALGEBRA.collides(fresh, existing)
 
 

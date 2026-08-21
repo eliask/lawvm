@@ -11,6 +11,7 @@ Does not authorize replay. Does not prove deep ownership or ambient purity.
 import argparse
 import json
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.inventory_python_profile_assignment import (
     assign_primary_profile,
@@ -84,7 +85,7 @@ def test_unknown_profile_fails_hard_zero() -> None:
         "production_imports_tooling": [],
         "semantic_imports_boundary": [],
     }
-    violations = evaluate_against_baseline(report, baseline)
+    violations = evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline))
     assert any(item.startswith("HARD unknown_profile:") for item in violations)
 
 
@@ -104,7 +105,7 @@ def test_production_imports_tooling_fails_when_new() -> None:
         "production_imports_tooling": [],
         "semantic_imports_boundary": [],
     }
-    violations = evaluate_against_baseline(report, baseline)
+    violations = evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline))
     assert any(
         item.startswith("NEW production_imports_tooling:") for item in violations
     )
@@ -127,12 +128,12 @@ def test_banked_production_imports_tooling_is_allowed() -> None:
         "production_imports_tooling": [edge],
         "semantic_imports_boundary": [],
     }
-    assert evaluate_against_baseline(report, baseline) == []
+    assert evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline)) == []
 
 
 class TestPythonProfileAssignmentRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = build_profile_assignment_report(_REPO_ROOT)
+        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero profile residuals must be empty "
@@ -141,7 +142,7 @@ class TestPythonProfileAssignmentRatchet:
         )
 
     def test_every_assignment_uses_known_profile_or_is_residual(self) -> None:
-        report = build_profile_assignment_report(_REPO_ROOT)
+        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
         rows = report["assignments"]
         assert isinstance(rows, list)
         bad = [
@@ -171,16 +172,16 @@ class TestPythonProfileAssignmentRatchet:
             "`uv run python scripts/inventory_python_profile_assignment.py "
             "--update-baseline`."
         )
-        report = assert_profile_assignment_gate(
+        report = cast(dict[str, Any], assert_profile_assignment_gate(
             _REPO_ROOT, baseline_path=_BASELINE_PATH
-        )
+        ))
         assert report["module_count"]
         assert report["profile_counts"]["semantic"]
         assert report["profile_counts"]["tooling"]
 
     def test_baseline_only_shrinks(self) -> None:
-        report = build_profile_assignment_report(_REPO_ROOT)
-        baseline = load_baseline(_BASELINE_PATH)
+        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
+        baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
         current = bankable_residual_keys(report)
         banked = {
             "production_imports_tooling": set(
@@ -198,7 +199,7 @@ class TestPythonProfileAssignmentRatchet:
             )
 
     def test_core_happy_path_assignment_in_report(self) -> None:
-        report = build_profile_assignment_report(_REPO_ROOT)
+        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
         by_module = {
             str(row["module"]): row
             for row in report["assignments"]
@@ -210,7 +211,7 @@ class TestPythonProfileAssignmentRatchet:
 
 
 def _update_baseline() -> None:
-    report = build_profile_assignment_report(_REPO_ROOT)
+    report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
     if hard_zero_residuals(report):
         raise SystemExit(f"Refusing to bank hard-zero residuals: {hard_zero_residuals(report)}")
     payload = baseline_payload(report)
@@ -219,8 +220,8 @@ def _update_baseline() -> None:
     )
     print(
         f"wrote {_BASELINE_PATH} "
-        f"(tooling={len(payload['production_imports_tooling'])}, "
-        f"boundary={len(payload['semantic_imports_boundary'])})"
+        f"(tooling={len(cast(list[object], payload['production_imports_tooling']))}, "
+        f"boundary={len(cast(list[object], payload['semantic_imports_boundary']))})"
     )
 
 

@@ -79,7 +79,7 @@ def normalize_comparison_text(
     issues = validate_comparison_normalization_rules(rules)
     if issues:
         raise ValueError("; ".join(issues))
-    normalized = text
+    normalized: str = text
     fired: list[str] = []
     for rule in rules:
         if rule.required_substring and rule.required_substring not in normalized:
@@ -104,7 +104,8 @@ def normalize_comparison_text(
                 raise ValueError(
                     f"comparison normalization rule {rule.name!r} requires a regex pattern"
                 )
-            normalized = pattern.sub(rule.replacement, normalized)
+            replacement = rule.replacement
+            normalized = pattern.sub(replacement, normalized)
         elif rule.kind == "placeholder":
             pattern = rule.pattern
             if pattern is None:
@@ -112,7 +113,13 @@ def normalize_comparison_text(
                     f"comparison normalization rule {rule.name!r} requires a regex pattern"
                 )
             if pattern.fullmatch(normalized.strip()):
-                normalized = rule.replacement
+                replacement = rule.replacement
+                if not isinstance(replacement, str):
+                    raise ValueError(
+                        f"comparison normalization rule {rule.name!r} "
+                        "placeholder replacement must be a string"
+                    )
+                normalized = replacement
         elif rule.kind == "callable":
             transform = rule.transform
             if transform is None:

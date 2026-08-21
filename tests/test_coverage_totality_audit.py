@@ -178,7 +178,7 @@ def test_coverage_carriers_reject_positional_semantics() -> None:
         suggested_target=None,
     )
     ignored = CoverageIgnoredUnit(unit_kind="section", reason="context")
-    rejected = CoverageRejectedClaim(reason="unsupported", target=_op())
+    rejected = CoverageRejectedClaim(reason="unsupported", target=cast(Any, _op()))
     report = CoverageReport(
         units=(unit,),
         claims=(claim,),
@@ -417,7 +417,7 @@ def test_default_classifier_never_yields_unclassified() -> None:
 def test_rejected_claim_carried_through_verbatim() -> None:
     rejected = CoverageRejectedClaim(
         reason="missing_target_section",
-        target=_op(),
+        target=cast(Any, _op()),
         evidence=("op_id=o1",),
     )
     unit = _unit("section_6", label="6")

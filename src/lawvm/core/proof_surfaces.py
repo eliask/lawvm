@@ -545,6 +545,10 @@ def _claim_flags(
 def _duplicate_values(values: JsonValue | None) -> tuple[str, ...]:
     seen: set[str] = set()
     duplicates: set[str] = set()
+    if values is None:
+        return ()
+    if not isinstance(values, (list, tuple)):
+        raise TypeError("ProofSurface duplicate check requires a sequence")
     for value in values:
         text = str(value)
         if text in seen:

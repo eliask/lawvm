@@ -4,7 +4,7 @@ import hashlib
 from lawvm.substrate.canonical_json import JsonValue
 from dataclasses import dataclass, field
 from collections.abc import Iterable as IterableABC
-from typing import final
+from typing import final, cast
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -309,7 +309,7 @@ def source_witness_evidence_report(
 
 def _witness_sequence(value: JsonValue | SourceWitness | Mapping[str, JsonValue] | Sequence[SourceWitness | Mapping[str, JsonValue]]) -> tuple[SourceWitness | Mapping[str, JsonValue], ...]:
     if isinstance(value, SourceWitness) or isinstance(value, Mapping):
-        return (value,)
+        return (cast(SourceWitness | Mapping[str, JsonValue], value),)
     if isinstance(value, str | bytes):
         raise ValueError("source witness report requires witness mappings")
     if not isinstance(value, IterableABC):
@@ -317,7 +317,7 @@ def _witness_sequence(value: JsonValue | SourceWitness | Mapping[str, JsonValue]
     items = tuple(value)
     if not all(isinstance(item, SourceWitness) or isinstance(item, Mapping) for item in items):
         raise ValueError("source witness report requires witness mappings")
-    return items
+    return cast(tuple[SourceWitness | Mapping[str, JsonValue], ...], items)
 
 
 def _source_witness_mapping(

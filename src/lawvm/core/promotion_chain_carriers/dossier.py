@@ -106,7 +106,9 @@ _CarrierInstance = (
 )
 _CarrierClass = type[_CarrierInstance]
 
-_DATACLASS_INIT_FIELD_NAMES: dict[_CarrierClass, frozenset[str]] = {
+# Keys include ``PromotionDossier`` (registered after the class body); keep the
+# map open over ``type`` so the late registration stays assignable under ty.
+_DATACLASS_INIT_FIELD_NAMES: dict[type, frozenset[str]] = {
     SourceRecord: frozenset(
         {
             "jurisdiction",
@@ -352,7 +354,7 @@ _DATACLASS_INIT_FIELD_NAMES: dict[_CarrierClass, frozenset[str]] = {
 }
 
 
-def _init_field_names_for_type(carrier_type: _CarrierClass) -> frozenset[str]:
+def _init_field_names_for_type(carrier_type: type) -> frozenset[str]:
     try:
         return _DATACLASS_INIT_FIELD_NAMES[carrier_type]
     except KeyError:
@@ -361,7 +363,7 @@ def _init_field_names_for_type(carrier_type: _CarrierClass) -> frozenset[str]:
         ) from None
 
 
-def _init_field_names_for(value: _CarrierInstance) -> frozenset[str]:
+def _init_field_names_for(value: _CarrierInstance | PromotionDossier) -> frozenset[str]:
     return _init_field_names_for_type(type(value))
 
 
@@ -1696,7 +1698,7 @@ def _source_primitive_mismatch(
 
     def _registered_enum_member(
         path: str,
-        value: Availability | LogicalKind | SourceRole | QuirksDisposition,
+        value: object,
         enum_type: type[Availability] | type[LogicalKind] | type[SourceRole] | type[QuirksDisposition],
     ) -> tuple[str, str, str] | None:
         if not isinstance(value, enum_type):

@@ -20,7 +20,7 @@ from lawvm.finland.legal_surface.editorial_filter import (
     operative_itertext,
 )
 from lawvm.finland.legal_surface.provision_index import build_provision_index
-from lawvm.tools.section_keys import _ORACLE_SECTION_STRIP_NAMES
+from lawvm.finland.section_keys import _ORACLE_SECTION_STRIP_NAMES
 
 import xml.etree.ElementTree as ET
 

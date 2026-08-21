@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.finland import statute_seqA_slice as slice_mod
+from lawvm.finland import statute_ir_equivalence_slice as slice_mod
 
 _FARCHIVE = Path(slice_mod.FARCHIVE_REL)
 _SKIP = not _FARCHIVE.exists()

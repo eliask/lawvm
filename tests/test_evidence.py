@@ -16,7 +16,7 @@ from lawvm.tools._evidence_helpers import (
     _same_chapter_oracle_range_matches,
 )
 from lawvm.tools._section_debug import render_node_text
-from lawvm.tools.oracle_check import get_ground_truth_tree
+from lawvm.finland.corpus import get_ground_truth_tree
 from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.tools.evidence import (

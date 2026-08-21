@@ -2869,8 +2869,8 @@ def process_muutoslaki_resolved(
                 FiLocalAdmissionRejectionCode,
                 FiLocalCommitRejected,
                 FiLocalNamespaceHeadSwapReceipt,
-                try_admit_and_commit_fi_pilot_transition,
-                try_admit_fi_pilot_transition,
+                try_admit_and_commit_fi_draft_transition,
+                try_admit_fi_draft_transition,
             )
             from lawvm.finland.fi_dry_run_shadow import (
                 FiDryRunTransitionVerified,
@@ -2898,7 +2898,7 @@ def process_muutoslaki_resolved(
                 if draft_local_transition_commits_out is not None:
                     append_draft_local_commit_terminal(rejection)
             elif draft_local_transition_commits_out is not None:
-                committed = try_admit_and_commit_fi_pilot_transition(
+                committed = try_admit_and_commit_fi_draft_transition(
                     owner=process_call.draft_local_namespace_owner,
                     verification=verification_rows[0],
                     context=ctx,
@@ -2920,7 +2920,7 @@ def process_muutoslaki_resolved(
             else:
                 assert draft_admitted_attempts_out is not None
                 append_draft_admission_terminal(
-                    try_admit_fi_pilot_transition(
+                    try_admit_fi_draft_transition(
                         owner=process_call.draft_local_namespace_owner,
                         verification=verification_rows[0],
                         context=ctx,

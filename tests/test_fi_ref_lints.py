@@ -1,3 +1,4 @@
+from typing import Any, cast
 """Reference lints AS GRAPH QUERIES (Pro r5 Phase 5, §D6 + §D7 firewall).
 
 Each test builds a Legal Surface Graph that exercises one reference-resolution
@@ -300,7 +301,7 @@ def test_numeric_statute_only_is_not_a_by_name_miss() -> None:
 
 def run_lint_passes_helper(graph):
     """Run ONLY the reference lint passes over the graph (returns the lint tuple)."""
-    return lint_surface_graph(graph, lint_passes=reference_lint_passes()).lints
+    return lint_surface_graph(graph, lint_passes=cast(Any, reference_lint_passes())).lints
 
 
 def test_reference_lint_passes_are_surface_only() -> None:

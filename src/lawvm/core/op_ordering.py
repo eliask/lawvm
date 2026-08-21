@@ -48,7 +48,7 @@ proof; see ``tests/test_se_order_ops_parallel_run.py``.
 """
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Any, cast
 from collections.abc import Callable, Sequence
 
 from lawvm.core.cross_act_same_moment import (
@@ -399,7 +399,7 @@ def order_ops(
         else (lambda op: (temporal_key(op), op.sequence))
     )
     input_order_tie_op_ids = _adjacent_equal_key_op_id_groups(
-        ordered, key=ordering_key
+        ordered, key=cast(Any, ordering_key)
     )
 
     # ── Stage 5: structural vacate ordering (optional hook). ─────────────────

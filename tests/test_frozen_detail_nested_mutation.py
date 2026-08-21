@@ -63,7 +63,7 @@ def test_trigger_coverage_detail_survives_caller_nested_mutation() -> None:
     expected = coverage.detail
     caller_owned["witness"] = "mutated"
     caller_owned["extra"] = "injected"
-    cast(dict[str, object], caller_owned["nested"])["sources"].append("mutated")
+    cast(Any, cast(dict[str, object], caller_owned["nested"])["sources"]).append("mutated")
     assert coverage.detail == expected
     _assert_nested_map_frozen_after_caller_mutation(
         coverage.detail,
@@ -93,7 +93,7 @@ def test_mutation_boundary_proof_detail_survives_caller_nested_mutation() -> Non
     )
     expected = proof.detail
     caller_detail["witness"] = "mutated"
-    cast(dict[str, object], caller_detail["nested"])["paths"].append("section:2")
+    cast(Any, cast(dict[str, object], caller_detail["nested"])["paths"]).append("section:2")
     assert proof.detail == expected
     _assert_nested_map_frozen_after_caller_mutation(
         proof.detail,
@@ -121,7 +121,7 @@ def test_candidate_set_coverage_detail_survives_caller_nested_mutation() -> None
     )
     expected = coverage.detail
     caller_detail["witness"] = "mutated"
-    cast(dict[str, object], caller_detail["nested"])["gaps"].append("slot-b")
+    cast(Any, cast(dict[str, object], caller_detail["nested"])["gaps"]).append("slot-b")
     assert coverage.detail == expected
     _assert_nested_map_frozen_after_caller_mutation(
         coverage.detail,
@@ -150,7 +150,7 @@ def test_ownership_closure_detail_survives_caller_nested_mutation() -> None:
     )
     expected = certificate.detail
     caller_detail["closure_dimensions"] = ("mutated",)
-    cast(dict[str, object], caller_detail["nested"])["reports"].append("mutated")
+    cast(Any, cast(dict[str, object], caller_detail["nested"])["reports"]).append("mutated")
     assert certificate.detail == expected
     assert certificate.detail["closure_dimensions"] == ("source",)
     _assert_nested_map_frozen_after_caller_mutation(
@@ -180,7 +180,7 @@ def test_execution_authorization_detail_survives_caller_nested_mutation() -> Non
     )
     expected = authorization.detail
     caller_detail["kernel_status"] = "mutated"
-    cast(dict[str, object], caller_detail["nested"])["proofs"].append("injected")
+    cast(Any, cast(dict[str, object], caller_detail["nested"])["proofs"]).append("injected")
     assert authorization.detail == expected
     _assert_nested_map_frozen_after_caller_mutation(
         authorization.detail,
@@ -199,7 +199,7 @@ def test_verify_issue_detail_survives_caller_nested_mutation() -> None:
     issue = VerifyIssue(code="MISMATCH", message="oracle diverged", detail=cast(Any, caller_detail))
     expected = issue.detail
     caller_detail["code"] = "mutated"
-    cast(dict[str, object], caller_detail["nested"])["addresses"].append("section:2")
+    cast(Any, cast(dict[str, object], caller_detail["nested"])["addresses"]).append("section:2")
     assert issue.detail == expected
     _assert_nested_map_frozen_after_caller_mutation(
         issue.detail,
@@ -234,7 +234,7 @@ def test_regex_recognition_coverage_maps_survive_caller_nested_mutation() -> Non
     )
     expected_slots = dict(coverage.semantic_slots)
     expected_detail = dict(coverage.detail)
-    cast(dict[str, object], caller_slots["nested"])["tokens"].append("mutated")
+    cast(Any, cast(dict[str, object], caller_slots["nested"])["tokens"]).append("mutated")
     caller_detail["witness"] = "mutated"
     cast(dict[str, object], caller_detail["nested"])["status"] = "mutated"
     assert dict(coverage.semantic_slots) == expected_slots
@@ -259,7 +259,7 @@ def test_proof_obligation_coverage_detail_survives_caller_nested_mutation() -> N
     )
     expected = coverage.detail
     caller_detail["witness"] = "mutated"
-    cast(dict[str, object], caller_detail["nested"])["blockers"].append("injected")
+    cast(Any, cast(dict[str, object], caller_detail["nested"])["blockers"]).append("injected")
     assert coverage.detail == expected
     _assert_nested_map_frozen_after_caller_mutation(
         coverage.detail,
@@ -292,7 +292,7 @@ def test_frontier_work_item_detail_survives_caller_nested_mutation() -> None:
     )
     expected = item.detail
     caller_detail["reason"] = "mutated"
-    cast(dict[str, object], caller_detail["nested"])["targets"].append("section:9")
+    cast(Any, cast(dict[str, object], caller_detail["nested"])["targets"]).append("section:9")
     assert item.detail == expected
     _assert_nested_map_frozen_after_caller_mutation(
         item.detail,
@@ -345,7 +345,7 @@ def test_occurrence_identity_body_predecessor_survives_caller_nested_mutation() 
     )
     expected = body.predecessor
     caller_owned["source_statute_id"] = "mutated"
-    cast(dict[str, object], caller_owned["nested"])["targets"].append("section:2")
+    cast(Any, cast(dict[str, object], caller_owned["nested"])["targets"]).append("section:2")
     assert body.predecessor == expected
     assert body.predecessor is not None
     _assert_nested_map_frozen_after_caller_mutation(
@@ -373,7 +373,7 @@ def test_claim_schema_json_schema_dict_survives_caller_nested_mutation() -> None
     )
     expected = schema.json_schema_dict
     caller_owned["name"] = "mutated"
-    cast(dict[str, object], caller_owned["nested"])["required"].append("injected")
+    cast(Any, cast(dict[str, object], caller_owned["nested"])["required"]).append("injected")
     assert schema.json_schema_dict == expected
     assert schema.json_schema_dict is not None
     _assert_nested_map_frozen_after_caller_mutation(

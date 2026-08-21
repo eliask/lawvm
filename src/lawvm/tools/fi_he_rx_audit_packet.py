@@ -10,7 +10,7 @@ from pathlib import Path
 from lawvm.core.assessment_bundle import Occurrence, ReferenceExact
 from lawvm.finland import he_op_equivalence_slice as slice_mod
 from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
-from lawvm.tools.fi_he_ir_compare import split_locus_key
+from lawvm.finland.he_proposed_effect_reading import split_locus_key
 
 # The six domain-neutral MATERIAL FIELDS the compiler's Stage-B comparison ranges over (matched by
 

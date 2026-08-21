@@ -6,7 +6,7 @@ does not authorize replay and does not prove source-text cue exhaustiveness.
 """
 
 from dataclasses import dataclass, field
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, Any, cast
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -322,11 +322,14 @@ def _potential_operation_mapping(
         owner_phase=require_mapping_string(
             value.get("owner_phase"), owner="PotentialOperation", field_name="owner_phase", required=True
         ),
-        classification=require_mapping_string(
-                value.get("classification"),
-                owner="PotentialOperation",
-                field_name="classification",
-                required=True,
+        classification=cast(
+                Any,
+                require_mapping_string(
+                    value.get("classification"),
+                    owner="PotentialOperation",
+                    field_name="classification",
+                    required=True,
+                ),
             ),
         operation_family=require_mapping_string(
             value.get("operation_family"),

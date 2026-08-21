@@ -11,7 +11,7 @@ import datetime as dt
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -255,7 +255,10 @@ class TemporaryExpiryPresenceResidual:
 def _row_sort_key(row: TemporaryExpiryPresenceRow) -> tuple[str | int, ...]:
     address_key = legal_address_sort_key(row.address)
     source_key = legal_address_sort_key(row.source_address)
-    return (address_key, source_key, row.version_discriminator, row.row_id)
+    return cast(
+        tuple[str | int, ...],
+        (address_key, source_key, row.version_discriminator, row.row_id),
+    )
 
 
 def _residual_sort_key(

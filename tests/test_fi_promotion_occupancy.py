@@ -371,7 +371,7 @@ def _promotion_input(
     *,
     resolver_target_path: tuple[tuple[str, str], ...] | None = None,
 ) -> FiPromotionPreApplyOccupancyInput:
-    closed = cast("dict[str, Any]", extract_closed_executable_operation(rop))
+    closed = extract_closed_executable_operation(rop)
     target_path = cast(
         "tuple[tuple[str, str], ...]",
         tuple(tuple(pair) for pair in closed["resolved_target"]["address"]["path"]),
@@ -459,9 +459,7 @@ def test_apply_sequencer_mints_actual_invocation_order_and_rejects_duplicates() 
         member_ordinal=1,
         candidate_claim=first.candidate_claim,
         resolver_binding_id=first.resolver_binding_id,
-        closed_executable_operation=cast(
-            "dict[str, Any]", extract_closed_executable_operation(rop)
-        ),
+        closed_executable_operation=extract_closed_executable_operation(rop),
     )
     subject = ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP,
@@ -1647,10 +1645,7 @@ def _atomic_shadow_request(
         member_ordinal=1,
         candidate_claim=second_base.member.candidate_claim,
         resolver_binding_id=second_base.member.resolver_binding_id,
-        closed_executable_operation=cast(
-            "dict[str, Any]",
-            extract_closed_executable_operation(second_rop),
-        ),
+        closed_executable_operation=extract_closed_executable_operation(second_rop),
     )
     subject = ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP,
@@ -5890,9 +5885,7 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
         member_ordinal=1,
         candidate_claim=base_one.member.candidate_claim,
         resolver_binding_id=base_one.member.resolver_binding_id,
-        closed_executable_operation=cast(
-            "dict[str, Any]", extract_closed_executable_operation(rop_one)
-        ),
+        closed_executable_operation=extract_closed_executable_operation(rop_one),
     )
     subject = ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP,

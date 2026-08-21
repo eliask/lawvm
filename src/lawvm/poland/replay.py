@@ -8,6 +8,7 @@ state unchanged for that operation.
 
 from dataclasses import dataclass
 from dataclasses import replace
+from typing import cast
 
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
@@ -19,6 +20,7 @@ from lawvm.core.apply_seam import (
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 
 POLAND_REPLAY_SCHEMA = "lawvm.poland.replay.v1"
@@ -160,97 +162,97 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
     """Apply exactly one canonical op using only tree_ops."""
 
     if not op.target.path:
-        return MaterializeResult(
+        return MaterializeResult[IRNode](
             new_state=before,
             applied=False,
-            findings=(
+            findings=cast(tuple[Finding, ...], (
                 _finding(
                     op,
                     rule_id="POLAND.REPLAY.TARGET_PATH_EMPTY",
                     reason="operation target address is empty",
                     blocking=True,
                 ),
-            ),
+            )),
         )
 
     target_node = tree_ops.resolve(before, op.target.path)
     if op.action is StructuralAction.REPLACE:
         if target_node is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.REPLACE_TARGET_ABSENT",
                         reason="declared replace target is absent; no insert recovery is allowed",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         if op.payload is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.REPLACE_PAYLOAD_MISSING",
                         reason="replace operation has no typed payload",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         if op.payload.label != target_node.label:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.REPLACE_LABEL_MISMATCH",
                         reason="replace payload label does not equal the declared target label",
                         blocking=True,
                     ),
-                ),
+                )),
             )
-        return MaterializeResult(new_state=tree_ops.replace_at(before, op.target.path, op.payload))
+        return MaterializeResult[IRNode](new_state=tree_ops.replace_at(before, op.target.path, op.payload))
 
     if op.action is StructuralAction.REPEAL:
         if target_node is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.REPEAL_TARGET_ABSENT",
                         reason="declared repeal target is absent",
                         blocking=True,
                     ),
-                ),
+                )),
             )
-        return MaterializeResult(new_state=tree_ops.remove_at(before, op.target.path))
+        return MaterializeResult[IRNode](new_state=tree_ops.remove_at(before, op.target.path))
 
     if op.action is StructuralAction.INSERT:
         if target_node is not None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.INSERT_TARGET_OCCUPIED",
                         reason="insert target is occupied; replacement recovery is forbidden",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         if op.anchor is not None and tree_ops.resolve(before, op.anchor.path) is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.INSERT_ANCHOR_ABSENT",
@@ -260,20 +262,20 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                         ),
                         blocking=True,
                     ),
-                ),
+                )),
             )
         if op.payload is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.INSERT_PAYLOAD_MISSING",
                         reason="insert operation has no typed payload",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         target_parent = op.target.parent()
         if target_parent is not None:
@@ -284,61 +286,61 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
         else:
             parent_path = ()
         if tree_ops.resolve(before, parent_path) is None and parent_path:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.INSERT_PARENT_ABSENT",
                         reason="declared insert parent is absent",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         if tree_ops.resolve(before, parent_path + ((str(op.payload.kind), op.payload.label or ""),)) is not None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.INSERT_DIRECT_CHILD_OCCUPIED",
                         reason="direct insert child is occupied",
                         blocking=True,
                     ),
-                ),
+                )),
             )
-        return MaterializeResult(
+        return MaterializeResult[IRNode](
             new_state=tree_ops.insert_sorted_required(before, parent_path, op.payload),
         )
 
     if op.action is StructuralAction.RENUMBER:
         if target_node is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.RENUMBER_TARGET_ABSENT",
                         reason="declared renumber source is absent",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         if op.destination is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.RENUMBER_DESTINATION_MISSING",
                         reason="renumber operation has no typed destination",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         nested_destination = (
             len(op.destination.path) > len(op.target.path)
@@ -346,10 +348,10 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
         )
         if nested_destination:
             if op.witness_rule_id != "POLAND.AST.RENUMBER_CONTENT_TO_CHILD":
-                return MaterializeResult(
+                return MaterializeResult[IRNode](
                     new_state=before,
                     applied=False,
-                    findings=(
+                    findings=cast(tuple[Finding, ...], (
                         _finding(
                             op,
                             rule_id="POLAND.REPLAY.NESTED_RENUMBER_UNADMITTED",
@@ -360,42 +362,42 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                             ),
                             blocking=True,
                         ),
-                    ),
+                    )),
                 )
             if len(op.destination.path) != len(op.target.path) + 1:
-                return MaterializeResult(
+                return MaterializeResult[IRNode](
                     new_state=before,
                     applied=False,
-                    findings=(
+                    findings=cast(tuple[Finding, ...], (
                         _finding(
                             op,
                             rule_id="POLAND.REPLAY.NESTED_RENUMBER_DEPTH_UNADMITTED",
                             reason="content-wrap renumber admits exactly one new child level",
                             blocking=True,
                         ),
-                    ),
+                    )),
                 )
             if tree_ops.resolve(before, op.destination.path) is not None:
-                return MaterializeResult(
+                return MaterializeResult[IRNode](
                     new_state=before,
                     applied=False,
-                    findings=(
+                    findings=cast(tuple[Finding, ...], (
                         _finding(
                             op,
                             rule_id="POLAND.REPLAY.RENUMBER_DESTINATION_OCCUPIED",
                             reason="renumber destination is occupied",
                             blocking=True,
                         ),
-                    ),
+                    )),
                 )
             destination_kind_name, destination_label = op.destination.path[-1]
             try:
                 destination_kind = IRNodeKind(destination_kind_name)
             except ValueError:
-                return MaterializeResult(
+                return MaterializeResult[IRNode](
                     new_state=before,
                     applied=False,
-                    findings=(
+                    findings=cast(tuple[Finding, ...], (
                         _finding(
                             op,
                             rule_id="POLAND.REPLAY.NESTED_RENUMBER_KIND_UNADMITTED",
@@ -405,7 +407,7 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                             ),
                             blocking=True,
                         ),
-                    ),
+                    )),
                 )
             facets = tuple(
                 child
@@ -431,21 +433,21 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                 attrs=dict(target_node.attrs),
                 children=(*facets, wrapped),
             )
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=tree_ops.replace_at(before, op.target.path, parent),
             )
         if tree_ops.resolve(before, op.destination.path) is not None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.RENUMBER_DESTINATION_OCCUPIED",
                         reason="renumber destination is occupied",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         renamed = IRNode(
             kind=target_node.kind,
@@ -457,40 +459,40 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
         removed = tree_ops.remove_at(before, op.target.path)
         destination_parent = op.destination.parent()
         parent_path = destination_parent.path if destination_parent is not None else ()
-        return MaterializeResult(
+        return MaterializeResult[IRNode](
             new_state=tree_ops.insert_sorted_required(removed, parent_path, renamed),
         )
 
     if op.action is StructuralAction.TEXT_PATCH:
         if target_node is None:
-            return MaterializeResult(
+            return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
-                findings=(
+                findings=cast(tuple[Finding, ...], (
                     _finding(
                         op,
                         rule_id="POLAND.REPLAY.TEXT_TARGET_ABSENT",
                         reason="declared text-patch target is absent",
                         blocking=True,
                     ),
-                ),
+                )),
             )
         patched, finding = _replace_text_once(target_node, op)
         if finding is not None:
-            return MaterializeResult(new_state=before, applied=False, findings=(finding,))
-        return MaterializeResult(new_state=tree_ops.replace_at(before, op.target.path, patched))
+            return MaterializeResult[IRNode](new_state=before, applied=False, findings=cast(tuple[Finding, ...], (finding,)))
+        return MaterializeResult[IRNode](new_state=tree_ops.replace_at(before, op.target.path, patched))
 
-    return MaterializeResult(
+    return MaterializeResult[IRNode](
         new_state=before,
         applied=False,
-        findings=(
+        findings=cast(tuple[Finding, ...], (
             _finding(
                 op,
                 rule_id="POLAND.REPLAY.ACTION_UNSUPPORTED",
                 reason=f"Polish replay v1 does not admit action {op.action.value!r}",
                 blocking=True,
             ),
-        ),
+        )),
     )
 
 
@@ -608,7 +610,7 @@ def replay_poland_operations(
         if recovery_finding is not None:
             applied = replace(
                 applied,
-                findings=(*applied.findings, recovery_finding),
+                findings=(*applied.findings, cast(Finding, recovery_finding)),
             )
         steps.append(PLReplayStep(operation=operation, result=applied))
         current = applied.new_state

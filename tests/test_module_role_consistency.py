@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytest
 from scripts import inventory_module_roles as _INV
@@ -624,7 +624,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     ),
     FrontierOwnership(
         module="lawvm.finland.source_coordinate_provenance",
-        classification="live",
+        classification=cast(Any, "live"),
         owner="finland/source-coordinate-evidence",
         expires_on=date(2026, 10, 31),
         stop_condition=(

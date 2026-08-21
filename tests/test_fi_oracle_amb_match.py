@@ -19,7 +19,7 @@ from lawvm.core.bench_contract import (
     BenchUnitResult,
     check_residue_reconciliation,
 )
-from lawvm.tools.section_keys import (
+from lawvm.finland.section_keys import (
     OracleAmbAlternate,
     OracleAmbCandidates,
     _MAX_AMB_ALTERNATES_PER_SECTION,

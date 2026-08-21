@@ -33,7 +33,7 @@ Mirrors ``tests/test_scope_confidence_protocol.py``:
 import ast
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -469,7 +469,7 @@ def test_adjudication_kind_counts_rejects_bare_string() -> None:
     now coerces each member -- a bare string no longer silently defaults to
     ``"unknown"``."""
     with pytest.raises(UnregisteredAdjudicationCarrier):
-        adjudication_kind_counts(["not_a_carrier"])  # type: ignore[list-item]
+        adjudication_kind_counts(cast(Any, ["not_a_carrier"]))
 
 
 def test_frontier_work_item_closure_rejects_bare_string_assertion() -> None:

@@ -10,7 +10,7 @@ Internal evidence/compiler helper.
 from dataclasses import dataclass, field
 from lawvm.substrate.canonical_json import JsonValue
 import math
-from typing import TypedDict
+from typing import TypedDict, Any, cast
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.chain_completeness import ChainCompletenessStatus
@@ -635,10 +635,10 @@ def build_section_contexts(
             strict_payload_confidence=payload_confidence,
             invariant_violations=inv_violations,
             apply_phase_shadow_paths=apply_phase_shadow_paths or frozenset(),
-            alternative_replay_match=alt_match if alt_match else None,
-            oracle_range_match=range_match if range_match else None,
-            cross_chapter_oracle_match=cc_match if cc_match else None,
-            cross_chapter_replay_match=cr_match if cr_match else None,
+            alternative_replay_match=cast(Any, alt_match) if alt_match else None,
+            oracle_range_match=cast(Any, range_match) if range_match else None,
+            cross_chapter_oracle_match=cast(Any, cc_match) if cc_match else None,
+            cross_chapter_replay_match=cast(Any, cr_match) if cr_match else None,
             has_timeline_entry=tl_entry,
             html_noncommensurable_reason=_scoped_html_noncommensurable_reason(
                 section, html_topology

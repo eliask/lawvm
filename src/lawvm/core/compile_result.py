@@ -17,7 +17,7 @@ removed; top-level dossier consumers should use ``lawvm.core.compile_facade``.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Any, cast
 from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.core.frozen_values import (
@@ -410,7 +410,7 @@ class SourcePathology:
             code=code,
             message=message,
             source_statute=source_statute,
-            target_unit_kind=normalized_target_unit_kind_text,
+            target_unit_kind=cast(Any, normalized_target_unit_kind_text),
             target_label=target_label,
             detail=dict(detail or {}),
         )

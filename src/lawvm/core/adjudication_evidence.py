@@ -4,7 +4,7 @@ from lawvm.substrate.canonical_json import JsonValue
 import json
 from dataclasses import dataclass
 from enum import Enum
-from typing import overload
+from typing import overload, cast
 from collections.abc import Iterable, Mapping
 
 from lawvm.core.diagnostic_records import (
@@ -204,7 +204,7 @@ def _mapping_view(
     """
     if not isinstance(adjudication, Mapping):
         raise TypeError("_require_mapping_adjudication expects a mapping adjudication")
-    return adjudication
+    return cast(Mapping[str, JsonValue], adjudication)
 
 
 def adjudication_kind_counts(adjudications: Iterable[CompileAdjudicationProtocol | Mapping[str, JsonValue]]) -> dict[str, int]:
@@ -378,9 +378,12 @@ def adjudication_record_diagnostic_detail(
     detail = _mapping_or_empty(record["detail"] if "detail" in record else {})
     blocking = _require_blocking(record, record.get("blocking"), kind=kind)
     phase = _require_phase(record.get("phase"), kind=kind)
-    return _build_diagnostic_detail(
+    return cast(
+        dict[str, FrozenDiagnosticValue],
+        _build_diagnostic_detail(
             kind=kind, blocking=blocking, phase=phase, detail=detail
-        )
+        ),
+    )
 
 
 def adjudication_diagnostic_detail(
@@ -389,12 +392,15 @@ def adjudication_diagnostic_detail(
     """Build the shared diagnostic envelope for a CompileAdjudication-like object."""
 
     record = _adjudication_input(adjudication, default_kind="compile_adjudication")
-    return _build_diagnostic_detail(
+    return cast(
+        dict[str, FrozenDiagnosticValue],
+        _build_diagnostic_detail(
             kind=record.kind,
             blocking=record.blocking,
             phase=record.phase,
             detail=record.detail,
-        )
+        ),
+    )
 
 
 def _adjudication_finding_id(

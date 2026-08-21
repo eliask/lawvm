@@ -1,3 +1,4 @@
+from typing import Any, cast
 """Tests for CompileFacade.with_metadata factory — Step 5.
 
 Covers:
@@ -79,7 +80,7 @@ def test_compile_facade_from_phase_result_backward_compatible() -> None:
     from lawvm.core.phase_result import PhaseResult
 
     pr = PhaseResult(output=CanonicalBundle())
-    facade = CompileFacade.from_phase_result(pr, replay_mode="official_consolidation")
+    facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="official_consolidation")
     assert facade.compile_metadata is None
 
 

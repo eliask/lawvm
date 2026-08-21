@@ -120,7 +120,7 @@ def test_build_effect_candidate_surface_emits_repeal_legal_operation_candidate_o
     assert row.payload_match_headings == ("Repeal",)
     evidence_rows = report.operation_evidence_rows()
     assert len(evidence_rows) == 1
-    evidence_row = cast(dict[str, Any], evidence_rows[0].to_dict())
+    evidence_row = evidence_rows[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
     assert evidence_row["evidence_status"] == "accepted"
@@ -161,7 +161,7 @@ def test_effect_candidate_summary_separates_emitted_rows_from_executable_operati
     assert summary["candidate_operation_missing_rows"] == 1
     assert summary["candidate_operations"] == 0
     assert summary["candidate_witness_rule_counts"] == {"__missing_operation__": 1}
-    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_row = report.operation_evidence_rows()[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["blocking"] is True
@@ -294,7 +294,7 @@ def test_build_effect_candidate_surface_blocks_direct_repeal_payload_target_mism
 
     report = build_effect_candidate_surface(operation_surface, payload_surface)
     row = report.rows[0]
-    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_row = report.operation_evidence_rows()[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
 
     assert row.candidate_status == "blocked"
@@ -463,7 +463,7 @@ def test_build_effect_candidate_surface_emits_text_replace_candidate_from_owned_
         },
         "replacement": "new words",
     }
-    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_row = report.operation_evidence_rows()[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "accepted"
     assert evidence_row["canonical_family"] == "text_patch"
@@ -963,7 +963,7 @@ def test_build_effect_candidate_surface_emits_text_replace_from_archived_source_
     assert row.operation.text_patch.selector.occurrence == 1
     assert row.operation.text_patch.selector.match_text == "old words"
     assert row.operation.text_patch.replacement == "new words"
-    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_row = report.operation_evidence_rows()[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "accepted"
     assert evidence_detail["candidate_witness_rule_id"] == (
@@ -1241,7 +1241,7 @@ def test_build_effect_candidate_surface_keeps_non_repeal_rows_blocked() -> None:
         report.rows[0].payload_structural_subfamily_rule_id
         == "nz_instruction_structural_subfamily_direct_amend_payload_blocked"
     )
-    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_row = report.operation_evidence_rows()[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["blocking"] is True
@@ -1298,7 +1298,7 @@ def test_build_effect_candidate_surface_preserves_upstream_target_blocker_contex
 
     report = build_effect_candidate_surface(operation_surface, payload_surface, effect_readiness)
     row = report.rows[0]
-    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_row = report.operation_evidence_rows()[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
 
     assert row.candidate_status == "blocked"

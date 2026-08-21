@@ -5,10 +5,13 @@ import json
 import re
 from enum import StrEnum
 from collections.abc import Mapping, Sequence
-from typing import TypeAlias
+from typing import Any, cast
 
-JsonScalar: TypeAlias = str | int | bool | None
-JsonValue: TypeAlias = JsonScalar | Sequence["JsonValue"] | Mapping[str, "JsonValue"]
+JsonScalar = str | int | bool | None
+# Static checker waist: ty collapses recursive JSON aliases into Divergent
+# (astral-sh/ty#3699). Mirror the substrate Any annotation; runtime
+# ``_reject_non_canonical`` remains the recursive shape gate.
+JsonValue = Any
 
 _HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -83,7 +86,7 @@ class CanonicalJsonError(ValueError):
     """A value cannot be encoded by the promotion-chain canonical JSON profile."""
 
 
-def _reject_non_canonical(value: JsonValue, path: str = "<root>") -> None:
+def _reject_non_canonical(value: object, path: str = "<root>") -> None:
     """Reject values whose JSON encoding is ambiguous or non-portable."""
 
     if value is None or isinstance(value, (str, bool)):
@@ -95,7 +98,7 @@ def _reject_non_canonical(value: JsonValue, path: str = "<root>") -> None:
     if isinstance(value, int):
         return
     if isinstance(value, Mapping):
-        for key, inner in value.items():
+        for key, inner in cast(Mapping[object, object], value).items():
             if not isinstance(key, str):
                 raise CanonicalJsonError(
                     f"canonical JSON mapping key at {path} must be a string, "
@@ -104,7 +107,7 @@ def _reject_non_canonical(value: JsonValue, path: str = "<root>") -> None:
             _reject_non_canonical(inner, f"{path}.{key}")
         return
     if isinstance(value, list | tuple):
-        for index, inner in enumerate(value):
+        for index, inner in enumerate(cast(Sequence[object], value)):
             _reject_non_canonical(inner, f"{path}[{index}]")
         return
     raise CanonicalJsonError(
@@ -149,20 +152,8 @@ def content_address(domain: str, value: JsonValue) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-type _DetailFoldInput = (
-    JsonValue
-    | bytes
-    | float
-    | set[JsonValue]
-    | frozenset[JsonValue]
-    | Mapping[str, JsonValue]
-    | tuple[JsonValue, ...]
-    | list[JsonValue]
-)
-
-
 def _canonicalize_detail(
-    value: _DetailFoldInput,
+    value: object,
     _ancestors: tuple[int, ...] = (),
 ) -> JsonValue:
     """Deterministically fold an arbitrary value into a canonical-JSON-safe shape.
@@ -268,7 +259,7 @@ def _normalize_required(value: str, field_name: str) -> str:
     return normalized
 
 
-def _normalize_optional(value: str) -> str:
+def _normalize_optional(value: str | None) -> str:
     return str(value or "").strip()
 
 

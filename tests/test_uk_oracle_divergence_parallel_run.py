@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from lawvm.tools.uk_oracle_check import (
+from lawvm.uk_legislation.divergence_surface import (
     _REPEAL_NOT_WARRANTED_RULE_ID,
     _classify_divergences,
     _is_manual_frontier_rule,
@@ -260,7 +260,7 @@ def test_real_corpus_parallel_run_equality(
     the real UK corpus parallel-run gate.
     """
     import lawvm.tools.uk_oracle_check as oc
-    from lawvm.tools.uk_oracle_check import _compute_uk_divergence_state
+    from lawvm.uk_legislation.divergence_surface import _compute_uk_divergence_state
 
     orig = oc._classify_divergences
     captured: dict[str, Any] = {}

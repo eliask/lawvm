@@ -64,7 +64,7 @@ def test_timeline_split_bucket_versions_is_immutable_tuple() -> None:
     assert isinstance(bucket.versions, tuple)
     assert not isinstance(bucket.versions, list)
     with pytest.raises(AttributeError):
-        bucket.versions.append(_version())  # type: ignore[attr-defined]
+        cast(Any, bucket.versions).append(_version())
     with pytest.raises(dataclasses.FrozenInstanceError):
         bucket.versions = ()  # ty: ignore[invalid-assignment]
 

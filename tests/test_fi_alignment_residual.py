@@ -6,7 +6,7 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.semantic.diff import semantic_diff
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 def _coordinate() -> FiFiStateCoordinate:
     return FiFiStateCoordinate(
@@ -80,7 +80,7 @@ def test_ordinal_alignment_witness_distinguishes_citation_digits() -> None:
 
 
 def test_real_alignment_rows_have_typed_owners() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons_572, absent_572 = compute_statute_section_comparisons(
         "1972/572",

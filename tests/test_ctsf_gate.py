@@ -18,6 +18,7 @@ Covers the gate as the PRIMARY / load-bearing correctness surface:
 import json
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.ctsf_corpus_cache import (
     clear_all_corpus_caches,
@@ -169,9 +170,9 @@ def test_gate_result_freezes_current_and_baseline_snapshots():
     assert result.current["s2"]["cnf_unsupported"] == 2
     assert result.baseline["s1"]["state_index"] == 1
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        result.current["injected"] = {"replay_bug": 1}  # type: ignore[index]
+        cast(Any, result.current)["injected"] = {"replay_bug": 1}
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        result.baseline["s1"] = {"state_index": 9}  # type: ignore[index]
+        cast(Any, result.baseline)["s1"] = {"state_index": 9}
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         result.current["s2"]["cnf_unsupported"] = 9  # type: ignore[index]
 

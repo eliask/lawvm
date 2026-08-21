@@ -14,7 +14,7 @@ shape is retained as a typed projection diagnostic and is reflected in the
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast, Any
 from collections.abc import Sequence
 
 import lxml.etree as etree
@@ -350,7 +350,7 @@ class _ProjectionContext:
         self.profile = profile
         root = etree.Element(
             _akn("akomaNtoso"),
-            nsmap={None: AKN_NS, "lawvm": LAWVM_AKN_NS},
+            nsmap=cast(Any, {None: AKN_NS, "lawvm": LAWVM_AKN_NS}),
         )
         act = etree.SubElement(root, _akn("act"), contains="originalVersion" if self.kind == "source" else "singleVersion", name="main")
         projection = self._build_meta(act, profile=profile, profile_uri=profile_uri)

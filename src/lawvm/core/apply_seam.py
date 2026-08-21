@@ -52,7 +52,7 @@ materialized state or findings changing.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Protocol, TypeVar
+from typing import Generic, Literal, Protocol, TypeVar, cast
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -791,7 +791,7 @@ class MaterializeResult(Generic[State]):
     new_state: State
     findings: tuple[Finding, ...] = ()
     applied: bool = True
-    failure: ApplyFailure | None = None
+    failure: ApplyFailure[State] | None = None
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
     #: Paired path→rule ownership carriers. Every metric admits only allowances
@@ -824,7 +824,7 @@ Materializer = Callable[[State, LegalOperation], MaterializeResult[State]]
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
-class ApplyFailure:
+class ApplyFailure(Generic[State]):
     """A materializer-signalled per-op failure handed to ``profile.recover``.
 
     Carries the op, a typed ``reason_code`` (the frontend's failure kind), a
@@ -2294,8 +2294,8 @@ def apply_op(
         and type(base_state) is IRStatute
         and type(new_state) is IRStatute
     ):
-        statute_base = base_state
-        statute_new = new_state
+        statute_base = cast(IRStatute, base_state)
+        statute_new = cast(IRStatute, new_state)
         observed_paths = diff_ir_statute_paths_identity_pruned(
             statute_base,
             statute_new,
@@ -2763,10 +2763,11 @@ def apply_op(
     if isinstance(base_state, (IRNode, IRStatute)) and type(new_state) is type(
         base_state
     ):
+        after_state = cast(IRNode | IRStatute, new_state)
         operation_observation = capture_operation_observation(
             typed_op,
             base_state,
-            new_state,
+            after_state,
             receipt=write_receipt,
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
@@ -2787,7 +2788,7 @@ def apply_op(
     ):
         observed_audit = build_observed_write_audit(
             base_state,
-            new_state,
+            cast(IRNode | IRStatute, new_state),
             write_receipt,
             observed_paths=observed_paths,
         )
@@ -2951,10 +2952,12 @@ def _tree_mutation_boundary_audit(
             else ()
         )
         rooted_op = rooted_operation_for_statute_audit(op)
+        before_statute = cast(IRStatute, before_state)
+        after_statute = cast(IRStatute, after_state)
         if observed_paths is None:
             observed_paths = diff_ir_statute_paths_identity_pruned(
-                before_state,
-                after_state,
+                before_statute,
+                after_statute,
             )
         # ``audit_op_mutation_boundary`` consumes supplied ``observed_paths``
         # without re-diffing these IRNode arguments.  The body nodes are honest
@@ -2970,8 +2973,8 @@ def _tree_mutation_boundary_audit(
             ),
         }
         return audit_op_mutation_boundary(
-            before_state.body,
-            after_state.body,
+            before_statute.body,
+            after_statute.body,
             rooted_op,
             op_id=op.op_id or "",
             source_statute=source_statute,

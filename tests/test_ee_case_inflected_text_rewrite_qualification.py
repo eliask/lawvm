@@ -128,10 +128,12 @@ def _operation(
 
 
 def _target(statute: IRStatute) -> IRNode:
-    return resolve(
+    node = resolve(
         statute.body,
         (("chapter", "3"), ("section", "10"), ("subsection", "1")),
     )
+    assert node is not None
+    return node
 
 
 def _assert_unsupported_capture(
@@ -306,7 +308,7 @@ def test_real_case_inflected_rewrite_records_typed_witness_and_footprint_gap() -
         )
         prefix_ops = tuple(op for op in result.compiled_ops if op.sequence < 10)
         assert tuple(op.sequence for op in prefix_ops) == tuple(range(1, 10))
-        prefix = apply_ee_ops(base, prefix_ops)
+        prefix = apply_ee_ops(base, list(prefix_ops))
         before = _target(prefix)
         assert before.text == (
             "Enne vereülekande algust hindab õde patsiendi enesetunnet ja "

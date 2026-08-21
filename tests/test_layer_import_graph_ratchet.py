@@ -103,7 +103,7 @@ def scan_tools_layer_imports_source(
                 hits.append(
                     {
                         "file": rel_path,
-                        "line": node.lineno,
+                        "line": int(getattr(node, "lineno", 0) or 0),
                         "module": module,
                         "kind": "hard_zero_apply_waist",
                     }
@@ -112,7 +112,7 @@ def scan_tools_layer_imports_source(
                 hits.append(
                     {
                         "file": rel_path,
-                        "line": node.lineno,
+                        "line": int(getattr(node, "lineno", 0) or 0),
                         "module": module,
                         "kind": "internal_replay_waist",
                     }
@@ -135,7 +135,7 @@ def scan_frontend_dataclass_reflection_source(
                     hits.append(
                         {
                             "file": rel_path,
-                            "line": node.lineno,
+                            "line": int(getattr(node, "lineno", 0) or 0),
                             "module": f"dataclasses.{alias.name}",
                             "kind": "dataclass_reflection",
                         }
@@ -145,7 +145,7 @@ def scan_frontend_dataclass_reflection_source(
                 hits.append(
                     {
                         "file": rel_path,
-                        "line": node.lineno,
+                        "line": int(getattr(node, "lineno", 0) or 0),
                         "module": f"dataclasses.{node.attr}",
                         "kind": "dataclass_reflection",
                     }

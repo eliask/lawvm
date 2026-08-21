@@ -90,7 +90,7 @@ def test_source_lane_selection_normalizes_attempts_and_detail() -> None:
     assert evidence.attempts == (attempt,)
     assert isinstance(attempt.detail, FrozenDict)
     assert attempt.detail["nested"]["key"] == ("value",)
-    diagnostic_detail = cast(dict[str, Any], evidence.to_diagnostic_detail())
+    diagnostic_detail = evidence.to_diagnostic_detail()
     attempts_detail = cast(
         tuple[dict[str, Any], ...], diagnostic_detail["source_lane_attempts"]
     )

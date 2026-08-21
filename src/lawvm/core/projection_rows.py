@@ -8,8 +8,7 @@ grant replay authority.
 """
 
 from collections.abc import Mapping, Sequence
-from typing import TypeVar, overload
-from lawvm.substrate.canonical_json import JsonValue
+from typing import Any, TypeVar, cast
 
 _RowT = TypeVar("_RowT")
 _ProjectionValueT = TypeVar("_ProjectionValueT")
@@ -24,7 +23,7 @@ PROJECTION_ROW_STRING_TUPLE_RULE_ID = "projection_rows.string_tuple"
 
 
 def require_string_tuple(
-    value: tuple[str, ...],
+    value: object,
     *,
     subject: str,
     rule_id: str = PROJECTION_ROW_STRING_TUPLE_RULE_ID,
@@ -36,6 +35,9 @@ def require_string_tuple(
     cannot cross the boundary as an apparently valid identifier sequence.
     Values are preserved verbatim (including intentional surrounding text);
     this helper only owns container and element shape.
+
+    Accept ``object`` at the type waist (call sites often pass ``Any | None``
+    from JSON/mapping reads); runtime still rejects non-tuples.
     """
 
     if isinstance(value, str) or not isinstance(value, tuple):
@@ -52,11 +54,11 @@ def require_string_tuple(
             raise ValueError(
                 f"{subject}[{index}] must be non-blank; rule_id={rule_id}"
             )
-    return value
+    return cast(tuple[str, ...], value)
 
 
 def require_mapping_string(
-    value: str | None,
+    value: object,
     *,
     owner: str,
     field_name: str,
@@ -83,18 +85,21 @@ def require_mapping_string(
 
 
 def require_string_key_mapping(
-    value: Mapping[str, _ProjectionValueT],
+    value: object,
     *,
     owner: str,
     field_name: str,
     rule_id: str,
-) -> Mapping[str, _ProjectionValueT]:
+) -> Mapping[str, Any]:
     """Validate a mapping whose keys cross a typed projection boundary.
 
     Mapping values remain opaque evidence; only the key type is owned here.
     Callers must represent an omitted optional field as ``{}`` before calling
     this helper.  An explicit ``None`` or another malformed value therefore
     remains rejectable instead of being silently treated as absent.
+
+    Accept ``object`` so JSON/``Any | None`` call sites type-check; runtime
+    still rejects non-mappings.
     """
 
     subject = f"{owner}.{field_name}"
@@ -103,21 +108,17 @@ def require_string_key_mapping(
     non_string_keys = tuple(key for key in value if not isinstance(key, str))
     if non_string_keys:
         raise TypeError(f"{subject} keys must be strings; rule_id={rule_id}")
-    return value
+    return cast(Mapping[str, Any], value)
 
 
 def require_mapping_rows(
-    value: (
-        Mapping[str, _ProjectionValueT]
-        | Sequence[Mapping[str, _ProjectionValueT]]
-        | None
-    ),
+    value: object,
     *,
     owner: str,
     field_name: str,
     allow_single_mapping: bool,
     mapping_key_rule_id: str = PROJECTION_ROW_SHAPE_RULE_ID,
-) -> tuple[Mapping[str, _ProjectionValueT], ...]:
+) -> tuple[Mapping[str, Any], ...]:
     """Return validated mapping rows, rejecting malformed projection input."""
 
     subject = f"{owner}.{field_name}"
@@ -135,7 +136,7 @@ def require_mapping_rows(
         if allow_single_mapping:
             raise TypeError(f"{subject} must be a mapping or list/tuple of mappings")
         raise TypeError(f"{subject} must be a list/tuple of mappings")
-    rows: list[Mapping[str, _ProjectionValueT]] = []
+    rows: list[Mapping[str, Any]] = []
     for index, row in enumerate(value):
         if not isinstance(row, Mapping):
             raise TypeError(f"{subject}[{index}] must be a mapping")
@@ -150,18 +151,14 @@ def require_mapping_rows(
 
 
 def require_typed_rows(
-    value: (
-        _RowT
-        | Mapping[str, _ProjectionValueT]
-        | Sequence[_RowT | Mapping[str, _ProjectionValueT]]
-    ),
+    value: object,
     *,
     owner: str,
     field_name: str,
     row_types: tuple[type[_RowT], ...],
     row_description: str,
     mapping_key_rule_id: str = PROJECTION_ROW_SHAPE_RULE_ID,
-) -> tuple[_RowT | Mapping[str, _ProjectionValueT], ...]:
+) -> tuple[_RowT | Mapping[str, Any], ...]:
     """Validate a typed-carrier or mapping row collection.
 
     Projection adapters may accept either a native carrier or a legacy mapping,
@@ -171,7 +168,7 @@ def require_typed_rows(
 
     subject = f"{owner}.{field_name}"
 
-    def _is_typed_row(row: JsonValue) -> bool:
+    def _is_typed_row(row: object) -> bool:
         return isinstance(row, row_types)
 
     if _is_typed_row(value) or isinstance(value, Mapping):
@@ -183,13 +180,13 @@ def require_typed_rows(
                     rule_id=mapping_key_rule_id,
                 ),
             )
-        return (value,)
+        return (cast(_RowT, value),)
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise TypeError(
             f"{subject} must be a {row_description}, mapping, "
             f"or list/tuple of {row_description}s"
         )
-    rows: list[_RowT | Mapping[str, _ProjectionValueT]] = []
+    rows: list[_RowT | Mapping[str, Any]] = []
     for index, row in enumerate(value):
         if not _is_typed_row(row) and not isinstance(row, Mapping):
             raise TypeError(
@@ -204,16 +201,16 @@ def require_typed_rows(
                 )
             )
         else:
-            rows.append(row)
+            rows.append(cast(_RowT, row))
     return tuple(rows)
 
 
 def _require_row_mapping(
-    value: Mapping[str, _ProjectionValueT],
+    value: object,
     *,
     subject: str,
     rule_id: str,
-) -> Mapping[str, _ProjectionValueT]:
+) -> Mapping[str, Any]:
     """Validate mapping keys before exposing a row as a typed projection row."""
 
     if not isinstance(value, Mapping):
@@ -223,33 +220,11 @@ def _require_row_mapping(
             f"{subject} keys must be strings; "
             f"rule_id={rule_id}"
         )
-    return value
-
-
-@overload
-def require_typed_sequence(
-    value: Sequence[_RowT],
-    *,
-    owner: str,
-    field_name: str,
-    row_type: type[_RowT],
-    row_description: str,
-) -> tuple[_RowT, ...]: ...
-
-
-@overload
-def require_typed_sequence(
-    value: _RowT,
-    *,
-    owner: str,
-    field_name: str,
-    row_type: type[_RowT],
-    row_description: str,
-) -> tuple[_RowT, ...]: ...
+    return cast(Mapping[str, Any], value)
 
 
 def require_typed_sequence(
-    value: _RowT | Sequence[_RowT],
+    value: object,
     *,
     owner: str,
     field_name: str,
@@ -260,7 +235,7 @@ def require_typed_sequence(
 
     subject = f"{owner}.{field_name}"
     if isinstance(value, row_type):
-        return (value,)  # type: ignore[return-value]
+        return ((value),)
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise TypeError(
             f"{subject} must be a {row_description} or list/tuple of {row_description}s"

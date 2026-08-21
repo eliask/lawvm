@@ -42,6 +42,7 @@ from lawvm.ingest.llm_backends.mineru_producer import (
     mineru_tables_for_page,
     verify_mineru_table_textlayer,
 )
+from lawvm.ingest.appendix_table_ir import recover_cell_bboxes_from_runs
 from lawvm.tools.fi_appendix_structure import (
     DOCLING_CELL_STATES,
     TABLE_CELL_GARBLE,
@@ -61,7 +62,6 @@ from lawvm.tools.fi_appendix_structure import (
     docling_cell_disposition_census,
     docling_cell_status_counts,
     reconcile_table_witness,
-    recover_cell_bboxes_from_runs,
     run_mineru_lane,
     table_cell_disposition_states,
     verify_table_exact,

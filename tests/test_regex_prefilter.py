@@ -16,6 +16,7 @@ Tests two things:
    ("where", "refer", "substitute") are implied by the plan produced from
    _REFERENT_QUALIFIED_SUBSTITUTION_RE.
 """
+import importlib
 import re
 from typing import Any
 
@@ -27,7 +28,6 @@ from lawvm.core.regex_safety import (
     Or,
     PrefilteredPattern,
     RegexPrefilterStats,
-    _load_regex_parser,
     _subpattern_data,
     assert_prefilter_no_false_negatives,
     build_regex_prefilter,
@@ -54,7 +54,7 @@ def _plan(pattern: str, flags: int = 0) -> Any:
 
 def test_private_parser_adapter_supports_subpattern_and_list_shapes() -> None:
     """The typed seam handles both CPython parser payload forms."""
-    tree = _load_regex_parser().parse(r"(?:alpha|beta)+")
+    tree = importlib.import_module("re._parser").parse(r"(?:alpha|beta)+")
     parser_tokens = tuple(_subpattern_data(tree))
     list_tokens = tuple(_subpattern_data(list(tree.data)))
 

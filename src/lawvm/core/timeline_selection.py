@@ -4,7 +4,7 @@ import datetime as dt
 import json
 import re
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, cast
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import (
@@ -649,8 +649,10 @@ def _replay_origin_sort_key(
     origin: ProvisionWriteOrigin | None,
 ) -> tuple[str | int, ...]:
     if origin is None:
-        return ("", "", "", (), (), "", (), ())
-    return (
+        return cast(tuple[str | int, ...], ("", "", "", (), (), "", (), ()))
+    return cast(
+        tuple[str | int, ...],
+        (
         origin.op_id,
         origin.action.value,
         origin.original_target.root or "",
@@ -675,6 +677,7 @@ def _replay_origin_sort_key(
             else origin.declared_destination.ordinals
         ),
         origin.resolved_effective,
+        ),
     )
 
 

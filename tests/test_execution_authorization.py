@@ -124,7 +124,7 @@ def test_authorization_mapping_boundary_keeps_missing_detail_empty() -> None:
 
     report = execution_authorization_evidence_report(row, jurisdiction="fi")
 
-    report_data = cast(dict[str, Any], report.to_dict())
+    report_data = report.to_dict()
     rows = cast(list[dict[str, Any]], report_data["rows"])
     assert rows[0]["detail"] == {}
 

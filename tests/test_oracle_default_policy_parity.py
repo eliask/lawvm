@@ -59,7 +59,7 @@ from enum import Enum
 
 import pytest
 
-from lawvm.tools.spec_ledger import _FALSIFYING, WitnessDisposition, disposition_for
+from lawvm.spec_ledger import _FALSIFYING, WitnessDisposition, disposition_for
 
 class OnlyOracleClass(Enum):
     """The three-valued only-oracle default class every frontend projects onto."""

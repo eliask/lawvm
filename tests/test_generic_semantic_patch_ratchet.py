@@ -9,6 +9,7 @@ Does **not** claim a complete type-resolved call-site gate (§6.3 residual).
 """
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -51,7 +52,7 @@ class TestGenericSemanticPatchCurtain:
         # empty banks + empty scan is the SUCCESSOR-1..3 success state.
         banked_wf = {
             str(k)
-            for k in baseline.get("banked_sites", [])
+            for k in cast(list[object], baseline.get("banked_sites", []))
             if isinstance(k, str) and ":with_fields_variadic_def:" in k
         }
         assert set(with_fields_site_keys(hits)) == banked_wf

@@ -1,3 +1,4 @@
+from typing import cast
 """Typed construction helpers shared by the three Swiss language lanes."""
 
 from datetime import date
@@ -88,7 +89,7 @@ def scan_paragraph_labels(
     marker = marker_pattern.search(text)
     if marker is None:
         return ()
-    return tuple(_PARAGRAPH_TOKEN_RE.findall(text[marker.end() :]))
+    return cast(tuple[str, ...], tuple(_PARAGRAPH_TOKEN_RE.findall(text[marker.end() :])))
 
 
 def paragraph_range_labels(label: str) -> tuple[str, ...]:

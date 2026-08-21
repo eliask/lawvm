@@ -15,7 +15,7 @@ The synthetic ``UKDivergenceState`` is injected by monkeypatching the shared
 read-only core ``_compute_uk_divergence_state`` so no archive / replay is run.
 """
 import lawvm.tools.uk_oracle_check as oc
-from lawvm.tools.uk_oracle_check import (
+from lawvm.uk_legislation.divergence_surface import (
     UKDivergenceRow,
     UKDivergenceState,
     _UNCLASSIFIED_SOURCE_PATHOLOGY_LABEL,

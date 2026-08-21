@@ -3429,7 +3429,7 @@ def no_ordering_profile() -> OrderingProfile:
         temporal_key=_no_temporal_key,
         renumber_vacate=True,
         renumber_group_key=_no_group_key,
-        renumber_tiebreak_key=_no_renumber_tiebreak_key,
+        renumber_tiebreak_key=cast(Any, _no_renumber_tiebreak_key),
     )
 
 

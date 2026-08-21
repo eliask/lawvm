@@ -123,7 +123,7 @@ def test_proof_gate_summary_rejects_empty_count_keys_in_all_ingress_paths() -> N
 
 
 def test_proof_gate_summary_buckets_frontiers_without_replay_authority() -> None:
-    summary = cast(dict[str, Any], proof_gate_summary_from_surfaces(
+    summary = proof_gate_summary_from_surfaces(
         schema="lawvm.test.proof_gate_summary.v1",
         scope="unit-test",
         closed=False,
@@ -199,7 +199,7 @@ def test_proof_gate_summary_buckets_frontiers_without_replay_authority() -> None
             "recovery_execution_authorization_strict_blocked_count": 2,
         },
         manual_claim_kind_prefixes=("fi.v1.",),
-    ).to_dict())
+    ).to_dict()
 
     assert summary["open_gate_signal_count"] == 31
     assert summary["ownership_failed_gate_counts"] == {"failed_ops_present": 1}
@@ -318,7 +318,7 @@ def test_proof_gate_summary_requires_replay_authorization_disclaimer() -> None:
 
 
 def test_proof_gate_summary_accepts_single_mapping_inputs() -> None:
-    summary = cast(dict[str, Any], proof_gate_summary_from_surfaces(
+    summary = proof_gate_summary_from_surfaces(
         schema="lawvm.test.proof_gate_summary.v1",
         scope="unit-test",
         closed=False,
@@ -333,7 +333,7 @@ def test_proof_gate_summary_accepts_single_mapping_inputs() -> None:
             "completeness_status": "partial",
         },
         manual_claim_kind_prefixes=("fi.v1.",),
-    ).to_dict())
+    ).to_dict()
 
     assert summary["manual_claim_frontier_count"] == 1
     assert summary["incomplete_candidate_set_count"] == 1
@@ -370,7 +370,7 @@ def test_proof_gate_summary_rejects_unowned_projection_rows() -> None:
 
 
 def test_proof_gate_summary_counts_frontier_claim_closure_phase_gates() -> None:
-    summary = cast(dict[str, Any], proof_gate_summary_from_surfaces(
+    summary = proof_gate_summary_from_surfaces(
         schema="lawvm.test.proof_gate_summary.v1",
         scope="unit-test",
         closed=False,
@@ -389,7 +389,7 @@ def test_proof_gate_summary_counts_frontier_claim_closure_phase_gates() -> None:
                 "effect_execution_authorization": True,
             },
         ],
-    ).to_dict())
+    ).to_dict()
 
     assert summary["open_gate_signal_count"] == 1
     assert summary["frontier_claim_closure_status_counts"] == {

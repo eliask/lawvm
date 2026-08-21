@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.ir import (
     IRNode,
@@ -123,7 +124,9 @@ def _operation(
 
 
 def _target(statute: IRStatute, label: str) -> IRNode:
-    return resolve(statute.body, (("chapter", "2"), ("section", label)))
+    node = resolve(statute.body, (("chapter", "2"), ("section", label)))
+    assert node is not None
+    return node
 
 
 def _assert_receipt(receipt: WriteReceipt, operation: LegalOperation) -> None:
@@ -180,8 +183,8 @@ def test_global_exclusion_omission_is_visible_at_apply_and_checker_seams() -> No
     assert altered.payload.attrs["rewrite_witness"].rewrite.exclude_paths == typed_excluded
     assert read_payload_rewrite_meta(normal.payload).rewrite is not None
     assert read_payload_rewrite_meta(altered.payload).rewrite is not None
-    assert read_payload_rewrite_meta(normal.payload).rewrite.exclude_paths == typed_excluded
-    assert read_payload_rewrite_meta(altered.payload).rewrite.exclude_paths == unrelated_legacy
+    assert cast(Any, read_payload_rewrite_meta(normal.payload).rewrite).exclude_paths == typed_excluded
+    assert cast(Any, read_payload_rewrite_meta(altered.payload).rewrite).exclude_paths == unrelated_legacy
 
     base = _synthetic_statute()
     normal_receipts: list[WriteReceipt] = []
@@ -281,7 +284,7 @@ def test_real_global_exclusion_witness_records_typed_raw_split_and_gap() -> None
         )
         prefix_ops = tuple(op for op in result.compiled_ops if op.sequence < 13)
         assert tuple(op.sequence for op in prefix_ops) == tuple(range(1, 13))
-        prefix = apply_ee_ops(base, prefix_ops)
+        prefix = apply_ee_ops(base, list(prefix_ops))
         excluded_path = (("chapter", "2"), ("section", "5"), ("subsection", "3"))
         included_path = (("chapter", "2"), ("section", "4_1"), ("subsection", "1"))
         before_excluded = resolve(prefix.body, excluded_path)

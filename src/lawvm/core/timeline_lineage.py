@@ -1768,7 +1768,7 @@ def rekey_timelines_with_migration_events(
             renumber_source_prefix_may_match_fn is not None
             and not renumber_source_prefix_may_match_fn(address)
         ):
-            return [TimelineSplitBucket(address=address, versions=versions, force_native=False)]
+            return [TimelineSplitBucket(address=address, versions=tuple(versions), force_native=False)]
         timeline = ProvisionTimeline(address=address, versions=versions)
         matching_renumbers = [
             MigrationBoundary(event=event, effective=effective)
@@ -1782,7 +1782,7 @@ def rekey_timelines_with_migration_events(
             )
         ]
         if not matching_renumbers:
-            return [TimelineSplitBucket(address=address, versions=versions, force_native=False)]
+            return [TimelineSplitBucket(address=address, versions=tuple(versions), force_native=False)]
         # A same-label slot can be vacated and re-occupied across the statute's
         # life: an outgoing renumber frees the label, and a later wave authors a
         # brand-new container into the freed slot. Renumbers enacted before this
@@ -1837,7 +1837,7 @@ def rekey_timelines_with_migration_events(
                 *tail[1:],
             ]
         if before_versions and not native_versions:
-            return [TimelineSplitBucket(address=address, versions=versions, force_native=False)]
+            return [TimelineSplitBucket(address=address, versions=tuple(versions), force_native=False)]
         if native_versions and not before_versions:
             same_wave_incoming = _has_same_wave_incoming_migration_prefix(
                 address,
@@ -1869,13 +1869,13 @@ def rekey_timelines_with_migration_events(
             return [
                 TimelineSplitBucket(
                     address=address,
-                    versions=versions,
+                    versions=tuple(versions),
                     force_native=False,
                 )
             ]
         buckets: list[TimelineSplitBucket] = []
         if before_versions:
-            buckets.append(TimelineSplitBucket(address=address, versions=before_versions, force_native=False))
+            buckets.append(TimelineSplitBucket(address=address, versions=tuple(before_versions), force_native=False))
         if native_versions:
             buckets.extend(_tail_after_boundary(first_force_native=True))
         return buckets

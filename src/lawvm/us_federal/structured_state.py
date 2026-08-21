@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
 from collections.abc import Mapping, Sequence
 
+from typing import cast
 from lawvm.core.apply_seam import (
     ApplyInvariantAccount,
     ApplyOutcome,
@@ -2139,16 +2140,16 @@ def _structured_materializer(
         (direct.finding,) if direct.finding is not None else ()
     )
     if not direct.applied:
-        return MaterializeResult(
+        return MaterializeResult[IRNode](
             new_state=state,
-            findings=findings,
+            findings=cast(tuple[Finding, ...], findings),
             applied=False,
         )
     composed = _synchronize_parent_section_text(state, direct.state, operation)
     if composed.finding is not None:
-        return MaterializeResult(
+        return MaterializeResult[IRNode](
             new_state=state,
-            findings=(*findings, composed.finding),
+            findings=cast(tuple[Finding, ...], (*findings, composed.finding)),
             applied=False,
         )
     changed = tuple(
@@ -2156,18 +2157,18 @@ def _structured_materializer(
         for path in _changed_paths(state, composed.state)
     )
     if not changed:
-        return MaterializeResult(
+        return MaterializeResult[IRNode](
             new_state=state,
-            findings=(*findings, *composed.observations),
+            findings=cast(tuple[Finding, ...], (*findings, *composed.observations)),
             applied=False,
             no_op=NoOpRecord(
                 rule_id=STRUCTURED_APPLY_NOOP_RULE_ID,
                 reason_code="content_identical_materialization",
             ),
         )
-    return MaterializeResult(
+    return MaterializeResult[IRNode](
         new_state=composed.state,
-        findings=(*findings, *composed.observations),
+        findings=cast(tuple[Finding, ...], (*findings, *composed.observations)),
         applied=True,
         declared_recovery_allowances=composed.allowances,
     )

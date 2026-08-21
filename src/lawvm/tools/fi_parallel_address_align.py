@@ -194,7 +194,7 @@ def _iter_addressed_paths(ir_root: Any) -> list[tuple[tuple[str, str], ...]]:
     contains ``/`` (consolidated part labels carry ``(day.month.year/actnum)``).
     Replicates the same ``#eId`` collision disambiguation via ``_unique_child_label``.
     """
-    from lawvm.tools.export_transition_graph import _unique_child_label
+    from lawvm.substrate.transition_graph_replay import _unique_child_label
 
     paths: list[tuple[tuple[str, str], ...]] = []
 

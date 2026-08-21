@@ -359,9 +359,9 @@ def test_manual_claim_authorization_report_is_not_replay_authority(tmp_path):
     )
 
     report = manual_claim_authorization_evidence_report(result, jurisdiction="fi")
-    data = cast(dict[str, Any], report.to_dict())
+    data = report.to_dict()
     data_rows = cast(list[dict[str, Any]], data["rows"])
-    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_surface = proof_surface_from_evidence_report(report).to_dict()
     proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert result.authorized is True
@@ -450,10 +450,10 @@ def test_manual_claim_frontier_closure_report_matches_authorized_claim_without_r
         authorization_result=result,
         jurisdiction="fi",
     )
-    data = cast(dict[str, Any], report.to_dict())
+    data = report.to_dict()
     data_summary = cast(dict[str, Any], data["summary"])
     data_rows = cast(list[dict[str, Any]], data["rows"])
-    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_surface = proof_surface_from_evidence_report(report).to_dict()
     proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert result.authorized is True
@@ -548,7 +548,7 @@ def test_manual_claim_frontier_closure_report_forwards_phase_replay_gate(
         phase_replay_gate=gate,
         jurisdiction="fi",
     )
-    data = cast(dict[str, Any], report.to_dict())
+    data = report.to_dict()
     data_summary = cast(dict[str, Any], data["summary"])
     data_rows = cast(list[dict[str, Any]], data["rows"])
     data_row_detail = cast(dict[str, Any], data_rows[0]["detail"])
@@ -671,7 +671,7 @@ def test_manual_claim_frontier_closure_report_accepts_typed_provenance_assertion
         authorization_result=result,
         jurisdiction="fi",
     )
-    data = cast(dict[str, Any], report.to_dict())
+    data = report.to_dict()
     data_summary = cast(dict[str, Any], data["summary"])
     data_rows = cast(list[dict[str, Any]], data["rows"])
 

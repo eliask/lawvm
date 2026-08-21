@@ -127,7 +127,7 @@ def _build_facade_from_replay(
         output=None,
         findings=builder.finish(None).findings(),
     )
-    return CompileFacade.from_phase_result(phase_result, replay_mode=replay_mode)
+    return CompileFacade.from_phase_result(cast(Any, phase_result), replay_mode=replay_mode)
 
 
 # ---------------------------------------------------------------------------

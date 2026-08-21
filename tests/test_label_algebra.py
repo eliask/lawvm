@@ -26,6 +26,7 @@ keeps the declared algebra honest until that routing lands.
 """
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.label_algebra import LabelAlgebra, ParsedLabel
 from lawvm.core.tree_ops import default_label_sort_key, normalized_label_key
@@ -137,7 +138,7 @@ class TestEESuccessorConformance:
         # Insert a superscript sibling under §10 (no superscript siblings yet):
         # the admissible fresh label is §10¹ (10_1).
         existing = [EE_LABEL_ALGEBRA.parse("10")]
-        fresh = EE_LABEL_ALGEBRA.successor_set(existing, anchor="10")
+        fresh = EE_LABEL_ALGEBRA.successor_set(cast(Any, existing), anchor=cast(Any, "10"))
         assert fresh.collision_key == "10_1"
         assert fresh.stem == "10"
         assert fresh.components == (("super", 1),)
@@ -145,7 +146,7 @@ class TestEESuccessorConformance:
     def test_next_superscript_past_greatest(self) -> None:
         # §10 + §10¹ present → fresh is §10² (10_2), one past the greatest.
         existing = [EE_LABEL_ALGEBRA.parse("10"), EE_LABEL_ALGEBRA.parse("10¹")]
-        fresh = EE_LABEL_ALGEBRA.successor_set(existing, anchor="10")
+        fresh = EE_LABEL_ALGEBRA.successor_set(cast(Any, existing), anchor=cast(Any, "10"))
         assert fresh.collision_key == "10_2"
         assert fresh.components == (("super", 2),)
 
@@ -157,22 +158,22 @@ class TestEESuccessorConformance:
             EE_LABEL_ALGEBRA.parse("11"),
             EE_LABEL_ALGEBRA.parse("11¹"),
         ]
-        fresh = EE_LABEL_ALGEBRA.successor_set(existing, anchor="10")
+        fresh = EE_LABEL_ALGEBRA.successor_set(cast(Any, existing), anchor=cast(Any, "10"))
         assert fresh.collision_key == "10_2"
 
     def test_successor_infers_single_stem_without_anchor(self) -> None:
         existing = [EE_LABEL_ALGEBRA.parse("10"), EE_LABEL_ALGEBRA.parse("10¹")]
-        fresh = EE_LABEL_ALGEBRA.successor_set(existing)
+        fresh = EE_LABEL_ALGEBRA.successor_set(cast(Any, existing))
         assert fresh.collision_key == "10_2"
 
     def test_successor_fails_loud_on_ambiguous_stem(self) -> None:
         existing = [EE_LABEL_ALGEBRA.parse("10"), EE_LABEL_ALGEBRA.parse("11")]
         with pytest.raises(ValueError):
-            EE_LABEL_ALGEBRA.successor_set(existing)
+            EE_LABEL_ALGEBRA.successor_set(cast(Any, existing))
 
     def test_fresh_successor_does_not_collide(self) -> None:
         existing = [EE_LABEL_ALGEBRA.parse("10"), EE_LABEL_ALGEBRA.parse("10¹")]
-        fresh = EE_LABEL_ALGEBRA.successor_set(existing, anchor="10")
+        fresh = EE_LABEL_ALGEBRA.successor_set(cast(Any, existing), anchor=cast(Any, "10"))
         assert not EE_LABEL_ALGEBRA.collides(fresh, existing)
 
 

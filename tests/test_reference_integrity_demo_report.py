@@ -5,8 +5,8 @@ assembled Markdown carries the headline counts, the cause split with repeal
 evidence, and the EU category — with no corpus dependency. The assembler is a
 pure function of the three reports.
 """
+from lawvm.finland.legal_surface.existence_oracle import REASON_DANGLING_ABSENT
 from lawvm.tools.dangling_references import (
-    REASON_DANGLING_ABSENT,
     STATUS_DANGLING,
     DanglingReferenceReport,
     DanglingReferenceRow,

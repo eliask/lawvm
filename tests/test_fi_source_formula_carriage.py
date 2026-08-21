@@ -729,18 +729,20 @@ def test_typed_population_withheld_terminal_blocks_verified_occurrence(
         population = result.source_expression_population
         if population is not None:
             if tamper_mode == "valid_withheld":
-                result.source_expression_population = replace(
-                    population,
-                    expressions=(),
-                    population_status=SourceExpressionPopulationStatus.WITHHELD,
-                    terminals=(
-                        SourceExpressionTerminal(
-                            code=SourceExpressionTerminalCode.PARSER_RESULT_RESIDUAL,
-                            detail="typed source-expression residual terminal",
+                cast(Any, result).source_expression_population = (
+                    replace(
+                        population,
+                        expressions=(),
+                        population_status=SourceExpressionPopulationStatus.WITHHELD,
+                        terminals=(
+                            SourceExpressionTerminal(
+                                code=SourceExpressionTerminalCode.PARSER_RESULT_RESIDUAL,
+                                detail="typed source-expression residual terminal",
+                            ),
                         ),
+                        coverage=SourceExpressionCoverage(1, 0, 1, 0, 0),
                     ),
-                    coverage=SourceExpressionCoverage(1, 0, 1, 0, 0),
-                ),
+                )
             elif tamper_mode == "stale_root":
                 object.__setattr__(
                     population,

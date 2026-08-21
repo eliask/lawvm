@@ -4,10 +4,9 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
 from types import MappingProxyType
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Any
 from collections.abc import Callable, Sequence
 
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.duplicate_child_classification import (
     DuplicateChildClassification,
     classify_duplicate_child_family,
@@ -353,7 +352,7 @@ def _merge_sparse_overlay_over_base(
     active: dict[LegalAddress, IRNode | None],
     label_norm: Callable[[str], str] | None,
     active_prefixes: set[TreePath] | None,
-    issue_sink: list[dict[str, JsonValue]] | None,
+    issue_sink: list[Any] | None,
     emit_warnings: bool,
     *,
     record_issue: Callable[..., None],
@@ -535,7 +534,7 @@ def _content_is_whole_node_repeal_tombstone(content: IRNode) -> bool:
 
 
 def _record_duplicate_child_classifications(
-    issue_sink: list[dict[str, JsonValue]] | None,
+    issue_sink: list[Any] | None,
     *,
     node: IRNode,
     parent_address: LegalAddress,
@@ -563,7 +562,7 @@ def _record_duplicate_child_classifications(
 
 
 def _record_duplicate_child_family_classification(
-    issue_sink: list[dict[str, JsonValue]] | None,
+    issue_sink: list[Any] | None,
     *,
     parent_address: LegalAddress,
     children: Sequence[IRNode],
@@ -914,7 +913,7 @@ def apply_overlays(
     active: dict[LegalAddress, IRNode | None],
     label_norm: Callable[[str], str] | None = None,
     active_prefixes: set[TreePath] | None = None,
-    issue_sink: list[dict[str, JsonValue]] | None = None,
+    issue_sink: list[Any] | None = None,
     emit_warnings: bool = True,
     *,
     record_issue: Callable[..., None],
@@ -1296,7 +1295,7 @@ def overlay_on_container(
     active_prefixes: set[TreePath] | None = None,
     seen_keys: set[LegalAddress] | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[dict[str, JsonValue]] | None = None,
+    issue_sink: list[Any] | None = None,
     emit_warnings: bool = True,
     *,
     record_issue: Callable[..., None],
@@ -1679,7 +1678,7 @@ def materialize_body(
     base: IRStatute | None,
     *,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[dict[str, JsonValue]] | None = None,
+    issue_sink: list[Any] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
     snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
@@ -1708,7 +1707,7 @@ def _materialize_body_with_ownership(
     base: IRStatute | None,
     *,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[dict[str, JsonValue]] | None = None,
+    issue_sink: list[Any] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
 ) -> IRNode:
@@ -1817,7 +1816,7 @@ def materialize_root_nodes(
     *,
     root: str | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[dict[str, JsonValue]] | None = None,
+    issue_sink: list[Any] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
     snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
@@ -1854,7 +1853,7 @@ def _materialize_root_nodes_with_ownership(
     *,
     root: str | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[dict[str, JsonValue]] | None = None,
+    issue_sink: list[Any] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
 ) -> tuple[IRNode, ...]:

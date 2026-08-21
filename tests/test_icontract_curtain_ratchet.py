@@ -10,6 +10,7 @@ sites; hard-zero for parse failures and unknown kinds; target empty baseline).
 import argparse
 import json
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.inventory_icontract_usage import (
     KNOWN_KINDS,
@@ -51,13 +52,13 @@ class TestIcontractCurtainRatchet:
             f"Missing {_BASELINE_PATH}; generate with "
             "`uv run python scripts/inventory_icontract_usage.py --update-baseline`."
         )
-        report = assert_icontract_gate(_REPO_ROOT, baseline_path=_BASELINE_PATH)
-        assert report["semantic_module_count"] > 0
+        report = cast(dict[str, Any], assert_icontract_gate(_REPO_ROOT, baseline_path=_BASELINE_PATH))
+        assert cast(int, report["semantic_module_count"]) > 0
         assert report["hit_count"] == 0
 
     def test_baseline_only_shrinks(self) -> None:
         report = build_icontract_report(_REPO_ROOT)
-        baseline = load_baseline(_BASELINE_PATH)
+        baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
         current = bankable_site_keys(report)
         banked = {str(item) for item in baseline.get("banked_sites", [])}
         stale = sorted(banked - current)
@@ -81,7 +82,7 @@ class TestIcontractCurtainRatchet:
             "residuals": [],
         }
         baseline = {"banked_sites": []}
-        violations = evaluate_against_baseline(report, baseline)
+        violations = evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline))
         assert any(item.startswith("NEW icontract site:") for item in violations)
 
 
@@ -137,7 +138,7 @@ def _update_baseline() -> None:
         encoding="utf-8",
     )
     print(
-        f"wrote {_BASELINE_PATH} (banked={len(payload['banked_sites'])}, "
+        f"wrote {_BASELINE_PATH} (banked={len(cast(list[object], payload['banked_sites']))}, "
         f"kinds={report['kind_counts']})"
     )
 

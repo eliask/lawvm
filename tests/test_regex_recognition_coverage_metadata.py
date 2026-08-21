@@ -62,13 +62,10 @@ def test_regex_coverage_rejects_untyped_direct_metadata() -> None:
 def test_regex_coverage_mapping_boundary_keeps_wire_lists() -> None:
     payload = _coverage().to_dict()
 
-    report = cast(
-        dict[str, Any],
-        regex_recognition_coverage_evidence_report(
+    report = regex_recognition_coverage_evidence_report(
             (payload,),
             jurisdiction="fi",
-        ).to_dict(),
-    )
+        ).to_dict()
 
     row = report["rows"][0]
     assert row["required_proofs"] == ["recognizer_span_witness"]
@@ -186,8 +183,8 @@ def test_regex_coverage_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_regex_coverage_maps_survive_caller_dict_mutation_after_construct() -> None:
-    caller_slots = {"label": "a"}
-    caller_detail = {"witness": "source"}
+    caller_slots: dict[str, object] = {"label": "a"}
+    caller_detail: dict[str, object] = {"witness": "source"}
     coverage = replace(
         _coverage(),
         semantic_slots=caller_slots,

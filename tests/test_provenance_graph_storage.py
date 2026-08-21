@@ -258,7 +258,7 @@ def test_assertion_roundtrip_via_store(tmp_path: Path) -> None:
 
 def test_assertion_deserializer_rejects_missing_required_mapping_field() -> None:
     """Missing assertion structure must not become an empty default carrier."""
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     del payload["scope"]
 
     with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
@@ -267,7 +267,7 @@ def test_assertion_deserializer_rejects_missing_required_mapping_field() -> None
 
 def test_assertion_deserializer_rejects_wrong_required_field_shape() -> None:
     """A persisted JSON list cannot masquerade as an assertion mapping."""
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     payload["source_refs"] = {}
 
     with pytest.raises(TypeError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
@@ -279,7 +279,7 @@ def test_assertion_deserializer_rejects_wrong_required_field_shape() -> None:
     ["assertion_id", "schema_version", "jurisdiction", "kind", "layer"],
 )
 def test_assertion_deserializer_rejects_missing_scalar_fields(field: str) -> None:
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     del payload[field]
 
     with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
@@ -287,7 +287,7 @@ def test_assertion_deserializer_rejects_missing_scalar_fields(field: str) -> Non
 
 
 def test_assertion_deserializer_rejects_missing_nested_reference_field() -> None:
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     payload["source_refs"] = [
         {
             "artifact_digest": "a" * 64,
@@ -304,13 +304,13 @@ def test_assertion_deserializer_rejects_missing_nested_reference_field() -> None
 
 
 def test_assertion_deserializer_rejects_malformed_date_and_range() -> None:
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     payload["valid_at"]["start"] = "not-a-date"
 
     with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID):
         _deserialize_assertion(payload)
 
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     payload["source_refs"] = [
         {
             "artifact_digest": "a" * 64,
@@ -329,7 +329,7 @@ def test_assertion_deserializer_rejects_scalar_root_and_nested_refs() -> None:
     with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):
         _deserialize_assertion(cast(dict[str, Any], []))
 
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     payload["source_refs"] = ["not-an-object"]
     with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):
         _deserialize_assertion(payload)
@@ -337,7 +337,7 @@ def test_assertion_deserializer_rejects_scalar_root_and_nested_refs() -> None:
 
 def test_assertion_deserializer_rejects_scalar_validity_end() -> None:
     """A scalar validity end must not be silently treated as open-ended."""
-    payload = cast(dict[str, Any], _serialize_assertion(_make_valid_assertion()))
+    payload = _serialize_assertion(_make_valid_assertion())
     payload["valid_at"]["end"] = 0
 
     with pytest.raises(TypeError, match=PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID):
@@ -357,7 +357,7 @@ def test_attestation_roundtrip_via_store(tmp_path: Path) -> None:
 
 def test_attestation_deserializer_rejects_missing_required_payload() -> None:
     """Missing attestation payload must not become an empty mapping."""
-    payload = cast(dict[str, Any], _serialize_attestation(_make_valid_attestation()))
+    payload = _serialize_attestation(_make_valid_attestation())
     del payload["payload"]
 
     with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
@@ -366,7 +366,7 @@ def test_attestation_deserializer_rejects_missing_required_payload() -> None:
 
 def test_attestation_deserializer_rejects_wrong_required_material_shape() -> None:
     """A persisted object cannot masquerade as the materials list."""
-    payload = cast(dict[str, Any], _serialize_attestation(_make_valid_attestation()))
+    payload = _serialize_attestation(_make_valid_attestation())
     payload["materials"] = {}
 
     with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
@@ -386,7 +386,7 @@ def test_attestation_deserializer_rejects_wrong_required_material_shape() -> Non
     ],
 )
 def test_attestation_deserializer_rejects_missing_required_fields(field: str) -> None:
-    payload = cast(dict[str, Any], _serialize_attestation(_make_valid_attestation()))
+    payload = _serialize_attestation(_make_valid_attestation())
     del payload[field]
 
     with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
@@ -394,7 +394,7 @@ def test_attestation_deserializer_rejects_missing_required_fields(field: str) ->
 
 
 def test_attestation_deserializer_rejects_missing_nested_reference_field() -> None:
-    payload = cast(dict[str, Any], _serialize_attestation(_attestation_with_source_material()))
+    payload = _serialize_attestation(_attestation_with_source_material())
     del payload["materials"][0]["artifact_digest"]
 
     with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
@@ -402,7 +402,7 @@ def test_attestation_deserializer_rejects_missing_nested_reference_field() -> No
 
 
 def test_attestation_deserializer_rejects_malformed_datetime() -> None:
-    payload = cast(dict[str, Any], _serialize_attestation(_make_valid_attestation()))
+    payload = _serialize_attestation(_make_valid_attestation())
     payload["produced_at"] = "not-a-datetime"
 
     with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
@@ -411,7 +411,7 @@ def test_attestation_deserializer_rejects_malformed_datetime() -> None:
 
 def test_attestation_deserializer_rejects_scalar_signature() -> None:
     """A false signature value must not silently become an unsigned attestation."""
-    payload = cast(dict[str, Any], _serialize_attestation(_make_valid_attestation()))
+    payload = _serialize_attestation(_make_valid_attestation())
     payload["signature"] = False
 
     with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID):
@@ -419,7 +419,7 @@ def test_attestation_deserializer_rejects_scalar_signature() -> None:
 
 
 def test_attestation_deserializer_rejects_missing_signature_field() -> None:
-    payload = cast(dict[str, Any], _serialize_attestation(_make_valid_attestation()))
+    payload = _serialize_attestation(_make_valid_attestation())
     payload["signature"] = {"algorithm": "ed25519", "public_key": "pub"}
 
     with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID):
@@ -428,7 +428,7 @@ def test_attestation_deserializer_rejects_missing_signature_field() -> None:
 
 @pytest.mark.parametrize("field", ["producer", "subject"])
 def test_attestation_deserializer_rejects_scalar_nested_mappings(field: str) -> None:
-    payload = cast(dict[str, Any], _serialize_attestation(_make_valid_attestation()))
+    payload = _serialize_attestation(_make_valid_attestation())
     payload[field] = "not-an-object"
 
     with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):

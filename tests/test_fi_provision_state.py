@@ -13,9 +13,11 @@ from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_witness import source_witness_digest_coverage
 from lawvm.provision_state import resolve_provision_state
-from lawvm.tools.provision_state import (
+from lawvm.provision_state_response import (
     _hash_payload,
     _lawvm_code_identity,
+)
+from lawvm.tools.provision_state import (
     build_provision_state_response,
     main,
     resolve_address,

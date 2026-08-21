@@ -333,7 +333,7 @@ def test_adjudication_finding_rows_expose_raw_and_normalized_details() -> None:
         as_of="2025-02-15",
     )
 
-    row = cast(dict[str, Any], rows[0].to_dict())
+    row = rows[0].to_dict()
     assert row["rule_id"] == "no.replay.missing_amendment_source"
     assert row["phase"] == "acquisition"
     assert row["blocking"] is True
@@ -368,7 +368,7 @@ def test_opless_adjudication_finding_identity_is_stable_across_order() -> None:
         (other, op_less), frontend_id="test", base_id="base/1", as_of="2026-01-01"
     )
     mixed_row = next(row for row in mixed if row.family == "source_gap")
-    mixed_data = cast(dict[str, Any], mixed_row.to_dict())
+    mixed_data = mixed_row.to_dict()
 
     assert mixed_row.finding_id == alone.finding_id
     assert "adjudication-1" not in mixed_row.finding_id

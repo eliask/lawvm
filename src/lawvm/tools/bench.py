@@ -54,11 +54,11 @@ from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
 from lawvm.finland.effect_lifecycle_projection import TEMPORAL_EFFECT_RULE_ID
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
-from lawvm.finland.replay_entrypoint import (
-    BlockingAmendmentSelectionResiduals,
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
+from lawvm.finland.replay_timeline_diagnostics import (
     fi_bench_timeline_invariants_enabled,
     fi_timeline_invariants_opt_in_enabled,
-    replay_xml,
 )
 from lawvm.finland.proof_surfaces import finland_bench_run_evidence_surface
 from lawvm.finland.bench_run_manifest import (

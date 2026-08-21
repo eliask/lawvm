@@ -14,6 +14,7 @@ import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any, cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_ROOTS = (
@@ -89,9 +90,23 @@ def _call_name(func: ast.expr) -> str:
     return ""
 
 
+def _node_lineno(node: ast.AST) -> int:
+    lineno = getattr(node, "lineno", None)
+    if not isinstance(lineno, int):
+        raise TypeError(f"AST node missing lineno: {type(node).__name__}")
+    return lineno
+
+
+def _node_end_lineno(node: ast.AST) -> int:
+    end = getattr(node, "end_lineno", None)
+    if isinstance(end, int):
+        return end
+    return _node_lineno(node)
+
+
 def _expr_source(source_lines: list[str], node: ast.AST) -> str:
-    start = node.lineno - 1
-    end = (node.end_lineno or node.lineno) - 1
+    start = _node_lineno(node) - 1
+    end = _node_end_lineno(node) - 1
     return "\n".join(source_lines[start : end + 1]).strip()
 
 
@@ -121,11 +136,12 @@ class _MappingVisitor(ast.NodeVisitor):
         detail: str,
         disposition_hint: str = "REVIEW",
     ) -> None:
+        line = _node_lineno(node)
         self.records.append(
             SiteRecord(
-                key=f"{self.path}:{node.lineno}:{pattern}",
+                key=f"{self.path}:{line}:{pattern}",
                 path=self.path,
-                line=node.lineno,
+                line=line,
                 pattern=pattern,
                 detail=detail[:240],
                 disposition_hint=disposition_hint,
@@ -344,7 +360,10 @@ def main() -> int:
         print(f"occurrence-dedup suspect set(): {report['occurrence_dedup_suspect_sites']}")
         print(f"order-selection risks: {report['order_selection_risk_sites']}")
         print("pattern_counts:")
-        for key, count in report["pattern_counts"].items():
+        pattern_counts = report["pattern_counts"]
+        if not isinstance(pattern_counts, dict):
+            raise TypeError("pattern_counts must be a mapping")
+        for key, count in cast(dict[str, Any], pattern_counts).items():
             print(f"  {key}: {count}")
     return 0
 

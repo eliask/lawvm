@@ -1,3 +1,4 @@
+from typing import Any, cast
 """Focused tests for the opt-in Finland source-expression observation seam."""
 
 import dataclasses
@@ -189,18 +190,18 @@ def test_renumber_base_boundary_is_optional_without_backreference_and_interior_w
     )
 
     SourceExpressionSectionDraft(
-        **base,
+        **cast(Any, base),
         renumber_backref_subreferences=(),
         renumber_base_span_end=None,
     )
     SourceExpressionSectionDraft(
-        **base,
+        **cast(Any, base),
         renumber_backref_subreferences=(SourceExpressionSubReference(momentti=1),),
         renumber_base_span_end=7,
     )
     with pytest.raises(ValueError, match="does not precede"):
         SourceExpressionSectionDraft(
-            **base,
+            **cast(Any, base),
             renumber_backref_subreferences=(SourceExpressionSubReference(momentti=1),),
             renumber_base_span_end=10,
         )
@@ -647,7 +648,7 @@ def test_omitted_section_digest_commits_semantic_draft_fields() -> None:
         return recorder.finish(
             parser_lane="legacy_reference_fallback",
             statute_id=_STATUTE_ID,
-            surface_clause=parsed.surface_clause,
+            surface_clause=cast(Any, parsed.surface_clause),
         )
 
     baseline = build_population("fi.section_ref")
@@ -676,7 +677,7 @@ def test_omitted_action_digest_commits_action_value() -> None:
         return recorder.finish(
             parser_lane="legacy_reference_fallback",
             statute_id=_STATUTE_ID,
-            surface_clause=parsed.surface_clause,
+            surface_clause=cast(Any, parsed.surface_clause),
         )
 
     baseline = build_population(SourceVerb.MUUTTAA)
@@ -699,7 +700,7 @@ def test_retained_action_population_order_is_committed_for_two_to_64_actions() -
         return recorder.finish(
             parser_lane="legacy_reference_fallback",
             statute_id=_STATUTE_ID,
-            surface_clause=parsed.surface_clause,
+            surface_clause=cast(Any, parsed.surface_clause),
         )
 
     forward = tuple(SourceVerb.MUUTTAA for _ in range(64))
@@ -724,7 +725,7 @@ def test_fourth_cardinality_category_stays_typed() -> None:
     population = recorder.finish(
         parser_lane="legacy_reference_fallback",
         statute_id=_STATUTE_ID,
-        surface_clause=parsed.surface_clause,
+        surface_clause=cast(Any, parsed.surface_clause),
     )
 
     assert any(
@@ -750,7 +751,7 @@ def test_repeated_cardinality_reports_aggregate_by_category_in_order() -> None:
         return recorder.finish(
             parser_lane="legacy_reference_fallback",
             statute_id=_STATUTE_ID,
-            surface_clause=parsed.surface_clause,
+            surface_clause=cast(Any, parsed.surface_clause),
         )
 
     forward = build(tuple(f"shape-{index}" for index in range(10)))
@@ -790,7 +791,7 @@ def test_single_cardinality_report_preserves_truncation_metadata_and_root_bindin
     population = recorder.finish(
         parser_lane="legacy_reference_fallback",
         statute_id=_STATUTE_ID,
-        surface_clause=parsed.surface_clause,
+        surface_clause=cast(Any, parsed.surface_clause),
     )
 
     row = next(
@@ -868,7 +869,7 @@ def test_scope_bounds_are_preflighted_before_detached_construction(
         form=SectionForm.SUFFIX,
         span=Span(0, 2),
         nums=(("3", ""),),
-        **parsed_kwargs,
+        **cast(Any, parsed_kwargs),
     )
     with pytest.raises(SourceExpressionCardinalityOverflow, match="scope"):
         _source_expression_draft(parsed, chapter, part)
@@ -885,14 +886,14 @@ def test_recorder_finish_is_one_shot_and_recording_closes() -> None:
     first = recorder.finish(
         parser_lane="legacy_reference_fallback",
         statute_id=_STATUTE_ID,
-        surface_clause=parsed.surface_clause,
+        surface_clause=cast(Any, parsed.surface_clause),
     )
     assert first.population_status is SourceExpressionPopulationStatus.WITHHELD
     with pytest.raises(ValueError, match="source-expression recorder is closed"):
         recorder.finish(
             parser_lane="legacy_reference_fallback",
             statute_id=_STATUTE_ID,
-            surface_clause=parsed.surface_clause,
+            surface_clause=cast(Any, parsed.surface_clause),
         )
     with pytest.raises(ValueError, match="source-expression recorder is closed"):
         recorder.record_terminal(
@@ -914,7 +915,7 @@ def test_recorder_finish_failure_closes_without_committing_generated_terminals()
         recorder.finish(
             parser_lane="legacy_reference_fallback",
             statute_id=_STATUTE_ID,
-            surface_clause=None,
+            surface_clause=None,  # ty: ignore[invalid-argument-type]
             parse_error="would otherwise become a terminal",
         )
     assert recorder._terminals.snapshot() == ()
@@ -922,7 +923,7 @@ def test_recorder_finish_failure_closes_without_committing_generated_terminals()
         recorder.finish(
             parser_lane="legacy_reference_fallback",
             statute_id=_STATUTE_ID,
-            surface_clause=parsed.surface_clause,
+            surface_clause=cast(Any, parsed.surface_clause),
         )
 
 
@@ -936,7 +937,7 @@ def test_residual_kind_cardinality_and_detail_are_bounded() -> None:
     population = SourceExpressionPopulationRecorder(request).finish(
         parser_lane="legacy_reference_fallback",
         statute_id=_STATUTE_ID,
-        surface_clause=parsed.surface_clause,
+        surface_clause=cast(Any, parsed.surface_clause),
         residual_kinds=("r" * 1000,)
         + tuple(f"residual-{index}" for index in range(70)),
     )

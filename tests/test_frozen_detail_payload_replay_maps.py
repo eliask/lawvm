@@ -36,7 +36,7 @@ def _current_text_matrix(**kwargs: Any) -> CurrentTextVerificationMatrix:
         "target_phrase_in_operative_text_not_commentary": "yes",
     }
     base.update(kwargs)
-    return CurrentTextVerificationMatrix(**base)
+    return CurrentTextVerificationMatrix(**cast(Any, base))
 
 
 def _mutation_proof(**kwargs: Any) -> MutationBoundaryProof:
@@ -52,7 +52,7 @@ def _mutation_proof(**kwargs: Any) -> MutationBoundaryProof:
         "forbidden_shortcuts": ("ignore_unexplained_changed_paths",),
     }
     base.update(kwargs)
-    return MutationBoundaryProof(**base)
+    return MutationBoundaryProof(**cast(Any, base))
 
 
 def _phase_gate(**kwargs: Any) -> PhaseLocalReplayGate:
@@ -68,7 +68,7 @@ def _phase_gate(**kwargs: Any) -> PhaseLocalReplayGate:
         "satisfied_proofs": ("mutation_boundary_proof",),
     }
     base.update(kwargs)
-    return PhaseLocalReplayGate(**base)
+    return PhaseLocalReplayGate(**cast(Any, base))
 
 
 def _authorization(**kwargs: Any) -> ExecutionAuthorization:
@@ -83,7 +83,7 @@ def _authorization(**kwargs: Any) -> ExecutionAuthorization:
         "safe_default": "block_until_phase_local_gate",
     }
     base.update(kwargs)
-    return ExecutionAuthorization(**base)
+    return ExecutionAuthorization(**cast(Any, base))
 
 
 def _resolver(**kwargs: Any) -> ResolverBinding:
@@ -97,7 +97,7 @@ def _resolver(**kwargs: Any) -> ResolverBinding:
         "rung_id": RUNG_SCOPED_FIND,
     }
     base.update(kwargs)
-    return ResolverBinding(**base)
+    return ResolverBinding(**cast(Any, base))
 
 
 def test_payload_replay_verification_map_defaults_are_frozen_dicts() -> None:

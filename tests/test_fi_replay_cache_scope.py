@@ -19,7 +19,9 @@ def _seed_amendment_local_caches() -> None:
     frontend_compile._store_cited_scope_cache(cited_key, {"1": (None, "1")})
 
     provision_index = object()
-    elaboration_context._REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE[id(provision_index)] = (
+    cast(Any, elaboration_context._REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE)[
+        id(provision_index)
+    ] = (
         provision_index,
         cast(Any, object()),
     )

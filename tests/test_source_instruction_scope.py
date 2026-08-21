@@ -3,6 +3,7 @@ occurrence identity + omission-honest pilot scope manifest (Pro §6), reworked t
 close sol review
 (SOL-P0-01..04). The negative pins at the end are the sol witnesses."""
 import pytest
+from typing import Any, cast
 
 from lawvm.core.source_instruction_scope import (
     CanonicalSourceUnitBinding,
@@ -1026,8 +1027,8 @@ class TestPass4NonForgeableDenominatorResult:
         assert eb.is_valid(m) is True  # the overridable method lies
         assert ec.is_valid(m) is True
         # …but the MODULE-OWNED validity is False regardless of the override.
-        assert _binding_is_valid(eb, m) is False
-        assert _enumeration_commitment_is_valid(ec, m) is False
+        assert _binding_is_valid(cast(Any, eb), m) is False
+        assert _enumeration_commitment_is_valid(cast(Any, ec), m) is False
         # And a subclass proof cannot even be attached to a manifest (exact-typed).
         with pytest.raises(SourceInstructionScopeError):
             build_independent_scope_manifest(
@@ -1131,7 +1132,7 @@ class TestPass5FinalMetaclassAndRescueBoundary:
             def is_draft(self) -> bool:  # forged DISPLAY
                 return False
 
-            def to_canonical_dict(self) -> dict[str, object]:  # ty: ignore[invalid-method-override]
+            def to_canonical_dict(self) -> dict[str, object]:
                 return {"denominator_standing": "reliance_denominator_eligible"}  # forged DISPLAY
 
         return _RescuedManifest

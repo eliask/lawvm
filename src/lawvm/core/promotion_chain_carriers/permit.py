@@ -25,6 +25,7 @@ exist yet; a landed write never mints authority.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import cast
 
 from .hashing import (
     JsonValue,
@@ -482,7 +483,7 @@ def reject_legacy_execution_permit(
                 "the legacy shape); decode into an exact dict / closed typed carrier "
                 "before this check"
             )
-        _reject_legacy_shape_recursively(candidate)
+        _reject_legacy_shape_recursively(cast(dict[str, JsonValue], candidate))
         return
     if type(candidate) is list:
         # A top-level exact-list envelope is IN contract: traverse each element

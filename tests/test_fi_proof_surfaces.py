@@ -99,10 +99,7 @@ def finland_strict_report_ownership_closure_coverage(
     inspect named nested fields, so the local adapter keeps that assertion
     ergonomics explicit without widening the production return waist.
     """
-    return cast(
-        dict[str, Any],
-        _strict_report_ownership_closure_coverage(payload),
-    )
+    return _strict_report_ownership_closure_coverage(payload)
 
 
 def test_finland_proof_surface_required_claim_kinds_are_registered() -> None:

@@ -74,7 +74,7 @@ def test_candidate_set_map_defaults_are_frozen_dicts() -> None:
 def test_candidate_set_maps_survive_caller_dict_mutation_after_construct() -> None:
     """Coverage map fields must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     caller_blockers = {"candidate_set_gap": 2}
-    caller_detail = {"witness": "source"}
+    caller_detail: dict[str, object] = {"witness": "source"}
     coverage = replace(
         _coverage(),
         blocker_counts=caller_blockers,

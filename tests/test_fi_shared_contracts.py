@@ -206,7 +206,7 @@ def test_phase_local_replay_gate_rejects_noncanonical_detail_values() -> None:
             authorization_rule_id="fi_sparse_slot_phase_gate_v1",
             required_proofs=("mutation_boundary_proof",),
             satisfied_proofs=("mutation_boundary_proof",),
-            detail={"unserializable": object()},  # ty: ignore[invalid-argument-type]
+            detail=cast(Any, {"unserializable": object()}),
         )
 
 
@@ -378,19 +378,19 @@ def test_ownership_closure_coverage_closes_only_zero_unowned_slice() -> None:
             "agreement_residual": "report-residual",
         },
         closed=True,
-        unowned_counts={
+        unowned_counts=cast(Any, {
             "unclassified_source_units": 0,
             "potential_ops_without_status": 0,
             "candidates_without_authorization": 0,
-        },
-        owned_counts={"effect_execution_authorization_operations": 3},
-        detail={
+        }),
+        owned_counts=cast(Any, {"effect_execution_authorization_operations": 3}),
+        detail=cast(Any, {
             "closure_dimensions": (
                 "source_artifact_coverage",
                 "execution_authorization",
                 "agreement_residual",
             )
-        },
+        }),
     )
 
     data = _json_object(certificate.to_dict())
@@ -439,7 +439,7 @@ def test_ownership_closure_coverage_rejects_false_closed_claims() -> None:
             graph_snapshot_hash="sha256:graph",
             phase_report_ids={"potential_operation_coverage": "report-potentials"},
             closed=True,
-            unowned_counts={"potential_ops_without_status": 1},
+            unowned_counts=cast(Any, {"potential_ops_without_status": 1}),
         )
 
     with pytest.raises(ValueError, match="requires no failed_gates"):
@@ -465,7 +465,7 @@ def test_ownership_closure_coverage_rejects_false_closed_claims() -> None:
             graph_snapshot_hash="sha256:graph",
             phase_report_ids={"potential_operation_coverage": "report-potentials"},
             closed=True,
-            unowned_counts={"potential_ops_without_status": 0},
+            unowned_counts=cast(Any, {"potential_ops_without_status": 0}),
         )
 
 
@@ -549,7 +549,7 @@ def _minimal_ownership_closure_certificate(**overrides: Any) -> OwnershipClosure
         closed=False,
     )
     base.update(overrides)
-    return OwnershipClosureCoverage(**base)
+    return OwnershipClosureCoverage(**cast(Any, base))
 
 
 def test_ownership_closure_coverage_count_maps_default_to_frozen_dict() -> None:
@@ -612,8 +612,8 @@ def test_ownership_closure_report_summarizes_open_slices_without_replay_claims()
         phase_report_ids={"potential_operation_coverage": "report-potentials"},
         closed=False,
         failed_gates=("potential_operation_coverage",),
-        unowned_counts={"potential_ops_without_status": 2},
-        owned_counts={"failed_ops_visible": 1},
+        unowned_counts=cast(Any, {"potential_ops_without_status": 2}),
+        owned_counts=cast(Any, {"failed_ops_visible": 1}),
     )
 
     report = _json_object(
@@ -648,7 +648,7 @@ def test_ownership_closure_report_rejects_malformed_row_collections() -> None:
         graph_snapshot_hash="sha256:graph",
         phase_report_ids={"potential_operation_coverage": "report-potentials"},
         closed=False,
-        unowned_counts={"potential_ops_without_status": 1},
+        unowned_counts=cast(Any, {"potential_ops_without_status": 1}),
     )
 
     with pytest.raises(
@@ -2525,17 +2525,18 @@ def test_frontier_work_item_with_claim_template_attaches_available_template() ->
     ).to_dict()
 
     assert item["suggested_claim_template_status"] == "available"
-    assert item["suggested_claim_template"]["claim_kind"] == "fi.v1.FAILED_OPERATION_RESOLUTION"
-    assert item["suggested_claim_template"]["claim_target_seed"] == {
+    template = item["suggested_claim_template"]
+    assert template["claim_kind"] == "fi.v1.FAILED_OPERATION_RESOLUTION"
+    assert template["claim_target_seed"] == {
         "frontier_ref": "fi-frontier-template-attached",
         "source_statute": "2020/1",
         "affected_target": "section:2",
     }
-    assert item["suggested_claim_template"]["detail"][
+    assert cast(dict[str, Any], template["detail"])[
         "affected_target_seed_disposition"
     ] == "source_unit_fallback"
-    assert item["suggested_claim_template"]["executable"] is False
-    assert item["suggested_claim_template"]["effect_execution_authorization"] is False
+    assert template["executable"] is False
+    assert template["effect_execution_authorization"] is False
 
     report = _json_object(frontier_work_item_evidence_report(item).to_dict())
 
@@ -5388,7 +5389,7 @@ def test_evidence_contracts_freeze_detail_lanes() -> None:
     )
 
     op_detail["ids"].append("mutated")
-    finding_evidence["path"].append("mutated")
+    cast(Any, finding_evidence["path"]).append("mutated")
 
     assert summary.tiers == ("oracle_ready",)
     summary_detail = cast(Any, summary.detail)
@@ -5463,8 +5464,8 @@ def test_evidence_contract_maps_survive_caller_dict_mutation_after_construct() -
     summary_detail["count"] = 99
     cast(dict[str, object], summary_detail["nested"])["status"] = "mutated"
     op_detail["reason"] = "mutated"
-    cast(dict[str, object], op_detail["nested"])["ids"].append("late")
-    finding_evidence["path"].append("mutated")
+    cast(Any, cast(dict[str, object], op_detail["nested"])["ids"]).append("late")
+    cast(Any, finding_evidence["path"]).append("mutated")
     cast(dict[str, object], finding_evidence["nested"])["status"] = "mutated"
     assert dict(summary.detail) == expected_summary
     assert dict(op_row.detail) == expected_op

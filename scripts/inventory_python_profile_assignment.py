@@ -28,6 +28,7 @@ import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any, cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -476,7 +477,20 @@ def build_profile_assignment_report(
     }
 
 
-def residual_edge_key(residual: ProfileResidual | dict[str, object]) -> str:
+
+def _as_row_mapping(value: object) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    return cast(dict[str, Any], value)
+
+
+def _require_sized_list(payload: dict[str, object], key: str) -> list[Any]:
+    value = payload[key]
+    if not isinstance(value, list):
+        raise TypeError(f"{key} must be a list")
+    return cast(list[Any], value)
+
+def residual_edge_key(residual: ProfileResidual | dict[str, Any]) -> str:
     if isinstance(residual, ProfileResidual):
         if residual.kind in _BANKABLE_RESIDUAL_KINDS:
             return residual.detail
@@ -487,13 +501,14 @@ def residual_edge_key(residual: ProfileResidual | dict[str, object]) -> str:
     return f"{kind}:{residual.get('module', '')}:{residual.get('detail', '')}"
 
 
-def hard_zero_residuals(report: dict[str, object]) -> list[dict[str, object]]:
+def hard_zero_residuals(report: dict[str, object]) -> list[dict[str, Any]]:
     rows = report.get("residuals")
     if not isinstance(rows, list):
         return []
-    out: list[dict[str, object]] = []
-    for row in rows:
-        if not isinstance(row, dict):
+    out: list[dict[str, Any]] = []
+    for raw in rows:
+        row = _as_row_mapping(raw)
+        if row is None:
             continue
         if str(row.get("kind", "")) in _HARD_ZERO_RESIDUAL_KINDS:
             out.append(row)
@@ -505,8 +520,9 @@ def bankable_residual_keys(report: dict[str, object]) -> dict[str, set[str]]:
     buckets: dict[str, set[str]] = {kind: set() for kind in sorted(_BANKABLE_RESIDUAL_KINDS)}
     if not isinstance(rows, list):
         return buckets
-    for row in rows:
-        if not isinstance(row, dict):
+    for raw in rows:
+        row = _as_row_mapping(raw)
+        if row is None:
             continue
         kind = str(row.get("kind", ""))
         if kind not in _BANKABLE_RESIDUAL_KINDS:
@@ -653,8 +669,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(
             f"wrote {baseline_path} "
-            f"(tooling={len(payload['production_imports_tooling'])}, "
-            f"boundary={len(payload['semantic_imports_boundary'])})"
+            f"(tooling={len(_require_sized_list(payload, 'production_imports_tooling'))}, "
+            f"boundary={len(_require_sized_list(payload, 'semantic_imports_boundary'))})"
         )
         return 0
 

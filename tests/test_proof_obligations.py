@@ -21,7 +21,7 @@ def _coverage(**kwargs: Any) -> ProofObligationCoverage:
         "missing_proofs": ("mutation_boundary_proof",),
     }
     base.update(kwargs)
-    return ProofObligationCoverage(**base)
+    return ProofObligationCoverage(**cast(Any, base))
 
 
 def test_proof_obligation_map_defaults_are_frozen_dicts() -> None:
@@ -34,10 +34,10 @@ def test_proof_obligation_map_defaults_are_frozen_dicts() -> None:
 
 def test_proof_obligation_maps_survive_caller_dict_mutation_after_construct() -> None:
     caller_blockers = {"mutation_boundary_proof": 1}
-    caller_detail = {"witness": "source"}
+    caller_detail: dict[str, object] = {"witness": "source"}
     coverage = _coverage(
-        blocker_counts=caller_blockers,
-        detail=caller_detail,
+        blocker_counts=cast(Any, caller_blockers),
+        detail=cast(Any, caller_detail),
     )
     expected_blockers = dict(coverage.blocker_counts)
     expected_detail = dict(coverage.detail)

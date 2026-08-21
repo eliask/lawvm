@@ -16,6 +16,7 @@ Does not claim effect-audit harness completeness.
 import argparse
 import json
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.inventory_semantic_ambient_effects import (
     KNOWN_KINDS,
@@ -52,7 +53,7 @@ class TestSemanticAmbientEffectsScanIntegrity:
 
 class TestSemanticAmbientEffectsRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = build_ambient_effects_report(_REPO_ROOT)
+        report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero ambient residuals (parse_failure/unknown_kind) must be "
@@ -65,15 +66,15 @@ class TestSemanticAmbientEffectsRatchet:
             "`uv run python scripts/inventory_semantic_ambient_effects.py "
             "--update-baseline`."
         )
-        report = assert_ambient_effects_gate(_REPO_ROOT, baseline_path=_BASELINE_PATH)
-        assert report["semantic_module_count"] > 0
+        report = cast(dict[str, Any], assert_ambient_effects_gate(_REPO_ROOT, baseline_path=_BASELINE_PATH))
+        assert cast(int, report["semantic_module_count"]) > 0
         assert isinstance(report["kind_counts"], dict)
 
     def test_baseline_only_shrinks(self) -> None:
-        report = build_ambient_effects_report(_REPO_ROOT)
-        baseline = load_baseline(_BASELINE_PATH)
-        current = bankable_site_keys(report)
-        banked = set(str(item) for item in baseline.get("banked_sites", []))
+        report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
+        baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
+        current = bankable_site_keys(cast(dict[str, object], report))
+        banked = set(str(item) for item in cast(list[object], baseline.get("banked_sites", [])))
         stale = sorted(banked - current)
         assert stale == [], (
             "Baseline lists paid-down ambient sites — shrink the baseline:\n  "
@@ -95,7 +96,7 @@ class TestSemanticAmbientEffectsRatchet:
             "residuals": [],
         }
         baseline = {"banked_sites": []}
-        violations = evaluate_against_baseline(report, baseline)
+        violations = evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline))
         assert any(item.startswith("NEW ambient site:") for item in violations)
 
 
@@ -176,8 +177,8 @@ class TestSemanticAmbientEffectsGuardLiveness:
         assert hits == []
 
     def test_injected_offender_exceeds_empty_baseline(self) -> None:
-        report = build_ambient_effects_report(_REPO_ROOT)
-        baseline = {"banked_sites": list(bankable_site_keys(report))}
+        report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
+        baseline = {"banked_sites": list(bankable_site_keys(cast(dict[str, object], report)))}
         injected_report = dict(report)
         injected_hits = list(report["hits"]) if isinstance(report["hits"], list) else []
         injected_hits.append(
@@ -191,7 +192,7 @@ class TestSemanticAmbientEffectsGuardLiveness:
             }
         )
         injected_report["hits"] = injected_hits
-        violations = evaluate_against_baseline(injected_report, baseline)
+        violations = evaluate_against_baseline(cast(dict[str, object], injected_report), cast(dict[str, object], baseline))
         assert any("NEW ambient site:" in item for item in violations)
 
 
@@ -209,7 +210,7 @@ class TestSemanticAmbientEffectsShardOwnership:
 
 
 def _update_baseline() -> None:
-    report = build_ambient_effects_report(_REPO_ROOT)
+    report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
     if hard_zero_residuals(report):
         raise SystemExit(
             f"Refusing to bank hard-zero residuals: {hard_zero_residuals(report)}"
@@ -220,7 +221,7 @@ def _update_baseline() -> None:
         encoding="utf-8",
     )
     print(
-        f"wrote {_BASELINE_PATH} (banked={len(payload['banked_sites'])}, "
+        f"wrote {_BASELINE_PATH} (banked={len(cast(list[object], payload['banked_sites']))}, "
         f"kinds={report['kind_counts']})"
     )
 

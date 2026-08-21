@@ -31,7 +31,7 @@ tests/diagnostics, but not a primary public product API.
 
 from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
-from typing import Literal, NamedTuple, TypedDict
+from typing import Literal, NamedTuple, TypedDict, Any, cast
 from collections.abc import Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -1878,7 +1878,7 @@ def collect_apply_phase_shadow_paths(
     paths: set[str] = set()
     for finding in findings:
         if isinstance(finding, Mapping):
-            mapping_finding = finding
+            mapping_finding = cast(Mapping[str, Any], finding)
             kind = str(mapping_finding.get("kind") or "")
             detail = mapping_finding.get("detail") or {}
         elif isinstance(finding, Finding):

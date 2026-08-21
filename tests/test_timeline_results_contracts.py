@@ -1188,7 +1188,7 @@ def test_materialization_wire_artifact_preserves_tombstones() -> None:
         tombstones=(tombstone,),
     ).to_wire_artifact()
 
-    payload = cast(dict[str, Any], artifact.payload)
+    payload = artifact.payload
     assert payload["tombstones"] == (tombstone.to_jsonable_dict(),)
     wire = artifact.to_jsonable_dict()
     wire_payload = cast(dict[str, Any], wire["payload"])

@@ -117,10 +117,12 @@ def _operation(*, old_text: str, new_text: str, op_id: str) -> LegalOperation:
 
 
 def _subsection(statute: IRStatute) -> IRNode:
-    return resolve(
+    node = resolve(
         statute.body,
         (("chapter", "3"), ("section", "26_7"), ("subsection", "2")),
     )
+    assert node is not None
+    return node
 
 
 def _item_texts(subsection: IRNode) -> tuple[tuple[str | None, str | None], ...]:
@@ -250,7 +252,7 @@ def test_real_subsection_intro_scope_records_prefix_and_fallback_gap() -> None:
         )
         prefix_ops = tuple(op for op in result.compiled_ops if op.sequence < 26)
         assert tuple(op.sequence for op in prefix_ops) == tuple(range(1, 26))
-        prefix = apply_ee_ops(base, prefix_ops)
+        prefix = apply_ee_ops(base, list(prefix_ops))
         before = _subsection(prefix)
         before_items = _item_texts(before)
         assert len(before_items) == 6

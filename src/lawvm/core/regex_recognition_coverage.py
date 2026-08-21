@@ -7,7 +7,7 @@ They are passive evidence. They do not authorize replay.
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, cast
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -295,7 +295,7 @@ def _coverage_status(value: JsonValue | None) -> RegexRecognitionCoverageStatus:
             "RegexRecognitionCoverage.coverage_status must be one of "
             f"{sorted(_VALID_STATUSES)}"
         )
-    return text
+    return cast(RegexRecognitionCoverageStatus, text)
 
 
 def _coverage_report_row(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
@@ -368,6 +368,10 @@ def _validated_ignored_span_rows(
     matched_span: tuple[int, int],
 ) -> tuple[Mapping[str, JsonValue], ...]:
     validated: list[Mapping[str, JsonValue]] = []
+    if rows is None:
+        return ()
+    if not isinstance(rows, (list, tuple)):
+        raise TypeError("RegexRecognitionCoverage.ignored_spans must be a sequence")
     for row in rows:
         if not isinstance(row, Mapping):
             raise ValueError("RegexRecognitionCoverage.ignored_spans rows must be mappings")

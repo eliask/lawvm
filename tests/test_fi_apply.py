@@ -23853,7 +23853,7 @@ def test_apply_container_otsikko_replace_witnesses_missing_heading_payload() -> 
     assert headings == ["Old chapter heading"]
     assert [p.code for p in pathologies] == ["CONTAINER_OTSIKKO_PAYLOAD_ABSENT"]
     assert pathologies[0].detail["op_type"] == "REPLACE"
-    assert "heading" not in cast(Any, pathologies[0].detail["payload_child_kinds"])
+    assert "heading" not in pathologies[0].detail["payload_child_kinds"]
 
 
 def test_apply_section_insert_missing_scoped_parent_is_witnessed() -> None:

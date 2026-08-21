@@ -14,7 +14,6 @@ implies a checked certificate or any verdict.
 import json
 import shutil
 from pathlib import Path
-from typing import Any, cast
 
 import pytest
 
@@ -86,7 +85,7 @@ def _coverage() -> CoverageCertificate:
 
 
 def test_residual_row_field_for_field() -> None:
-    row = cast(dict[str, Any], residual_row(_residual()))
+    row = residual_row(_residual())
     assert row["kind"] == "benign_uninterpreted"
     assert row["diagnostic_code"] == row["kind"]  # diagnostic_code(=kind)
     assert row["role"] == "residual"
@@ -98,7 +97,7 @@ def test_residual_row_field_for_field() -> None:
 
 
 def test_finding_row_field_for_field() -> None:
-    row = cast(dict[str, Any], finding_row(_finding()))
+    row = finding_row(_finding())
     assert row["diagnostic_code"] == "PARSE.DUPLICATE_TARGET_OP"  # diagnostic_code(=kind)
     assert row["role"] == "observation"
     assert row["blocking"] is False

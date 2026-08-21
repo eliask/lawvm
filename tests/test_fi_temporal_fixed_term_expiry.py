@@ -48,7 +48,7 @@ from lawvm.tools.provision_state import (
     FIXED_TERM_BOUNDS_FLAG,
     build_provision_state_response,
 )
-from lawvm.tools.export_transition_graph import compute_change_dates
+from lawvm.substrate.transition_graph_replay import compute_change_dates
 from lawvm.finland.transition_graph_profile import finland_transition_graph_export_profile
 
 _CORPUS = Path("data/finlex.farchive")

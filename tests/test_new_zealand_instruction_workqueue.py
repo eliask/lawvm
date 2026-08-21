@@ -100,7 +100,7 @@ def test_build_instruction_workqueue_lists_candidate_direct_rows_without_replay_
     assert row.payload_match_headings == ("Amend",)
     assert row.payload_text_snippets == ("Section 1 is amended by replacing Old with New.",)
     evidence_row = report.operation_evidence_rows()[0].to_dict()
-    evidence_row = cast(dict[str, Any], evidence_row)
+    evidence_row = evidence_row
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["blocking"] is True
@@ -148,7 +148,7 @@ def test_build_instruction_workqueue_keeps_repeal_as_not_required() -> None:
     assert report.rows[0].queue_status == "not_required"
     assert report.rows[0].instruction_semantic_candidate_family == "repeal_without_enacted_payload"
     evidence_row = report.operation_evidence_rows()[0].to_dict()
-    evidence_row = cast(dict[str, Any], evidence_row)
+    evidence_row = evidence_row
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "skipped"
     assert evidence_row["blocking"] is False
@@ -249,7 +249,7 @@ def test_build_instruction_workqueue_classifies_structural_insert_payload_withou
     report = build_instruction_workqueue(operation_surface, payload_surface)
     row = report.rows[0]
     evidence_row = report.operation_evidence_rows()[0].to_dict()
-    evidence_row = cast(dict[str, Any], evidence_row)
+    evidence_row = evidence_row
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
 
     assert row.queue_status == "candidate"
@@ -948,7 +948,7 @@ def test_build_instruction_workqueue_classifies_direct_single_text_substitution_
         == []
     )
     evidence_row = report.operation_evidence_rows()[0].to_dict()
-    evidence_row = cast(dict[str, Any], evidence_row)
+    evidence_row = evidence_row
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_detail["instruction_subfamily"] == "direct_single_text_substitution"
     assert evidence_detail["old_text"] == "old words"
@@ -1006,7 +1006,7 @@ def test_build_instruction_workqueue_records_latest_oracle_text_witness_for_text
     assert row.latest_oracle_old_text_occurrences == 0
     assert row.latest_oracle_new_text_occurrences == 1
     assert report.summary()["latest_oracle_text_status_counts"] == {"oracle_new_text_only": 1}
-    evidence_row = cast(dict[str, Any], evidence_row)
+    evidence_row = evidence_row
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_detail["latest_oracle_text_status"] == "oracle_new_text_only"
     assert evidence_detail["latest_oracle_new_text_occurrences"] == 1
@@ -1276,7 +1276,7 @@ def test_build_instruction_workqueue_resolves_latest_oracle_text_through_unlabel
     )
     assert report.rows[0].latest_oracle_target_source_path == ("prov:21", "subprov#2", "label-para:a")
     evidence_row = report.operation_evidence_rows()[0].to_dict()
-    evidence_row = cast(dict[str, Any], evidence_row)
+    evidence_row = evidence_row
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     target_resolution = cast(
         dict[str, Any], evidence_detail["latest_oracle_target_resolution"]

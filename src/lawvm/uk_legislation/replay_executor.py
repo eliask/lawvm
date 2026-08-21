@@ -1,7 +1,7 @@
 """UK replay executor and public replay API."""
 
 import os
-from typing import override
+from typing import cast, override
 
 import time
 from collections import Counter
@@ -1687,16 +1687,16 @@ class UKReplayExecutor(
             self._uk_declared_recovery_rule_ids = []
             self._uk_declared_recovery_allowances = []
             self._uk_declared_recovery_witnesses = []
-            return MaterializeResult(
+            return MaterializeResult[IRStatute](
                 new_state=before_statute,
                 applied=False,
-                findings=tuple(self._uk_materialize_findings),
+                findings=cast(tuple[Finding, ...], tuple(self._uk_materialize_findings)),
             )
         applied = True
-        return MaterializeResult(
+        return MaterializeResult[IRStatute](
             new_state=self.statute,
             applied=applied,
-            findings=tuple(self._uk_materialize_findings),
+            findings=cast(tuple[Finding, ...], tuple(self._uk_materialize_findings)),
             declared_recovery_prefixes=tuple(self._uk_declared_recovery_paths),
             declared_recovery_rule_ids=tuple(self._uk_declared_recovery_rule_ids),
             declared_recovery_allowances=tuple(self._uk_declared_recovery_allowances),

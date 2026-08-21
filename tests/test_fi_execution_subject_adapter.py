@@ -356,7 +356,7 @@ def test_projection_crosswalk_requires_exact_old_core_read_set():
             old_projection={**composite.core_projection, "sequence": 99},
         )
     with pytest.raises(ValueError, match="scope rider that differs"):
-        old_scoped = cast(dict[str, Any], dict(composite.projection))
+        old_scoped = dict(composite.projection)
         old_scoped["scope_confidence"] = {
             **cast(dict[str, Any], composite.scope_projection),
             "tag": "changed",

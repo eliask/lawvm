@@ -14,7 +14,7 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 def _comparison(
     left: SemanticStructureNode,
@@ -142,7 +142,7 @@ def test_exact_table_row_cell_match_proof_is_joined_without_replay_authority() -
     attached = statute.table_projection_witnesses[0]
     assert attached.row_cell_proof_ids == (proof.proof_id,)
     assert attached.row_cell_residual is None
-    evidence_data = cast(dict[str, Any], evidence.to_dict())
+    evidence_data = evidence.to_dict()
     proofs = cast(list[dict[str, Any]], evidence_data["table_row_cell_match_proofs"])
     assert proofs[0]["replay_authorized"] is False
 
@@ -181,7 +181,7 @@ def test_counterpart_entry_digests_requires_path_value_correspondence() -> None:
 
 
 def test_real_1997_746_table_mismatch_keeps_row_cell_residual() -> None:
-    from lawvm.tools.structural_review import compute_statute_section_comparisons
+    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
         "1997/746",

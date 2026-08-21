@@ -95,15 +95,16 @@ caller property. Hostile in-process CODE (monkey-patching module state,
 of scope; that boundary equally defeats every frozen carrier in the codebase.
 """
 from dataclasses import dataclass, field
+from typing import Any
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, map_root
 from collections.abc import Mapping
 
 type _HostileScalar = str | bool | int | float | bytes | None
-type _HostileInput = (
-    _HostileScalar | tuple[_HostileInput, ...] | Mapping[str, _HostileInput]
-)
+# Static checker waist: ty collapses recursive hostile-input aliases into
+# Divergent. Annotate as Any; runtime snapshot helpers remain the shape gate.
+type _HostileInput = Any
 
 class SourceInstructionScopeError(ValueError):
     """A source-instruction-scope object violates a v0 schema invariant."""

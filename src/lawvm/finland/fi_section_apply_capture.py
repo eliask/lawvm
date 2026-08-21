@@ -87,7 +87,7 @@ class FiSectionApplyCaptured:
     def closed_operation(self) -> JsonValue:
         """Return a fresh parse of the immutable canonical operation bytes."""
 
-        return cast("JsonValue", json.loads(self.closed_operation_canonical_json))
+        return json.loads(self.closed_operation_canonical_json)
 
 
 @dataclass(frozen=True, slots=True)
