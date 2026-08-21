@@ -273,7 +273,6 @@ from lawvm.core.elaboration_context import (
     ReplayLookups,
 )
 from lawvm.core.timeline_results import (
-    IRStatute,
     MaterializationResult,
     TimelineBaseSeedAccount,
     TimelineCompilationInputAccount,
