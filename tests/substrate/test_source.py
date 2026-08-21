@@ -24,13 +24,23 @@ from lawvm.substrate.source import (
     PriorHistoryStatus,
     RecomputeScope,
     SourceBundleVersion,
+    SourceContentId,
     SourceDeltaClassification,
+    SourceIdentityAxis,
+    SourceIdentityAxisError,
     SourceLocatorRef,
     SourceManifestation,
     SourceRecord,
     SourceRole,
     SourceUnit,
     SourceUnitDelta,
+    bind_designation,
+    bind_exact_byte_content,
+    bind_extraction_revision,
+    bind_logical_source,
+    bind_observed_occurrence,
+    bind_source_identity,
+    refuse_content_as_designation,
 )
 
 # ---------------------------------------------------------------------------
@@ -121,8 +131,12 @@ def test_ids_recompute_from_emitted_body_minus_id() -> None:
     rec = _record()
     body = rec.to_canonical_dict()
     # The id is leaf_hash over the body WITHOUT the id member (and without the
-    # non-authoritative work_id_hint, per §1.1).
-    stripped = {k: v for k, v in body.items() if k not in {"source_record_id", "work_id_hint"}}
+    # non-authoritative work_id_hint / logical_source_id alias, per §1.1).
+    stripped = {
+        k: v
+        for k, v in body.items()
+        if k not in {"source_record_id", "logical_source_id", "work_id_hint"}
+    }
     assert leaf_hash("source_record", stripped) == rec.source_record_id
 
 
@@ -475,3 +489,119 @@ def test_golden_initial_state_event_id() -> None:
         },
     )
     assert ev.initial_state_event_id == expected
+
+
+# ---------------------------------------------------------------------------
+# Pro 21e P1 §11 / Wave B.4 — occurrence ≠ content ≠ designation
+# ---------------------------------------------------------------------------
+
+
+def test_same_bytes_distinct_fetch_share_content_not_occurrence() -> None:
+    """Same raw bytes at different fetch times: content id equal, occurrence not."""
+    rec = _record()
+    first = SourceManifestation(
+        source_record_id=rec.source_record_id,
+        raw_witness_hash="sha256:" + "ab" * 32,
+        media_type="application/xml",
+        fetched_at="2026-06-21T08:00:00Z",
+        locator=Locator(scheme="farchive", value="cas://blob", byte_count=48213),
+        availability=Availability.AVAILABLE_IN_LAWVM_CAS,
+    )
+    second = SourceManifestation(
+        source_record_id=rec.source_record_id,
+        raw_witness_hash="sha256:" + "ab" * 32,
+        media_type="application/xml",
+        fetched_at="2026-06-22T08:00:00Z",  # distinct observation
+        locator=Locator(scheme="farchive", value="cas://blob", byte_count=48213),
+        availability=Availability.AVAILABLE_IN_LAWVM_CAS,
+    )
+    assert first.source_content_id == second.source_content_id
+    assert first.source_occurrence_id != second.source_occurrence_id
+    assert first.manifestation_id == first.source_occurrence_id  # alias
+    assert first.source_content_id != first.source_occurrence_id
+
+
+def test_source_content_id_ignores_locator_and_record() -> None:
+    """Exact-byte identity does not include locator, fetch time, or logical source."""
+    a = SourceContentId.from_raw_witness_hash("sha256:" + "ab" * 32)
+    b = SourceContentId.from_raw_witness_hash("sha256:" + "ab" * 32)
+    c = SourceContentId.from_raw_witness_hash("sha256:" + "cd" * 32)
+    assert a.content_id == b.content_id
+    assert a.content_id != c.content_id
+    assert a.content_id.startswith("sha256:")
+    # Content leaf domain is distinct from the occurrence/manifestation domain.
+    occurrence_body = {
+        "schema": "lawvm.source_manifestation.v1",
+        "source_record_id": "sha256:" + "11" * 32,
+        "raw_witness_hash": "sha256:" + "ab" * 32,
+        "media_type": "application/xml",
+        "fetched_at": "2026-06-21T08:00:00Z",
+        "locator": {"scheme": "farchive", "value": "cas://blob", "byte_count": 1},
+    }
+    assert a.content_id != leaf_hash("source_manifestation", occurrence_body)
+
+
+def test_consumers_must_declare_identity_axis() -> None:
+    rec = _record()
+    man = _manifestation(rec.source_record_id)
+    unit = _unit(man.source_occurrence_id, rec.source_record_id)
+
+    logical = bind_logical_source(rec)
+    occurrence = bind_observed_occurrence(man)
+    content = bind_exact_byte_content(man)
+    extraction = bind_extraction_revision(unit)
+    designation = bind_designation(designation_event_id="sha256:" + "ee" * 32)
+
+    assert logical.axis is SourceIdentityAxis.LOGICAL_SOURCE
+    assert occurrence.axis is SourceIdentityAxis.OBSERVED_OCCURRENCE
+    assert content.axis is SourceIdentityAxis.EXACT_BYTE_CONTENT
+    assert extraction.axis is SourceIdentityAxis.EXTRACTION_REVISION
+    assert designation.axis is SourceIdentityAxis.DESIGNATION
+
+    # Distinct axes remain distinct even when digests are compared as strings.
+    assert {logical.axis, occurrence.axis, content.axis, extraction.axis, designation.axis} == set(
+        SourceIdentityAxis
+    )
+    assert logical.identity != occurrence.identity
+    assert content.identity == man.source_content_id
+    assert occurrence.identity == man.source_occurrence_id
+
+    occurrence.require_axis(SourceIdentityAxis.OBSERVED_OCCURRENCE)
+    with pytest.raises(SourceIdentityAxisError, match="expected 'exact_byte_content'"):
+        occurrence.require_axis(SourceIdentityAxis.EXACT_BYTE_CONTENT)
+
+
+def test_bind_source_identity_rejects_axis_free_and_bad_axis() -> None:
+    from lawvm.substrate.source import SourceIdentityBinding
+
+    with pytest.raises(TypeError, match="SourceIdentityAxis"):
+        SourceIdentityBinding(
+            axis="exact_byte_content",  # ty: ignore[invalid-argument-type]
+            identity="sha256:" + "ab" * 32,
+        )
+    with pytest.raises(ValueError, match="sha256"):
+        bind_source_identity(
+            axis=SourceIdentityAxis.EXACT_BYTE_CONTENT,
+            identity="not-a-hash",
+        )
+
+
+def test_content_id_does_not_imply_designation_or_currentness() -> None:
+    content = SourceContentId.from_raw_witness_hash("sha256:" + "ab" * 32)
+    with pytest.raises(SourceIdentityAxisError, match="does not imply designation"):
+        refuse_content_as_designation(content)
+    # Binding designation still requires an explicit designation-event identity.
+    designation = bind_designation(designation_event_id="sha256:" + "dd" * 32)
+    assert designation.identity != content.content_id
+    assert designation.axis is SourceIdentityAxis.DESIGNATION
+
+
+def test_emitted_manifestation_row_carries_both_occurrence_and_content_ids() -> None:
+    rec = _record()
+    man = _manifestation(rec.source_record_id)
+    row = man.to_canonical_dict()
+    assert row["source_occurrence_id"] == man.source_occurrence_id
+    assert row["manifestation_id"] == man.source_occurrence_id
+    assert row["source_content_id"] == man.source_content_id
+    assert row["source_content_id"] != row["source_occurrence_id"]
+    assert rec.to_canonical_dict()["logical_source_id"] == rec.source_record_id
