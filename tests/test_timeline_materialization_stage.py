@@ -62,6 +62,10 @@ from lawvm.core.timeline_results import (
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionProjection,
     MaterializationSelectionState,
+    _SparseOverlayChildSelection,
+    _SparseOverlayUnlabeledSelection,
+    _sparse_overlay_child_map,
+    _sparse_overlay_unlabeled_by_kind,
     collect_tombstones,
     project_materialization_selection_states,
 )
@@ -1472,6 +1476,81 @@ def test_materialization_selection_projection_freezes_selection_maps() -> None:
         projection.active[address] = None  # type: ignore[index]
     with pytest.raises(TypeError):
         projection.active_versions[address] = version  # type: ignore[index]
+
+
+def test_sparse_overlay_child_selection_freezes_selection_maps() -> None:
+    """_SparseOverlayChildSelection owns unique/ambiguous via MappingProxyType."""
+    unique_node = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="unique")
+    amb_a = IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="amb-a")
+    amb_b = IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="amb-b")
+    unique_key = ("subsection", "1")
+    amb_key = ("subsection", "2")
+    unique_in: dict[tuple[str, str], IRNode] = {unique_key: unique_node}
+    ambiguous_in: dict[tuple[str, str], tuple[IRNode, ...]] = {
+        amb_key: (amb_a, amb_b),
+    }
+    selection = _SparseOverlayChildSelection(
+        unique=unique_in,
+        ambiguous=ambiguous_in,
+    )
+    unique_in[("subsection", "3")] = IRNode(
+        kind=IRNodeKind.SUBSECTION, label="3", text="later"
+    )
+    ambiguous_in[("subsection", "4")] = (amb_a,)
+    assert set(selection.unique) == {unique_key}
+    assert set(selection.ambiguous) == {amb_key}
+    assert type(selection.unique) is MappingProxyType
+    assert type(selection.ambiguous) is MappingProxyType
+    with pytest.raises(TypeError):
+        selection.unique[unique_key] = unique_node  # type: ignore[index]
+    with pytest.raises(TypeError):
+        selection.ambiguous[amb_key] = (amb_a,)  # type: ignore[index]
+
+    # Factory path also freezes.
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(unique_node, amb_a, amb_b),
+    )
+    from_factory = _sparse_overlay_child_map(parent)
+    assert type(from_factory.unique) is MappingProxyType
+    assert type(from_factory.ambiguous) is MappingProxyType
+    assert set(from_factory.unique) == {unique_key}
+    assert set(from_factory.ambiguous) == {amb_key}
+
+
+def test_sparse_overlay_unlabeled_selection_freezes_selection_maps() -> None:
+    """_SparseOverlayUnlabeledSelection owns unique/ambiguous via MappingProxyType."""
+    unique_node = IRNode(kind=IRNodeKind.PARAGRAPH, text="unique")
+    amb_a = IRNode(kind=IRNodeKind.HEADING, text="amb-a")
+    amb_b = IRNode(kind=IRNodeKind.HEADING, text="amb-b")
+    unique_in: dict[str, IRNode] = {"paragraph": unique_node}
+    ambiguous_in: dict[str, tuple[IRNode, ...]] = {"heading": (amb_a, amb_b)}
+    selection = _SparseOverlayUnlabeledSelection(
+        unique=unique_in,
+        ambiguous=ambiguous_in,
+    )
+    unique_in["num"] = IRNode(kind=IRNodeKind.NUM, text="later")
+    ambiguous_in["omission"] = (amb_a,)
+    assert set(selection.unique) == {"paragraph"}
+    assert set(selection.ambiguous) == {"heading"}
+    assert type(selection.unique) is MappingProxyType
+    assert type(selection.ambiguous) is MappingProxyType
+    with pytest.raises(TypeError):
+        selection.unique["paragraph"] = unique_node  # type: ignore[index]
+    with pytest.raises(TypeError):
+        selection.ambiguous["heading"] = (amb_a,)  # type: ignore[index]
+
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(unique_node, amb_a, amb_b),
+    )
+    from_factory = _sparse_overlay_unlabeled_by_kind(parent)
+    assert type(from_factory.unique) is MappingProxyType
+    assert type(from_factory.ambiguous) is MappingProxyType
+    assert set(from_factory.unique) == {"paragraph"}
+    assert set(from_factory.ambiguous) == {"heading"}
 
 
 def test_materialize_pit_ex_surfaces_lineage_branch_without_abort() -> None:

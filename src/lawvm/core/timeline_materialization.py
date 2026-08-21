@@ -246,10 +246,24 @@ def _address_preserves_unstated_tail(address: LegalAddress) -> bool:
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class _SparseOverlayChildSelection:
-    """Classify sparse labeled children without collapsing duplicate candidates."""
+    """Classify sparse labeled children without collapsing duplicate candidates.
 
-    unique: dict[tuple[str, str], IRNode]
-    ambiguous: dict[tuple[str, str], tuple[IRNode, ...]]
+    ``unique`` and ``ambiguous`` are frozen at construction; a later enrichment
+    pass must ``dict(...)``-copy before mutating.
+    """
+
+    unique: Mapping[tuple[str, str], IRNode]
+    ambiguous: Mapping[tuple[str, str], tuple[IRNode, ...]]
+
+    def __post_init__(self) -> None:
+        # Named freeze owner for the two labeled selection maps: copy then seal
+        # via MappingProxyType so callers cannot alias-mutate the selection.
+        object.__setattr__(self, "unique", MappingProxyType(dict(self.unique)))
+        object.__setattr__(
+            self,
+            "ambiguous",
+            MappingProxyType(dict(self.ambiguous)),
+        )
 
 
 def _sparse_overlay_child_map(content: IRNode) -> _SparseOverlayChildSelection:
@@ -279,10 +293,24 @@ def _sparse_overlay_child_map(content: IRNode) -> _SparseOverlayChildSelection:
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class _SparseOverlayUnlabeledSelection:
-    """Classify sparse unlabeled children without collapsing same-kind candidates."""
+    """Classify sparse unlabeled children without collapsing same-kind candidates.
 
-    unique: dict[str, IRNode]
-    ambiguous: dict[str, tuple[IRNode, ...]]
+    ``unique`` and ``ambiguous`` are frozen at construction; a later enrichment
+    pass must ``dict(...)``-copy before mutating.
+    """
+
+    unique: Mapping[str, IRNode]
+    ambiguous: Mapping[str, tuple[IRNode, ...]]
+
+    def __post_init__(self) -> None:
+        # Named freeze owner for the two unlabeled selection maps: copy then
+        # seal via MappingProxyType so callers cannot alias-mutate the selection.
+        object.__setattr__(self, "unique", MappingProxyType(dict(self.unique)))
+        object.__setattr__(
+            self,
+            "ambiguous",
+            MappingProxyType(dict(self.ambiguous)),
+        )
 
 
 def _sparse_overlay_unlabeled_by_kind(
