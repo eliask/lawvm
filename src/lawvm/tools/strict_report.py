@@ -2235,7 +2235,7 @@ def _show_corpus_summary(results: list[dict[str, Any]], label: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# CompileFacade helpers (single-statute mode)
+# CompileDossier helpers (single-statute mode)
 # ---------------------------------------------------------------------------
 
 
@@ -2244,7 +2244,7 @@ def _build_facade_for_statute(
     *,
     mode: Literal["official_consolidation", "legal_pit"],
 ) -> "Any":
-    """Build a CompileFacade for one statute via Finland's native facade API."""
+    """Build a CompileDossier for one statute via Finland's native facade API."""
     from lawvm.finland.compile import compile_fi_facade
 
     return compile_fi_facade(statute_id, replay_mode=mode)
@@ -2255,7 +2255,7 @@ def _print_facade_summary(
     *,
     html_noncommensurable_reason: str = "",
 ) -> None:
-    """Print a short CompileFacade summary block for the strict-report view."""
+    """Print a short CompileDossier summary block for the strict-report view."""
     has_blocking = getattr(facade, "has_blocking", None)
     if has_blocking is None:
         fail_reasons = strict_fail_reasons_from_findings_and_verdict(
@@ -2273,7 +2273,7 @@ def _print_facade_summary(
     quirks_used = len(quirks)
     source_completeness_issues = len(source_completeness)
     print(
-        f"CompileFacade : strict={pass_label}"
+        f"CompileDossier : strict={pass_label}"
         f"  findings={findings}"
         f"  temporal_events={temporal_events}"
         f"  quirks_used={quirks_used}"

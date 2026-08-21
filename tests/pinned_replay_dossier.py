@@ -168,10 +168,10 @@ def _assert_detached_result(result: "ReplayResult") -> None:
         raise PinnedReplayDossierProjectionError(
             "FI.PINNED_REPLAY_DOSSIER.RESULT_TYPE: expected exact ReplayResult"
         )
-    if result.compile_facade is not None:
+    if result.compile_dossier is not None:
         raise PinnedReplayDossierProjectionError(
-            "FI.PINNED_REPLAY_DOSSIER.COMPILE_FACADE_ATTACHED: "
-            "compile facade results are caller-owned and bypass the cache"
+            "FI.PINNED_REPLAY_DOSSIER.COMPILE_DOSSIER_ATTACHED: "
+            "compile dossier results are caller-owned and bypass the cache"
         )
     if "_tree_cache" in vars(result):
         raise PinnedReplayDossierProjectionError(

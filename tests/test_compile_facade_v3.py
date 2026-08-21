@@ -1,10 +1,10 @@
-from typing import Any, cast
-"""Tests for CompileFacade.with_metadata factory — Step 5.
+"""Tests for CompileDossier.with_metadata factory.
 
-Covers:
-  10. test_compile_facade_with_metadata_factory
+Covers metadata attachment and CompilerService timeline forwarding.
 """
-from lawvm.core.compile_facade import CompileFacade
+from typing import Any, cast
+
+from lawvm.core.compile_facade import CompileDossier, CompilerService
 from lawvm.core.compile_metadata import compute_strict_profile_fingerprint
 from lawvm.core.compile_result import CanonicalBundle, StrictProfile
 from lawvm.core.evidence_policy import EvidencePolicyRegistry
@@ -45,7 +45,7 @@ def test_compile_facade_with_metadata_factory() -> None:
     profile = StrictProfile(name="test_profile")
     registry = _make_registry()
 
-    facade = CompileFacade.with_metadata(
+    facade = CompileDossier.with_metadata(
         bundle=CanonicalBundle(),
         finding_ledger=(),
         replay_mode="official_consolidation",
@@ -67,7 +67,7 @@ def test_compile_facade_with_metadata_factory() -> None:
 
 def test_compile_facade_without_metadata_is_backward_compatible() -> None:
     """Existing call sites that omit compile_metadata continue working."""
-    facade = CompileFacade(
+    facade = CompileDossier(
         bundle=CanonicalBundle(),
         finding_ledger=(),
         replay_mode="official_consolidation",
@@ -80,7 +80,7 @@ def test_compile_facade_from_phase_result_backward_compatible() -> None:
     from lawvm.core.phase_result import PhaseResult
 
     pr = PhaseResult(output=CanonicalBundle())
-    facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="official_consolidation")
+    facade = CompileDossier.from_phase_result(cast(Any, pr), replay_mode="official_consolidation")
     assert facade.compile_metadata is None
 
 
@@ -89,7 +89,7 @@ def test_compile_facade_with_metadata_replay_mode_preserved() -> None:
     profile = StrictProfile(name="p")
     registry = _make_registry()
 
-    facade = CompileFacade.with_metadata(
+    facade = CompileDossier.with_metadata(
         bundle=CanonicalBundle(),
         finding_ledger=(),
         replay_mode="legal_pit",
@@ -122,13 +122,13 @@ def test_compile_facade_forwards_bundle_migration_events_to_timeline_owner() -> 
         effective="2001-01-01",
         source_statute="amendment",
     )
-    facade = CompileFacade(
+    facade = CompileDossier(
         bundle=CanonicalBundle(migration_events=(migration,)),
         finding_ledger=(),
         replay_mode="official_consolidation",
     )
 
-    result = facade.compile_timelines_ex(base, base_date="2000-01-01")
+    result = CompilerService(dossier=facade).compile_timelines_ex(base, base_date="2000-01-01")
 
     assert result.input_account is not None
     assert result.input_account.migration_event_count == 1

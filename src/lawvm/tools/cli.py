@@ -2498,7 +2498,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         dest="facade",
         action="store_true",
         help=(
-            "show CompileFacade summary (observations, temporal_events, quirks_used, "
+            "show CompileDossier summary (observations, temporal_events, quirks_used, "
             "source_completeness_issues, strictness) built from the replay PhaseResult"
         ),
     )
@@ -7602,7 +7602,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         dest="facade",
         action="store_true",
         help=(
-            "single-statute mode: also show CompileFacade summary "
+            "single-statute mode: also show CompileDossier summary "
             "(observations, temporal_events, quirks_used, source_completeness_issues, "
             "strictness) built from the replay PhaseResult"
         ),
@@ -10535,7 +10535,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         dest="facade",
         action="store_true",
         help=(
-            "--stage observations: also print CompileFacade summary "
+            "--stage observations: also print CompileDossier summary "
             "(observations, temporal_events, quirks_used, source_completeness_issues, "
             "strictness) merged from all amendment PhaseResults"
         ),

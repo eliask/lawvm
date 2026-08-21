@@ -1,7 +1,7 @@
-"""Tests for CompileFacade integration in lawvm explain.
+"""Tests for CompileDossier integration in lawvm explain.
 
 Verifies that _build_facade_from_replay correctly packages replay out-params
-into a CompileFacade, and that _print_facade_summary writes expected lines.
+into a CompileDossier, and that _print_facade_summary writes expected lines.
 
 Run:
     uv run pytest tests/test_fi_explain_facade.py -v
@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from lawvm.core.compile_facade import CompileFacade
+from lawvm.core.compile_facade import CompileDossier
 from lawvm.core.compile_result import CanonicalBundle
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding, PhaseBuilder
@@ -62,7 +62,7 @@ def _build_facade_from_replay(
     failed_ops: list,
     projection_rows: list,
     replay_mode: str,
-) -> CompileFacade:
+) -> CompileDossier:
     """Local test helper mirroring explain.py's replay-to-facade packaging."""
     builder = PhaseBuilder()
     for row in projection_rows:
@@ -124,7 +124,7 @@ def _build_facade_from_replay(
             )
         )
     phase_result = builder.finish(CanonicalBundle())
-    return CompileFacade.from_phase_result(cast(Any, phase_result), replay_mode=replay_mode)
+    return CompileDossier.from_phase_result(cast(Any, phase_result), replay_mode=replay_mode)
 
 
 # ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ class TestBuildFacadeFromReplay:
             projection_rows=[],
             replay_mode="official_consolidation",
         )
-        assert isinstance(facade, CompileFacade)
+        assert isinstance(facade, CompileDossier)
         assert facade.replay_mode == "official_consolidation"
         assert facade.finding_ledger == ()
         assert facade.bundle.structural_ops == ()
@@ -252,7 +252,7 @@ class TestBuildFacadeFromReplay:
 # ---------------------------------------------------------------------------
 
 
-def _capture_facade_summary(facade: CompileFacade) -> str:
+def _capture_facade_summary(facade: CompileDossier) -> str:
     """Capture _print_facade_summary output as a string."""
     buf = io.StringIO()
     with patch("sys.stdout", buf):
@@ -274,7 +274,7 @@ def _capture_compile_summary(
 
 
 class TestPrintFacadeSummary:
-    def _clean_facade(self) -> CompileFacade:
+    def _clean_facade(self) -> CompileDossier:
         return _build_facade_from_replay(
             failed_ops=[],
             projection_rows=[],
@@ -327,7 +327,7 @@ class TestPrintFacadeSummary:
             detail={},
         )
         pr = builder.finish(CanonicalBundle())
-        facade = CompileFacade.from_phase_result(pr, replay_mode="official_consolidation")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="official_consolidation")
         out = _capture_facade_summary(facade)
         assert "Quirks" in out
         assert "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE" in out
@@ -342,7 +342,7 @@ class TestPrintFacadeSummary:
             detail={},
         )
         pr = builder.finish(CanonicalBundle())
-        facade = CompileFacade.from_phase_result(pr, replay_mode="official_consolidation")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="official_consolidation")
         out = _capture_facade_summary(facade)
         assert "SC issues" in out
 
@@ -388,7 +388,7 @@ class TestPrintCompileSummary:
                 ),
             )
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             builder.finish(CanonicalBundle()),
             replay_mode="legal_pit",
         )
@@ -435,7 +435,7 @@ class TestPrintCompileSummary:
                 "diagnostic_reason": "partial_body_only",
             },
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             builder.finish(CanonicalBundle()),
             replay_mode="legal_pit",
         )

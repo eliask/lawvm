@@ -1,6 +1,6 @@
-"""Tests for CompileFacade — public top-level aggregate facade.
+"""Tests for CompileDossier — public top-level immutable compile dossier.
 
-CompileFacade is the clean output facade over PhaseResult/EffectIntent surfaces
+CompileDossier is the clean output dossier over PhaseResult/EffectIntent surfaces
 defined in lawvm.core.compile_facade.
 
 Run:
@@ -14,7 +14,8 @@ import pytest
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireEncodingError
 from lawvm.core.compile_facade import (
-    CompileFacade,
+    CompileDossier,
+    CompilerService,
 )
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -110,11 +111,11 @@ def _pr(
     )
 
 
-def _projection_rows(facade: CompileFacade) -> tuple[dict[str, object], ...]:
+def _projection_rows(facade: CompileDossier) -> tuple[dict[str, object], ...]:
     return projection_rows_from_findings(facade.finding_ledger)
 
 
-def _source_pathology_rows(facade: CompileFacade) -> tuple[dict[str, object], ...]:
+def _source_pathology_rows(facade: CompileDossier) -> tuple[dict[str, object], ...]:
     return source_pathology_rows_from_findings(facade.finding_ledger)
 
 
@@ -123,9 +124,25 @@ def _source_pathology_rows(facade: CompileFacade) -> tuple[dict[str, object], ..
 # ---------------------------------------------------------------------------
 
 class TestFromPhaseResult:
+    def test_compile_dossier_has_no_service_methods(self):
+        """Same-wave deletion: result object is not a mixed service façade."""
+        dossier = CompileDossier.from_phase_result(
+            _pr(output=CanonicalBundle()),
+            replay_mode="legal_pit",
+        )
+        for name in (
+            "compile_timelines_ex",
+            "compile_timeline_findings",
+            "materialize_pit_ex",
+            "materialize_pit_findings",
+            "provision_lineage",
+        ):
+            assert not hasattr(dossier, name)
+        assert isinstance(CompilerService(dossier=dossier), CompilerService)
+
     def test_empty_phase_result_produces_empty_available_facade(self):
         pr = _pr(output=CanonicalBundle())
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         assert facade.bundle.structural_ops == ()
         assert facade.finding_ledger == ()
@@ -137,7 +154,7 @@ class TestFromPhaseResult:
     def test_absent_output_is_value_unavailable_blocked_not_empty_success(self):
         """Strongest A3 falsifier: no output + no other blockers ≠ complete."""
         pr = _pr(output=None)
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         assert facade.value_availability == "unavailable"
         assert facade.has_blocking is True
@@ -147,7 +164,7 @@ class TestFromPhaseResult:
         assert "COMPILE.VALUE_UNAVAILABLE" in artifact.processing_status.blockers
         assert cast(Any, artifact.payload)["value_availability"] == "unavailable"
 
-        empty_success = CompileFacade.from_phase_result(
+        empty_success = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle()),
             replay_mode="legal_pit",
         )
@@ -155,10 +172,16 @@ class TestFromPhaseResult:
         assert empty_success.processing_status().kind == "complete"
         assert cast(Any, empty_success.to_wire_artifact().payload)["value_availability"] == "available"
         assert artifact.processing_status != empty_success.to_wire_artifact().processing_status
+        assert facade.dossier_identity() != empty_success.dossier_identity()
+        assert cast(Any, artifact.payload)["dossier_identity"] != cast(
+            Any, empty_success.to_wire_artifact().payload
+        )["dossier_identity"]
+        assert not hasattr(facade, "compile_timelines_ex")
+        assert not hasattr(facade, "materialize_pit_ex")
 
     def test_replay_mode_and_profile_name_stored(self):
         pr = _pr(output=CanonicalBundle())
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             pr,
             replay_mode="official_consolidation",
             strict_profile_name="finland_ingestion_v1",
@@ -170,11 +193,11 @@ class TestFromPhaseResult:
         # Any non-empty string is now accepted; core does not validate the
         # mode vocabulary (§1.5 boundary — frontends own mode semantics).
         with pytest.raises(ValueError, match="replay_mode"):
-            CompileFacade.from_phase_result(_pr(output=CanonicalBundle()), replay_mode="")
+            CompileDossier.from_phase_result(_pr(output=CanonicalBundle()), replay_mode="")
 
     def test_arbitrary_replay_mode_is_accepted(self):
         # Non-Finland frontends must be able to use any non-empty mode string.
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle()),
             replay_mode="uk_snapshot",
         )
@@ -187,7 +210,7 @@ class TestFromPhaseResult:
             verdict_status="strict_clean",
         )
         with pytest.raises(ValueError, match="verdict.profile must match"):
-            CompileFacade.from_phase_result(
+            CompileDossier.from_phase_result(
                 _pr(output=CanonicalBundle()),
                 replay_mode="legal_pit",
                 strict_profile_name="different_profile",
@@ -197,7 +220,7 @@ class TestFromPhaseResult:
     def test_duplicate_findings_are_rejected(self):
         obs = _obs("ELAB.SOURCE_PATHOLOGY")
         with pytest.raises(ValueError, match="must not contain duplicate findings"):
-            CompileFacade.from_phase_result(
+            CompileDossier.from_phase_result(
                 _pr(output=CanonicalBundle(), observations=[obs, obs]),
                 replay_mode="legal_pit",
             )
@@ -205,13 +228,13 @@ class TestFromPhaseResult:
     def test_observations_propagated_from_phase_result(self):
         obs = _obs("ELAB.SOURCE_PATHOLOGY")
         pr = _pr(observations=[obs])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert tuple(f.kind for f in facade.finding_ledger if f.role == "observation") == (obs.kind,)
 
     def test_obligations_propagated_from_phase_result(self):
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert tuple(f.kind for f in facade.finding_ledger if f.role == "obligation") == (obl.kind,)
 
     def test_violations_propagated_from_phase_result(self):
@@ -222,7 +245,7 @@ class TestFromPhaseResult:
             source_statute="2024/1",
         )
         pr = _pr(violations=[vio])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert tuple(f.kind for f in facade.finding_ledger if f.role == "violation") == (vio.kind,)
 
     def test_temporal_events_are_retained_on_public_facade(self):
@@ -234,7 +257,7 @@ class TestFromPhaseResult:
             source=OperationSource(statute_id="2024/1", effective="2024-01-01"),
         )
         pr = _pr(output=CanonicalBundle(temporal_events=(event,)))
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert len(facade.bundle.temporal_events) == 1
         assert facade.bundle.temporal_events[0].kind == "commence"
         assert facade.bundle.temporal_events[0].source is not None
@@ -251,7 +274,7 @@ class TestFromPhaseResult:
             output=CanonicalBundle(temporal_events=(explicit,)),
         )
 
-        facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
         assert facade.bundle.temporal_events == (explicit,)
 
@@ -280,7 +303,7 @@ class TestFromPhaseResult:
             ),
         )
 
-        facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
         assert facade.bundle.source_effects == (target_effect,)
         assert facade.bundle.effect_relations == (relation,)
@@ -299,7 +322,7 @@ class TestFromPhaseResult:
         )
 
         with pytest.raises(TypeError, match="canonical bundle owns temporal events"):
-            CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
+            CompileDossier.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
     def test_canonical_bundle_output_rejects_duplicate_effect_lifecycle_side_channels(self):
         instrument = SourceInstrumentRef(instrument_id="2024/1")
@@ -320,7 +343,7 @@ class TestFromPhaseResult:
         )
 
         with pytest.raises(TypeError, match="canonical bundle owns source effects"):
-            CompileFacade.from_phase_result(
+            CompileDossier.from_phase_result(
                 PhaseResult(
                     output=CanonicalBundle(source_effects=(target_effect,)),
                     source_effects=(target_effect,),
@@ -328,7 +351,7 @@ class TestFromPhaseResult:
                 replay_mode="legal_pit",
             )
         with pytest.raises(TypeError, match="canonical bundle owns effect relations"):
-            CompileFacade.from_phase_result(
+            CompileDossier.from_phase_result(
                 PhaseResult(
                     output=CanonicalBundle(
                         source_effects=(target_effect,),
@@ -339,7 +362,7 @@ class TestFromPhaseResult:
                 replay_mode="legal_pit",
             )
         with pytest.raises(TypeError, match="canonical bundle owns effect lifecycle events"):
-            CompileFacade.from_phase_result(
+            CompileDossier.from_phase_result(
                 PhaseResult(
                     output=CanonicalBundle(
                         source_effects=(target_effect,),
@@ -367,7 +390,7 @@ class TestFromPhaseResult:
             activation_rule=activation_rule,
             source=OperationSource(statute_id="2024/1", title="Summary source", enacted="2024-01-01"),
         )
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 migration_events=(migration_event,),
                 temporal_events=(temporal_event,),
@@ -411,12 +434,12 @@ class TestFromPhaseResult:
             scope=TemporalScope(target_statute="test/facade-issues"),
             source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle(structural_ops=(op,), temporal_events=(temporal_event,))),
             replay_mode="legal_pit",
         )
 
-        result = facade.compile_timelines_ex(base, base_date="2000-01-01")
+        result = CompilerService(dossier=facade).compile_timelines_ex(base, base_date="2000-01-01")
 
         assert any(issue.kind == "missing_insert_payload" for issue in result.issues)
         assert target not in result.timelines or len(result.timelines[target].versions) == 0
@@ -430,7 +453,7 @@ class TestFromPhaseResult:
         assert result.input_account.to_wire()["replay_authorized"] is False
         assert result.input_account.account_root.startswith("sha256:")
 
-        unrooted_label_result = facade.compile_timelines_ex(
+        unrooted_label_result = CompilerService(dossier=facade).compile_timelines_ex(
             base,
             base_date="2000-01-01",
             label_norm=lambda label: label,
@@ -471,16 +494,16 @@ class TestFromPhaseResult:
             scope=TemporalScope(target_statute="test/facade-missing-replace-target"),
             source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle(structural_ops=(op,), temporal_events=(temporal_event,))),
             replay_mode="legal_pit",
         )
 
-        result = facade.compile_timelines_ex(base, base_date="2000-01-01")
+        result = CompilerService(dossier=facade).compile_timelines_ex(base, base_date="2000-01-01")
 
         assert any(issue.kind == "missing_replace_target" for issue in result.issues)
         assert target not in result.timelines or len(result.timelines[target].versions) == 0
-        artifact = result.to_wire_artifact(producer="tests.compile_facade", version="wire-1")
+        artifact = result.to_wire_artifact(producer="tests.compile_dossier", version="wire-1")
         payload = cast(Any, artifact.payload)
         assert artifact.schema == "lawvm.timeline_compilation_result"
         assert artifact.processing_status == ProcessingStatus(
@@ -491,7 +514,7 @@ class TestFromPhaseResult:
         assert payload["issues"][0]["phase"] == "timeline"
         assert payload["issues"][0]["strict_disposition"] == "block"
         assert payload["issues"][0]["quirks_disposition"] == "record"
-        projected = facade.compile_timeline_findings(base, base_date="2000-01-01")
+        projected = CompilerService(dossier=facade).compile_timeline_findings(base, base_date="2000-01-01")
         assert len(projected) == 1
         assert projected[0].kind == "TIME.TIMELINE_EXECUTION_ISSUE"
         assert projected[0].role == "obligation"
@@ -535,12 +558,12 @@ class TestFromPhaseResult:
                 source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
             ),
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle(structural_ops=(op,), temporal_events=temporal_events)),
             replay_mode="legal_pit",
         )
 
-        projected = facade.compile_timeline_findings(base, base_date="2000-01-01")
+        projected = CompilerService(dossier=facade).compile_timeline_findings(base, base_date="2000-01-01")
 
         assert len(projected) == 1
         assert projected[0].kind == "TIME.EMPTY_SAME_DAY_INTERVAL"
@@ -559,7 +582,7 @@ class TestFromPhaseResult:
             ),
         )
         target = LegalAddress(path=(("section", "1"),), special=FacetKind.HEADING)
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 structural_ops=(
                     LegalOperation(
@@ -576,7 +599,7 @@ class TestFromPhaseResult:
             replay_mode="legal_pit",
         )
 
-        result = facade.compile_timelines_ex(base, base_date="2000-01-01")
+        result = CompilerService(dossier=facade).compile_timelines_ex(base, base_date="2000-01-01")
 
         assert any(issue.kind == "unsupported_facet_target" for issue in result.issues)
 
@@ -590,7 +613,7 @@ class TestFromPhaseResult:
             ),
         )
         target = LegalAddress(path=(("section", "1"),))
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 structural_ops=(
                     LegalOperation(
@@ -630,7 +653,7 @@ class TestFromPhaseResult:
             replay_mode="legal_pit",
         )
 
-        result = facade.compile_timelines_ex(base, base_date="2000-01-01")
+        result = CompilerService(dossier=facade).compile_timelines_ex(base, base_date="2000-01-01")
 
         assert any(issue.kind == "unsupported_text_action" for issue in result.issues)
 
@@ -649,7 +672,7 @@ class TestFromPhaseResult:
             enacted="2020-01-01",
             content=IRNode(kind=IRNodeKind.SECTION, label="1a", text="1a"),
         )
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 migration_events=(migration_event,),
             ),
@@ -658,7 +681,7 @@ class TestFromPhaseResult:
         )
         timelines = {new_addr: ProvisionTimeline(address=new_addr, versions=[version])}
 
-        assert facade.provision_lineage(timelines, old_addr) == [version]
+        assert CompilerService(dossier=facade).provision_lineage(timelines, old_addr) == [version]
 
     def test_facade_provision_lineage_concatenates_migration_chain(self):
         old_addr = LegalAddress(path=(("section", "1"),))
@@ -693,7 +716,7 @@ class TestFromPhaseResult:
             enacted="2021-01-01",
             content=IRNode(kind=IRNodeKind.SECTION, label="1aa", text="new"),
         )
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 migration_events=(first, second),
             ),
@@ -706,7 +729,7 @@ class TestFromPhaseResult:
             new_addr: ProvisionTimeline(address=new_addr, versions=[new_v]),
         }
 
-        assert facade.provision_lineage(timelines, old_addr) == [old_v, mid_v, new_v]
+        assert CompilerService(dossier=facade).provision_lineage(timelines, old_addr) == [old_v, mid_v, new_v]
 
     def test_bundle_migration_events_are_canonicalized_on_ingest(self) -> None:
         first = MigrationEvent(
@@ -725,7 +748,7 @@ class TestFromPhaseResult:
             effective="2020-01-01",
             source_statute="2020/1",
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(
                 output=CanonicalBundle(migration_events=(first, second)),
             ),
@@ -736,7 +759,7 @@ class TestFromPhaseResult:
 
     def test_output_none_gives_empty_canonical_ops(self):
         pr = _pr()
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.bundle.structural_ops == ()
 
     def test_output_iterables_of_non_ops_are_rejected_by_canonical_constructor(self):
@@ -746,7 +769,7 @@ class TestFromPhaseResult:
         sentinel_a = ResolvedOp()
         pr = _pr(output=[sentinel_a])
         with pytest.raises(TypeError, match="CanonicalBundle or None"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
     def test_output_legal_operations_are_rejected_without_bundle(self):
         op = LegalOperation(
@@ -764,7 +787,7 @@ class TestFromPhaseResult:
         pr = _pr(output=[op])
 
         with pytest.raises(TypeError, match="CanonicalBundle or None"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
     def test_output_canonical_bundle_is_accepted(self):
         op = LegalOperation(
@@ -788,7 +811,7 @@ class TestFromPhaseResult:
         )
         pr = _pr(output=CanonicalBundle(structural_ops=(op,), temporal_events=(temporal_event,)))
 
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         assert facade.bundle.structural_ops == (op,)
         assert facade.bundle.temporal_events == (temporal_event,)
@@ -820,7 +843,7 @@ class TestFromPhaseResult:
         )
 
         with pytest.raises(TypeError, match="migration_events to be empty"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
     def test_output_canonical_bundle_preserves_explicit_migration_events(self):
         op = LegalOperation(
@@ -847,7 +870,7 @@ class TestFromPhaseResult:
         )
         pr = _pr(output=CanonicalBundle(structural_ops=(op,), migration_events=(migration_event,)))
 
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         assert len(facade.bundle.migration_events) == 1
         emitted = facade.bundle.migration_events[0]
@@ -919,7 +942,7 @@ class TestFromPhaseResult:
             source=op_source,
         )
         pr = _pr(output=bundle)
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         # Core ops and temporal events
         assert facade.bundle.structural_ops == (op,)
@@ -939,7 +962,7 @@ class TestFromPhaseResult:
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")
         pr = _pr(observations=[obs], obligations=[obl])
 
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         assert tuple(f.role for f in facade.finding_ledger) == ("obligation", "observation")
 
@@ -955,7 +978,7 @@ class TestFromPhaseResult:
             output=CanonicalBundle(migration_events=(migration_event,)),
         )
 
-        facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
 
         assert facade.bundle.migration_events == (migration_event,)
 
@@ -968,7 +991,7 @@ class TestFromPhaseResult:
             effective="2024-01-01",
         )
         pr = PhaseResult(output=None, migration_events=(migration_event,))
-        facade = CompileFacade.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(cast(Any, pr), replay_mode="legal_pit")
         assert facade.value_availability == "unavailable"
         assert facade.bundle.migration_events == (migration_event,)
         assert facade.processing_status().kind == "blocked"
@@ -977,12 +1000,12 @@ class TestFromPhaseResult:
         # A scalar output is an invalid facade boundary shape and must fail loudly.
         pr = _pr(output=42)
         with pytest.raises(TypeError, match="CanonicalBundle or None"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
     def test_output_dict_raises_type_error(self):
         pr = _pr(output={"not": "ops"})
         with pytest.raises(TypeError, match="CanonicalBundle or None"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
     def test_compile_timelines_ex_uses_bundle_temporal_events(self):
         base = IRStatute(
@@ -1012,7 +1035,7 @@ class TestFromPhaseResult:
             effective="2010-01-01",
             source=OperationSource(statute_id="2010/101", effective="2010-01-01"),
         )
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 structural_ops=(op,),
                 temporal_events=(event,),
@@ -1021,10 +1044,10 @@ class TestFromPhaseResult:
             replay_mode="legal_pit",
         )
 
-        result = facade.compile_timelines_ex(base, base_date="2000-01-01")
+        result = CompilerService(dossier=facade).compile_timelines_ex(base, base_date="2000-01-01")
         timelines = result.timelines
         assert result.issues == ()
-        artifact = result.to_wire_artifact(producer="tests.compile_facade", version="wire-1")
+        artifact = result.to_wire_artifact(producer="tests.compile_dossier", version="wire-1")
         payload = cast(Any, artifact.payload)
         assert artifact.processing_status == ProcessingStatus(kind="complete")
         assert payload["issues"] == ()
@@ -1078,7 +1101,7 @@ class TestFromPhaseResult:
 ),
             source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         )
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 structural_ops=(op,),
                 temporal_events=(event, applicability_event),
@@ -1087,11 +1110,11 @@ class TestFromPhaseResult:
             replay_mode="legal_pit",
         )
 
-        degraded = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+        degraded = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
         assert degraded.materialization_status == "degraded_missing_scope"
         assert degraded.required_dimensions == ("territory",)
 
-        selected = facade.materialize_pit_ex(
+        selected = CompilerService(dossier=facade).materialize_pit_ex(
             base,
             "2011-01-01",
             base_date="2000-01-01",
@@ -1128,12 +1151,12 @@ class TestFromPhaseResult:
             scope=TemporalScope(target_statute="test/facade-materialize-issues"),
             source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle(structural_ops=(op,), temporal_events=(temporal_event,))),
             replay_mode="legal_pit",
         )
 
-        result = facade.materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
+        result = CompilerService(dossier=facade).materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
 
         assert result.materialization_status == "degraded_timeline_issues"
         assert any(issue.kind == "missing_insert_payload" for issue in result.issues)
@@ -1181,7 +1204,7 @@ class TestFromPhaseResult:
             scope=TemporalScope(target_statute=base.statute_id),
             source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(
                 output=CanonicalBundle(
                     structural_ops=(repeal, invalid_insert),
@@ -1191,7 +1214,7 @@ class TestFromPhaseResult:
             replay_mode="legal_pit",
         )
 
-        result = facade.materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
+        result = CompilerService(dossier=facade).materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
 
         assert any(issue.kind == "missing_insert_payload" for issue in result.issues)
         assert len(result.tombstones) == 1
@@ -1230,17 +1253,17 @@ class TestFromPhaseResult:
             scope=TemporalScope(target_statute="test/facade-replace-issues"),
             source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle(structural_ops=(op,), temporal_events=(temporal_event,))),
             replay_mode="legal_pit",
         )
 
-        result = facade.materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
+        result = CompilerService(dossier=facade).materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
 
         assert result.materialization_status == "degraded_timeline_issues"
         assert any(issue.kind == "missing_replace_payload" for issue in result.issues)
         assert result.statute.body.children[0].text == "Base text"
-        artifact = result.to_wire_artifact(producer="tests.compile_facade", version="wire-1")
+        artifact = result.to_wire_artifact(producer="tests.compile_dossier", version="wire-1")
         payload = cast(Any, artifact.payload)
         assert artifact.schema == "lawvm.materialization_result"
         assert payload["materialization_status"] == "degraded_timeline_issues"
@@ -1250,7 +1273,7 @@ class TestFromPhaseResult:
         )
         assert payload["issues"][0]["rule_id"] == "timeline.missing_replace_payload"
         assert payload["issues"][0]["strict_disposition"] == "block"
-        projected = facade.materialize_pit_findings(base, "2021-01-01", base_date="2000-01-01")
+        projected = CompilerService(dossier=facade).materialize_pit_findings(base, "2021-01-01", base_date="2000-01-01")
         assert len(projected) == 1
         assert projected[0].kind == "TIME.TIMELINE_EXECUTION_ISSUE"
         assert projected[0].blocking is True
@@ -1287,22 +1310,22 @@ class TestFromPhaseResult:
             scope=TemporalScope(target_statute="test/facade-contingent-skip"),
             source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(output=CanonicalBundle(structural_ops=(op,), temporal_events=(temporal_event,))),
             replay_mode="legal_pit",
         )
 
-        result = facade.materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
+        result = CompilerService(dossier=facade).materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
 
         assert result.materialization_status == "degraded_timeline_issues"
         assert any(issue.kind == "skipped_contingent_unresolved" for issue in result.issues)
         assert result.statute.body.children[0].text == "Base text"
-        artifact = result.to_wire_artifact(producer="tests.compile_facade", version="wire-1")
+        artifact = result.to_wire_artifact(producer="tests.compile_dossier", version="wire-1")
         assert artifact.processing_status == ProcessingStatus(
             kind="partial",
             blockers=("timeline.skipped_contingent_unresolved",),
         )
-        projected = facade.materialize_pit_findings(base, "2021-01-01", base_date="2000-01-01")
+        projected = CompilerService(dossier=facade).materialize_pit_findings(base, "2021-01-01", base_date="2000-01-01")
         assert len(projected) == 1
         assert projected[0].kind == "TIME.TIMELINE_EXECUTION_ISSUE"
         assert projected[0].blocking is True
@@ -1311,16 +1334,16 @@ class TestFromPhaseResult:
     def test_output_string_raises_type_error(self):
         pr = _pr(output="not ops")
         with pytest.raises(TypeError, match="CanonicalBundle or None"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
     def test_output_iterable_with_non_resolvedop_items_raises_type_error(self):
         pr = _pr(output=["not", "ops"])
         with pytest.raises(TypeError, match="CanonicalBundle or None"):
-            CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
     def test_facade_is_frozen(self):
         pr = _pr()
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         with pytest.raises((AttributeError, TypeError)):
             cast(Any, facade).replay_mode = "other"
 
@@ -1332,26 +1355,26 @@ class TestFromPhaseResult:
 class TestHasBlocking:
     def test_no_obligations_is_not_blocking(self):
         pr = _pr()
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is False
 
     def test_blocking_obligation_sets_has_blocking(self):
         obl = _obl("APPLY.STRICT_REJECTED_UNCOVERED_BODY", blocking=True)
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is True
 
     def test_non_blocking_obligation_does_not_set_has_blocking(self):
         obl = _obl("ELAB.SPARSE_PAYLOAD_LEFTOVER", blocking=False)
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is False
 
     def test_mixed_blocking_and_non_blocking_is_blocking(self):
         obl_a = _obl("ELAB.SPARSE_PAYLOAD_LEFTOVER", blocking=False)
         obl_b = _obl("APPLY.STRICT_REJECTED_UNCOVERED_BODY", blocking=True)
         pr = _pr(obligations=[obl_a, obl_b])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is True
 
 
@@ -1362,25 +1385,25 @@ class TestHasBlocking:
 class TestStrictness:
     def test_no_blocking_obligations_does_not_set_has_blocking(self):
         pr = _pr()
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is False
 
     def test_blocking_obligation_sets_has_blocking(self):
         obl = _obl("APPLY.STRICT_REJECTED_UNCOVERED_BODY", blocking=True)
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is True
 
     def test_non_blocking_obligation_does_not_set_has_blocking(self):
         obl = _obl("ELAB.SPARSE_PAYLOAD_LEFTOVER", blocking=False)
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is False
 
     def test_has_blocking_tracks_verdict_conflicts(self):
         obl = _obl("APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH", blocking=True)
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert facade.has_blocking is True
 
     def test_verdict_conflict_with_blocking_obligation_uses_ledger(self):
@@ -1393,7 +1416,7 @@ class TestStrictness:
         )
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY", blocking=True)
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             pr,
             replay_mode="legal_pit",
             verdict=verdict,
@@ -1409,27 +1432,27 @@ class TestStrictness:
 class TestQuirksUsed:
     def test_no_observations_returns_empty(self):
         pr = _pr()
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert quirks_used_from_findings(facade.finding_ledger) == ()
 
     def test_quirks_obs_kind_is_returned(self):
         obl = _obl("APPLY.LEGACY_DISPATCH_FALLBACK")
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         result = quirks_used_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in result) == (obl.kind,)
 
     def test_non_quirks_obs_kind_is_excluded(self):
         obs = _obs("PARSE.DUPLICATE_TARGET_OP")
         pr = _pr(observations=[obs])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert quirks_used_from_findings(facade.finding_ledger) == ()
 
     def test_mixed_observations_filters_correctly(self):
         obs_quirks = _obs("ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE")
         obs_other = _obs("LOWER.CONTEXT_DEPENDENT_ANCHOR")
         pr = _pr(observations=[obs_quirks, obs_other])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         result = quirks_used_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in result) == (obs_quirks.kind,)
 
@@ -1454,7 +1477,7 @@ class TestQuirksUsed:
                         )
                     ],
                 )
-            facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
             assert kind in {
                 finding.kind for finding in quirks_used_from_findings(facade.finding_ledger)
             }, (
@@ -1469,34 +1492,34 @@ class TestQuirksUsed:
 class TestSourceCompletenessIssues:
     def test_empty_returns_empty_tuple(self):
         pr = _pr()
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert source_completeness_issues_from_findings(facade.finding_ledger) == ()
 
     def test_source_pathology_obs_is_returned(self):
         obs = _obs("ELAB.SOURCE_PATHOLOGY")
         pr = _pr(observations=[obs])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in issues) == (obs.kind,)
 
     def test_missing_payload_surface_obs_is_returned(self):
         obs = _obs("ELAB.MISSING_PAYLOAD_SURFACE")
         pr = _pr(observations=[obs])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in issues) == (obs.kind,)
 
     def test_source_corrected_by_patch_obl_is_returned(self):
         obl = _obl("APPLY.SOURCE_CORRECTED_BY_PATCH")
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in issues) == (obl.kind,)
 
     def test_strict_rejected_source_pathology_obl_is_returned(self):
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in issues) == (obl.kind,)
 
@@ -1508,27 +1531,27 @@ class TestSourceCompletenessIssues:
             source_statute="2024/1",
         )
         pr = _pr(violations=[vio])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in issues) == (vio.kind,)
 
     def test_apply_source_incomplete_obl_is_returned(self):
         obl = _obl("APPLY.SOURCE_INCOMPLETE")
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert tuple(f.kind for f in issues) == (obl.kind,)
 
     def test_unrelated_obs_not_returned(self):
         obs = _obs("PARSE.DUPLICATE_TARGET_OP")
         pr = _pr(observations=[obs])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         assert source_completeness_issues_from_findings(facade.finding_ledger) == ()
 
     def test_unrelated_obl_not_returned(self):
         obl = _obl("APPLY.STRICT_REJECTED_UNCOVERED_BODY")
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert obl.kind not in {finding.kind for finding in issues}
 
@@ -1536,7 +1559,7 @@ class TestSourceCompletenessIssues:
         obs = _obs("ELAB.SOURCE_PATHOLOGY")
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")
         pr = _pr(observations=[obs], obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
         issues = source_completeness_issues_from_findings(facade.finding_ledger)
         assert {finding.kind for finding in issues} == {obs.kind, obl.kind}
 
@@ -1546,7 +1569,7 @@ class TestSourceCompletenessIssues:
         for kind in _SOURCE_COMPLETENESS_OBS_KINDS:
             obs = _obs(kind)
             pr = _pr(observations=[obs])
-            facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
             issues = source_completeness_issues_from_findings(facade.finding_ledger)
             assert kind in {finding.kind for finding in issues}, (
                 f"source_completeness_issues() should detect obs kind={kind!r}"
@@ -1569,7 +1592,7 @@ class TestSourceCompletenessIssues:
             else:
                 obl = _obl(kind)
                 pr = _pr(obligations=[obl])
-            facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+            facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
             issues = source_completeness_issues_from_findings(facade.finding_ledger)
             issue_codes = {
                 str(finding.detail.get("barrier_code") or finding.kind)
@@ -1585,7 +1608,7 @@ class TestFindingProjection:
         obs = _obs("ELAB.SOURCE_PATHOLOGY")
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")
         pr = _pr(observations=[obs], obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         findings = facade.finding_ledger
 
@@ -1597,7 +1620,7 @@ class TestFindingProjection:
     def test_strict_fail_reasons_projects_from_blocking_obligations(self):
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         assert tuple(facade.to_wire_artifact().processing_status.blockers or ()) == (
             "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
@@ -1611,7 +1634,7 @@ class TestFindingProjection:
             barrier_codes=(),
         )
         pr = _pr(obligations=[_obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")])
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             pr,
             replay_mode="legal_pit",
             verdict=verdict,
@@ -1635,7 +1658,7 @@ class TestFindingProjection:
             source_statute="2024/1",
         )
         pr = _pr(violations=[vio])
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             pr,
             replay_mode="legal_pit",
             verdict=verdict,
@@ -1649,7 +1672,7 @@ class TestFindingProjection:
         obs = _obs("ELAB.SOURCE_PATHOLOGY")
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY")
         pr = _pr(observations=[obs], obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         rows = _projection_rows(facade)
 
@@ -1666,7 +1689,7 @@ class TestFindingProjection:
         obs = _obs("PARSE.DUPLICATE_TARGET_OP", stage="z")
         obl = _obl("APPLY.STRICT_REJECTED_UNCOVERED_BODY", stage="a")
         pr = _pr(observations=[obs], obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         rows = _projection_rows(facade)
 
@@ -1684,7 +1707,7 @@ class TestFindingProjection:
             source_statute="1999/1",
         )
         pr = _pr(observations=[obs])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         rows = _projection_rows(facade)
 
@@ -1694,7 +1717,7 @@ class TestFindingProjection:
 
 class TestOptionalDossierFields:
     def test_source_pathology_codes_project_from_findings(self):
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(
                 output=CanonicalBundle(),
                 observations=[
@@ -1715,7 +1738,7 @@ class TestOptionalDossierFields:
         ) == ("DESTRUCTIVE_SHAPE_LOSS_RISK",)
 
     def test_source_pathology_diagnostic_reasons_project_from_findings(self):
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(
                 output=CanonicalBundle(),
                 observations=[
@@ -1756,7 +1779,7 @@ class TestOptionalDossierFields:
             source_statute="2024/1",
         )
         pr = _pr(observations=[obs], obligations=[obl], violations=[vio])
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             pr,
             replay_mode="legal_pit",
         )
@@ -1813,7 +1836,7 @@ class TestWireArtifact:
             obligations=[obl],
             violations=[vio],
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             pr,
             replay_mode="legal_pit",
             strict_profile_name="finland_ingestion_v1",
@@ -1882,7 +1905,7 @@ class TestWireArtifact:
             executable=False,
             detail={"projection": "effect_relation_signal"},
         )
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 source_effects=(target_effect,),
                 effect_relations=(relation,),
@@ -1987,7 +2010,7 @@ class TestWireArtifact:
             effect=effect,
             effective="2024-01-01",
         )
-        facade = CompileFacade(
+        facade = CompileDossier(
             bundle=CanonicalBundle(
                 source_effects=(effect,),
                 effect_lifecycle_events=(lifecycle_event,),
@@ -2007,16 +2030,16 @@ class TestWireArtifact:
     def test_to_wire_artifact_wraps_projection_with_versioned_status(self):
         obl = _obl("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY", blocking=True)
         pr = _pr(obligations=[obl])
-        facade = CompileFacade.from_phase_result(pr, replay_mode="legal_pit")
+        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
 
         artifact = facade.to_wire_artifact(
-            producer="tests.compile_facade",
+            producer="tests.compile_dossier",
             version="wire-1",
         )
 
         assert isinstance(artifact, TransportEnvelope)
-        assert artifact.schema == "lawvm.compile_facade"
-        assert artifact.producer == "tests.compile_facade"
+        assert artifact.schema == "lawvm.compile_dossier"
+        assert artifact.producer == "tests.compile_dossier"
         assert artifact.version == "wire-1"
         assert artifact.processing_status == ProcessingStatus(
             kind="partial",
@@ -2030,7 +2053,7 @@ class TestWireArtifact:
             stage="test_stage",
             detail={"bad": {1, 2}},
         )
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(observations=[obs]),
             replay_mode="legal_pit",
         )
@@ -2046,7 +2069,7 @@ class TestFacadeSummaryPrinting:
         except ImportError as exc:
             pytest.skip(f"stale explain imports outside compile_facade lane: {exc}")
 
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(
                 output=CanonicalBundle(),
                 observations=[
@@ -2076,7 +2099,7 @@ class TestFacadeSummaryPrinting:
         except ImportError as exc:
             pytest.skip(f"stale explain imports outside compile_facade lane: {exc}")
 
-        facade = CompileFacade.from_phase_result(
+        facade = CompileDossier.from_phase_result(
             _pr(),
             replay_mode="official_consolidation",
         )

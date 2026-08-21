@@ -14,6 +14,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.timeline_results import MaterializationResult, TimelineIssue
+from lawvm.core.compile_facade import CompilerService
 from lawvm.tools.verify import Issue
 from lawvm.tools.verify import _build_verify_facade
 from lawvm.tools.verify import _materialization_degradation_issue
@@ -71,6 +72,7 @@ def test_build_verify_facade_carries_temporal_events_into_timeline_execution() -
                     target_statute="test/verify-facade",
                     predicates=(ScopePredicate(dimension="territory", includes=frozenset({"AX"})),),
                 ),
+                source=OperationSource(statute_id="test/verify-facade", effective="2010-01-01"),
             ),
         ),
     )
@@ -83,11 +85,11 @@ def test_build_verify_facade_carries_temporal_events_into_timeline_execution() -
 
     assert len(facade.bundle.temporal_events) == 2
 
-    materialized = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized.materialization_status == "degraded_missing_scope"
     assert materialized.required_dimensions == ("territory",)
 
-    selected = facade.materialize_pit_ex(
+    selected = CompilerService(dossier=facade).materialize_pit_ex(
         base,
         "2011-01-01",
         base_date="2000-01-01",
@@ -422,7 +424,7 @@ def test_build_verify_facade_ignores_temporal_events_with_nonmatching_group_id()
         phase_results=[phase_result],
     )
 
-    materialized = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized.materialization_status == "degraded_timeline_issues"
     assert materialized.required_dimensions == ()
     assert materialized.statute.body.children[0].text == "Base"
@@ -486,7 +488,7 @@ def test_build_verify_facade_ignores_temporal_events_with_nonmatching_target_sta
         phase_results=[phase_result],
     )
 
-    materialized = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized.materialization_status == "degraded_timeline_issues"
     assert materialized.required_dimensions == ()
     assert materialized.statute.body.children[0].text == "Base"
@@ -554,7 +556,7 @@ def test_build_verify_facade_ignores_temporal_events_with_nonmatching_exact_addr
         phase_results=[phase_result],
     )
 
-    materialized = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized.materialization_status == "degraded_timeline_issues"
     assert materialized.required_dimensions == ()
     assert materialized.statute.body.children[0].text == "Base"
@@ -622,12 +624,12 @@ def test_build_verify_facade_honors_temporal_events_with_exact_address() -> None
         phase_results=[phase_result],
     )
 
-    materialized_2007 = facade.materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
+    materialized_2007 = CompilerService(dossier=facade).materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
     assert materialized_2007.materialization_status == "materialized"
     chapter_2007 = next(child for child in materialized_2007.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2007.children[0].text == "Base"
 
-    materialized_2011 = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized_2011 = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized_2011.materialization_status == "materialized"
     chapter_2011 = next(child for child in materialized_2011.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2011.children[0].text == "Updated"
@@ -696,12 +698,12 @@ def test_build_verify_facade_honors_temporal_events_with_address_prefix() -> Non
         phase_results=[phase_result],
     )
 
-    materialized_2007 = facade.materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
+    materialized_2007 = CompilerService(dossier=facade).materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
     assert materialized_2007.materialization_status == "materialized"
     chapter_2007 = next(child for child in materialized_2007.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2007.children[0].text == "Base"
 
-    materialized_2011 = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized_2011 = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized_2011.materialization_status == "materialized"
     chapter_2011 = next(child for child in materialized_2011.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2011.children[0].text == "Updated"
@@ -778,12 +780,12 @@ def test_build_verify_facade_honors_exact_address_descendants_when_opted_in() ->
         phase_results=[phase_result],
     )
 
-    materialized_2007 = facade.materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
+    materialized_2007 = CompilerService(dossier=facade).materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
     assert materialized_2007.materialization_status == "materialized"
     chapter_2007 = next(child for child in materialized_2007.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2007.children[0].children[0].text == "Base"
 
-    materialized_2011 = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized_2011 = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized_2011.materialization_status == "materialized"
     chapter_2011 = next(child for child in materialized_2011.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2011.children[0].children[0].text == "Updated"
@@ -858,12 +860,12 @@ def test_build_verify_facade_does_not_honor_exact_address_descendants_without_op
         phase_results=[phase_result],
     )
 
-    materialized_2007 = facade.materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
+    materialized_2007 = CompilerService(dossier=facade).materialize_pit_ex(base, "2007-01-01", base_date="2000-01-01")
     assert materialized_2007.materialization_status == "degraded_timeline_issues"
     chapter_2007 = next(child for child in materialized_2007.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2007.children[0].children[0].text == "Base"
 
-    materialized_2011 = facade.materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
+    materialized_2011 = CompilerService(dossier=facade).materialize_pit_ex(base, "2011-01-01", base_date="2000-01-01")
     assert materialized_2011.materialization_status == "degraded_timeline_issues"
     chapter_2011 = next(child for child in materialized_2011.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2011.children[0].children[0].text == "Base"

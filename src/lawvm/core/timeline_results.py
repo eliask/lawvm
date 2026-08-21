@@ -1524,7 +1524,7 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
     """Project one timeline issue into the governed finding ledger shape.
 
     Timeline issues are execution diagnostics, not compile-time findings stored
-    on ``CompileFacade``. Report/tool boundaries can use this projection when
+    on ``CompileDossier``. Report/tool boundaries can use this projection when
     they need one unified evidence surface.
     """
 
