@@ -10,7 +10,7 @@ from lawvm.finland.he_branch_parser import (
     _element_text,
 )
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
-from lawvm.ingest.page_elements import dehyphenate
+from lawvm.core.dehyphenate import dehyphenate
 from lawvm.ingest.source_semantic_split import (
     SemanticSplitFinding,
 )

@@ -7,18 +7,16 @@ proposal lane for residuals; lowering from SourceDocumentIR to LawVM IRNode
 for structured output (attachments, PDF-only bodies, draft HE bill text).
 
 See the approved plan at ``.claude/plans/calm-kindling-wand.md``.
+
+Neutral ingest entry points (``struct_document_ingest``,
+``reading_order_pages_from_pdf``, ``source_document_to_ir_node``) live under
+``lawvm.ingest`` — this package no longer re-exports them.
 """
 # ``FI_PARSED_STORE`` is the FI-specific derived-store path the neutral
 # ``lawvm.ingest.parsed_store.ParsedIrStore`` (default now
-# ``data/parsed_ir.farchive``) is FI-anchored to.  The package-level exports
-# below are the deliberate FI document facade; submodule forwarding shims were
-# retired once all consumers moved to ``lawvm.ingest``.
+# ``data/parsed_ir.farchive``) is FI-anchored to.
 FI_PARSED_STORE = "data/fi_parsed_ir.farchive"
 
-from lawvm.ingest.adjudicated_ingest import (  # noqa: E402
-    reading_order_pages_from_pdf,
-    struct_document_ingest,
-)
 from lawvm.finland.source_document.branch_conflicts import (
     BranchConflictFinding,
     BranchConflictKind,
@@ -53,7 +51,6 @@ from lawvm.finland.source_document.pdf_profiles import (
     extract_he_draft_proposal,
     ingest_pdf_manifestation,
     load_manifestation_from_farchive,
-    source_document_to_ir_node,
 )
 
 __all__ = [
@@ -71,8 +68,6 @@ __all__ = [
     "apply_candidate_op",
     "load_enacted_provision",
     "materialize_conditional_provision",
-    "struct_document_ingest",
-    "reading_order_pages_from_pdf",
     "HeDraftProposal",
     "PdfIngestResult",
     "classify_he_document",
@@ -82,5 +77,4 @@ __all__ = [
     "extract_he_draft_proposal",
     "ingest_pdf_manifestation",
     "load_manifestation_from_farchive",
-    "source_document_to_ir_node",
 ]

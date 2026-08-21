@@ -26,7 +26,7 @@ Rather than speculatively enumerate every possible inert typographic class up fr
 this module folds ONLY the classes that are *unarguably* inert for body-text
 comparison — invisible format characters, soft-hyphen line joins, and whitespace —
 the exact folds LawVM already sanctions elsewhere (``lawvm.core.unicode_folds``,
-``ingest.page_elements.dehyphenate``). Everything that survives that fold and still
+``lawvm.core.dehyphenate.dehyphenate``). Everything that survives that fold and still
 differs is emitted as a TYPED RESIDUAL carrying both raw forms.
 
 The residual is the product, not a defect to be hidden: residuals-modulo-current-
@@ -202,7 +202,7 @@ residual bodies on the 300-HE seed-0 sample, all decades) is a body that differs
 line-break hyphen: one witness carries a hyphen at a wrapped-word seam the other joined. It is
 SYMMETRIC — 28 have the extra hyphen on the PDF side (a pdfium wrap the text layer kept) and 21
 on the XML side (a Finlex CONSOLIDATION display hyphen, e.g. "val-tiokonttori", the PDF read
-correctly). ``ingest.page_elements.dehyphenate`` already resolves a ``word-\\n word`` wrap at the
+correctly). ``lawvm.core.dehyphenate.dehyphenate`` already resolves a ``word-\\n word`` wrap at the
 READING layer — fusing a genuine soft break, PRESERVING a real compound via its ``-\\n``-triggered
 corroboration — but two things route bodies PAST it into this quotient: the PDF residual reaches
 here only after WHITESPACE has collapsed the wrap's newline to a single space ("mukai- sen"), so
@@ -251,7 +251,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.unicode_folds import CF_FORMAT_CPS, ZS_NON_ASCII_SPACE_CPS
-from lawvm.ingest.page_elements import dehyphenate
+from lawvm.core.dehyphenate import dehyphenate
 
 # Translation tables built once. Cf-format codepoints are DELETED (mapped to None);
 # non-ASCII Zs spaces are mapped to an ordinary U+0020 (the whitespace collapse below
@@ -318,7 +318,7 @@ _SEP_DASH_SLASH = r"/‒-―"
 def _rejoin_linebreak_hyphens(text: str) -> str:
     """Resolve a whitespace-collapsed ASCII line-break hyphen by REUSING ``dehyphenate``.
 
-    ``ingest.page_elements.dehyphenate`` resolves a ``word-\\n word`` wrap at the READING layer —
+    ``lawvm.core.dehyphenate.dehyphenate`` resolves a ``word-\\n word`` wrap at the READING layer —
     FUSING a genuine soft break but PRESERVING a real compound (elliptical "sotilas- ja",
     identical-vowel "kauppa- alus", proper/acronym/numeric "ETA- sopimus", "18- vuotias") via its
     ``-\\n``-triggered corroboration. A residual reaches THIS quotient only AFTER WHITESPACE has

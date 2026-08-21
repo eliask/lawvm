@@ -22,10 +22,8 @@ from lawvm.core.source_document import (
     SourceDocumentNodeKind,
     SourceManifestation,
 )
-from lawvm.finland.source_document import (
-    ingest_pdf_manifestation,
-    source_document_to_ir_node,
-)
+from lawvm.finland.source_document import ingest_pdf_manifestation
+from lawvm.ingest.lowering import source_document_to_ir_node
 from lawvm.core.ir import IRNode  # for type check of output
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "data" / "finland" / "oikaisu_fi.pdf"

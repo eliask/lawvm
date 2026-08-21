@@ -39,7 +39,7 @@ from datetime import datetime, UTC
 from enum import StrEnum
 from collections.abc import Callable
 
-from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
+from lawvm.core.prompt_fingerprint import prompt_fingerprint
 
 class JohtolauseTag(StrEnum):
     """The closed set of classifications for one candidate amendment-verb head."""
