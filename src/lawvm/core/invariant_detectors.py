@@ -19,7 +19,6 @@ from lawvm.core.tree_ops import (
     normalized_label_key,
 )
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.core.ir import LegalAddress
 
 InvariantDetectorName = Literal[
     "duplicate_label",

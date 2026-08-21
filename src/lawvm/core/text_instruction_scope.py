@@ -19,7 +19,7 @@ from typing import ClassVar
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.frozen_values import FrozenDict, require_frozen_diagnostic_mapping
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue, content_address, is_content_hash
+from lawvm.core.promotion_chain_carriers.hashing import content_address, is_content_hash
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.core.quirks_disposition import QuirksDisposition

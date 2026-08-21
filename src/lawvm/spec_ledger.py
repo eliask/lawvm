@@ -36,13 +36,9 @@ Run:  uv run python -m lawvm.tools.spec_ledger 1958/370 [more sids ...]
       uv run python -m lawvm.tools.spec_ledger -j fi --corpus-bench --json ledger.json
       uv run python -m lawvm.tools.spec_ledger -j uk asp/2000/1 [more sids ...]
 """
-import argparse
-import json
 import math
-import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Literal
 from collections.abc import Callable, Iterable, Mapping
 

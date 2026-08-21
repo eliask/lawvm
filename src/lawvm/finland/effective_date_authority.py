@@ -24,7 +24,6 @@ from lawvm.core.provenance import (
     compute_source_anchor_after_unique_context,
 )
 from lawvm.core.temporal import ActivationKind, ActivationRule
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.johtolause.meta_parse import (
     ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
     _SENTENCE_SPLIT as _META_SENTENCE_SPLIT,

@@ -56,7 +56,7 @@ Soundness / boundary:
 """
 
 from dataclasses import dataclass
-from functools import lru_cache, cache
+from functools import cache
 
 from .api import MorphCase, MorphEntry, MorphNumber
 from .generate import generate_forms

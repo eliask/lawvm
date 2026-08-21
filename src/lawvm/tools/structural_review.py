@@ -31,11 +31,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
-from lawvm.finland.structural_section_comparison import (
-    StructuralSectionComparison,
-    compute_statute_section_comparisons,
-    is_oracle_content_absent,
-)
 
 # Suppress projection warnings during bulk review
 warnings.filterwarnings("ignore", message=".*out-of-order.*")

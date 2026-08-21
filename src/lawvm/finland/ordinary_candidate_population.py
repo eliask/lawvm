@@ -50,8 +50,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     UnrepresentableSubjectError,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    canonical_json_hash,
+        canonical_json_hash,
     content_address,
     is_content_hash,
 )
@@ -1894,10 +1893,10 @@ def _registered_source_nonclaim_owner_shape(
     )
     expected_owner = tuple(
         sorted(
-            
+
                 (code.value, FI_2026_87_SOURCE_RULE_ID, False)
                 for code in FI_ORDINARY_A3B_ALLOWED_SOURCE_RESIDUAL_CODES
-            
+
         )
     )
     return all(

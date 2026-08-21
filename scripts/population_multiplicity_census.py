@@ -17,7 +17,6 @@ against a future baseline. Default exit code is 0.
 import argparse
 import ast
 import json
-import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path

@@ -46,7 +46,6 @@ from typing import cast
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
-    JsonValue,
     semantic_hash,
 )
 from lawvm.substrate.certification_rc import (

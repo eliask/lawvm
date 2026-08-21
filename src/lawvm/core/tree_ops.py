@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 import re
-from typing import Literal, NamedTuple, Protocol, TYPE_CHECKING, TypeAlias
+from typing import Literal, NamedTuple, Protocol, TypeAlias
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue

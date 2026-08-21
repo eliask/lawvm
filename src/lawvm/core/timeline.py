@@ -2912,11 +2912,11 @@ def compile_timelines(
                 blocking=True,
             )
             for occurrence_indexes in sorted(
-                (
+
                     tuple(sorted(indexes))
                     for indexes in identity_occurrences.values()
                     if len(indexes) > 1
-                )
+
             )
         )
         event_rows: list[TimelinePlanEvent] = []

@@ -14,7 +14,7 @@ projection only; ``authorizes_mutation`` is hard-coded ``False``.
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, ClassVar, Final
+from typing import ClassVar, Final
 
 from lawvm.core.claim_surface_manifest import (
     ClaimSpec,

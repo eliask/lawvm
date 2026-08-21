@@ -20,7 +20,6 @@ from lawvm.core.temporal import (
 )
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,

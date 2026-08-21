@@ -27,7 +27,7 @@ Stable shared validation/registry surface for intent-target typing.
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal, TYPE_CHECKING
+from typing import Literal
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import FacetKind

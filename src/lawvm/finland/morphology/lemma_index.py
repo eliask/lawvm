@@ -32,7 +32,7 @@ Determinism: the index is a pure function of (lemma set, M1 generation).  No
 
 import hashlib
 from dataclasses import dataclass
-from functools import lru_cache, cache
+from functools import cache
 from typing import TYPE_CHECKING
 
 from .api import MorphNumber

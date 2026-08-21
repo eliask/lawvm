@@ -31,7 +31,6 @@ from lawvm.new_zealand.source_tree import (
 )
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
-    JsonValue,
     canonical_json_bytes,
 )
 

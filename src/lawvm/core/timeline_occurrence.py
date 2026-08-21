@@ -18,7 +18,7 @@ mutation remains forbidden.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, TypeVar
+from typing import TypeVar
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue

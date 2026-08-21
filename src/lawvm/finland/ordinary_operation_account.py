@@ -18,8 +18,7 @@ from typing import ClassVar, TypeAlias
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    content_address,
+        content_address,
     is_content_hash,
 )
 from lawvm.core.stage_result import CoverageCertificate

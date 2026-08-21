@@ -22,7 +22,7 @@ from lawvm.core.operation_calculus import (
 )
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent, OperationSource, SourceAnchor
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue, canonical_json_hash
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import FailedOp

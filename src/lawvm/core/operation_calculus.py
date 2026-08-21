@@ -41,7 +41,6 @@ from lawvm.core.ir import (
 from lawvm.core.range_migration import RangeMigrationSpec
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
-    JsonValue,
     canonical_json_bytes,
     semantic_hash,
 )

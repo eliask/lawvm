@@ -448,7 +448,7 @@ def scan_module_for_nondeterminism_sources(
     reads the file at ``module_path``. The returned candidates carry that path so
     each site is a ``file:line:col`` triage address.
     """
-    with open(module_path, "r", encoding="utf-8") as handle:
+    with open(module_path, encoding="utf-8") as handle:
         source = handle.read()
     return scan_source_for_nondeterminism_sources(source, module_path=module_path)
 

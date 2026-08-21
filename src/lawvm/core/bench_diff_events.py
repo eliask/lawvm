@@ -94,16 +94,16 @@ class BenchSemanticDiffEventRow:
         if self.cnf_edit_mass is not None and self.cnf_edit_mass < 0:
             raise ValueError('cnf_edit_mass must be non-negative or None')
         value = self.attribution_witness_refs
-        if type(value) is not tuple or any((type(item) is not str or not item.strip() for item in value)):
+        if type(value) is not tuple or any(type(item) is not str or not item.strip() for item in value):
             raise TypeError('attribution_witness_refs must be a tuple of non-empty strings')
         value = self.candidate_rule_ids
-        if type(value) is not tuple or any((type(item) is not str or not item.strip() for item in value)):
+        if type(value) is not tuple or any(type(item) is not str or not item.strip() for item in value):
             raise TypeError('candidate_rule_ids must be a tuple of non-empty strings')
         value = self.candidate_witness_refs
-        if type(value) is not tuple or any((type(item) is not str or not item.strip() for item in value)):
+        if type(value) is not tuple or any(type(item) is not str or not item.strip() for item in value):
             raise TypeError('candidate_witness_refs must be a tuple of non-empty strings')
         value = self.oracle_presentation_rule_ids
-        if type(value) is not tuple or any((type(item) is not str or not item.strip() for item in value)):
+        if type(value) is not tuple or any(type(item) is not str or not item.strip() for item in value):
             raise TypeError('oracle_presentation_rule_ids must be a tuple of non-empty strings')
         if self.event_multiplicity < 1:
             raise ValueError('event_multiplicity must be positive')

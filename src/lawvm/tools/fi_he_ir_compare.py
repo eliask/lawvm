@@ -133,9 +133,6 @@ from lawvm.finland.he_proposed_effect_reading import (
     extract_enacting_clause_spans,
     extract_enacting_clause_spans_llm,
     flatten_branch_ops,
-    operation_locus_key,
-    partition_branch_ops,
-    split_locus_key,
 )
 from datetime import UTC
 

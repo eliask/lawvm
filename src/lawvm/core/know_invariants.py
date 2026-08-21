@@ -61,7 +61,6 @@ from enum import StrEnum
 from typing import TypeAlias
 
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
-from lawvm.substrate.canonical_json import JsonValue
 
 # A canonical-JSON value — a NAMED carrier so ``to_dict`` boundaries are typed
 # (not an untyped ``dict[str, JsonValue]`` phase-boundary carrier; FW-09).

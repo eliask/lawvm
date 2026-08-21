@@ -96,7 +96,6 @@ from lawvm.core.ir import (
 from lawvm.core.mutation_boundary import TreePathStep
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.core.source_witness import DigestWitness
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.corrigendum_records import (
     _RETRY_OVERLAYS_JSONL,  # noqa: F401 — used by tools.corr_records writers

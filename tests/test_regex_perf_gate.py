@@ -28,7 +28,7 @@ import ast
 import re
 import time
 from dataclasses import dataclass
-from functools import lru_cache, cache
+from functools import cache
 from pathlib import Path
 
 import pytest

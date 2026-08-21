@@ -6921,25 +6921,25 @@ def _collect_op_write_receipt(
             migration_rule_ids=(shift_effect.rule_id,),
             pre_hashes={
                 receipt_address_string(path): structural_subtree_hash(
-                    
+
                         resolve(prev_state.ir, path)
                         or resolve(
                             prev_state.ir,
                             (("hcontainer", ""),) + path,
                         )
-                    
+
                 )
                 for path in declared_paths
             },
             post_hashes={
                 receipt_address_string(path): structural_subtree_hash(
-                    
+
                         resolve(new_state.ir, path)
                         or resolve(
                             new_state.ir,
                             (("hcontainer", ""),) + path,
                         )
-                    
+
                 )
                 for path in declared_paths
             },

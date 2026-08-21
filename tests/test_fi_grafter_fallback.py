@@ -171,7 +171,6 @@ from lawvm.finland.ops import (
     ResolvedOp,
     _build_canonical_intent,
 )
-from lawvm.finland.ops import move_unit_kind_from_destination
 from lawvm.finland.ops import _lo_with_path_update
 from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.ops import ScopeConfidence, ScopeResolutionConfidence, ScopeResolutionSource

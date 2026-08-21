@@ -189,7 +189,6 @@ def _bench_typed_blocked_residual(
     """
 
     from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
-    from lawvm.finland.replay_entrypoint import BlockingAmendmentSelectionResiduals
 
     if isinstance(exc, BlockingAmendmentSelectionResiduals):
         diagnostics: Counter[str] = Counter()

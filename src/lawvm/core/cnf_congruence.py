@@ -29,7 +29,7 @@ from lawvm.core.operation_calculus import (
     project_operation_identity,
 )
 from lawvm.core.operation_closure import OperationFamily, operation_family
-from lawvm.substrate.canonical_json import JsonValue, semantic_hash
+from lawvm.substrate.canonical_json import semantic_hash
 from lawvm.substrate.roots import leaf_hash
 
 class CNFCongruenceError(ValueError):

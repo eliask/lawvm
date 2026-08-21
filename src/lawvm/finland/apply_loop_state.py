@@ -29,7 +29,6 @@ from lawvm.core.effect_lifecycle import (
     EffectRelation,
 )
 from lawvm.core.mutation_events import MutationEvent
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation

@@ -34,7 +34,6 @@ from lawvm.core.cnf_selected_state_qualification import (
     qualify_materialized_ir_owner,
 )
 from lawvm.core.ir_helpers import structural_subtree_hash
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
 CNF_REPLAY_DOSSIER_SCHEMA: Final[str] = (

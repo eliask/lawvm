@@ -53,7 +53,6 @@ from lawvm.substrate.canonical_json import (
     semantic_hash,
 )
 from lawvm.substrate.roots import leaf_hash, map_root, seq_root, set_root
-from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "ACCOUNT_CATEGORIES_SUPPORTED",

@@ -36,7 +36,7 @@ invoking the finditer/search helpers.
 """
 import re
 from dataclasses import dataclass, replace
-from functools import lru_cache, cache
+from functools import cache
 
 from lawvm.finland.references.lemma_gate import (
     head_plural_external_local_forms,

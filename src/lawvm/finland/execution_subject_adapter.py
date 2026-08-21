@@ -72,8 +72,7 @@ from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    canonical_json_hash,
+        canonical_json_hash,
     is_content_hash,
 )
 from lawvm.core.provenance import (

@@ -1134,7 +1134,7 @@ def _build_proof_claims(
                 {
                     str(item.get("source_id") or "")
                     for item in list(
-                        
+
                             (_lookup_support_row(
                                 sec,
                                 bisect_deterministic_sparse_oracle_stale,
@@ -1142,13 +1142,13 @@ def _build_proof_claims(
                                 bisect_deterministic_sparse_oracle_stale_by_source_label,
                             ) or {}).get("worst_drops")
                             or []
-                        
+
                     )
                     if str(item.get("source_id") or "")
                 }
             ),
             "observation_kinds": list(
-                
+
                     (_lookup_support_row(
                         sec,
                         bisect_deterministic_sparse_oracle_stale,
@@ -1156,10 +1156,10 @@ def _build_proof_claims(
                         bisect_deterministic_sparse_oracle_stale_by_source_label,
                     ) or {}).get("blame_elaboration_kinds")
                     or []
-                
+
             ),
             "apply_helpers": list(
-                
+
                     (_lookup_support_row(
                         sec,
                         bisect_deterministic_sparse_oracle_stale,
@@ -1167,7 +1167,7 @@ def _build_proof_claims(
                         bisect_deterministic_sparse_oracle_stale_by_source_label,
                     ) or {}).get("blame_apply_helpers_for_section")
                     or []
-                
+
             ),
         }
         for sec in replay_bug_sections

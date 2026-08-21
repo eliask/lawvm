@@ -46,7 +46,6 @@ from lawvm.core.ir_helpers import (
     structural_subtree_hash,
 )
 from lawvm.substrate.canonical_json import (
-    JsonValue,
     nfc,
     wrap_row,
 )

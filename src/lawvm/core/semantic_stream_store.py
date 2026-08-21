@@ -21,8 +21,7 @@ from typing import ClassVar, Protocol, TypeVar
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    canonical_json_hash,
+        canonical_json_hash,
     is_content_hash,
 )
 from lawvm.core.utc_clock import Clock, utc_now_iso

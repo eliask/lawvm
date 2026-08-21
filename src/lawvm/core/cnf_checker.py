@@ -28,7 +28,6 @@ from lawvm.core.cnf_foundation import (
     CNFProjection,
     CNFStatus,
 )
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
 _EXPECTED_UNIVERSE_DOMAIN = "lawvm.cnf.independent_expected_universe.v1"

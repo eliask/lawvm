@@ -45,7 +45,6 @@ from lawvm.core.provision_identity import (
     ProvisionEntityId,
     ProvisionIncarnationId,
 )
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
 CNF_SELECTED_STATE_QUALIFICATION_SCHEMA: Final[str] = "lawvm.cnf.selected_state_qualification.internal.v0"

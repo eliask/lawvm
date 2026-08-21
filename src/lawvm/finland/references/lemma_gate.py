@@ -39,7 +39,7 @@ Importable without circular deps: depends only on
 
 from dataclasses import dataclass
 from enum import Enum
-from functools import lru_cache, cache
+from functools import cache
 
 from lawvm.finland.morphology import build_lemma_index, generate_forms, head_entry
 from lawvm.finland.morphology.api import MorphCase, MorphNumber

@@ -77,7 +77,6 @@ from lawvm.finland.corpus import (
     get_ground_truth_tree,
 )
 from lawvm.finland.process_pipeline import process_muutoslaki
-from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.corpus import get_consolidated_meta as _get_consolidated_meta
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks

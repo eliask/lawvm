@@ -446,7 +446,7 @@ def _patch_all_corpus_availability_false(monkeypatch, gate) -> None:
 
 def test_gate_is_primary_and_scalar_is_demoted():
     """The flip is recorded in-code: the gate MODE is PRIMARY and the legacy scalar
-    guard is demoted to telemetry. The retirement assessment 
+    guard is demoted to telemetry. The retirement assessment
     concluded there is NO automatic scalar GATE to retire — the guard is an
     operator-run CLI diagnostic, not a ci.sh stage — and the tool is deliberately
     kept because its perf/timing/RSS comparison lanes are not subsumed by CTSF."""

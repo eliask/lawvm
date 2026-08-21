@@ -6,7 +6,6 @@ from pathlib import Path
 
 from lawvm.spec_ledger import *  # noqa: F403
 from lawvm.spec_ledger import (
-    SpecLedger,
     get_ledger_adapter,
     render_markdown,
     run_ledger,

@@ -20,7 +20,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     applicability_extent_commitment,
     elaborated_payload_commitment,
 )
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue, canonical_json_hash
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ResolverBindingAccountRecord,
     capture_resolver_binding_account_record,

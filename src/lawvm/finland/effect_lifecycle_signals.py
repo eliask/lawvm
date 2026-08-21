@@ -5,7 +5,6 @@ from typing import Literal
 from collections.abc import Iterable
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import LegalAddress
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.effective_date_authority import (
     FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
     CrossActCommencementChange,

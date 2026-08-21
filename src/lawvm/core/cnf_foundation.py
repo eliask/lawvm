@@ -32,7 +32,7 @@ from typing import ClassVar, Final, TypeGuard
 from lawvm.substrate.canonical_json import JsonValue
 from collections.abc import Iterable, Mapping, Sequence
 
-from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
+from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
 
 # A single constructive entrypoint marker is guarded by

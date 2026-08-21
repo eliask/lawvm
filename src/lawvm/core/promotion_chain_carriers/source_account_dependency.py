@@ -23,7 +23,7 @@ from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.substrate.source import SourceBundleVersion
 
-from .hashing import JsonValue, content_address
+from .hashing import content_address
 from .source_set import SourceWitnessSet
 from .types import DependencyHead, DependencyStatus, PromotionResidual
 

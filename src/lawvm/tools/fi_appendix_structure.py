@@ -71,7 +71,6 @@ from lawvm.ingest.appendix_table_ir import (
     TableCellDivergence,
     TableVerification,
     TextRun,
-    recover_cell_bboxes_from_runs,
     table_escalation_route,
     _route_from_verdict,
 )

@@ -17,8 +17,7 @@ from typing import ClassVar, TypeAlias
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    canonical_json_bytes,
+        canonical_json_bytes,
     canonical_json_hash,
     is_content_hash,
 )

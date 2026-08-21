@@ -6,7 +6,7 @@ import io
 import json
 import sys
 from argparse import Namespace
-from functools import lru_cache, cache
+from functools import cache
 from pathlib import Path
 
 import pytest

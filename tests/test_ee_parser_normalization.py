@@ -1409,10 +1409,10 @@ def test_parse_ee_chapter_payload_splits_repeated_heading_body_section() -> None
 
 def test_parse_ee_section_blocks_marks_repeated_heading_body_recovery() -> None:
     sections = _parse_section_blocks(
-        
+
             "§ 15 2 . Ühe vähipüügivahendiga harrastuspüügiõiguse tasu "
             "Ühe vähipüügivahendiga harrastuspüügiõiguse tasu üheks ööpäevaks on 3 eurot."
-        
+
     )
     section = sections[0]
 
@@ -1451,12 +1451,12 @@ def test_parse_ee_amendment_ops_splits_plaintext_maarust_item_after_text_replace
 
 def test_parse_section_payload_accepts_subsection_marker_without_space() -> None:
     parsed = _parse_section_payload(
-        
+
             "(1)Vesikonna maaparandushoiu kokkuvõttes antakse ülevaade: "
             "1) riigieesvoolude prioriteetidest; "
             "2) riigieesvoolude hoiutööde mahtudest. "
             "Vesikonna maaparandushoiu kokkuvõttes analüüsitakse muutusi."
-        
+
     )
 
     assert parsed.text == ""
@@ -2510,7 +2510,7 @@ def test_extract_ee_ops_strips_terminal_quote_residue_from_marker_fallback_paylo
 
 def test_parse_target_prefers_insert_form_section_ref_over_quoted_body_cross_reference() -> None:
     target = parse_target(
-        
+
             "Pärimisseadust täiendatakse §-ga 165 1 järgmises sõnastuses: "
             "„§ 165 1 . Euroopa Parlamendi ja nõukogu määruse (EL) 2020/1783 rakendamine\x01 "
             "(1) Eesti notar loetakse Euroopa Parlamendi ja nõukogu määruse (EL) 2020/1783, "
@@ -2520,7 +2520,7 @@ def test_parse_target_prefers_insert_form_section_ref_over_quoted_body_cross_ref
             "abi osutamisele tema menetluses olevas pärimisasjas kohaldatakse käesolevas seaduses "
             "sätestatut niivõrd, kuivõrd Euroopa Parlamendi ja nõukogu määruses (EL) 2020/1783 "
             "sätestatust ei tulene teisiti.”."
-        
+
     )
 
     assert target is not None
@@ -4387,13 +4387,13 @@ def test_parse_ee_statute_keeps_chapter_title_with_inline_bold_and_reavahetus() 
 
 def test_parse_html_op_items_strips_spacing_inside_parentheses() -> None:
     items = parse_html_op_items(
-        
+
             "<p><b>1)</b> paragrahvi 12<sup>6</sup> lõike 1 punkt 4 muudetakse ja "
             "sõnastatakse järgmiselt:</p>"
             "<p>„tema õppekava on liigitatud õppekavarühma rahvusvahelise ühtse "
             "hariduse liigituse ISCED ( International Standard Classification of "
             "Education ) alusel.”</p>"
-        
+
     )
 
     assert items == [
@@ -4405,10 +4405,10 @@ def test_parse_html_op_items_strips_spacing_inside_parentheses() -> None:
 
 def test_parse_html_op_items_splits_parenthesized_old_format_markers() -> None:
     items = parse_html_op_items(
-        
+
             "<p><b>(8)</b> Paragrahv 73 tunnistatakse kehtetuks.</p>"
             "<p><b>(9)</b> Paragrahv 74<sup>39</sup> tunnistatakse kehtetuks.</p>"
-        
+
     )
 
     assert items == [
@@ -4419,11 +4419,11 @@ def test_parse_html_op_items_splits_parenthesized_old_format_markers() -> None:
 
 def test_parse_html_op_items_splits_uppercase_old_format_markers() -> None:
     items = parse_html_op_items(
-        
+
             "<P><b> 1) </b> paragrahvi 2 lõikes 1 asendatakse sõna „a” sõnaga „b”;</P>"
             "<P><strong> 2) </strong> paragrahvi 3 lõige 1 sõnastatakse järgmiselt:</P>"
             "<P>„(1) Uus tekst.”;</P>"
-        
+
     )
 
     assert items == [
@@ -5891,13 +5891,13 @@ def test_extract_ee_ops_keeps_singular_trailing_old_format_subsection_repeal_nar
 
 def test_parse_html_op_items_preserves_section_boundary_for_entity_encoded_sect_marker() -> None:
     items = parse_html_op_items(
-        
+
             "<p><b>3)</b> seaduse 8. peatüki 7. jagu täiendatakse 8. jaotisega "
             "järgmises sõnastuses:</p>"
             '<p align="center">&rdquo;<b>8. jaotis<br/>Meediateenuste seaduse alusel tehtavad toimingud</b></p>'
             "<p><b>&sect; 202<sup>1</sup>. Televisiooni- ja raadioteenuse osutamise tegevusloa taotluse läbivaatamine</b></p>"
             "<p>Televisiooni- või raadioteenuse osutamise tegevusloa taotluse läbivaatamise eest tasutakse riigilõivu 255,64 eurot.&rdquo;.</p>"
-        
+
     )
 
     assert len(items) == 1

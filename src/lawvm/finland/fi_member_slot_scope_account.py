@@ -22,8 +22,7 @@ from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.parse_witness import ParseWitness, parse_witness_to_dict
 from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    canonical_json_hash,
+        canonical_json_hash,
     is_content_hash,
 )
 from lawvm.core.semantic_types import StructuralAction

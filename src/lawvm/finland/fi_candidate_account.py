@@ -50,8 +50,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     elaborated_payload_commitment,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    canonical_json_bytes,
+        canonical_json_bytes,
     content_address,
     detail_commitment,
     is_content_hash,

@@ -21,8 +21,7 @@ from lawvm.substrate.canonical_json import JsonValue
 from lawvm.api.domain import (
     DETAIL_AUDIT,
     DETAIL_SUMMARY,
-    JsonValue,
-    normalize_detail,
+        normalize_detail,
     to_jsonable,
 )
 

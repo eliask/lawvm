@@ -29,8 +29,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     UnrepresentableSubjectError,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
-    JsonValue,
-    canonical_json_hash,
+        canonical_json_hash,
     is_content_hash,
 )
 from lawvm.core.semantic_types import StructuralAction

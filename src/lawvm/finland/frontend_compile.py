@@ -7186,7 +7186,7 @@ def _rewrite_whole_section_insert_to_operation_part_scope(
             rewritten_lo,
             provenance_tags=tuple(
                 dict.fromkeys(
-                    
+
                         tag
                         for tag in rewritten_lo.provenance_tags
                         if tag
@@ -7194,7 +7194,7 @@ def _rewrite_whole_section_insert_to_operation_part_scope(
                             "chapter_scope_carry_forward",
                             "chapter_scope_from_explicit_chunk",
                         }
-                    
+
                 )
             )
             + (_OPERATION_SOURCE_PART_SCOPE_TAG,),

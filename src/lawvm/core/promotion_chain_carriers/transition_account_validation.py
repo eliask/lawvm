@@ -56,8 +56,7 @@ from .execution_subject import (
     closed_legal_operation_projection,
 )
 from .hashing import (
-    JsonValue,
-    _DOMAIN_TRANSITION_OCCURRENCE_PENDING_DETAIL,
+        _DOMAIN_TRANSITION_OCCURRENCE_PENDING_DETAIL,
     _DOMAIN_TRANSITION_SELECTION_COORDINATES,
     canonical_json_hash,
     is_content_hash,

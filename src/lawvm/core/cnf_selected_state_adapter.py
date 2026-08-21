@@ -41,7 +41,6 @@ from lawvm.core.cnf_foundation import (
     project_selected_state,
 )
 from lawvm.core.ir import IRNode
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
 CNF_SELECTED_STATE_ADAPTER_SCHEMA: Final[str] = (

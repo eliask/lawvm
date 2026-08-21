@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from functools import lru_cache, cache
+from functools import cache
 import json
 import pytest
 import warnings

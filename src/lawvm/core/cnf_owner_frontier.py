@@ -26,7 +26,6 @@ from lawvm.core.cnf_selected_state_qualification import (
     CNFSelectedStateOwnerEvidence,
 )
 from lawvm.core.ir import IRNode
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
 CNF_REPLAY_OWNER_FRONTIER_SCHEMA: Final[str] = (

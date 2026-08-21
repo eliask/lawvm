@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache, cache
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 from collections.abc import Iterable, Mapping, Sequence
