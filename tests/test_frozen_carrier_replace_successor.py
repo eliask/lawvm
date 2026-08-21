@@ -185,6 +185,10 @@ from lawvm.core.semantic_stream_store import (
 )
 from lawvm.core.stage_artifact_compare import compare_stage_artifacts
 from lawvm.core.stage_artifact_store import StageCacheScope, StageSpec
+from lawvm.core.stage_dependency_schema import (
+    StageDependencyDimension,
+    StageDependencySchema,
+)
 from lawvm.core.stage_result import (
     CoverageCertificate,
     EvidenceBundle,
@@ -2544,8 +2548,14 @@ def test_factory_batch3b_replace_safe_pays() -> None:
         def decode(self, payload: bytes) -> int:
             return int(payload.decode())
 
+    stage_id = "fi.cited_scope"
+    dependency_schema = StageDependencySchema(
+        schema_id="fi.cited_scope.dependency.v1",
+        stage_id=stage_id,
+        dimensions=(StageDependencyDimension(role="frontend.registry"),),
+    )
     spec = StageSpec(
-        stage_id="fi.cited_scope",
+        stage_id=stage_id,
         stage_schema="fi.cited_scope.v1",
         input_schema="fi.cited_scope.input.v1",
         output_schema="stage.payload.v1",
@@ -2554,6 +2564,7 @@ def test_factory_batch3b_replace_safe_pays() -> None:
         evidence_binding_root="evidence-1",
         policy_root="policy-1",
         profile_root="profile-1",
+        dependency_schema=dependency_schema,
         dependency_roots=(("frontend.registry", "registry-1"),),
         cache_scope=StageCacheScope.NONE,
         authority_revalidation_required=False,
@@ -2561,7 +2572,12 @@ def test_factory_batch3b_replace_safe_pays() -> None:
         validator=lambda _artifact: None,
         comparator=compare_stage_artifacts,
     )
-    assert replace(spec, stage_id="fi.other").stage_id == "fi.other"
+    replaced = replace(
+        spec,
+        stage_id="fi.other",
+        dependency_schema=replace(dependency_schema, stage_id="fi.other"),
+    )
+    assert replaced.stage_id == "fi.other"
 
     closure = OwnershipClosureCoverage(
         certificate_id="occ-1",

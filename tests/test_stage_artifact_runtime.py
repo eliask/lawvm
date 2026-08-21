@@ -24,6 +24,11 @@ from lawvm.core.stage_artifact_store import (
     StageRuntime,
     StageSpec,
 )
+from lawvm.core.stage_dependency_schema import (
+    StageDependencyDimension,
+    StageDependencySchema,
+)
+
 
 def _manifest(*, revision: str = "tree-1") -> PerformanceRunManifest:
     return PerformanceRunManifest(
@@ -66,6 +71,14 @@ class _JsonIntCodec:
             raise ValueError("payload must be non-negative")
 
 
+_RUNTIME_STAGE_ID = "fi.cited_scope"
+_RUNTIME_DEPENDENCY_SCHEMA = StageDependencySchema(
+    schema_id="fi.cited_scope.dependency.v1",
+    stage_id=_RUNTIME_STAGE_ID,
+    dimensions=(StageDependencyDimension(role="frontend.registry"),),
+)
+
+
 def _spec(
     manifest: PerformanceRunManifest,
     *,
@@ -73,7 +86,7 @@ def _spec(
     authority_required: bool = False,
 ) -> StageSpec[int]:
     return StageSpec(
-        stage_id="fi.cited_scope",
+        stage_id=_RUNTIME_STAGE_ID,
         stage_schema="fi.cited_scope.v1",
         input_schema="fi.cited_scope.input.v1",
         output_schema="stage.payload.v1",
@@ -82,6 +95,7 @@ def _spec(
         evidence_binding_root="evidence-input-1",
         policy_root="policy-root-1",
         profile_root="profile-root-1",
+        dependency_schema=_RUNTIME_DEPENDENCY_SCHEMA,
         dependency_roots=(("frontend.registry", "registry-1"),),
         cache_scope=scope,
         authority_revalidation_required=authority_required,
@@ -362,7 +376,7 @@ def test_process_scope_uses_only_explicit_injected_memory_cache() -> None:
 def test_spec_rejects_codec_schema_mismatch() -> None:
     with pytest.raises(ValueError, match="output_schema"):
         StageSpec(
-            stage_id="bad",
+            stage_id=_RUNTIME_STAGE_ID,
             stage_schema="bad.v1",
             input_schema="bad.input.v1",
             output_schema="different.v1",
@@ -371,6 +385,29 @@ def test_spec_rejects_codec_schema_mismatch() -> None:
             evidence_binding_root="evidence",
             policy_root="policy",
             profile_root="profile",
+            dependency_schema=_RUNTIME_DEPENDENCY_SCHEMA,
+            dependency_roots=(("frontend.registry", "registry-1"),),
+            cache_scope=StageCacheScope.NONE,
+            authority_revalidation_required=False,
+            codec=_JsonIntCodec(),
+            validator=lambda artifact: None,
+            comparator=compare_stage_artifacts,
+        )
+
+
+def test_spec_rejects_omitted_dependency_role() -> None:
+    with pytest.raises(ValueError, match="missing required roles"):
+        StageSpec(
+            stage_id=_RUNTIME_STAGE_ID,
+            stage_schema="fi.cited_scope.v1",
+            input_schema="fi.cited_scope.input.v1",
+            output_schema="stage.payload.v1",
+            implementation_root="impl",
+            semantic_input_root="semantic",
+            evidence_binding_root="evidence",
+            policy_root="policy",
+            profile_root="profile",
+            dependency_schema=_RUNTIME_DEPENDENCY_SCHEMA,
             dependency_roots=(),
             cache_scope=StageCacheScope.NONE,
             authority_revalidation_required=False,

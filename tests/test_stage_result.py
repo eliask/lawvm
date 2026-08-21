@@ -28,9 +28,15 @@ from lawvm.core.stage_result import (
     StageResult,
     asserted_complete_coverage,
     blocked_coverage,
-    coverage_universe_identity,
     not_asserted_coverage,
 )
+from lawvm.core.universe_accounting import (
+    EnumerationPolicy,
+    EnumerationTermination,
+    declare_universe,
+    enumerate_universe,
+)
+from lawvm.substrate.roots import leaf_hash
 
 # ---------------------------------------------------------------------------
 # Identity / empty defaults — total-accounting "nothing to report".
@@ -70,46 +76,62 @@ def test_asserted_complete_requires_universe_identity() -> None:
             assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
             totality_claimed=True,
             universe_identity="",
+            universe_enumeration_root="sha256:dead",
         )
+    declaration = declare_universe(
+        subject_id="test.empty_pop",
+        input_root=leaf_hash("lawvm.test.input", {"k": "empty"}),
+        population_kind="source_units",
+        enumeration_policy=EnumerationPolicy.INDEPENDENT_SCAN,
+        enumerator_implementation="tests.test_stage_result",
+        item_id_root="lawvm.test.source_unit.v1",
+    )
+    empty_receipt = enumerate_universe(declaration, discovered_members=())
     empty_pop = asserted_complete_coverage(
-        universe_identity=coverage_universe_identity(
-            (), population_kind="source_units"
-        ),
+        receipt=empty_receipt,
         unit="source_units",
         total=0,
         owned=0,
     )
     assert empty_pop.is_clean is True
     assert empty_pop.universe_identity
+    assert empty_pop.universe_enumeration_root
 
 
 def test_deleting_source_unit_changes_universe_identity_or_blocks() -> None:
     """Strongest falsifier: omit one enumerated member before claiming complete."""
+    declaration = declare_universe(
+        subject_id="test.source_units",
+        input_root=leaf_hash("lawvm.test.input", {"bundle": "demo"}),
+        population_kind="source_units",
+        enumeration_policy=EnumerationPolicy.INDEPENDENT_SCAN,
+        enumerator_implementation="tests.test_stage_result",
+        item_id_root="lawvm.test.source_unit.v1",
+    )
     members = ("unit-a", "unit-b", "unit-c")
+    full_receipt = enumerate_universe(declaration, discovered_members=members)
+    omitted_receipt = enumerate_universe(declaration, discovered_members=members[:-1])
     complete = asserted_complete_coverage(
-        universe_identity=coverage_universe_identity(
-            members, population_kind="source_units"
-        ),
+        receipt=full_receipt,
         unit="source_units",
         total=3,
         owned=3,
     )
     omitted = asserted_complete_coverage(
-        universe_identity=coverage_universe_identity(
-            members[:-1], population_kind="source_units"
-        ),
+        receipt=omitted_receipt,
         unit="source_units",
         total=2,
         owned=2,
     )
     assert complete.universe_identity != omitted.universe_identity
+    assert complete.universe_enumeration_root != omitted.universe_enumeration_root
     blocked = blocked_coverage(
         unit="source_units",
         total=3,
         owned=2,
         residual=0,
         violation=0,
-        universe_identity=complete.universe_identity,
+        receipt=full_receipt,
         totality_claimed=False,
     )
     assert blocked.assertion_state is CoverageAssertionState.BLOCKED
@@ -236,7 +258,9 @@ def test_coverage_certificate_partition_and_clean() -> None:
     assert cert.partition_total == 10
     assert cert.is_partition() is True
     assert cert.assertion_state is CoverageAssertionState.ASSERTED_COMPLETE
-    assert cert.universe_identity == "tokens"
+    assert cert.universe_identity  # receipt-backed, not the bare unit label
+    assert cert.universe_enumeration_root
+    assert cert.universe_identity != "tokens"
     assert cert.is_clean is True
 
 
@@ -288,6 +312,40 @@ def test_asserted_complete_rejects_empty_universe_identity() -> None:
             assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
             totality_claimed=True,
             universe_identity="",
+            universe_enumeration_root="sha256:dead",
+        )
+
+
+def test_asserted_complete_rejects_missing_enumeration_root() -> None:
+    with pytest.raises(ValueError, match="universe_enumeration_root"):
+        CoverageCertificate(
+            assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
+            totality_claimed=True,
+            universe_identity="sha256:identity",
+            universe_enumeration_root="",
+        )
+
+
+def test_asserted_complete_rejects_non_complete_receipt() -> None:
+    declaration = declare_universe(
+        subject_id="test.blocked",
+        input_root=leaf_hash("lawvm.test.input", {"k": "blocked"}),
+        population_kind="source_units",
+        enumeration_policy=EnumerationPolicy.INDEPENDENT_SCAN,
+        enumerator_implementation="tests.test_stage_result",
+        item_id_root="lawvm.test.source_unit.v1",
+    )
+    blocked_receipt = enumerate_universe(
+        declaration,
+        discovered_members=("unit-a",),
+        termination_status=EnumerationTermination.BLOCKED,
+    )
+    with pytest.raises(ValueError, match="COMPLETE"):
+        asserted_complete_coverage(
+            receipt=blocked_receipt,
+            unit="source_units",
+            total=1,
+            owned=1,
         )
 
 

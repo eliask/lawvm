@@ -28,14 +28,17 @@ from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
+from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.roots import leaf_hash, set_root
 
 # --- domain tags (the ``leaf_hash`` domain for each object family) -----------
 # Correction events share one domain (``source_correction``, §4) so they root
 # together under ``correction_event_root``; the delta classifier and the four
-# spine objects each have their own.
+# spine objects each have their own. ``source_content`` is the exact-byte axis
+# and MUST NOT share the manifestation/occurrence domain (Pro 21e P1 §11).
 _SOURCE_RECORD_DOMAIN = "source_record"
 _SOURCE_MANIFESTATION_DOMAIN = "source_manifestation"
+_SOURCE_CONTENT_DOMAIN = "source_content"
 _SOURCE_UNIT_DOMAIN = "source_unit"
 _SOURCE_BUNDLE_VERSION_DOMAIN = "source_bundle_version"
 _SOURCE_CORRECTION_DOMAIN = "source_correction"
@@ -45,6 +48,29 @@ _INITIAL_STATE_EVENT_DOMAIN = "initial_state_event"
 # ===========================================================================
 # Closed enums (frozen substrate vocabularies)
 # ===========================================================================
+
+
+class SourceIdentityAxis(StrEnum):
+    """Which source-identity axis a consumer binds (Pro 21e P1 §11 / Wave B.4).
+
+    These axes are type-distinct.  A value on one axis never implies another:
+
+    * ``logical_source`` — stable keeper-scoped logical record
+    * ``observed_occurrence`` — one fetch/observation (locator + time + bytes)
+    * ``exact_byte_content`` — raw witness digest only (no locator/time/currentness)
+    * ``extraction_revision`` — extraction-profile-bound unit/revision identity
+    * ``designation`` — authority/currentness designation (never from content alone)
+    """
+
+    LOGICAL_SOURCE = "logical_source"
+    OBSERVED_OCCURRENCE = "observed_occurrence"
+    EXACT_BYTE_CONTENT = "exact_byte_content"
+    EXTRACTION_REVISION = "extraction_revision"
+    DESIGNATION = "designation"
+
+
+class SourceIdentityAxisError(ValueError):
+    """A consumer bound the wrong source-identity axis, or omitted the axis."""
 
 
 class LogicalKind(StrEnum):
@@ -273,9 +299,15 @@ class SourceRecord:
     def source_record_id(self) -> str:
         return leaf_hash(_SOURCE_RECORD_DOMAIN, self._hashed_dict())
 
+    @property
+    def logical_source_id(self) -> str:
+        """Logical-source axis alias for :attr:`source_record_id`."""
+        return self.source_record_id
+
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
         body["source_record_id"] = self.source_record_id
+        body["logical_source_id"] = self.logical_source_id
         body["work_id_hint"] = self.work_id_hint
         return body
 
@@ -285,8 +317,8 @@ class Locator:
     """Where a byte stream was observed (§1.2 ``locator``).
 
     ``scheme ∈ {farchive, url, file}``; ``byte_count`` is the observed length.
-    Part of ``manifestation_id`` — a re-fetch from a moved URL is a new
-    manifestation under the same record.
+    Part of ``source_occurrence_id`` — a re-fetch from a moved URL is a new
+    occurrence under the same logical record (content id may still match).
     """
 
     scheme: str
@@ -306,8 +338,8 @@ class KeeperVersionHints:
     """Structured keeper version hints (§1.2 ``keeper_version_hints``).
 
     Observation-only metadata (``etag``/``last_modified``/keeper label/
-    consolidation date). Not part of ``manifestation_id`` — two fetches agree
-    iff their bytes agree, never because their etags agree.
+    consolidation date). Not part of ``source_occurrence_id`` — two fetches agree
+    on *content* iff their bytes agree, never because their etags agree.
     """
 
     etag: str | None = None
@@ -324,15 +356,161 @@ class KeeperVersionHints:
         }
 
 
+# ===========================================================================
+# Source identity axes (Pro 21e P1 §11) — content ≠ occurrence ≠ designation
+# ===========================================================================
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class SourceContentId:
+    """``lawvm.source_content.v1`` — exact byte-content identity.
+
+    Binds ONLY the observed raw-witness digest.  No locator, fetch time, logical
+    source, extraction profile, or designation/currentness.  Same bytes ⇒ same
+    content id across distinct observations; content id alone never proves
+    designation or currentness.
+    """
+
+    raw_witness_hash: str
+    schema: str = field(default="lawvm.source_content.v1")
+
+    def __post_init__(self) -> None:
+        if not is_sha256_identifier(self.raw_witness_hash):
+            raise ValueError(
+                "SourceContentId.raw_witness_hash must be a sha256 identifier"
+            )
+
+    def _hashed_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": self.schema,
+            "raw_witness_hash": self.raw_witness_hash,
+        }
+
+    @property
+    def content_id(self) -> str:
+        return leaf_hash(_SOURCE_CONTENT_DOMAIN, self._hashed_dict())
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        body = self._hashed_dict()
+        body["content_id"] = self.content_id
+        return body
+
+    @classmethod
+    def from_raw_witness_hash(cls, raw_witness_hash: str) -> "SourceContentId":
+        return cls(raw_witness_hash=raw_witness_hash)
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class SourceIdentityBinding:
+    """A consumer-declared bind to exactly one :class:`SourceIdentityAxis`.
+
+    Bare hash strings are not source identity: every consumer that holds a
+    source id must name the axis.  Construction refuses to mint a designation
+    binding from a content id (Pro 21e P1 §11 nonclaim).
+    """
+
+    axis: SourceIdentityAxis
+    identity: str
+
+    def __post_init__(self) -> None:
+        if type(self.axis) is not SourceIdentityAxis:
+            raise TypeError("axis must be SourceIdentityAxis")
+        if not is_sha256_identifier(self.identity):
+            raise ValueError("identity must be a sha256 identifier")
+
+    def require_axis(self, expected: SourceIdentityAxis) -> None:
+        if self.axis is not expected:
+            raise SourceIdentityAxisError(
+                f"bound axis is {self.axis.value!r}, expected {expected.value!r}"
+            )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "axis": self.axis.value,
+            "identity": self.identity,
+        }
+
+
+def bind_source_identity(
+    *,
+    axis: SourceIdentityAxis,
+    identity: str,
+) -> SourceIdentityBinding:
+    """Require an explicit identity axis; refuse axis-free bare hashes."""
+    if type(axis) is not SourceIdentityAxis:
+        raise TypeError("axis must be SourceIdentityAxis")
+    return SourceIdentityBinding(axis=axis, identity=identity)
+
+
+def bind_logical_source(record: "SourceRecord") -> SourceIdentityBinding:
+    return bind_source_identity(
+        axis=SourceIdentityAxis.LOGICAL_SOURCE,
+        identity=record.source_record_id,
+    )
+
+
+def bind_observed_occurrence(
+    manifestation: "SourceManifestation",
+) -> SourceIdentityBinding:
+    return bind_source_identity(
+        axis=SourceIdentityAxis.OBSERVED_OCCURRENCE,
+        identity=manifestation.source_occurrence_id,
+    )
+
+
+def bind_exact_byte_content(
+    content: SourceContentId | "SourceManifestation",
+) -> SourceIdentityBinding:
+    if isinstance(content, SourceContentId):
+        content_id = content.content_id
+    else:
+        content_id = content.source_content.content_id
+    return bind_source_identity(
+        axis=SourceIdentityAxis.EXACT_BYTE_CONTENT,
+        identity=content_id,
+    )
+
+
+def bind_extraction_revision(unit: "SourceUnit") -> SourceIdentityBinding:
+    return bind_source_identity(
+        axis=SourceIdentityAxis.EXTRACTION_REVISION,
+        identity=unit.source_unit_id,
+    )
+
+
+def bind_designation(*, designation_event_id: str) -> SourceIdentityBinding:
+    """Bind a designation/currentness identity.
+
+    Designation is never derived from content or occurrence alone — the caller
+    must supply the designation-event identity.
+    """
+    return bind_source_identity(
+        axis=SourceIdentityAxis.DESIGNATION,
+        identity=designation_event_id,
+    )
+
+
+def refuse_content_as_designation(content: SourceContentId | str) -> None:
+    """Falsifier hook: content identity does not authorize designation/currentness."""
+    if isinstance(content, SourceContentId):
+        label = content.content_id
+    else:
+        label = content
+    raise SourceIdentityAxisError(
+        "exact_byte_content identity does not imply designation/currentness; "
+        f"refusing to treat {label!r} as a designation bind"
+    )
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class SourceManifestation:
-    """``lawvm.source_manifestation.v1`` — one observed byte stream (§1.2).
+    """``lawvm.source_manifestation.v1`` — one observed byte-stream occurrence (§1.2).
 
-    Carries the design's first hash, ``raw_witness_hash`` (bytes-as-observed, NO
-    normalization), the explicit ``source_record_id`` parent edge, structured
-    keeper hints, and the ``availability`` verdict input. ``supersedes_*`` is a
-    lineage edge inside one record (keeper re-publish), append-only — never an
-    in-place byte swap.
+    This carrier's intrinsic id is an **observed-occurrence** identity (locator +
+    fetch time + raw witness + media type + logical parent), not a pure content
+    id and not a designation.  Use :attr:`source_content` /
+    :class:`SourceContentId` for the exact-byte axis, and a designation event for
+    currentness.
     """
 
     source_record_id: str
@@ -346,11 +524,12 @@ class SourceManifestation:
     schema: str = field(default="lawvm.source_manifestation.v1")
 
     def _hashed_dict(self) -> dict[str, JsonValue]:
-        """Identity body (§1.2): {source_record_id, raw_witness_hash, media_type, fetched_at, locator}.
+        """Occurrence-identity body (§1.2 / Pro 21e P1 §11).
 
-        Keeper hints, availability, and the supersession edge are observation /
-        verdict metadata — NOT identity. Two fetches yielding the same bytes from
-        the same record at the same time and locator are the same manifestation.
+        Includes fetch time and locator, so this is observation/occurrence
+        identity — not stable byte-content identity.  Keeper hints, availability,
+        and the supersession edge are observation / verdict metadata — NOT
+        identity.
         """
         return {
             "schema": self.schema,
@@ -362,12 +541,35 @@ class SourceManifestation:
         }
 
     @property
-    def manifestation_id(self) -> str:
+    def source_occurrence_id(self) -> str:
+        """Observed-occurrence axis id (Pro 21e P1 §11)."""
         return leaf_hash(_SOURCE_MANIFESTATION_DOMAIN, self._hashed_dict())
+
+    @property
+    def manifestation_id(self) -> str:
+        """Compatibility alias for :attr:`source_occurrence_id`.
+
+        Prefer ``source_occurrence_id`` at new call sites so consumers do not
+        read this as content identity or currentness.
+        """
+        return self.source_occurrence_id
+
+    @property
+    def source_content(self) -> SourceContentId:
+        """Exact-byte content identity derived from the raw witness only."""
+        return SourceContentId.from_raw_witness_hash(self.raw_witness_hash)
+
+    @property
+    def source_content_id(self) -> str:
+        return self.source_content.content_id
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["manifestation_id"] = self.manifestation_id
+        occurrence_id = self.source_occurrence_id
+        # Primary occurrence name + wire-compatible predecessor alias.
+        body["source_occurrence_id"] = occurrence_id
+        body["manifestation_id"] = occurrence_id
+        body["source_content_id"] = self.source_content_id
         body["availability"] = _enum_value(self.availability)
         body["keeper_version_hints"] = (
             self.keeper_version_hints.to_canonical_dict()
@@ -409,9 +611,11 @@ class SourceLocatorRef:
 class SourceUnit:
     """``lawvm.source_unit.v1`` — one extracted canonical unit (§1.3).
 
-    Identity binds the **extraction profile + the manifestation it came from**:
-    two extractions of the same bytes under different profiles are distinct units
-    (extraction is matter, not witness) — intended extraction churn (§9.5).
+    Identity binds the **extraction profile + the observed occurrence it came
+    from** (extraction-revision axis): two extractions of the same bytes under
+    different profiles are distinct units (extraction is matter, not witness) —
+    intended extraction churn (§9.5).  ``manifestation_id`` is an
+    observed-occurrence foreign key, not a content id.
     ``canonical_text`` is the only field that contributes the unit's semantic
     text; it is NFC-normalized at construction (§1.2).
     """
@@ -735,10 +939,11 @@ class InitialStateEvent:
     For snapshot genesis kinds (``official_consolidation_checkpoint`` /
     ``observed_codification_snapshot`` / ``ocr_reconstructed_snapshot`` /
     ``manual_reconstruction``) the ``creation_event_id`` is the immutable
-    :attr:`SourceManifestation.manifestation_id` (§8.2 RESOLVED) — a stable
-    anchor that does not churn on re-fetch. For ``original_enactment`` the
-    creation event is instead a transition, so ``creation_event_id`` is left
-    ``None`` here (the address node carries the transition anchor).
+    :attr:`SourceManifestation.source_occurrence_id` (§8.2 RESOLVED; observed-
+    occurrence axis, not bare content id) — a stable observation anchor.
+    For ``original_enactment`` the creation event is instead a transition, so
+    ``creation_event_id`` is left ``None`` here (the address node carries the
+    transition anchor).
     """
 
     work_id: str
@@ -755,7 +960,8 @@ class InitialStateEvent:
         if is_snapshot and self.creation_event_id is None:
             raise ValueError(
                 f"genesis_kind={kind} is a snapshot genesis: creation_event_id must be the "
-                "immutable SourceManifestation.manifestation_id (§8.2 RESOLVED), not None"
+                "immutable SourceManifestation.source_occurrence_id (§8.2 RESOLVED; "
+                "observed-occurrence axis), not None"
             )
 
     def _hashed_dict(self) -> dict[str, JsonValue]:

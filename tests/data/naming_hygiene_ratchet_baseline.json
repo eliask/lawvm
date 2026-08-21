@@ -262,7 +262,7 @@
     "sparse_slot_candidate_certificates",
     "sv_expression_certificate"
   ],
-  "public_schema_count": 284,
+  "public_schema_count": 285,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -498,6 +498,7 @@
     "lawvm.stage_artifact_runtime.v1",
     "lawvm.stage_artifact_store.v1",
     "lawvm.stage_coverage.v0",
+    "lawvm.stage_dependency_schema.v1",
     "lawvm.stage_finding_ledger.v0",
     "lawvm.stage_residual_ledger.v0",
     "lawvm.state.v1",

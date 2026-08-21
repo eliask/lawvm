@@ -31,6 +31,10 @@ from typing import (
 from collections.abc import Callable, Mapping
 
 from lawvm.core.performance_manifest import PerformanceRunManifest
+from lawvm.core.stage_dependency_schema import (
+    StageDependencySchema,
+    validate_stage_dependency_declaration,
+)
 if TYPE_CHECKING:
     from lawvm.core.stage_artifact_compare import StageArtifactComparison
 
@@ -522,25 +526,6 @@ class StageArtifactCache(Protocol):
         """Replace a record rejected by the caller's typed validator."""
 
 
-def _normalize_stage_dependencies(
-    values: tuple[tuple[str, str], ...],
-) -> tuple[tuple[str, str], ...]:
-    normalized: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for role, root in values:
-        normalized_role = _require_root("StageSpec.dependency_roots.role", role)
-        normalized_root = _require_root(
-            f"StageSpec.dependency_roots[{normalized_role}]", root
-        )
-        if normalized_role in seen:
-            raise ValueError(
-                f"StageSpec.dependency_roots roles must be unique: {normalized_role!r}"
-            )
-        seen.add(normalized_role)
-        normalized.append((normalized_role, normalized_root))
-    return tuple(sorted(normalized))
-
-
 @dataclass(frozen=True, slots=True, match_args=False)
 class StageSpec(Generic[PayloadT]):
     """Registration contract for one cacheable compiler waist.
@@ -550,6 +535,11 @@ class StageSpec(Generic[PayloadT]):
     the typed hooks needed to validate and compare a complete six-plane
     artifact.  The hooks are runtime configuration; none is serialized into a
     manifest or persisted in the local CAS.
+
+    ``dependency_schema`` is the stage-owned closed set of dependency roles.
+    ``dependency_roots`` is the caller's binding for those roles and is
+    validated against the schema at construction; omitting a required role
+    fails closed.  This is not yet typed cache-reuse admission (Wave C).
     """
 
     stage_id: str
@@ -561,6 +551,7 @@ class StageSpec(Generic[PayloadT]):
     evidence_binding_root: str
     policy_root: str
     profile_root: str
+    dependency_schema: StageDependencySchema
     dependency_roots: tuple[tuple[str, str], ...]
     cache_scope: StageCacheScope
     authority_revalidation_required: bool
@@ -596,12 +587,23 @@ class StageSpec(Generic[PayloadT]):
         object.__setattr__(self, 'profile_root',
             _require_root("StageSpec.profile_root", self.profile_root),
         )
+        if type(self.dependency_schema) is not StageDependencySchema:
+            raise TypeError(
+                "StageSpec.dependency_schema must be StageDependencySchema"
+            )
+        if self.dependency_schema.stage_id != self.stage_id:
+            raise ValueError(
+                "StageSpec.dependency_schema.stage_id must equal StageSpec.stage_id"
+            )
         if not isinstance(self.cache_scope, StageCacheScope):
             raise TypeError("StageSpec.cache_scope must be StageCacheScope")
         if type(self.authority_revalidation_required) is not bool:
             raise TypeError("StageSpec.authority_revalidation_required must be bool")
-        dependencies = _normalize_stage_dependencies(tuple(self.dependency_roots))
-        object.__setattr__(self, "dependency_roots", dependencies)
+        completeness = validate_stage_dependency_declaration(
+            self.dependency_schema,
+            tuple(self.dependency_roots),
+        )
+        object.__setattr__(self, "dependency_roots", completeness.roots)
         payload_schema = self.codec.payload_schema
         if type(payload_schema) is not str or not payload_schema.strip():
             raise ValueError("StageSpec.codec.payload_schema must be non-empty text")
@@ -1169,6 +1171,7 @@ __all__ = [
     "StageAuthorityRevalidationRequired",
     "StageCacheAdmissionError",
     "StageCacheScope",
+    "StageDependencySchema",
     "StagePayloadCodec",
     "StagePlaneRoots",
     "StageRunMetrics",
