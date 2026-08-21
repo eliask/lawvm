@@ -5,10 +5,12 @@ Scans ``src/lawvm/core`` and ``src/lawvm/substrate`` for manual (non-decorator)
 caches: module-global ``*_cache`` / ``_CACHE`` dicts, instance ``*_cache`` fields,
 function-local ``*_cache`` dicts, and known service types (``StateHeadCache``).
 
-Day-one gate: shrink-only bank for **module globals** only. Instance/local hits
-are observation-first (reported; not shrink-gated). Evidence only — does not
-authorize replay or claim every hit is a defect. Does not replace the decorator
-curtain (``inventory_semantic_decorator_caches.py``).
+Shrink-only bank: **module globals** are always bankable (must stay registered).
+Lifecycle-owned instance/local/known_type hits may be **elevated** into the same
+``banked_sites`` list with ``site_notes`` (named invalidation / owner). Remaining
+hits stay observation-first. Evidence only — does not authorize replay or claim
+every hit is a defect. Does not replace the decorator curtain
+(``inventory_semantic_decorator_caches.py``).
 """
 
 from __future__ import annotations
@@ -140,6 +142,12 @@ def _collect_invalidation_hints(tree: ast.AST) -> dict[str, str]:
     """Map cache symbol → heuristic invalidation callee name in the same module."""
     hints: dict[str, str] = {}
     for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name in KNOWN_SERVICE_TYPE_NAMES:
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and (
+                    item.name == "clear" or _INVALIDATION_NAME_RE.search(item.name)
+                ):
+                    hints.setdefault(node.name, f"{node.name}.{item.name}")
         if isinstance(node, ast.FunctionDef) and _INVALIDATION_NAME_RE.search(node.name):
             for child in ast.walk(node):
                 if isinstance(child, ast.Name) and _is_cache_symbol(child.id):
@@ -320,40 +328,57 @@ def module_global_hits(hits: list[ManualCacheHit]) -> list[ManualCacheHit]:
 
 
 def bankable_site_keys(hits: list[ManualCacheHit]) -> list[str]:
-    """Day-one shrink-only bank covers module globals only."""
+    """Module globals that must appear in the shrink-only bank."""
     return sorted(h.site_key for h in module_global_hits(hits))
+
+
+def all_site_keys(hits: list[ManualCacheHit]) -> set[str]:
+    return {h.site_key for h in hits}
+
+
+def default_site_note(hit: ManualCacheHit) -> str:
+    return (
+        f"owner={hit.module}; scope={hit.scope}; kind={hit.kind}; "
+        f"key={hit.key_type_hint or '?'}; "
+        f"invalidation={hit.invalidation_hint or 'none-detected'}"
+    )
 
 
 def baseline_payload(
     hits: list[ManualCacheHit],
     *,
     site_notes: dict[str, str] | None = None,
+    elevated_sites: list[str] | None = None,
 ) -> dict[str, object]:
     module_hits = module_global_hits(hits)
+    module_keys = bankable_site_keys(hits)
+    elevated = sorted(elevated_sites or [])
+    banked = sorted(set(module_keys) | set(elevated))
+    hit_by_key = {h.site_key: h for h in hits}
+    notes = dict(site_notes or {})
+    for key in banked:
+        if key not in notes:
+            hit = hit_by_key.get(key)
+            notes[key] = default_site_note(hit) if hit is not None else "missing-hit"
     return {
         "_doc": (
-            "Shrink-only banked manual module-global caches in semantic-profile "
-            "core+substrate (PY-320). Instance/local/known_type hits "
-            "are observation-first and not banked. New unbanked module globals "
-            "fail. Regenerate with "
-            "`uv run python scripts/inventory_manual_semantic_caches.py "
-            "--update-baseline` after paying down or consciously registering a "
-            "boundary/session cache with a named lifecycle owner. Does not "
+            "Shrink-only banked manual caches in semantic-profile core+substrate "
+            "(PY-320). Module-global *_cache / _CACHE dicts must stay banked. "
+            "Lifecycle-owned instance/local/known_type sites may be elevated "
+            "into banked_sites with site_notes (named invalidation/owner). "
+            "Other observation hits stay unbanked. New unbanked module globals "
+            "fail; removed banked sites must shrink the baseline. Regenerate "
+            "with `uv run python scripts/inventory_manual_semantic_caches.py "
+            "--update-baseline` after paydown or conscious elevation. Does not "
             "authorize replay or prove full cache-key lifecycle completeness."
         ),
         "schema_id": SCHEMA_ID,
         "schema_version": SCHEMA_VERSION,
-        "banked_sites": bankable_site_keys(hits),
+        "banked_sites": banked,
+        "elevated_sites": elevated,
         "scope_counts": dict(sorted(Counter(h.scope for h in hits).items())),
         "module_global_count": len(module_hits),
-        "site_notes": site_notes
-        or {
-            h.site_key: (
-                f"owner={h.module}; kind={h.kind}; key={h.key_type_hint or '?'}; "
-                f"invalidation={h.invalidation_hint or 'none-detected'}"
-            )
-            for h in module_hits
-        },
+        "site_notes": {k: notes[k] for k in sorted(notes)},
     }
 
 
@@ -380,19 +405,34 @@ def evaluate_against_baseline(
     if not isinstance(banked_raw, list):
         raise ManualCacheCurtainError("baseline banked_sites must be a list")
     banked = {str(item) for item in banked_raw}
-    current = set(bankable_site_keys(hits))
-    new = sorted(current - banked)
-    if new:
+    current_module = set(bankable_site_keys(hits))
+    current_all = all_site_keys(hits)
+    new_module = sorted(current_module - banked)
+    if new_module:
         raise ManualCacheCurtainError(
             "New unbanked manual module-global caches "
             "(route to session/service or bank with a named lifecycle owner):\n  "
-            + "\n  ".join(new)
+            + "\n  ".join(new_module)
         )
-    stale = sorted(banked - current)
+    stale = sorted(banked - current_all)
     if stale:
         raise ManualCacheCurtainError(
-            "Baseline lists paid-down module-global caches — shrink the baseline:\n  "
+            "Baseline lists paid-down banked caches — shrink the baseline:\n  "
             + "\n  ".join(stale)
+        )
+    notes_raw = baseline.get("site_notes", {})
+    if not isinstance(notes_raw, dict):
+        raise ManualCacheCurtainError("baseline site_notes must be a dict")
+    notes: dict[str, str] = {
+        str(key): str(value) for key, value in notes_raw.items()
+    }
+    missing_notes = sorted(
+        key for key in banked if key not in notes or not notes[key].strip()
+    )
+    if missing_notes:
+        raise ManualCacheCurtainError(
+            "Banked sites missing site_notes (owner/invalidation):\n  "
+            + "\n  ".join(missing_notes)
         )
 
 
@@ -408,22 +448,44 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     hits, residuals = scan_tree(_REPO_ROOT)
     module_hits = module_global_hits(hits)
-    notes = {
-        h.site_key: (
-            f"owner={h.module}; kind={h.kind}; key={h.key_type_hint or '?'}; "
-            f"invalidation={h.invalidation_hint or 'none-detected'}"
-        )
-        for h in module_hits
-    }
+    current_all = all_site_keys(hits)
+    existing_elevated: list[str] = []
+    existing_notes: dict[str, str] = {}
+    if args.baseline.exists():
+        existing = load_baseline(args.baseline)
+        elev_raw = existing.get("elevated_sites", [])
+        if isinstance(elev_raw, list):
+            existing_elevated = [
+                str(item) for item in elev_raw if str(item) in current_all
+            ]
+        notes_raw = existing.get("site_notes", {})
+        if isinstance(notes_raw, dict):
+            existing_notes = {
+                str(k): str(v)
+                for k, v in notes_raw.items()
+                if str(k) in current_all
+            }
+    notes = dict(existing_notes)
+    for h in hits:
+        if h.scope == "module" or h.site_key in existing_elevated:
+            notes.setdefault(h.site_key, default_site_note(h))
     if args.update_baseline:
-        payload = baseline_payload(hits, site_notes=notes)
+        payload = baseline_payload(
+            hits,
+            site_notes=notes,
+            elevated_sites=existing_elevated,
+        )
         args.baseline.write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        banked = payload["banked_sites"]
+        assert isinstance(banked, list)
         print(
-            f"Wrote {len(module_hits)} banked module globals "
-            f"({len(hits)} total hits) to {args.baseline}"
+            f"Wrote {len(banked)} banked sites "
+            f"({len(module_hits)} module globals, "
+            f"{len(existing_elevated)} elevated; {len(hits)} total hits) "
+            f"to {args.baseline}"
         )
         return 0
     payload = {
@@ -435,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         "hits": [asdict(h) for h in hits],
         "residuals": [asdict(r) for r in residuals],
         "bankable_sites": bankable_site_keys(hits),
+        "elevated_sites": existing_elevated,
     }
     if args.json:
         json.dump(payload, sys.stdout, indent=2, sort_keys=True)
@@ -442,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     print(
         f"hits={len(hits)} module_globals={len(module_hits)} "
-        f"residuals={len(residuals)}"
+        f"elevated={len(existing_elevated)} residuals={len(residuals)}"
     )
     for scope, n in Counter(h.scope for h in hits).most_common():
         print(f"  {n:5d}  {scope}")
@@ -450,6 +513,10 @@ def main(argv: list[str] | None = None) -> int:
     for h in module_hits:
         inv = h.invalidation_hint or "none-detected"
         print(f"  {h.site_key}  inv={inv}")
+    if existing_elevated:
+        print("elevated:")
+        for key in existing_elevated:
+            print(f"  {key}")
     return 0
 
 

@@ -42,5 +42,10 @@ class StateHeadCache:
             del self._entries[:-2]
         return computed
 
+    def clear(self) -> None:
+        """Drop retained heads at an explicit fold/session lifecycle seam."""
+
+        self._entries.clear()
+
 
 __all__ = ["StateHeadCache", "StateHeadState", "canonical_state_head"]

@@ -649,6 +649,27 @@ class SurfaceTextSpanPlacer:
         list["OccurrencePlacement"],
     ] = dataclasses.field(default_factory=dict)
 
+    def clear_caches(self) -> None:
+        """Drop per-export placement memos at an explicit placer lifecycle seam.
+
+        The placer is constructed for one export pass over immutable rendered
+        segments. Clearing loses only acceleration; the next placement rebuilds
+        from ``segments_by_date``. Does not authorize replay or mutate legal
+        state.
+        """
+
+        self._cache.clear()
+        self._segment_groups_cache.clear()
+        self._surface_scan_groups_cache.clear()
+        self._token_segment_groups_cache.clear()
+        self._normalization_identity_cache.clear()
+        self._non_identity_normalized_segment_cache.clear()
+        self._occurrence_cache.clear()
+        self._locator_segment_index = None
+        self._token_position_index = None
+        self._token_char_index = None
+        self._lower_segment_groups = None
+
     def _build_lower_segment_groups(
         self,
     ) -> list[tuple[str, list[tuple[RenderedTextSegment, str]]]]:

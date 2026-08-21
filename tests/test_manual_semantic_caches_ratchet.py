@@ -3,8 +3,9 @@
 Scanner: ``scripts/inventory_manual_semantic_caches.py``.
 Baseline: ``tests/data/manual_semantic_caches_baseline.json``.
 
-Day-one gate: shrink-only bank for **module globals** only. Instance/local/
-known_type hits are observation-first. Hard-zero: parse failures.
+Shrink-only bank: module globals required; lifecycle-owned instance/local/
+known_type sites may be elevated into ``banked_sites`` with ``site_notes``.
+Remaining observation hits stay unbanked. Hard-zero: parse failures.
 
 One cold/warm falsifier pins the ``active_selection_cache`` local memo pattern
 used by timeline compile (warm hit must equal cold ``select_active_version_ex``).
@@ -27,8 +28,10 @@ from lawvm.core.timeline_selection import (
 from scripts.inventory_manual_semantic_caches import (
     ManualCacheCurtainError,
     ManualCacheHit,
+    all_site_keys,
     bankable_site_keys,
     baseline_payload,
+    default_site_note,
     evaluate_against_baseline,
     hard_zero_residuals,
     load_baseline,
@@ -64,13 +67,13 @@ class TestManualSemanticCacheCurtain:
     def test_baseline_only_shrinks(self) -> None:
         hits, _residuals = scan_tree(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
-        current = set(bankable_site_keys(hits))
+        current = all_site_keys(hits)
         banked_raw = baseline.get("banked_sites", [])
         assert isinstance(banked_raw, list)
         banked = {str(item) for item in banked_raw}
         stale = sorted(banked - current)
         assert stale == [], (
-            "Baseline lists paid-down module-global caches — shrink it:\n  "
+            "Baseline lists paid-down banked caches — shrink it:\n  "
             + "\n  ".join(stale)
         )
 
@@ -88,15 +91,41 @@ class TestManualSemanticCacheCurtain:
             )
         ]
         with pytest.raises(ManualCacheCurtainError, match="New unbanked"):
-            evaluate_against_baseline(hits, [], {"banked_sites": []})
+            evaluate_against_baseline(hits, [], {"banked_sites": [], "site_notes": {}})
 
-    def test_instance_fields_are_observation_not_banked(self) -> None:
+    def test_unbanked_instance_fields_remain_observation(self) -> None:
         hits, _residuals = scan_tree(_REPO_ROOT)
+        baseline = load_baseline(_BASELINE_PATH)
+        banked_raw = baseline.get("banked_sites", [])
+        assert isinstance(banked_raw, list)
+        banked = {str(item) for item in banked_raw}
         instance = [h for h in hits if h.scope == "instance"]
-        assert instance, "expected observation hits for instance *_cache fields"
-        banked = set(bankable_site_keys(hits))
-        for h in instance:
-            assert h.site_key not in banked
+        assert instance, "expected instance *_cache fields"
+        observation = [h for h in instance if h.site_key not in banked]
+        # preview_cache + materialization_cache stay observation (call/bundle scope)
+        assert observation, (
+            "expected at least one unbanked observation instance field"
+        )
+        for h in observation:
+            assert h.site_key not in bankable_site_keys(hits)
+
+    def test_elevated_sites_have_notes_and_invalidation(self) -> None:
+        hits, _residuals = scan_tree(_REPO_ROOT)
+        baseline = load_baseline(_BASELINE_PATH)
+        elev_raw = baseline.get("elevated_sites", [])
+        notes_raw = baseline.get("site_notes", {})
+        assert isinstance(elev_raw, list)
+        assert isinstance(notes_raw, dict)
+        elevated = [str(item) for item in elev_raw]
+        notes = {str(key): str(value) for key, value in notes_raw.items()}
+        hit_by_key = {h.site_key: h for h in hits}
+        for key in elevated:
+            assert key in hit_by_key, f"elevated site missing from scan: {key}"
+            assert notes.get(key, "").strip(), f"missing note for {key}"
+            hit = hit_by_key[key]
+            assert hit.invalidation_hint, (
+                f"elevated {key} has no detected invalidation owner"
+            )
 
     def test_banked_module_globals_have_invalidation_owners(self) -> None:
         """Legitimate boundary caches must keep a named clear/evict owner."""
@@ -114,6 +143,31 @@ class TestManualSemanticCacheCurtain:
         )
         assert residual is None
         assert any(h.scope == "module" and h.symbol == "_AMBIENT_CACHE" for h in hits)
+
+    def test_surface_placer_clear_caches_empties_memos(self) -> None:
+        from lawvm.substrate.transition_graph_interlinks import (
+            RenderedTextSegment,
+            SurfaceTextSpanPlacer,
+        )
+
+        placer = SurfaceTextSpanPlacer(
+            segments_by_date={
+                "2024-01-01": [
+                    RenderedTextSegment(
+                        date="2024-01-01",
+                        address="section:1",
+                        segment_index=0,
+                        text="Alpha",
+                    )
+                ]
+            }
+        )
+        placer._cache[("Alpha", "")] = []
+        placer._segment_groups_cache["x"] = []
+        placer.clear_caches()
+        assert placer._cache == {}
+        assert placer._segment_groups_cache == {}
+        assert placer._occurrence_cache == {}
 
     def test_active_selection_cache_cold_warm_parity(self) -> None:
         """Local memo pattern from timeline compile: warm == cold (PY-320).
@@ -176,19 +230,26 @@ class TestManualSemanticCacheCurtain:
 
 def _update_baseline() -> None:
     hits, _residuals = scan_tree(_REPO_ROOT)
-    module_hits = module_global_hits(hits)
+    existing = load_baseline(_BASELINE_PATH) if _BASELINE_PATH.exists() else {}
+    elev_raw = existing.get("elevated_sites", [])
+    notes_raw = existing.get("site_notes", {})
+    current = all_site_keys(hits)
+    elevated = [str(k) for k in elev_raw if str(k) in current] if isinstance(elev_raw, list) else []
     notes = {
-        h.site_key: (
-            f"owner={h.module}; kind={h.kind}; key={h.key_type_hint or '?'}; "
-            f"invalidation={h.invalidation_hint or 'none-detected'}"
-        )
-        for h in module_hits
+        str(k): str(v)
+        for k, v in (notes_raw.items() if isinstance(notes_raw, dict) else [])
+        if str(k) in current
     }
-    payload = baseline_payload(hits, site_notes=notes)
+    for h in hits:
+        if h.scope == "module" or h.site_key in elevated:
+            notes.setdefault(h.site_key, default_site_note(h))
+    payload = baseline_payload(hits, site_notes=notes, elevated_sites=elevated)
     _BASELINE_PATH.write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    print(f"Wrote {len(module_hits)} module globals to {_BASELINE_PATH}")
+    banked = payload["banked_sites"]
+    assert isinstance(banked, list)
+    print(f"Wrote {len(banked)} banked sites to {_BASELINE_PATH}")
 
 
 if __name__ == "__main__":
