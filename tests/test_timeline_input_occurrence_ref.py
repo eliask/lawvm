@@ -4728,3 +4728,892 @@ def test_b6_2_production_absent_occurrence_id_statuses_and_residuals() -> None:
         _assert_receipt_commits_full_plan_identity(unavailable)
     finally:
         monkeypatch.undo()
+
+
+def test_b10_1_plan_construction_rejects_out_of_population_event_coordinate() -> None:
+    """`A-34` `B10-1`: a plan's sole event row must own coordinate 0, not an
+    arbitrary unique value.
+
+    Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``)
+    found the prior check tested only coordinate *uniqueness*
+    (``len(coordinates) != len(set(coordinates))``), so a plan declaring
+    exactly one event could carry coordinate 99 -- unique, but outside the
+    dense 0..len(events)-1 range the plan itself declares. Every event row
+    must own exactly one coordinate in that exact range.
+    """
+
+    from lawvm.core.branch_authority import BranchContext
+    from lawvm.core.timeline_plan import TimelineCompilationPlan, TimelinePlanEvent
+
+    root = "sha256:" + ("d1" * 32)
+    out_of_range_event = TimelinePlanEvent(
+        event_id="e",
+        kind="commence",
+        effective="2024-01-01",
+        expires="",
+        source_statute="2024/e",
+        binding_mode="standalone",
+        selected=True,
+        standalone=True,
+        excluded_authority_context=False,
+        occurrence_coordinate=99,
+        authority_context=BranchContext(),
+    )
+    with pytest.raises(ValueError, match="form the exact dense population range"):
+        TimelineCompilationPlan(
+            input_account_root=root,
+            observation_status="complete",
+            declared_population_status="complete",
+            identity_capture_status="complete",
+            execution_observation_status="not_observed",
+            operations=(),
+            events=(out_of_range_event,),
+            migrations=(),
+            selected_operation_order=(),
+            standalone_event_ids=("e",),
+            dependencies=(),
+        )
+
+
+def _b10_1_canonical_event_and_plan_event(
+    *, occurrence_coordinate: int, standalone: bool = True
+) -> tuple[Any, Any]:
+    """Build a matching (canonical TemporalEvent, TimelinePlanEvent) pair."""
+
+    from lawvm.core.branch_authority import branch_context_from_source
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline_plan import TimelinePlanEvent
+
+    source = OperationSource(statute_id="2024/b10-1-event", effective="2024-01-01")
+    event = TemporalEvent(
+        event_id="b10-1-event",
+        kind="commence",
+        group_id="g:b10-1-event",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute="test/b10-1"),
+        source=source,
+    )
+    # `event.group_id` is non-empty, so `TemporalEvent.__post_init__`
+    # canonicalizes the absent `binding_mode` to `OPERATION_GROUP`
+    # ("operation_group") -- match that exactly so the pre-existing
+    # B9-1 canonical-event join (checked before this helper's own B10-1
+    # plan-status facts) does not spuriously fail first.
+    assert event.binding_mode is not None
+    plan_event = TimelinePlanEvent(
+        event_id=event.event_id,
+        kind=event.kind,
+        effective=event.effective,
+        expires="",
+        source_statute=source.statute_id,
+        binding_mode=event.binding_mode.value,
+        selected=True,
+        standalone=standalone,
+        excluded_authority_context=False,
+        occurrence_coordinate=occurrence_coordinate,
+        authority_context=branch_context_from_source(source),
+    )
+    return event, plan_event
+
+
+def test_b10_1_finalizer_rejects_plan_missing_requested_event_coordinate() -> None:
+    """`A-34` `B10-1`: a plan that omits a coordinate execution actually
+    requests must be rejected outright, never treated as an absent (``None``)
+    row admissible into a receipt.
+
+    Sol AMEND found that when execution requests coordinate 1 but the
+    complete plan carries only coordinate 0, ``_plan_event_by_coordinate``
+    returned ``None`` rather than rejecting, and that ``None`` was then
+    admitted into receipt construction by its caller.
+    """
+
+    from lawvm.core.timeline_occurrence import (
+        TimelineBindingWorkDisposition,
+        TimelineBindingWorkItem,
+        TimelineHistoryEventOccurrencePopulation,
+        _plan_event_by_coordinate,
+    )
+    from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+    root = "sha256:" + ("d2" * 32)
+    event0, plan_event0 = _b10_1_canonical_event_and_plan_event(occurrence_coordinate=0)
+    event1, plan_event1 = _b10_1_canonical_event_and_plan_event(occurrence_coordinate=1)
+    # Execution's own typed event population declares two occurrences...
+    population = TimelineHistoryEventOccurrencePopulation.build(
+        events=(event0, event1),
+        complete_history_input_root=root,
+        input_account_root=root,
+    )
+    # ...but the freshly-read plan only ever carried the first (a plan
+    # swapped in after binding, or one that never observed the second).
+    plan = TimelineCompilationPlan(
+        input_account_root=root,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(),
+        events=(plan_event0,),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=("b10-1-event",),
+        dependencies=(),
+    )
+    event_ref = TimelineInputOccurrenceRef(
+        input_account_root=root,
+        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+        occurrence_coordinate=1,
+    )
+    work_item = TimelineBindingWorkItem(
+        occurrence_ref=event_ref,
+        disposition=TimelineBindingWorkDisposition.REQUIRES_BINDING,
+        matched_plan_event=plan_event1,
+    )
+    with pytest.raises(
+        ValueError,
+        match="does not carry the requested event occurrence coordinate",
+    ):
+        _plan_event_by_coordinate(
+            plan,
+            occurrence_coordinate=1,
+            event_population=population,
+            work_item=work_item,
+        )
+
+
+def test_b10_1_finalizer_rejects_drifted_plan_status_facts() -> None:
+    """`A-34` `B10-1`: a plan-status fact (``selected``/``standalone``/
+    ``excluded_authority_context``/``authority_context``) that drifts
+    between binding time and finalization must be rejected, not only
+    ``event_id``/``kind``/``effective``/``expires``/``source_statute``/
+    ``binding_mode``.
+
+    Sol AMEND found the claimed "full equality" join stopped at
+    ``binding_mode`` and never compared the plan's selection/exclusion/
+    authority facts at all. ``matched_plan_event`` freezes what binding
+    actually saw; a freshly re-read plan event that differs from that
+    witness in ``standalone`` alone -- while every field the old join
+    checked still matches -- must still be rejected.
+    """
+
+    from lawvm.core.timeline_occurrence import (
+        TimelineBindingWorkDisposition,
+        TimelineBindingWorkItem,
+        TimelineHistoryEventOccurrencePopulation,
+        _plan_event_by_coordinate,
+    )
+    from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+    root = "sha256:" + ("d3" * 32)
+    event0, plan_event_at_binding = _b10_1_canonical_event_and_plan_event(
+        occurrence_coordinate=0, standalone=True
+    )
+    _, drifted_plan_event = _b10_1_canonical_event_and_plan_event(
+        occurrence_coordinate=0, standalone=False
+    )
+    population = TimelineHistoryEventOccurrencePopulation.build(
+        events=(event0,),
+        complete_history_input_root=root,
+        input_account_root=root,
+    )
+    # The freshly-read plan at finalization time carries the drifted row --
+    # every field the old join checked (event_id/kind/effective/expires/
+    # source_statute/binding_mode/authority_context) still matches the
+    # canonical event, so only the new full-equality-against-the-witness
+    # check can catch the `standalone` drift.
+    plan = TimelineCompilationPlan(
+        input_account_root=root,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(),
+        events=(drifted_plan_event,),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=(),
+        dependencies=(),
+    )
+    event_ref = TimelineInputOccurrenceRef(
+        input_account_root=root,
+        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+        occurrence_coordinate=0,
+    )
+    work_item = TimelineBindingWorkItem(
+        occurrence_ref=event_ref,
+        disposition=TimelineBindingWorkDisposition.REQUIRES_BINDING,
+        matched_plan_event=plan_event_at_binding,
+    )
+    with pytest.raises(
+        ValueError,
+        match="does not join the exact plan-status facts",
+    ):
+        _plan_event_by_coordinate(
+            plan,
+            occurrence_coordinate=0,
+            event_population=population,
+            work_item=work_item,
+        )
+
+
+def test_b10_2_rejects_altered_content_with_stale_retained_hash() -> None:
+    """`A-34` `B10-2`: altered ``content`` with a retained (now-stale)
+    ``content_hash`` must still move the finalized-map root and be rejected.
+
+    Sol AMEND found ``_full_provision_version_projection`` committed the
+    caller-carried ``content_hash`` verbatim, and ``ProvisionVersion``
+    never proves that field matches ``content`` -- so a version whose
+    content was altered while its old hash was retained left
+    ``_finalized_map_root`` unchanged. The hash committed here is now
+    always recomputed from ``version.content``.
+    """
+
+    from lawvm.core.branch_authority import BranchContext
+    from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline_occurrence import (
+        TimelineVersionDelta,
+        TimelineVersionExecution,
+        TimelineVersionIndexItem,
+        _finalized_map_root,
+    )
+    from lawvm.core.timeline_plan import TimelineCompilationPlan, TimelinePlanEvent
+
+    address = LegalAddress(path=(("section", "1"),))
+    root = "sha256:" + ("d4" * 32)
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="indexed-event")
+    version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=content,
+        content_hash=irnode_content_hash(content),
+        snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY.value,
+    )
+    plan_event = TimelinePlanEvent(
+        event_id="indexed-event",
+        kind="commence",
+        effective="2024-01-01",
+        expires="",
+        source_statute="2024/indexed-event",
+        binding_mode="standalone",
+        selected=True,
+        standalone=True,
+        excluded_authority_context=False,
+        occurrence_coordinate=0,
+        authority_context=BranchContext(),
+    )
+    plan = TimelineCompilationPlan(
+        input_account_root=root,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(),
+        events=(plan_event,),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=("indexed-event",),
+        dependencies=(),
+    )
+    event_ref = TimelineInputOccurrenceRef(
+        input_account_root=root,
+        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+        occurrence_coordinate=0,
+    )
+    work = consume_timeline_binding_seed_input(
+        TimelineBindingSeedInput(
+            prewrite_plan=plan,
+            input_account_root=root,
+            accepted_operation_refs=(),
+            withheld_operation_refs=(),
+            excluded_operation_refs=(),
+            executable_event_refs=(event_ref,),
+            excluded_event_refs=(),
+        )
+    )
+    seeded = seed_timeline_target_binding_account(
+        bind_timeline_binding_work_account(work, owned_addresses={}),
+        versions_by_address={},
+    )
+    execution = TimelineVersionExecution(
+        seed=seeded.event_seeds[0],
+        disposition=TimelineVersionExecutionDisposition.EXECUTED,
+        write_address=address,
+        deltas=(TimelineVersionDelta(address=address, version=version),),
+    )
+    index_account = TimelineVersionIndexAccount(
+        execution_account=TimelineVersionExecutionAccount(
+            seed_account=seeded,
+            input_account_root=root,
+            operation_executions=(),
+            event_executions=(execution,),
+        ),
+        input_account_root=root,
+        operation_items=(),
+        event_items=(
+            TimelineVersionIndexItem(
+                execution=execution,
+                disposition=TimelineVersionIndexDisposition.INDEXED,
+                address=address,
+                version=version,
+                snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY,
+            ),
+        ),
+    )
+    receipt = TimelineHistoryOccurrenceReceipt(
+        population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
+        disposition=TimelineVersionIndexDisposition.INDEXED,
+        sequence=0,
+        occurrence_root=root,
+    )
+    altered_content = IRNode(kind=IRNodeKind.SECTION, label="1", text="ALTERED")
+    stale_hash_version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=altered_content,
+        # Stale: the hash of the *original* content, not `altered_content`.
+        content_hash=irnode_content_hash(content),
+        snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY.value,
+    )
+    altered_timelines = {
+        address: ProvisionTimeline(address=address, versions=(stale_hash_version,)),
+    }
+    complete_with_alteration = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=index_account,
+        complete_history_input_root=root,
+        finalized_map_root=_finalized_map_root(altered_timelines),
+        base_receipts=(),
+        operation_receipts=(),
+        event_receipts=(receipt,),
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(ValueError, match="does not join an indexed event version"):
+        TimelineVersionIndexFinalization(
+            timelines=altered_timelines,
+            legacy_index_account=index_account,
+            complete_index_account=complete_with_alteration,
+        )
+
+
+def test_b10_2_rejects_altered_source_field_beyond_statute_id() -> None:
+    """`A-34` `B10-2`: an ``OperationSource`` field other than ``statute_id``
+    (for example ``raw_text``) must move the finalized-map root.
+
+    Sol AMEND found the projection committed only ``source.statute_id``,
+    leaving every other ``OperationSource`` field free to drift. The
+    projection now reuses timeline.py's one canonical full source
+    projection.
+    """
+
+    from lawvm.core.branch_authority import BranchContext
+    from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline_occurrence import (
+        TimelineVersionDelta,
+        TimelineVersionExecution,
+        TimelineVersionIndexItem,
+        _finalized_map_root,
+    )
+    from lawvm.core.timeline_plan import TimelineCompilationPlan, TimelinePlanEvent
+
+    address = LegalAddress(path=(("section", "1"),))
+    root = "sha256:" + ("d5" * 32)
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="indexed-event")
+    original_source = OperationSource(
+        statute_id="2024/indexed-event",
+        effective="2024-01-01",
+        raw_text="original clause text",
+    )
+    version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=content,
+        content_hash=irnode_content_hash(content),
+        source=original_source,
+        snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY.value,
+    )
+    plan_event = TimelinePlanEvent(
+        event_id="indexed-event",
+        kind="commence",
+        effective="2024-01-01",
+        expires="",
+        source_statute="2024/indexed-event",
+        binding_mode="standalone",
+        selected=True,
+        standalone=True,
+        excluded_authority_context=False,
+        occurrence_coordinate=0,
+        authority_context=BranchContext(),
+    )
+    plan = TimelineCompilationPlan(
+        input_account_root=root,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(),
+        events=(plan_event,),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=("indexed-event",),
+        dependencies=(),
+    )
+    event_ref = TimelineInputOccurrenceRef(
+        input_account_root=root,
+        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+        occurrence_coordinate=0,
+    )
+    work = consume_timeline_binding_seed_input(
+        TimelineBindingSeedInput(
+            prewrite_plan=plan,
+            input_account_root=root,
+            accepted_operation_refs=(),
+            withheld_operation_refs=(),
+            excluded_operation_refs=(),
+            executable_event_refs=(event_ref,),
+            excluded_event_refs=(),
+        )
+    )
+    seeded = seed_timeline_target_binding_account(
+        bind_timeline_binding_work_account(work, owned_addresses={}),
+        versions_by_address={},
+    )
+    execution = TimelineVersionExecution(
+        seed=seeded.event_seeds[0],
+        disposition=TimelineVersionExecutionDisposition.EXECUTED,
+        write_address=address,
+        deltas=(TimelineVersionDelta(address=address, version=version),),
+    )
+    index_account = TimelineVersionIndexAccount(
+        execution_account=TimelineVersionExecutionAccount(
+            seed_account=seeded,
+            input_account_root=root,
+            operation_executions=(),
+            event_executions=(execution,),
+        ),
+        input_account_root=root,
+        operation_items=(),
+        event_items=(
+            TimelineVersionIndexItem(
+                execution=execution,
+                disposition=TimelineVersionIndexDisposition.INDEXED,
+                address=address,
+                version=version,
+                snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY,
+            ),
+        ),
+    )
+    receipt = TimelineHistoryOccurrenceReceipt(
+        population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
+        disposition=TimelineVersionIndexDisposition.INDEXED,
+        sequence=0,
+        occurrence_root=root,
+    )
+    # Same statute_id, same content/hash -- only `raw_text` differs. The
+    # old single-field source projection would have left this unnoticed.
+    altered_source = OperationSource(
+        statute_id="2024/indexed-event",
+        effective="2024-01-01",
+        raw_text="ALTERED clause text",
+    )
+    altered_source_version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=content,
+        content_hash=irnode_content_hash(content),
+        source=altered_source,
+        snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY.value,
+    )
+    altered_timelines = {
+        address: ProvisionTimeline(address=address, versions=(altered_source_version,)),
+    }
+    complete_with_alteration = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=index_account,
+        complete_history_input_root=root,
+        finalized_map_root=_finalized_map_root(altered_timelines),
+        base_receipts=(),
+        operation_receipts=(),
+        event_receipts=(receipt,),
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(ValueError, match="does not join an indexed event version"):
+        TimelineVersionIndexFinalization(
+            timelines=altered_timelines,
+            legacy_index_account=index_account,
+            complete_index_account=complete_with_alteration,
+        )
+
+
+def _b10_2_compile_replace_with_descendant():
+    """Compile a REPLACE that lands a real child descendant row."""
+
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+
+    address = LegalAddress(path=(("section", "1"),))
+    descendant_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "a"))
+    )
+    base = IRStatute(
+        statute_id="test/b10-2-replace-descendant",
+        title="B10-2 replace descendant",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="a", text="child"),),
+    )
+    operation = LegalOperation(
+        op_id="b10-2-replace-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=payload,
+        source=OperationSource(statute_id="2024/b10-2-replace", effective="2024-01-01"),
+        group_id="g:b10-2-replace",
+    )
+    event = TemporalEvent(
+        event_id="g:b10-2-replace:commence",
+        kind="commence",
+        group_id="g:b10-2-replace",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=operation.source,
+    )
+    compiled = compile_timelines_ex(
+        base, [operation], temporal_events=(event,), include_plan=True
+    )
+    return compiled, descendant_address
+
+
+def test_b10_2_rejects_forged_descendant_with_arbitrary_fields() -> None:
+    """`A-34` `B10-2`: an unsealed descendant write copying a real accepted
+    op_id must be rejected when its content, source, effective date, or
+    operation_sequence do not match the receipted primary's own payload.
+
+    Sol AMEND: "A fresh full-finalizer probe inserted arbitrary content,
+    source, effective date, and sequence at a forged descendant under a
+    valid REPLACE, carrying only an unsealed copied op_id; it was
+    accepted." This pins the exact demonstrated attack: a genuine
+    descendant address under a real REPLACE, with every copied field
+    forged, must now be rejected.
+    """
+
+    from lawvm.core.ir import IRNode, ProvisionTimeline, ProvisionVersion
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexFinalization,
+        _finalized_map_root,
+    )
+
+    compiled, descendant_address = _b10_2_compile_replace_with_descendant()
+    assert compiled.complete_version_index_account is not None
+    real_descendant_timeline = compiled.timelines[descendant_address]
+    real_descendant_version = real_descendant_timeline.versions[-1]
+    real_origin = real_descendant_version.replay_origin
+    assert real_origin is not None
+    assert real_origin._seal is None  # descendant writes are never sealed
+    assert real_origin.op_id == "b10-2-replace-op"
+    assert real_origin.landed_target == descendant_address
+
+    forged_content = IRNode(kind=IRNodeKind.SECTION, label="a", text="forged")
+    forged_version = ProvisionVersion(
+        effective="1999-01-01",
+        enacted="1999-01-01",
+        content=forged_content,
+        content_hash=irnode_content_hash(forged_content),
+        operation_sequence=999,
+        source=OperationSource(statute_id="2099/forged", effective="1999-01-01"),
+        replay_origin=real_origin,
+    )
+    forged_timelines = dict(compiled.timelines)
+    forged_timelines[descendant_address] = ProvisionTimeline(
+        address=descendant_address,
+        versions=(real_descendant_version, forged_version),
+    )
+
+    legacy_index_account = compiled.complete_version_index_account.legacy_index_account
+    forged_complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        complete_history_input_root=(
+            compiled.complete_version_index_account.complete_history_input_root
+        ),
+        finalized_map_root=_finalized_map_root(forged_timelines),
+        base_receipts=compiled.complete_version_index_account.base_receipts,
+        operation_receipts=compiled.complete_version_index_account.operation_receipts,
+        event_receipts=compiled.complete_version_index_account.event_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="not owned by any base, operation, event, migration, or contribution receipt",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=forged_timelines,
+            legacy_index_account=legacy_index_account,
+            complete_index_account=forged_complete,
+        )
+
+
+def test_b10_2_preserves_genuine_descendant_acceptance() -> None:
+    """Negative companion to the forged-descendant regression: the real,
+    compile-owned descendant row for the same REPLACE must still be
+    accepted unmodified (B10-2 must not have overtightened the genuine
+    lane it hardens)."""
+
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexFinalization,
+        _finalized_map_root,
+    )
+
+    compiled, descendant_address = _b10_2_compile_replace_with_descendant()
+    assert compiled.complete_version_index_account is not None
+    assert descendant_address in compiled.timelines
+
+    legacy_index_account = compiled.complete_version_index_account.legacy_index_account
+    genuine_complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        complete_history_input_root=(
+            compiled.complete_version_index_account.complete_history_input_root
+        ),
+        finalized_map_root=_finalized_map_root(compiled.timelines),
+        base_receipts=compiled.complete_version_index_account.base_receipts,
+        operation_receipts=compiled.complete_version_index_account.operation_receipts,
+        event_receipts=compiled.complete_version_index_account.event_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    TimelineVersionIndexFinalization(
+        timelines=compiled.timelines,
+        legacy_index_account=legacy_index_account,
+        complete_index_account=genuine_complete,
+    )
+
+
+def test_b10_2_rejects_duplicate_renumber_primary() -> None:
+    """`A-34` `B10-2`: a byte-identical duplicate of a legitimate sealed
+    RENUMBER primary's landed write, at the same address, must be rejected.
+
+    Sol AMEND found ``_is_sealed_renumber_primary`` re-derived legitimacy
+    from op_id/action/address alone on every call with no multiplicity
+    tracking (unlike the ``receipted`` ``Counter`` every other lane
+    consumes from), so a second, byte-identical copy of the same sealed
+    primary version at the same address was accepted twice.
+    """
+
+    from lawvm.core.ir import (
+        IRNode,
+        IRStatute,
+        LegalAddress,
+        LegalOperation,
+        ProvisionTimeline,
+    )
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexFinalization,
+        _finalized_map_root,
+    )
+
+    address = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/b10-2-renumber-duplicate",
+        title="B10-2 renumber duplicate",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="b10-2-renumber-op",
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=address,
+        payload=None,
+        destination=destination,
+        source=OperationSource(statute_id="2024/b10-2-renumber", effective="2024-01-01"),
+        group_id="g:b10-2-renumber",
+    )
+    event = TemporalEvent(
+        event_id="g:b10-2-renumber:commence",
+        kind="commence",
+        group_id="g:b10-2-renumber",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=operation.source,
+    )
+    compiled = compile_timelines_ex(
+        base, [operation], temporal_events=(event,), include_plan=True
+    )
+    assert compiled.complete_version_index_account is not None
+    real_destination_timeline = compiled.timelines[destination]
+    real_version = real_destination_timeline.versions[-1]
+    assert real_version.replay_origin is not None
+    assert real_version.replay_origin._seal is not None
+
+    duplicated_timelines = dict(compiled.timelines)
+    duplicated_timelines[destination] = ProvisionTimeline(
+        address=destination,
+        versions=(real_version, real_version),
+    )
+
+    legacy_index_account = compiled.complete_version_index_account.legacy_index_account
+    duplicated_complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        complete_history_input_root=(
+            compiled.complete_version_index_account.complete_history_input_root
+        ),
+        finalized_map_root=_finalized_map_root(duplicated_timelines),
+        base_receipts=compiled.complete_version_index_account.base_receipts,
+        operation_receipts=compiled.complete_version_index_account.operation_receipts,
+        event_receipts=compiled.complete_version_index_account.event_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="not owned by any base, operation, event, migration, or contribution receipt",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=duplicated_timelines,
+            legacy_index_account=legacy_index_account,
+            complete_index_account=duplicated_complete,
+        )
+
+
+def test_b10_2_rejects_altered_content_derived_row() -> None:
+    """`A-34` `B10-2`: a sibling row claiming to be a typed exact-descendant
+    relabel of a receipted primary must match the *actual* relabel
+    projection exactly -- altered content with a self-consistent (but
+    non-matching) hash must be rejected.
+
+    This exercises ``_is_content_derived_from_a_receipted_primary``'s
+    recomputation from ``version.content`` rather than trusting a
+    caller-supplied ``content_hash`` that happens to match the altered
+    content but not the genuine relabel projection.
+    """
+
+    from lawvm.core.ir import (
+        IRNode,
+        IRStatute,
+        LegalAddress,
+        LegalOperation,
+        ProvisionTimeline,
+        ProvisionVersion,
+    )
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_addresses import _retarget_root_node
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexFinalization,
+        _finalized_map_root,
+    )
+
+    address = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    sibling = LegalAddress(path=(("section", "3"),))
+    base = IRStatute(
+        statute_id="test/b10-2-derived-row",
+        title="B10-2 derived row",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="b10-2-derived-renumber-op",
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=address,
+        payload=None,
+        destination=destination,
+        source=OperationSource(statute_id="2024/b10-2-derived", effective="2024-01-01"),
+        group_id="g:b10-2-derived",
+    )
+    event = TemporalEvent(
+        event_id="g:b10-2-derived:commence",
+        kind="commence",
+        group_id="g:b10-2-derived",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=operation.source,
+    )
+    compiled = compile_timelines_ex(
+        base, [operation], temporal_events=(event,), include_plan=True
+    )
+    assert compiled.complete_version_index_account is not None
+    real_destination_timeline = compiled.timelines[destination]
+    real_version = real_destination_timeline.versions[-1]
+    real_origin = real_version.replay_origin
+    assert real_origin is not None and real_origin._seal is not None
+    real_content = real_version.content
+    assert real_content is not None
+
+    # The *genuine* relabel projection onto the sibling address -- what a
+    # real exact-descendant relabel would produce.
+    genuine_relabel = _retarget_root_node(real_content, sibling)
+    # An altered node that is NOT that genuine relabel, but whose own
+    # (self-consistent) content_hash matches the altered content itself --
+    # a forger who recomputes the hash locally rather than reusing the
+    # stale value the prior code trusted.
+    altered_content = IRNode(kind=IRNodeKind.SECTION, label="3", text="altered-derived")
+    assert irnode_content_hash(altered_content) != irnode_content_hash(genuine_relabel)
+    altered_version = ProvisionVersion(
+        effective=real_version.effective,
+        enacted=real_version.enacted,
+        content=altered_content,
+        content_hash=irnode_content_hash(altered_content),
+        replay_origin=real_origin,
+    )
+    forged_timelines = dict(compiled.timelines)
+    forged_timelines[sibling] = ProvisionTimeline(
+        address=sibling, versions=(altered_version,)
+    )
+
+    legacy_index_account = compiled.complete_version_index_account.legacy_index_account
+    forged_complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        complete_history_input_root=(
+            compiled.complete_version_index_account.complete_history_input_root
+        ),
+        finalized_map_root=_finalized_map_root(forged_timelines),
+        base_receipts=compiled.complete_version_index_account.base_receipts,
+        operation_receipts=compiled.complete_version_index_account.operation_receipts,
+        event_receipts=compiled.complete_version_index_account.event_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="not owned by any base, operation, event, migration, or contribution receipt",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=forged_timelines,
+            legacy_index_account=legacy_index_account,
+            complete_index_account=forged_complete,
+        )

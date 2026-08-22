@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from dataclasses import dataclass, replace as dc_replace
 from typing import Literal, NamedTuple, Any, cast
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 
 from lawvm.core.ir import (
     IRNode,
@@ -1158,6 +1158,81 @@ def build_timeline_absence_admission_context(
     return compiled.absence_admission_context
 
 
+def flattened_payload_descendants(
+    payload: IRNode, root_address: LegalAddress
+) -> Iterator[tuple[LegalAddress, IRNode]]:
+    """Yield every labelled descendant ``(address, node)`` pair a
+    REPLACE/RENUMBER-family payload snapshot derives from ``payload``.
+
+    `A-34` `B10-2`: this is the ONE canonical resolver for "what node does
+    address X name under this parent payload", flattening transparent
+    (unlabelled -- for example anonymous UK ``p1group``) carrier nodes
+    into the parent's own address depth and assigning the same sparse
+    duplicate-label ``ordinals`` :func:`compile_timelines`'s
+    ``_seed_payload_descendants`` lands as timeline rows. Both the
+    producer and any later verifier that must prove a claimed descendant
+    is genuinely this exact node (rather than forged) call this one
+    function, so they cannot silently diverge on transparent-carrier or
+    duplicate-ordinal handling -- the divergence Sol AMEND
+    (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``) found
+    unverified in the prior descendant-forge check.
+    """
+
+    def flattened_children(
+        node: IRNode,
+        *,
+        through_transparent: bool = False,
+    ) -> list[tuple[IRNode, bool]]:
+        children: list[tuple[IRNode, bool]] = []
+        for child in node.children:
+            if child.label is None:
+                children.extend(
+                    flattened_children(child, through_transparent=True)
+                )
+            else:
+                children.append((child, through_transparent))
+        return children
+
+    def visit(
+        node: IRNode, address: LegalAddress
+    ) -> Iterator[tuple[LegalAddress, IRNode]]:
+        labelled_children = flattened_children(node)
+        counts: dict[tuple[str, str], int] = {}
+        transparent_counts: dict[tuple[str, str], int] = {}
+        for child, is_transparent in labelled_children:
+            key = (child.kind.value, child.label or "")
+            counts[key] = (counts[key] if key in counts else 0) + 1
+            if is_transparent:
+                transparent_counts[key] = (
+                    transparent_counts[key] if key in transparent_counts else 0
+                ) + 1
+        seen: dict[tuple[str, str], int] = {}
+        for child, _is_transparent in labelled_children:
+            child_address = address
+            if child.label is not None:
+                key = (child.kind.value, child.label)
+                seen[key] = (seen[key] if key in seen else 0) + 1
+                child_ordinal = (
+                    seen[key]
+                    if counts[key] > 1
+                    and (transparent_counts.get(key) or 0) > 0
+                    else None
+                )
+                child_address = LegalAddress(
+                    path=address.path + ((child.kind.value, child.label),),
+                    ordinals=(
+                        (*address.ordinals, (len(address.path), child_ordinal))
+                        if child_ordinal is not None
+                        else address.ordinals
+                    ),
+                    root=address.root,
+                )
+                yield child_address, child
+            yield from visit(child, child_address)
+
+    yield from visit(payload, root_address)
+
+
 def compile_timelines(
     base: IRStatute,
     ops: list[LegalOperation],
@@ -1566,103 +1641,64 @@ def compile_timelines(
             return
 
         # Transparent UK carriers (for example anonymous ``p1group`` nodes)
-        # are deliberately omitted from ``LegalAddress.path``.  Flatten the
-        # next labelled descendants at each address before assigning sparse
-        # ordinals.  Doing this in one traversal preserves parent ordinals when
-        # a duplicate itself contains another duplicate family.
-        def flattened_children(
-            node: IRNode,
-            *,
-            through_transparent: bool = False,
-        ) -> list[tuple[IRNode, bool]]:
-            children: list[tuple[IRNode, bool]] = []
-            for child in node.children:
-                if child.label is None:
-                    children.extend(
-                        flattened_children(
-                            child,
-                            through_transparent=True,
-                        )
+        # are deliberately omitted from ``LegalAddress.path``.  The shared
+        # module-level :func:`flattened_payload_descendants` flattens them
+        # and assigns the same sparse duplicate-label ordinals a verifier
+        # elsewhere (``timeline_occurrence.py``'s descendant-forge checks,
+        # `A-34` `B10-2`) must reproduce exactly -- both call this one
+        # function so they cannot silently diverge.
+        for child_address, child in flattened_payload_descendants(
+            payload, root_address
+        ):
+            blocked = any(
+                blocked_path.has_prefix(child_address)
+                for blocked_path in blocked_paths
+            )
+            child_requested = requested_paths is None or any(
+                requested != root_address
+                and requested.has_prefix(child_address)
+                for requested in requested_paths
+            ) or any(
+                child_address.has_prefix(requested_root)
+                for requested_root in requested_roots
+            )
+            child_requested = child_requested and not blocked
+            if child_requested:
+                child_replay_origin = (
+                    replay_origin._retarget_for_compilation(child_address)
+                    if replay_origin is not None
+                    else None
+                )
+                child_version = ProvisionVersion(
+                    effective=effective,
+                    enacted=enacted,
+                    expires=expires,
+                    variant_kind=variant_kind,
+                    content=child,
+                    source=source,
+                    operation_sequence=operation_sequence,
+                    applicability=list(applicability),
+                    content_hash=irnode_content_hash(child),
+                    replay_origin=child_replay_origin,
+                )
+                child_timeline = timelines.get(child_address)
+                if child_timeline is None:
+                    timelines[child_address] = ProvisionTimeline(
+                        address=child_address,
+                        versions=(child_version,),
                     )
-                else:
-                    children.append((child, through_transparent))
-            return children
-
-        def visit(node: IRNode, address: LegalAddress) -> None:
-            labelled_children = flattened_children(node)
-            counts: dict[tuple[str, str], int] = {}
-            for child, _is_transparent in labelled_children:
-                key = (child.kind.value, child.label or "")
-                counts[key] = (counts[key] if key in counts else 0) + 1
-            seen: dict[tuple[str, str], int] = {}
-            for child, _is_transparent in labelled_children:
-                child_address = address
-                if child.label is not None:
-                    key = (child.kind.value, child.label)
-                    seen[key] = (seen[key] if key in seen else 0) + 1
-                    child_ordinal = seen[key] if counts[key] > 1 else None
-                    child_address = LegalAddress(
-                        path=address.path + ((child.kind.value, child.label),),
-                        ordinals=(
-                            (*address.ordinals, (len(address.path), child_ordinal))
-                            if child_ordinal is not None
-                            else address.ordinals
-                        ),
-                        root=address.root,
+                elif not any(
+                    version.effective == child_version.effective
+                    and version.enacted == child_version.enacted
+                    and version.expires == child_version.expires
+                    and version.operation_sequence == child_version.operation_sequence
+                    and version.content_hash == child_version.content_hash
+                    for version in child_timeline.versions
+                ):
+                    timelines[child_address] = _append_version(
+                        child_timeline,
+                        child_version,
                     )
-                if child.label is not None:
-                    blocked = any(
-                        blocked_path.has_prefix(child_address)
-                        for blocked_path in blocked_paths
-                    )
-                    child_requested = requested_paths is None or any(
-                        requested != root_address
-                        and requested.has_prefix(child_address)
-                        for requested in requested_paths
-                    ) or any(
-                        child_address.has_prefix(requested_root)
-                        for requested_root in requested_roots
-                    )
-                    child_requested = child_requested and not blocked
-                    if child_requested:
-                        child_replay_origin = (
-                            replay_origin._retarget_for_compilation(child_address)
-                            if replay_origin is not None
-                            else None
-                        )
-                        child_version = ProvisionVersion(
-                            effective=effective,
-                            enacted=enacted,
-                            expires=expires,
-                            variant_kind=variant_kind,
-                            content=child,
-                            source=source,
-                            operation_sequence=operation_sequence,
-                            applicability=list(applicability),
-                            content_hash=irnode_content_hash(child),
-                            replay_origin=child_replay_origin,
-                        )
-                        child_timeline = timelines.get(child_address)
-                        if child_timeline is None:
-                            timelines[child_address] = ProvisionTimeline(
-                                address=child_address,
-                                versions=(child_version,),
-                            )
-                        elif not any(
-                            version.effective == child_version.effective
-                            and version.enacted == child_version.enacted
-                            and version.expires == child_version.expires
-                            and version.operation_sequence == child_version.operation_sequence
-                            and version.content_hash == child_version.content_hash
-                            for version in child_timeline.versions
-                        ):
-                            timelines[child_address] = _append_version(
-                                child_timeline,
-                                child_version,
-                            )
-                visit(child, child_address)
-
-        visit(payload, root_address)
 
     class _RequestedPayloadPaths(NamedTuple):
         requested: frozenset[LegalAddress]

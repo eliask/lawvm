@@ -653,6 +653,19 @@ class TimelineCompilationPlan:
                 "TimelineCompilationPlan.events must retain one row per "
                 "input occurrence coordinate (B9-1)"
             )
+        if set(event_occurrence_coordinates) != set(range(len(self.events))):
+            # `A-34` `B10-1`: uniqueness alone lets a complete plan carry an
+            # out-of-population coordinate (e.g. its sole row claims
+            # coordinate 99 while it declares exactly one event) while a
+            # real coordinate silently has no row at all. Every declared
+            # event row must own exactly one coordinate in the dense
+            # population range this plan itself declares -- total
+            # coordinate-set equality, not per-row uniqueness.
+            raise ValueError(
+                "TimelineCompilationPlan.events occurrence coordinates must "
+                "form the exact dense population range 0..len(events)-1 "
+                "with no out-of-population or missing coordinate (B10-1)"
+            )
         for name, values, value_type in (
             ("input_residuals", self.input_residuals, TimelinePlanInputResidual),
             ("issues", self.issues, TimelinePlanIssue),

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.contracts import WireValue
+from lawvm.core.branch_authority import branch_context_from_source
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -324,11 +325,23 @@ _PLAN_OPERATION_DISPOSITION_BY_SEED_LANE = {
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class TimelineBindingWorkItem:
-    """One named binding obligation.  It does not bind a live target."""
+    """One named binding obligation.  It does not bind a live target.
+
+    ``matched_plan_event`` (`A-34` `B10-1`) commits, at binding time, the
+    exact :class:`~lawvm.core.timeline_plan.TimelinePlanEvent` this
+    temporal-event occurrence joined against -- before any later
+    reconstruction of the surrounding execution/seed/binding accounts could
+    substitute a different plan. It is the frozen witness the finalizer
+    joins a freshly re-read plan event against, so a plan swapped in after
+    binding (same coordinate, altered ``selected``/``standalone``/
+    ``excluded_authority_context``/``authority_context`` facts) cannot seal
+    a receipt by drifting only the plan while leaving this witness behind.
+    """
 
     occurrence_ref: TimelineInputOccurrenceRef
     disposition: TimelineBindingWorkDisposition
     named_source_target: LegalAddress | None = None
+    matched_plan_event: "TimelinePlanEvent | None" = None
     replay_authorized: bool = False
 
     def __post_init__(self) -> None:
@@ -338,6 +351,11 @@ class TimelineBindingWorkItem:
             raise TypeError("disposition must be TimelineBindingWorkDisposition")
         if self.named_source_target is not None and type(self.named_source_target) is not LegalAddress:
             raise TypeError("named_source_target must be LegalAddress or None")
+        if (
+            self.matched_plan_event is not None
+            and type(self.matched_plan_event) is not TimelinePlanEvent
+        ):
+            raise TypeError("matched_plan_event must be TimelinePlanEvent or None")
         if type(self.replay_authorized) is not bool or self.replay_authorized:
             raise ValueError("TimelineBindingWorkItem.replay_authorized is fixed false")
         if self.disposition is TimelineBindingWorkDisposition.PLAN_UNAVAILABLE and self.named_source_target is not None:
@@ -353,6 +371,38 @@ class TimelineBindingWorkItem:
             and self.named_source_target is None
         ):
             raise ValueError("accepted operation binding work must name the planned source target")
+        if (
+            self.matched_plan_event is not None
+            and self.occurrence_ref.population_kind is not TimelineInputPopulationKind.TEMPORAL_EVENT
+        ):
+            raise ValueError("only event binding work may carry a matched plan event (B10-1)")
+        if (
+            self.matched_plan_event is not None
+            and self.matched_plan_event.occurrence_coordinate
+            != self.occurrence_ref.occurrence_coordinate
+        ):
+            raise ValueError(
+                "matched plan event must share this occurrence's coordinate (B10-1)"
+            )
+        if (
+            self.occurrence_ref.population_kind is TimelineInputPopulationKind.TEMPORAL_EVENT
+            and self.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
+            and self.matched_plan_event is None
+        ):
+            # `REQUIRES_BINDING` is reachable only when the plan is
+            # available (an unavailable plan produces PLAN_UNAVAILABLE
+            # instead, per ``_event_item``), so this disposition alone
+            # unambiguously requires the witness. ``EXCLUDED`` is reachable
+            # from *either* an available plan's own exclusion *or* an
+            # unavailable plan (`_event_item`'s ``excluded`` branch covers
+            # both), so it cannot carry the same unconditional requirement
+            # at this type-local boundary without misclassifying the
+            # unavailable-plan case; the join at `_plan_event_by_coordinate`
+            # independently guards the available-plan path per occurrence.
+            raise ValueError(
+                "available-plan event binding work must carry its matched "
+                "plan event (B10-1)"
+            )
 
     @property
     def authorizes_mutation(self) -> bool:
@@ -456,6 +506,11 @@ def consume_timeline_binding_seed_input(
     }
     if len(plan_operations) != len(seed_input.prewrite_plan.operations):
         raise ValueError("pre-write plan has duplicate operation occurrence coordinates")
+    plan_events_by_coordinate = {
+        event.occurrence_coordinate: event for event in seed_input.prewrite_plan.events
+    }
+    if len(plan_events_by_coordinate) != len(seed_input.prewrite_plan.events):
+        raise ValueError("pre-write plan has duplicate event occurrence coordinates")
 
     def _operation_item(
         ref: TimelineInputOccurrenceRef,
@@ -493,8 +548,10 @@ def consume_timeline_binding_seed_input(
         *,
         excluded: bool,
     ) -> TimelineBindingWorkItem:
-        # TimelinePlanEvent has no occurrence coordinate; name event work
-        # from the seed partition rather than plan list position.
+        # `A-34` `B10-1`: TimelinePlanEvent now carries its own occurrence
+        # coordinate (B9-1), so event work is joined to the exact plan row
+        # at that coordinate -- mirroring _operation_item -- instead of
+        # trusting the seed partition alone with no plan cross-check.
         if not plan_available:
             return TimelineBindingWorkItem(
                 occurrence_ref=ref,
@@ -504,11 +561,22 @@ def consume_timeline_binding_seed_input(
                     else TimelineBindingWorkDisposition.PLAN_UNAVAILABLE
                 ),
             )
+        matched = plan_events_by_coordinate.get(ref.occurrence_coordinate)
+        if matched is None:
+            raise ValueError(
+                "pre-write plan is missing this event occurrence (B10-1)"
+            )
+        if matched.excluded_authority_context != excluded:
+            raise ValueError(
+                "pre-write plan event disposition does not match the seed "
+                "partition (B10-1)"
+            )
         return TimelineBindingWorkItem(
             occurrence_ref=ref,
             disposition=(
                 TimelineBindingWorkDisposition.EXCLUDED if excluded else TimelineBindingWorkDisposition.REQUIRES_BINDING
             ),
+            matched_plan_event=matched,
         )
 
     operation_items = (
@@ -530,9 +598,20 @@ def consume_timeline_binding_seed_input(
         }
         if seed_operation_coordinates != set(plan_operations):
             raise ValueError("binding work must conserve every pre-write plan operation occurrence")
-        seed_event_count = len(seed_input.executable_event_refs) + len(seed_input.excluded_event_refs)
-        if seed_event_count != len(seed_input.prewrite_plan.events):
-            raise ValueError("binding work must conserve the pre-write plan event population")
+        seed_event_coordinates = {
+            ref.occurrence_coordinate
+            for ref in (seed_input.executable_event_refs + seed_input.excluded_event_refs)
+        }
+        if seed_event_coordinates != set(plan_events_by_coordinate):
+            # `A-34` `B10-1`: an equal *count* on both sides let a
+            # same-size but disjoint coordinate set through (seed events at
+            # {5,6,7} against a plan declaring {0,1,2}); every seed event
+            # occurrence coordinate must exactly match the plan's declared
+            # event coordinate set, not merely its size.
+            raise ValueError(
+                "binding work must conserve the exact pre-write plan event "
+                "occurrence-coordinate set (B10-1)"
+            )
         selected_coordinates = tuple(
             reference.occurrence_index for reference in seed_input.prewrite_plan.selected_operation_order
         )
@@ -2621,10 +2700,31 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
     drift apart into two different notions of "the same version". Reuses
     the same ``_replay_origin_projection``/``_applicability_projection``
     helpers the A-20 candidate-occurrence root already commits (`B5-2`).
+
+    Fresh Sol AMEND (`A-34` `B10-2`,
+    ``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``) found two
+    further holes in this same projection: (1) it committed the
+    caller-carried ``version.content_hash`` verbatim, and
+    ``ProvisionVersion.__post_init__`` never proves that field matches
+    ``version.content`` -- so a version with altered content and a
+    retained stale hash left this root, and therefore
+    ``_finalized_map_root``, unchanged. The hash committed here is now
+    *recomputed* from ``version.content`` (:func:`irnode_content_hash`),
+    never trusted from the carrier field, so altering content alone always
+    moves this projection regardless of what hash the version happens to
+    carry. (2) it committed only ``source.statute_id``, leaving every other
+    ``OperationSource`` field (authority layer, branch/scenario id, raw
+    text, source anchor, expiry chain, ...) free to change without moving
+    the root. It now reuses timeline.py's one canonical full source
+    projection (:func:`~lawvm.core.timeline._timeline_input_source_projection`,
+    the same shape the base input account commits) instead of a
+    single-field summary.
     """
 
     if type(version) is not ProvisionVersion:
         raise TypeError("version must be an exact ProvisionVersion")
+    from lawvm.core.timeline import _timeline_input_source_projection
+
     source = version.source
     (
         origin_op_id,
@@ -2641,8 +2741,10 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
         "variant_kind": version.variant_kind,
         "operation_sequence": version.operation_sequence,
         "applicability": list(_applicability_projection(version.applicability)),
-        "content_hash": version.content_hash,
-        "source_instrument_id": source.statute_id if source is not None else None,
+        "content_hash": irnode_content_hash(version.content),
+        "source": (
+            _timeline_input_source_projection(source) if source is not None else None
+        ),
         "snapshot_ownership": version.snapshot_ownership or None,
         "replay_origin": {
             "op_id": origin_op_id,
@@ -2860,6 +2962,25 @@ def _require_finalized_map_reverse_coverage(
     legitimate_renumber_op_ids = _legitimate_renumber_write_op_ids(
         operation_items, plan_operations
     )
+    # `A-34` `B10-2`: a legitimate RENUMBER vacate/landed write at one
+    # address can legitimately recur across distinct temporal versions in
+    # the same timeline (for example a vacated source address carrying a
+    # pre-effective-date version and a later absence version, both sealed
+    # under the same op_id) -- multiplicity by *address* alone is not the
+    # forge signature. Sol AMEND
+    # (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``) found the
+    # prior predicate stateless: it re-derived "legitimate" from op_id/
+    # action/address alone on every call, so a second, byte-identical
+    # duplicate of one exact sealed primary version was accepted twice
+    # with no receipt-multiplicity check at all (unlike the ``receipted``
+    # ``Counter`` every other lane consumes from). The key is therefore the
+    # full distinguishing version identity, not merely its address: two
+    # genuinely distinct time-slices of one legitimate renumber write both
+    # get their own consumption slot, while an exact duplicate of one
+    # already-consumed slice falls through to the unresolved/rejected lane.
+    _consumed_renumber_primaries: set[
+        tuple[str, LegalAddress, str, str, str, int, str]
+    ] = set()
 
     def _is_sealed_renumber_primary(
         address: LegalAddress, version: ProvisionVersion
@@ -2879,28 +3000,112 @@ def _require_finalized_map_reverse_coverage(
             return False
         if address != origin.landed_target:
             return False
+        consumption_key = (
+            origin.op_id,
+            address,
+            version.effective,
+            version.enacted,
+            version.expires,
+            version.operation_sequence,
+            irnode_content_hash(version.content) if version.content is not None else "",
+        )
+        if consumption_key in _consumed_renumber_primaries:
+            return False
+        _consumed_renumber_primaries.add(consumption_key)
         primary_write_addresses_by_op_id.setdefault(origin.op_id, set()).add(address)
         return True
+
+    def _node_at_descendant_address(
+        primary_content: IRNode, primary: LegalAddress, address: LegalAddress
+    ) -> IRNode | None:
+        """Resolve ``address``'s exact node under ``primary_content`` or fail closed.
+
+        `A-34` `B10-2`: a naive ``(kind, label)`` child walk cannot resolve
+        this correctly on its own. Two independent shapes must both be
+        respected: (1) transparent (unlabelled, for example anonymous UK
+        ``p1group``) carrier nodes are skipped by ``LegalAddress.path`` but
+        are real tree depth; (2) a duplicate-labeled sibling family (the
+        same ``(kind, label)`` pair appearing more than once under one
+        parent, disambiguated only by ``LegalAddress.ordinals``) is a
+        genuine, typed-and-tested carrier shape
+        (``tests/test_timeline_duplicate_payload_ordinals.py``), not a
+        forge. Rather than re-deriving this traversal a second time and
+        risking silent divergence from the producer, this calls the one
+        canonical resolver (:func:`~lawvm.core.timeline.flattened_payload_descendants`)
+        ``_seed_payload_descendants`` itself uses to land these exact rows.
+        """
+
+        from lawvm.core.timeline import flattened_payload_descendants
+
+        for candidate_address, candidate_node in flattened_payload_descendants(
+            primary_content, primary
+        ):
+            if candidate_address == address:
+                return candidate_node
+        return None
 
     def _is_unsealed_descendant_of_a_receipted_primary(
         address: LegalAddress, version: ProvisionVersion
     ) -> bool:
-        # Not a full replay of the compile fold: a hand-fabricated unsealed
-        # origin naming a real accepted op_id and an address genuinely
-        # beneath one of that op_id's proven primaries is not fully
-        # excluded by this packet -- descendant writes are never sealed
-        # (`ProvisionWriteOrigin._retarget_for_compilation` always drops
-        # the seal), so there is no compile-owned signature left to check.
+        # `A-34` `B10-2`: descendant writes are never sealed
+        # (`ProvisionWriteOrigin._retarget_for_compilation` always drops the
+        # seal), so op_id + prefix alone is not a compile-owned signature --
+        # Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``)
+        # demonstrated that a hand-fabricated unsealed origin naming a real
+        # accepted op_id and a descendant address was accepted with
+        # arbitrary content, source, effective date, and operation
+        # sequence, none of which were ever checked. ``_seed_payload_descendants``
+        # (the one compile-owned writer of this lane) always copies
+        # effective/enacted/expires/variant_kind/source/applicability
+        # verbatim from its receipted primary and derives content as an
+        # exact sub-node of the primary's own payload at this address's
+        # relative path -- so a genuine descendant's every field, not only
+        # its op_id and address prefix, is provably a function of one
+        # specific receipted primary version. Accept only when such a
+        # primary version actually exists and every copied field and the
+        # content hash match it exactly.
         origin = version.replay_origin
         if origin is None or origin._seal is not None:
             return False
         if not origin.op_id or address != origin.landed_target:
             return False
         primaries = primary_write_addresses_by_op_id.get(origin.op_id, ())
-        return any(
-            address != primary and address.has_prefix(primary)
-            for primary in primaries
-        )
+        for primary in primaries:
+            if address == primary or not address.has_prefix(primary):
+                continue
+            primary_timeline = timelines.get(primary)
+            if primary_timeline is None:
+                continue
+            relative_path = address.path[len(primary.path) :]
+            if not relative_path:
+                continue
+            candidates = [
+                candidate
+                for candidate in primary_timeline.versions
+                if candidate.operation_sequence == version.operation_sequence
+                and candidate.effective == version.effective
+                and candidate.enacted == version.enacted
+                and candidate.expires == version.expires
+                and candidate.variant_kind == version.variant_kind
+                and candidate.source == version.source
+                and candidate.applicability == version.applicability
+                and candidate.content is not None
+            ]
+            if len(candidates) != 1:
+                continue
+            primary_content = candidates[0].content
+            if primary_content is None:
+                continue
+            node = _node_at_descendant_address(primary_content, primary, address)
+            if node is None:
+                continue
+            # Recompute from the version's actual carried content, never its
+            # caller-supplied ``content_hash`` field: a forger could set
+            # that field to the real sub-node hash while storing different
+            # content under it (`B10-2`).
+            if irnode_content_hash(version.content) == irnode_content_hash(node):
+                return True
+        return False
 
     def _is_content_derived_from_a_receipted_primary(
         address: LegalAddress, version: ProvisionVersion
@@ -2945,27 +3150,20 @@ def _require_finalized_map_reverse_coverage(
         primary_content = candidates[0].content
         if primary_content is None:
             return False
+        # `A-34` `B10-2`: recomputed from ``version.content`` itself, never
+        # the caller-supplied ``content_hash`` field -- a forger could set
+        # that field to the genuine derived hash while storing different
+        # content underneath it.
+        actual_content_hash = irnode_content_hash(version.content)
         if address.has_prefix(primary):
-            relative_path = address.path[len(primary.path) :]
-            if not relative_path:
+            if address == primary:
                 return False
-            node: IRNode | None = primary_content
-            for kind_value, label in relative_path:
-                if node is None:
-                    return False
-                matches = [
-                    child
-                    for child in node.children
-                    if child.kind.value == kind_value and child.label == label
-                ]
-                if len(matches) != 1:
-                    return False
-                node = matches[0]
-            return node is not None and irnode_content_hash(node) == version.content_hash
+            node = _node_at_descendant_address(primary_content, primary, address)
+            return node is not None and irnode_content_hash(node) == actual_content_hash
         if len(address.path) != len(primary.path) or address.path[:-1] != primary.path[:-1]:
             return False
         retargeted = _retarget_root_node(primary_content, address)
-        return irnode_content_hash(retargeted) == version.content_hash
+        return irnode_content_hash(retargeted) == actual_content_hash
 
     unresolved: list[tuple[LegalAddress, ProvisionVersion]] = []
     for address, timeline in timelines.items():
@@ -3126,6 +3324,7 @@ def _plan_event_by_coordinate(
     *,
     occurrence_coordinate: int,
     event_population: TimelineHistoryEventOccurrencePopulation,
+    work_item: TimelineBindingWorkItem,
 ) -> TimelinePlanEvent | None:
     """Join a plan event row to its exact canonical event coordinate (`B9-1`).
 
@@ -3138,6 +3337,24 @@ def _plan_event_by_coordinate(
     share — and the found row's full canonical projection is validated
     against ``event_population.events[occurrence_coordinate]`` before it may
     contribute to a receipt or root.
+
+    Fresh Sol AMEND (`A-34` `B10-1`,
+    ``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``) found two
+    further holes: (1) a *complete* plan may still fail to carry the
+    requested coordinate (e.g. its sole row claims coordinate 99 while
+    execution requests 0); the prior code returned ``None`` for that plan
+    row and let receipt construction admit it silently. A ``None`` row is
+    now rejected outright whenever the plan claims to be observed. (2) the
+    per-field comparison above never touched ``selected``, ``standalone``,
+    ``excluded_authority_context``, or ``authority_context`` — so those
+    plan-status facts could drift freely after binding. ``work_item``
+    (`A-34` `B10-1`) carries ``matched_plan_event``, the exact plan row this
+    occurrence joined against at binding time, before any later
+    reconstruction of the execution/seed/binding chain could substitute a
+    different plan; comparing the freshly re-read row against that frozen
+    witness closes every field, not only the six checked directly below.
+    ``authority_context`` is additionally cross-checked against the
+    canonical event's own source, independent of either plan reading.
     """
 
     if (
@@ -3148,6 +3365,11 @@ def _plan_event_by_coordinate(
             "finalize_timeline_version_index event occurrence_coordinate is "
             "outside the typed event population (B6-1)"
         )
+    if type(work_item) is not TimelineBindingWorkItem:
+        raise TypeError(
+            "finalize_timeline_version_index requires an exact "
+            "TimelineBindingWorkItem for its plan-event join"
+        )
     event = event_population.events[occurrence_coordinate]
     matches = tuple(
         plan_event
@@ -3155,6 +3377,13 @@ def _plan_event_by_coordinate(
         if plan_event.occurrence_coordinate == occurrence_coordinate
     )
     if not matches:
+        if plan.observation_status != "unavailable":
+            raise ValueError(
+                "finalize_timeline_version_index plan does not carry the "
+                "requested event occurrence coordinate though its "
+                "observation is available -- a complete/degraded plan may "
+                "not silently omit a coordinate execution requires (B10-1)"
+            )
         return None
     if len(matches) > 1:
         raise ValueError(
@@ -3168,6 +3397,7 @@ def _plan_event_by_coordinate(
     expected_binding_mode = (
         event.binding_mode.value if event.binding_mode is not None else ""
     )
+    expected_authority_context = branch_context_from_source(event.source)
     if (
         plan_event.event_id != event.event_id
         or plan_event.kind != event.kind
@@ -3175,10 +3405,24 @@ def _plan_event_by_coordinate(
         or plan_event.expires != event.expires
         or plan_event.source_statute != expected_source_statute
         or plan_event.binding_mode != expected_binding_mode
+        or plan_event.authority_context != expected_authority_context
     ):
         raise ValueError(
             "finalize_timeline_version_index plan event does not join the "
             "exact canonical event at its occurrence coordinate (B9-1)"
+        )
+    if work_item.matched_plan_event is None:
+        raise ValueError(
+            "finalize_timeline_version_index plan claims an event "
+            "occurrence that carried no matched plan event at binding "
+            "time (B10-1)"
+        )
+    if plan_event != work_item.matched_plan_event:
+        raise ValueError(
+            "finalize_timeline_version_index plan event does not join the "
+            "exact plan-status facts (selected/standalone/"
+            "excluded_authority_context/authority_context) committed at "
+            "binding time (B10-1)"
         )
     return plan_event
 
@@ -3413,6 +3657,7 @@ def finalize_timeline_version_index(
                         item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
                     ),
                     event_population=event_population,
+                    work_item=item.execution.seed.binding.work_item,
                 ),
             ).occurrence_root(),
         )
