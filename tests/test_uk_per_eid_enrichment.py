@@ -12,9 +12,10 @@ per-EID divergence surface in ``lawvm.tools.uk_oracle_check``:
 * determinism — the same synthetic input yields byte-identical row tuples.
 
 The synthetic ``UKDivergenceState`` is injected by monkeypatching the shared
-read-only core ``_compute_uk_divergence_state`` so no archive / replay is run.
+read-only core ``lawvm.uk_legislation.divergence_surface._compute_uk_divergence_state``
+so no archive / replay is run.
 """
-import lawvm.tools.uk_oracle_check as oc
+import lawvm.uk_legislation.divergence_surface as ds
 from lawvm.uk_legislation.divergence_surface import (
     UKDivergenceRow,
     UKDivergenceState,
@@ -124,7 +125,7 @@ def _synthetic_state() -> UKDivergenceState:
 
 def _rows(monkeypatch) -> list[UKDivergenceRow]:
     monkeypatch.setattr(
-        oc, "_compute_uk_divergence_state", lambda statute_id, **kw: _synthetic_state()
+        ds, "_compute_uk_divergence_state", lambda statute_id, **kw: _synthetic_state()
     )
     return uk_divergence_rows_for_statute("ukpga/2001/1")
 

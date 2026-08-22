@@ -259,17 +259,17 @@ def test_real_corpus_parallel_run_equality(
     legacy classifier on those inputs and asserts identical bucket assignments —
     the real UK corpus parallel-run gate.
     """
-    import lawvm.tools.uk_oracle_check as oc
+    import lawvm.uk_legislation.divergence_surface as ds
     from lawvm.uk_legislation.divergence_surface import _compute_uk_divergence_state
 
-    orig = oc._classify_divergences
+    orig = ds._classify_divergences
     captured: dict[str, Any] = {}
 
     def _spy(**kwargs: Any) -> dict[str, list[str]]:
         captured.update(kwargs)
         return orig(**kwargs)
 
-    monkeypatch.setattr(oc, "_classify_divergences", _spy)
+    monkeypatch.setattr(ds, "_classify_divergences", _spy)
     state = _compute_uk_divergence_state(sid, db_path=_UK_DB)
     monkeypatch.undo()
 
