@@ -29,6 +29,7 @@ from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
     IRNode,
+    IRStatute,
     LegalAddress,
     LegalOperation,
     ProvisionTimeline,
@@ -36,7 +37,7 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     ScopePredicate,
 )
-from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.ir_helpers import irnode_content_hash, kind_str
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patch_replace
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import TemporalEvent
@@ -1963,7 +1964,7 @@ def _address_structural_identity(
     if address is None:
         return None
     return {
-        "path": [[kind, label] for kind, label in address.path],
+        "path": [[kind_str(kind), label] for kind, label in address.path],
         "special": address.special.value if address.special is not None else None,
         "ordinals": [list(pair) for pair in address.ordinals],
         "root": address.root,
@@ -3165,6 +3166,8 @@ def finalize_timeline_version_index(
     event_population: TimelineHistoryEventOccurrencePopulation,
     migration_population: TimelineHistoryEmptyDeclaredPopulation,
     contribution_population: TimelineHistoryEmptyDeclaredPopulation,
+    base: IRStatute | None = None,
+    label_norm: Callable[[str], str] | None = None,
 ) -> TimelineVersionIndexFinalization:
     """Finalize the timeline map with legacy and complete index owners (`B6-1`).
 
@@ -3259,7 +3262,20 @@ def finalize_timeline_version_index(
             "base population does not join complete-history-input and "
             "execution accounts (B6-1)"
         )
-    expected_base_roots = _expected_base_occurrence_roots_from_timelines(timelines)
+    if base is not None:
+        from lawvm.core.timeline import (
+            _joined_base_occurrence_roots_from_base_timelines,
+        )
+
+        expected_base_roots = _joined_base_occurrence_roots_from_base_timelines(
+            base,
+            timelines,
+            label_norm=label_norm,
+        )
+    else:
+        expected_base_roots = _expected_base_occurrence_roots_from_timelines(
+            timelines
+        )
     if base_population.occurrence_roots != expected_base_roots:
         raise ValueError(
             "base population occurrence roots do not join the timeline map "

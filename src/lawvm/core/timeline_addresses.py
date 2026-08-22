@@ -164,23 +164,16 @@ def _iter_nodes_with_address(
     ) -> None:
         labelled_children = _flatten_labeled_children(node_value)
         counts: dict[tuple[str, str], int] = {}
-        transparent_counts: dict[tuple[str, str], int] = {}
-        for child, is_transparent in labelled_children:
+        for child, _is_transparent in labelled_children:
             key = (_kind_str(child.kind), child.label or "")
             counts[key] = (counts[key] if key in counts else 0) + 1
-            if is_transparent:
-                transparent_counts[key] = (transparent_counts[key] if key in transparent_counts else 0) + 1
         seen: dict[tuple[str, str], int] = {}
-        for child, is_transparent in labelled_children:
+        for child, _is_transparent in labelled_children:
             kind = _kind_str(child.kind)
             label = child.label or ""
             key = (kind, label)
             seen[key] = (seen[key] if key in seen else 0) + 1
-            ordinal = (
-                seen[key]
-                if counts[key] > 1 and transparent_counts.get(key) or 0 > 0
-                else None
-            )
+            ordinal = seen[key] if counts[key] > 1 else None
             child_address = LegalAddress(
                 path=address.path + ((kind, label),),
                 ordinals=(

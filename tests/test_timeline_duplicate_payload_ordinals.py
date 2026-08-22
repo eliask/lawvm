@@ -162,6 +162,27 @@ def test_replay_invariant_checker_keeps_duplicate_payload_children_distinct() ->
     ]
 
 
+def test_address_traversal_preserves_duplicate_top_level_labeled_siblings() -> None:
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.PART, label="2", text="first part two"),
+            IRNode(kind=IRNodeKind.PART, label="2", text="second part two"),
+        ),
+    )
+
+    rows = [
+        (address, node.text)
+        for address, node in _iter_nodes_with_address(body)
+        if address.path == (("part", "2"),)
+    ]
+
+    assert rows == [
+        (LegalAddress(path=(("part", "2"),), ordinals=((0, 1),)), "first part two"),
+        (LegalAddress(path=(("part", "2"),), ordinals=((0, 2),)), "second part two"),
+    ]
+
+
 def test_address_traversal_preserves_duplicates_through_anonymous_carriers() -> None:
     body = IRNode(
         kind=IRNodeKind.BODY,

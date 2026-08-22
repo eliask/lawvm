@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from dataclasses import dataclass, replace as dc_replace
 from typing import Literal, NamedTuple, Any, cast
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import (
     IRNode,
@@ -1002,6 +1002,76 @@ def _timeline_base_seed_occurrence_roots(
     )
 
 
+def _joined_base_occurrence_roots_from_base_timelines(
+    base: IRStatute,
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    *,
+    label_norm: Callable[[str], str] | None,
+) -> tuple[str, ...]:
+    """Rebuild base-seed occurrence roots in base-walk order and join timelines (`B7-1`).
+
+    The canonical population is the statute traversal, not every timeline map
+    entry whose first version happens to carry ``operation_sequence == 0``.
+    Orphan base-shaped rows introduced only by replay/migration therefore do
+    not expand the expected population; each walked address must still name a
+    matching base-seed version in the finalized map.
+    """
+
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+
+    roots: list[str] = []
+    for address, node in _iter_statute_nodes_with_address(base):
+        if address.special is not None:
+            continue
+        if label_norm is not None:
+            normalized_path = tuple(
+                (kind, label_norm(label)) for kind, label in address.path
+            )
+            address = LegalAddress(
+                path=normalized_path,
+                special=address.special,
+                ordinals=address.ordinals,
+                root=address.root,
+            )
+        row_root = semantic_hash(
+            {
+                "address": closed_address_projection(address),
+                "content_root": irnode_content_hash(node),
+            }
+        )
+        timeline = timelines.get(address)
+        if timeline is None:
+            raise ValueError(
+                "base population address does not join the finalized timelines "
+                f"map (B7-1): {address!r}"
+            )
+        base_version = None
+        for version in timeline.versions:
+            if version.operation_sequence == 0 and version.replay_origin is None:
+                base_version = version
+                break
+        if base_version is None:
+            raise ValueError(
+                "base population address does not name a base-seed version in "
+                f"the finalized timelines map (B7-1): {address!r}"
+            )
+        timeline_root = semantic_hash(
+            {
+                "address": closed_address_projection(address),
+                "content_root": base_version.content_hash,
+            }
+        )
+        if row_root != timeline_root:
+            raise ValueError(
+                "base population occurrence root does not join the timeline "
+                f"map base-seed version at {address!r} (B7-1)"
+            )
+        roots.append(row_root)
+    return tuple(roots)
+
+
 def _build_timeline_base_seed_account(
     base: IRStatute,
     *,
@@ -1521,26 +1591,16 @@ def compile_timelines(
         def visit(node: IRNode, address: LegalAddress) -> None:
             labelled_children = flattened_children(node)
             counts: dict[tuple[str, str], int] = {}
-            transparent_counts: dict[tuple[str, str], int] = {}
-            for child, is_transparent in labelled_children:
+            for child, _is_transparent in labelled_children:
                 key = (child.kind.value, child.label or "")
                 counts[key] = (counts[key] if key in counts else 0) + 1
-                if is_transparent:
-                    transparent_counts[key] = (
-                        transparent_counts[key] if key in transparent_counts else 0
-                    ) + 1
             seen: dict[tuple[str, str], int] = {}
             for child, _is_transparent in labelled_children:
                 child_address = address
                 if child.label is not None:
                     key = (child.kind.value, child.label)
                     seen[key] = (seen[key] if key in seen else 0) + 1
-                    child_ordinal = (
-                        seen[key]
-                        if counts[key] > 1
-                        and (transparent_counts.get(key) or 0) > 0
-                        else None
-                    )
+                    child_ordinal = seen[key] if counts[key] > 1 else None
                     child_address = LegalAddress(
                         path=address.path + ((child.kind.value, child.label),),
                         ordinals=(
@@ -4406,6 +4466,8 @@ def compile_timelines(
         timelines=timelines,
         execution_account=version_execution_account,
         complete_history_input_account=bound_complete_history_input_account,
+        base=base,
+        label_norm=label_norm,
         base_population=TimelineHistoryBaseOccurrencePopulation.build(
             occurrence_roots=_timeline_base_seed_occurrence_roots(
                 base, label_norm=label_norm

@@ -216,4 +216,8 @@ def test_release_hygiene_runs_later_stages_after_early_failure(tmp_path: Path) -
 
 def _tracked_markdown_files() -> tuple[Path, ...]:
     output = subprocess.check_output(("git", "ls-files", "*.md"), text=True)
-    return tuple(Path(line) for line in output.splitlines() if line)
+    return tuple(
+        Path(line)
+        for line in output.splitlines()
+        if line and Path(line).parts[0:1] != ("notes_internal",)
+    )

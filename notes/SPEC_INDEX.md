@@ -208,7 +208,7 @@ in parallel, but shared semantic owners retain one serialized writer.
   IDs, snapshots, migration/deletion triggers, and the explicit
   no-production-relation-consumer result.
 
-- [FI_MEMBER_SLOT_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md](FI_MEMBER_SLOT_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md) —
+- [FI_S2_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md](FI_S2_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md) —
   archive-backed, observation-only 2022/526→2021/978 source/canonical member,
   sparse-slot, scope, and total-accounting packet; no candidate, apply, or
   replay authority.
