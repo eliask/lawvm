@@ -90,6 +90,8 @@ def _is_rule_literal(value: str) -> bool:
         return False
     if ":" in value:  # f-string fragments (e.g. "us_dry_run:title") are never rule ids
         return False
+    if "(" in value or ")" in value:  # error-message fragments, not rule ids
+        return False
     return True
 
 

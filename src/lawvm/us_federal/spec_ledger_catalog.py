@@ -2927,7 +2927,7 @@ def us_confidence(rule_id: str) -> str:
         # Cataloged and not registered-heuristic => certain by complement.
         return US_CONFIDENCE_CERTAIN
     raise USConfidenceClassificationError(
-        f"us_confidence({rule_id!r}): rule id is neither in the heuristic confidence "
+        f"us_confidence({repr(rule_id)}): rule id is neither in the heuristic confidence "
         f"map nor in the believed-spec catalog (_US_RULE_SPECS) — refusing to default "
         f"to {US_CONFIDENCE_CERTAIN!r}. An uncataloged rule must be routed through the "
         f"explicit 'legacy_unknown' sentinel, not silently assumed most-confident."

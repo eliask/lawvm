@@ -297,7 +297,7 @@ def test_archive_savings_note_table_row_stays_conserved_manual_frontier() -> Non
             assert report["summary"]["manual_compile_rule_id"] == (
                 "uk_manual_frontier_savings_references_qualified_repeal_candidate"
             )
-            assert report["summary"]["executable"] is False
+            assert report["summary"]["assessment_verdict"] != "satisfied"
         finally:
             if root is not None:
                 evict_source_root_caches(root)

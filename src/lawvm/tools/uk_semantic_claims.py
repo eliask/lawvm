@@ -5962,12 +5962,20 @@ def _validation_report_jsonable(
         for status, count in status_counts.items()
         if status in _REJECTED_STATUSES and status != "input_error"
     )
+    assessment_satisfied_count = sum(
+        1
+        for row in rows
+        if str(row.get("assessment_verdict") or "") == "satisfied"
+        or row.get("effect_execution_authorization") is True
+    )
     summary_payload = {
         "row_count": len(rows),
         "accepted_count": accepted_count,
         "rejected_count": rejected_count,
         "input_error_count": input_error_count,
         "effect_execution_authorization_count": 0,
+        "assessment_satisfied_count": assessment_satisfied_count,
+        "assessment_nonsatisfied_count": len(rows) - assessment_satisfied_count,
         "validator_status_counts": dict(sorted(status_counts.items())),
         "validator_rule_counts": dict(sorted(rule_counts.items())),
         "manual_compile_rule_counts": dict(sorted(manual_rule_counts.items())),
