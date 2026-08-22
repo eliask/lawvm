@@ -240,6 +240,7 @@ def finland_corrigendum_overview_evidence_surface(
                     {
                         "surface": "source_completeness_status",
                         **source_completeness_status.to_dict(),
+                        "effect_execution_authorization": False,
                     },
                 )
                 if source_completeness_status is not None
@@ -795,6 +796,7 @@ def finland_corrigendum_sources_evidence_surface(
                     {
                         "surface": "source_completeness_status",
                         **source_completeness_status.to_dict(),
+                        "effect_execution_authorization": False,
                     },
                 )
                 if source_completeness_status is not None
