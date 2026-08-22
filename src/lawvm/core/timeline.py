@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from dataclasses import dataclass, replace as dc_replace
 from typing import Literal, NamedTuple, Any, cast
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 from lawvm.core.ir import (
     IRNode,
@@ -134,7 +134,6 @@ from lawvm.core.timeline_results import (
     TimelineCompilationInputAccount,
     TimelineCompilationInputResidual,
     TimelineCompleteHistoryInputAccount,
-    TimelineContributionPolicy,
     TimelineIssue,
     TimelineIssueKind,
     TimelinePreExecutionObservation,
@@ -944,15 +943,18 @@ def _build_timeline_compilation_input_account(
     )
 
 
-def _build_timeline_base_seed_account(
+def _timeline_base_seed_rows(
     base: IRStatute,
     *,
-    input_account: TimelineCompilationInputAccount,
-    effective_seed_date: str,
-    enacted_seed_date: str,
     label_norm: Callable[[str], str] | None,
-) -> TimelineBaseSeedAccount:
-    """Account for the exact base population seeded by the incumbent owner."""
+) -> list[JsonValue]:
+    """Exact per-address base-seed row population in canonical traversal order.
+
+    Shared by :func:`_build_timeline_base_seed_account` (the opt-in
+    ``include_plan`` account) and :func:`_timeline_base_seed_occurrence_roots`
+    (the Packet B always-live complete version-index owner, `A-34` `B2-3`) so
+    both compute the identical population from one walk shape.
+    """
 
     seeded_rows: list[JsonValue] = []
     for address, node in _iter_statute_nodes_with_address(base):
@@ -972,6 +974,40 @@ def _build_timeline_base_seed_account(
                 "content_root": irnode_content_hash(node),
             }
         )
+    return seeded_rows
+
+
+def _timeline_base_seed_occurrence_roots(
+    base: IRStatute,
+    *,
+    label_norm: Callable[[str], str] | None,
+) -> tuple[str, ...]:
+    """Base-seed identity root population, independent of ``include_plan``.
+
+    Packet B (`A-34` `B2-3`) requires the canonical complete version-index
+    owner to run for every compilation, independent of whether the caller
+    also requests the full opt-in :class:`TimelineBaseSeedAccount`
+    observation.  This computes only the roots that owner needs, from the
+    same row shape :func:`_build_timeline_base_seed_account` uses.
+    """
+
+    return tuple(
+        semantic_hash(row)
+        for row in _timeline_base_seed_rows(base, label_norm=label_norm)
+    )
+
+
+def _build_timeline_base_seed_account(
+    base: IRStatute,
+    *,
+    input_account: TimelineCompilationInputAccount,
+    effective_seed_date: str,
+    enacted_seed_date: str,
+    label_norm: Callable[[str], str] | None,
+) -> TimelineBaseSeedAccount:
+    """Account for the exact base population seeded by the incumbent owner."""
+
+    seeded_rows = _timeline_base_seed_rows(base, label_norm=label_norm)
     title_root = semantic_hash({"title": base.title})
     supplements_root = semantic_hash(
         {
@@ -1078,6 +1114,9 @@ def compile_timelines(
     version_index_account_out: list[TimelineVersionIndexAccount] | None = None,
     compile_context_root_out: list[str] | None = None,
     accepted_operations_out: list[tuple[LegalOperation, ...]] | None = None,
+    complete_version_index_account_out: (
+        list[TimelineCompleteVersionIndexAccount] | None
+    ) = None,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1140,6 +1179,13 @@ def compile_timelines(
                     Optional sink for the typed index of already-executed
                     bound versions.  The index cites landed versions; it
                     does not authorize mutation.
+        complete_version_index_account_out:
+                    Optional sink for the Packet B (`A-34` `B2-3`) canonical
+                    complete version-index owner.  Unlike the other sinks
+                    above, this account is built unconditionally on every
+                    call regardless of whether a sink is supplied or
+                    ``include_plan`` is set; the sink only observes the
+                    already-built owner.  It does not authorize mutation.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -2509,15 +2555,20 @@ def compile_timelines(
                 ):
                     competing_writer_indexes.append(index)
             competing_writers = tuple(competing_writer_indexes)
-            if len(cited_indexes) != 1 or competing_writers:
+            dependency_order_evaluation = evaluate_compile_phase_order(
+                cited_count=len(cited_indexes),
+                competing_writer_count=len(competing_writers),
+            )
+            if dependency_order_evaluation.is_withheld:
                 _record_timeline_issue(
                     issue_sink,
                     kind="same_moment_target_version_dependency_ambiguous",
                     message=(
                         "compile_timelines: withholding target-version-dependent "
                         f"op {row.operation.op_id!r}: expected one unique exact "
-                        f"same-moment producer, found cited={len(cited_indexes)} "
-                        f"competing={len(competing_writers)}"
+                        "same-moment producer, found "
+                        f"cited={dependency_order_evaluation.cited_count} "
+                        f"competing={dependency_order_evaluation.competing_writer_count}"
                     ),
                     address=dependency.target,
                     source_statute=dependent_source_id,
@@ -4301,6 +4352,18 @@ def compile_timelines(
     if version_index_account_out is not None:
         version_index_account_out.append(version_index_account)
 
+    # Packet B (`A-34` `B2-3`): the canonical complete version-index owner
+    # runs for every compilation, independent of ``include_plan`` -- it is
+    # not an opt-in post-hoc wrapper gated on a caller-supplied sink.
+    complete_version_index_account = assemble_timeline_complete_version_index(
+        version_index_account,
+        base_occurrence_roots=_timeline_base_seed_occurrence_roots(
+            base, label_norm=label_norm
+        ),
+    )
+    if complete_version_index_account_out is not None:
+        complete_version_index_account_out.append(complete_version_index_account)
+
     if plan_out is not None:
         plan_out.append(prewrite_plan)
 
@@ -4309,52 +4372,49 @@ def compile_timelines(
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class TimelineCompilePhaseOrderEvaluation:
-    """Named compile-phase membership/dependency conflict evaluator outcome.
+    """Live compile-phase same-moment dependency ambiguity decision (`A-34` `B2-4`).
 
     Packet A V2 `A-5`/`Q-2`: a distinct symbol from the legacy
     ``TimelineCompilationPlan`` observer, sharing
     :class:`TimelineHistoryOrderPolicy` with the PIT-phase evaluator
-    (``evaluate_pit_phase_order`` in ``timeline_selection.py``). This
-    evaluator classifies the exact same-moment target-version-dependency
-    withholding the incumbent ``compile_timelines`` fold already emits as
-    typed :class:`TimelineIssue` rows; it performs no separate
-    recomputation and changes no withholding decision (`A-6`, `A-7`).
+    (``evaluate_pit_phase_order`` in ``timeline_selection.py``).
+    ``compile_timelines`` calls :func:`evaluate_compile_phase_order` at its
+    one same-moment target-version-dependency ambiguity decision point and
+    uses ``is_withheld`` to drive both withholding and the byte-identical
+    legacy issue projection (`A-6`, `A-7`) -- it is not a post-hoc scan of
+    an issue population that has already decided its own proposition.
     """
 
     policy_id: str
-    withheld_addresses: tuple[str, ...]
+    cited_count: int
+    competing_writer_count: int
 
     @property
     def is_withheld(self) -> bool:
-        return bool(self.withheld_addresses)
+        return self.cited_count != 1 or self.competing_writer_count > 0
 
 
 def evaluate_compile_phase_order(
-    issues: Sequence[TimelineIssue],
     *,
+    cited_count: int,
+    competing_writer_count: int,
     policy: TimelineHistoryOrderPolicy | None = None,
 ) -> TimelineCompilePhaseOrderEvaluation:
-    """Classify the incumbent compile-phase dependency-ambiguity withholding.
+    """Decide the incumbent compile-phase same-moment dependency ambiguity.
 
-    Reads only the already-emitted ``TimelineIssue`` population under the
-    shared order policy identity; it performs no recomputation and changes
-    no withholding decision (`A-6`, `A-7`).
+    This is the live production decision (`B2-4`): ``compile_timelines``
+    calls it at its one target-version-dependency ambiguity check with the
+    already-computed cited/competing-writer counts, and uses the returned
+    ``is_withheld`` to drive both withholding and the legacy issue
+    projection.  It performs no separate recomputation of those counts and
+    changes no withholding outcome (`A-6`, `A-7`).
     """
 
     active_policy = policy if policy is not None else TimelineHistoryOrderPolicy()
-    withheld_addresses = tuple(
-        sorted(
-            {
-                str(issue.address)
-                for issue in issues
-                if issue.kind == "same_moment_target_version_dependency_ambiguous"
-                and issue.address is not None
-            }
-        )
-    )
     return TimelineCompilePhaseOrderEvaluation(
         policy_id=active_policy.policy_id,
-        withheld_addresses=withheld_addresses,
+        cited_count=cited_count,
+        competing_writer_count=competing_writer_count,
     )
 
 
@@ -4379,7 +4439,6 @@ def compile_timelines_ex(
     complete_history_input_account_out: (
         list[TimelineCompleteHistoryInputAccount] | None
     ) = None,
-    contribution_policy: TimelineContributionPolicy | None = None,
     complete_version_index_account_out: (
         list[TimelineCompleteVersionIndexAccount] | None
     ) = None,
@@ -4398,14 +4457,18 @@ def compile_timelines_ex(
     is the typed index of those already-executed bound versions.  None of
     these accounts authorize mutation.
 
-    ``complete_history_input_account_out`` is the Packet B (`A-34` scope 1)
-    canonical complete history-input account: an additive internal
-    compatibility wrapper around the exact legacy ``input_account`` plus the
-    committed-contribution population root/count and policy.  It is always
-    the proved-empty Packet B population; no current call site supplies a
-    nonempty ``contribution_policy``, and supplying one does not by itself
-    admit any contribution (`Q-6`).  Callers that do not request this sink
-    are byte-identical to pre-Packet-B behavior.
+    The canonical complete history-input account (Packet A V2 `A-34` scope
+    1) and the canonical complete version-index account (scope 2) are both
+    built unconditionally on every call, independent of ``include_plan`` and
+    of whether any sink below is supplied (`B2-2`, `B2-3`): they are always
+    attached to the returned ``TimelineCompilationResult`` as
+    ``complete_history_input_account``/``complete_version_index_account``.
+    Packet B never supplies a nonempty contribution population at any call
+    site -- there is no caller-selectable contribution policy (`B2-2`).
+    ``complete_history_input_account_out``/``complete_version_index_account_out``
+    are additional optional observation sinks; requesting or omitting them
+    does not decide whether either owner exists, and callers that do not
+    request them see byte-identical legacy timelines/issues/roots/wires.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4419,13 +4482,11 @@ def compile_timelines_ex(
         authorizations=tuple(authorizations),
         migration_events=tuple(migration_events),
     )
+    complete_history_input_account = TimelineCompleteHistoryInputAccount.from_legacy(
+        input_account
+    )
     if complete_history_input_account_out is not None:
-        complete_history_input_account_out.append(
-            TimelineCompleteHistoryInputAccount.from_legacy(
-                input_account,
-                contribution_policy=contribution_policy,
-            )
-        )
+        complete_history_input_account_out.append(complete_history_input_account)
     issues: list[TimelineIssue] = []
     plan_out: list[TimelineCompilationPlan] | None = [] if include_plan else None
     compile_context_root_out: list[str] = []
@@ -4433,6 +4494,11 @@ def compile_timelines_ex(
     compiled_version_index_accounts: list[TimelineVersionIndexAccount] = []
     if version_index_account_out is None:
         version_index_account_out = compiled_version_index_accounts
+    compiled_complete_version_index_accounts: list[
+        TimelineCompleteVersionIndexAccount
+    ] = []
+    if complete_version_index_account_out is None:
+        complete_version_index_account_out = compiled_complete_version_index_accounts
     timelines = compile_timelines(
         base,
         ops,
@@ -4454,6 +4520,12 @@ def compile_timelines_ex(
         version_index_account_out=version_index_account_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
+        complete_version_index_account_out=complete_version_index_account_out,
+    )
+    complete_version_index_account = (
+        complete_version_index_account_out[-1]
+        if complete_version_index_account_out
+        else None
     )
     timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
     if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
@@ -4564,24 +4636,10 @@ def compile_timelines_ex(
     version_index_account = (
         version_index_account_out[-1] if version_index_account_out else None
     )
-    if complete_version_index_account_out is not None:
-        if version_index_account is None:
-            raise RuntimeError(
-                "complete_version_index_account_out requires an available "
-                "version_index_account"
-            )
-        if base_seed_account is None:
-            raise ValueError(
-                "complete_version_index_account_out requires include_plan=True "
-                "so the canonical complete index can conserve the base-seed "
-                "population (A-11); it is not silently built with base "
-                "receipts withheld"
-            )
-        complete_version_index_account_out.append(
-            assemble_timeline_complete_version_index(
-                version_index_account,
-                base_occurrence_roots=base_seed_account.seeded_occurrence_roots,
-            )
+    if version_index_account is None or complete_version_index_account is None:
+        raise RuntimeError(
+            "compile_timelines did not return its always-live version-index "
+            "owners"
         )
     return TimelineCompilationResult(
         timelines=timelines,
@@ -4592,6 +4650,8 @@ def compile_timelines_ex(
         preexecution_observation=preexecution_observation,
         timeline_plan=timeline_plan,
         version_index_account=version_index_account,
+        complete_history_input_account=complete_history_input_account,
+        complete_version_index_account=complete_version_index_account,
     )
 
 

@@ -18,8 +18,8 @@ from lawvm.substrate.canonical_json import JsonValue
 
 TIMELINE_PLAN_SCHEMA = "timeline_compilation_plan_observation.v1"
 TIMELINE_PLAN_RULE_ID = "timeline.compilation_plan_observation.v1"
-TIMELINE_HISTORY_ORDER_POLICY_SCHEMA = "lawvm.timeline_history_order_policy.v1"
-TIMELINE_HISTORY_ORDER_POLICY_ID = "lawvm.timeline_history_order_policy.v0_incumbent"
+TIMELINE_HISTORY_ORDER_POLICY_SCHEMA = "timeline.history_order_policy.internal.v1"
+TIMELINE_HISTORY_ORDER_POLICY_ID = "timeline.history_order_policy.internal.v0_incumbent"
 TIMELINE_PLAN_STATUSES = frozenset({"complete", "degraded", "unavailable"})
 TIMELINE_PLAN_IDENTITY_CAPTURE_STATUSES = frozenset(
     {"complete", "partial", "unavailable"}

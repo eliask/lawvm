@@ -1,6 +1,6 @@
 {
   "_doc": "Shrink-only banked @property sites on frozen @dataclass carriers in semantic-profile core+substrate (Packet1 #2 DETECTOR_REFINED). Protocol @property stubs are excluded. Hard-zero: cached_property, custom __get__/__set__/__delete__, parse_failure. New unbanked frozen-carrier properties fail. Regenerate with `uv run python scripts/inventory_descriptor_property_inertness.py --update-baseline` after paying down sites. Does not authorize replay or claim all banked properties were line-reviewed.",
-  "banked_count": 648,
+  "banked_count": 646,
   "banked_sites": [
     "src/lawvm/core/akn_projection.py:AknProjectionDiagnostic.severity",
     "src/lawvm/core/akn_projection.py:AknProjectionResult.blocking_diagnostic_count",
@@ -344,7 +344,6 @@
     "src/lawvm/core/timeline_occurrence.py:TimelineBoundVersionSeedAccount.authorizes_mutation",
     "src/lawvm/core/timeline_occurrence.py:TimelineBoundVersionSeedAccount.binds_targets",
     "src/lawvm/core/timeline_occurrence.py:TimelineBoundVersionSeedAccount.seeds_versions",
-    "src/lawvm/core/timeline_occurrence.py:TimelineCompleteVersionIndexAccount.authorizes_mutation",
     "src/lawvm/core/timeline_occurrence.py:TimelineCompleteVersionIndexAccount.complete_index_root",
     "src/lawvm/core/timeline_occurrence.py:TimelineCompleteVersionIndexAccount.indexes_versions",
     "src/lawvm/core/timeline_occurrence.py:TimelineInputOccurrenceRef.authorizes_mutation",
@@ -388,7 +387,6 @@
     "src/lawvm/core/timeline_results.py:TimelineCompilationInputAccount.complete",
     "src/lawvm/core/timeline_results.py:TimelineCompleteHistoryInputAccount.account_root",
     "src/lawvm/core/timeline_results.py:TimelineCompleteHistoryInputAccount.complete",
-    "src/lawvm/core/timeline_results.py:TimelineContributionPolicy.admits_nonempty_contribution",
     "src/lawvm/core/timeline_results.py:TimelineContributionPolicy.policy_root",
     "src/lawvm/core/timeline_results.py:TimelineIssue.blocking",
     "src/lawvm/core/timeline_results.py:TimelineIssue.phase",
@@ -652,8 +650,8 @@
     "src/lawvm/substrate/verification_identity.py:VerificationRunIdentity.verification_run_id"
   ],
   "disposition_counts": {
-    "AUTHORITY_ADJACENT": 43,
-    "CONSTANT_SENTINEL": 41,
+    "AUTHORITY_ADJACENT": 42,
+    "CONSTANT_SENTINEL": 40,
     "FIELD_ALIAS": 44,
     "PURE_DERIVED_PROJECTION": 322,
     "PURE_IDENTITY_ROOT": 198

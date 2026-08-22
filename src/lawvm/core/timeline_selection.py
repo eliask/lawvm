@@ -862,13 +862,26 @@ def resolve_latest_candidates_ex(
     address: LegalAddress,
     versions: list[ProvisionVersion],
 ) -> VersionSelectionResult:
-    """Resolve one unscoped candidate set without ever using collection order."""
+    """Resolve one unscoped candidate set without ever using collection order.
+
+    This is a live PIT active-frontier decision (`A-34` `B2-4`), consumed by
+    the standalone-temporal-event application path
+    (``_latest_eligible_version_without_scope`` /
+    ``_latest_substantive_version_at_or_before`` in ``timeline.py``): it
+    routes through :func:`evaluate_pit_phase_order` exactly once and the
+    evaluator's own conflict population drives both withholding and the
+    legacy conflict projection -- it is not a second, independent
+    computation reproduced after the fact. The scoped/territory-aware main
+    serving decision lives in
+    :func:`select_active_version_ex_prevalidated`, which routes its own
+    overlay/background conflict checks through the identical evaluator.
+    """
     candidates = _latest_candidates(versions)
-    conflicts = _selection_conflicts(address, candidates)
-    if conflicts:
+    evaluation = evaluate_pit_phase_order(address, candidates)
+    if evaluation.conflicts:
         return VersionSelectionResult(
             selection_status="ambiguous_equal_rank",
-            precedence_conflicts=conflicts,
+            precedence_conflicts=evaluation.conflicts,
         )
     version = _pick_proven_candidate(candidates)
     if version is None:
@@ -1286,7 +1299,15 @@ def select_active_version_ex_prevalidated(
     territory: str | None = None,
     expires_as_of: str = "",
 ) -> VersionSelectionResult:
-    """Return active-version selection after caller has validated the query."""
+    """Return active-version selection after caller has validated the query.
+
+    This is the main PIT-serving active-frontier decision path (`A-34`
+    `B2-4`), reached from ``materialize_pit_ex`` via
+    :func:`select_active_version_ex`. Its overlay and background conflict
+    checks both route through :func:`evaluate_pit_phase_order` exactly
+    once; the evaluator's own conflict population drives withholding and
+    the existing conflict projection, with no separate recomputation.
+    """
     if len(timeline.versions) == 1:
         fast = _select_single_active_version(
             timeline,
@@ -1323,7 +1344,9 @@ def select_active_version_ex_prevalidated(
         eligible_versions,
         territory=territory,
     )
-    overlay_conflicts = _selection_conflicts(timeline.address, overlay_candidates)
+    overlay_conflicts = evaluate_pit_phase_order(
+        timeline.address, overlay_candidates
+    ).conflicts
     if overlay_conflicts:
         return _ambiguous_precedence_result(
             timeline=timeline,
@@ -1340,7 +1363,9 @@ def select_active_version_ex_prevalidated(
         territory=territory,
         expires_as_of=expires_as_of,
     )
-    background_conflicts = _selection_conflicts(timeline.address, background_candidates)
+    background_conflicts = evaluate_pit_phase_order(
+        timeline.address, background_candidates
+    ).conflicts
     if background_conflicts and (
         overlay is None
         or any(

@@ -630,11 +630,14 @@ def test_complete_version_index_conserves_base_operation_and_event_receipts() ->
     assert len(complete_account.event_receipts) == len(legacy_account.event_items)
     assert complete_account.migration_receipts == ()
     assert complete_account.contribution_receipts == ()
-    assert complete_account.authorizes_mutation is False
     assert complete_account.indexes_versions is True
-    assert complete_account.replay_authorized is False
     assert complete_account.complete_index_root.startswith("sha256:")
     assert complete_account.complete_index_root != legacy_account.input_account_root
+    # `B2-1`/`B2-6`: no permission-shaped surface, no public schema/`to_wire`.
+    assert not hasattr(complete_account, "authorizes_mutation")
+    assert not hasattr(complete_account, "replay_authorized")
+    assert not hasattr(complete_account, "to_wire")
+    assert not complete_account.schema.startswith("lawvm.")
 
     # Rebuilding from the same legacy account + base roots reproduces the
     # identical complete index root (determinism, A-11).
@@ -690,6 +693,310 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
             legacy_index_account=legacy_account,
             contribution_receipts=(contribution_receipt,),
         )
+
+
+def test_occurrence_root_distinguishes_cross_source_equal_content_rows() -> None:
+    """`A-34` `B2-5`: cross-source equal-content occurrences never collide.
+
+    Two operations from distinct source instruments that land equal
+    effective/enacted/content at the same address must still receive
+    distinct occurrence roots (source/instrument identity is part of the
+    root), even though they remain live PIT conflicts (`A-20`).
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import TimelineCompleteVersionIndexAccount
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/cross-source-equal-content",
+        title="Cross-source equal content",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operations = [
+        LegalOperation(
+            op_id="left-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="equal content"),
+            source=OperationSource(statute_id="2023/10", effective="2024-01-01"),
+            group_id="g:left",
+        ),
+        LegalOperation(
+            op_id="right-op",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="equal content"),
+            source=OperationSource(statute_id="2023/11", effective="2024-01-01"),
+            group_id="g:right",
+        ),
+    ]
+    events = tuple(
+        TemporalEvent(
+            event_id=f"{op.group_id}:commence",
+            kind="commence",
+            group_id=op.group_id,
+            effective="2024-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+            source=op.source,
+        )
+        for op in operations
+    )
+    complete_accounts: list[TimelineCompleteVersionIndexAccount] = []
+    compile_timelines_ex(
+        base,
+        operations,
+        temporal_events=events,
+        complete_version_index_account_out=complete_accounts,
+    )
+    complete_account = complete_accounts[0]
+    assert len(complete_account.operation_receipts) == 2
+    roots = {receipt.occurrence_root for receipt in complete_account.operation_receipts}
+    assert len(roots) == 2, "cross-source equal-content rows collided on one root"
+
+
+def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> None:
+    """`A-34` `B2-5`: same-source rows with distinct op identity don't collide.
+
+    Two operations sharing one source statute/effective/enacted but with
+    distinct ``op_id``/replay-origin identity must receive distinct
+    occurrence roots.
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import TimelineCompleteVersionIndexAccount
+
+    first_address = LegalAddress(path=(("section", "1"),))
+    second_address = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/same-source-distinct-origin",
+        title="Same source distinct origin",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old-1"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old-2"),
+            ),
+        ),
+    )
+    shared_source = OperationSource(statute_id="2024/same", effective="2024-01-01")
+    operations = [
+        LegalOperation(
+            op_id="origin-a",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=first_address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new-1"),
+            source=shared_source,
+            group_id="g:same-source",
+        ),
+        LegalOperation(
+            op_id="origin-b",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=second_address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="new-2"),
+            source=shared_source,
+            group_id="g:same-source",
+        ),
+    ]
+    events = (
+        TemporalEvent(
+            event_id="g:same-source:commence",
+            kind="commence",
+            group_id="g:same-source",
+            effective="2024-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+            source=shared_source,
+        ),
+    )
+    complete_accounts: list[TimelineCompleteVersionIndexAccount] = []
+    compile_timelines_ex(
+        base,
+        operations,
+        temporal_events=events,
+        complete_version_index_account_out=complete_accounts,
+    )
+    complete_account = complete_accounts[0]
+    assert len(complete_account.operation_receipts) == 2
+    roots = {receipt.occurrence_root for receipt in complete_account.operation_receipts}
+    assert len(roots) == 2, "same-source distinct-origin rows collided on one root"
+
+
+def test_occurrence_root_conserves_multiplicity_of_an_exact_repeated_input() -> None:
+    """`A-34` `B2-5`: an exact repeated operation retains two terminal receipts.
+
+    Repeating the identical ``LegalOperation`` twice must produce two
+    distinct receipts with deterministic sequence multiplicity, not a
+    single collapsed row -- accounting multiplicity is conserved even
+    though the two receipts share one occurrence root (they are, by
+    construction, the same declared occurrence).
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import TimelineCompleteVersionIndexAccount
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/exact-repeat",
+        title="Exact repeat",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="repeated-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/repeat", effective="2024-01-01"),
+        group_id="g:repeat",
+    )
+    events = (
+        TemporalEvent(
+            event_id="g:repeat:commence",
+            kind="commence",
+            group_id="g:repeat",
+            effective="2024-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+            source=operation.source,
+        ),
+    )
+    complete_accounts: list[TimelineCompleteVersionIndexAccount] = []
+    compile_timelines_ex(
+        base,
+        [operation, operation],
+        temporal_events=events,
+        complete_version_index_account_out=complete_accounts,
+    )
+    complete_account = complete_accounts[0]
+    assert len(complete_account.operation_receipts) == 2
+    sequences = sorted(receipt.sequence for receipt in complete_account.operation_receipts)
+    assert sequences == [0, 1]
+    # The exact repeated declared occurrence shares one occurrence root --
+    # multiplicity, not identity, distinguishes the two receipts.
+    roots = {receipt.occurrence_root for receipt in complete_account.operation_receipts}
+    assert len(roots) == 1
+
+
+def test_occurrence_root_reordering_input_list_carries_no_legal_precedence() -> None:
+    """`A-34` `B2-5`: input-list position never carries occurrence identity.
+
+    Each ``LegalOperation`` carries an intrinsic, explicit ``sequence``
+    field (`A-8`/§1.9: identity is intrinsic and versioned, never
+    positional). Swapping the *input list* order of two non-conflicting
+    operations (distinct addresses) while keeping their own declared
+    ``sequence`` fixed must reproduce byte-identical occurrence roots
+    (by receipt ``sequence``) and byte-identical materialized legal
+    content at both addresses -- Python list position carries no legal
+    precedence and is not smuggled into the occurrence root.
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import TimelineCompleteVersionIndexAccount
+
+    first_address = LegalAddress(path=(("section", "1"),))
+    second_address = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/reorder-accounting",
+        title="Reorder accounting",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old-1"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old-2"),
+            ),
+        ),
+    )
+    op_first = LegalOperation(
+        op_id="reorder-first",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=first_address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new-1"),
+        source=OperationSource(statute_id="2024/reorder", effective="2024-01-01"),
+        group_id="g:reorder-first",
+    )
+    op_second = LegalOperation(
+        op_id="reorder-second",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=second_address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="new-2"),
+        source=OperationSource(statute_id="2024/reorder", effective="2024-01-01"),
+        group_id="g:reorder-second",
+    )
+    events = tuple(
+        TemporalEvent(
+            event_id=f"{op.group_id}:commence",
+            kind="commence",
+            group_id=op.group_id,
+            effective="2024-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+            source=op.source,
+        )
+        for op in (op_first, op_second)
+    )
+    forward_accounts: list[TimelineCompleteVersionIndexAccount] = []
+    forward = compile_timelines_ex(
+        base,
+        [op_first, op_second],
+        temporal_events=events,
+        complete_version_index_account_out=forward_accounts,
+    )
+    reversed_accounts: list[TimelineCompleteVersionIndexAccount] = []
+    reversed_result = compile_timelines_ex(
+        base,
+        [op_second, op_first],
+        temporal_events=events,
+        complete_version_index_account_out=reversed_accounts,
+    )
+
+    forward_account = forward_accounts[0]
+    reversed_account = reversed_accounts[0]
+    forward_roots_by_sequence = {
+        receipt.sequence: receipt.occurrence_root
+        for receipt in forward_account.operation_receipts
+    }
+    reversed_roots_by_sequence = {
+        receipt.sequence: receipt.occurrence_root
+        for receipt in reversed_account.operation_receipts
+    }
+    assert forward_roots_by_sequence == reversed_roots_by_sequence, (
+        "input-list order must not change which occurrence root lands at "
+        "which declared sequence -- occurrence identity follows the op's "
+        "own intrinsic sequence field, never Python list position"
+    )
+    # The materialized legal content at each address is unaffected by
+    # input list order -- accounting order carries no legal precedence.
+    for address, expected_text in (
+        (first_address, "new-1"),
+        (second_address, "new-2"),
+    ):
+        forward_content = forward.timelines[address].versions[-1].content
+        reversed_content = reversed_result.timelines[address].versions[-1].content
+        assert forward_content is not None and reversed_content is not None
+        assert forward_content.text == expected_text
+        assert reversed_content.text == expected_text
 
 
 def _empty_plan(*, observation_status: Literal["complete", "unavailable"] = "complete"):

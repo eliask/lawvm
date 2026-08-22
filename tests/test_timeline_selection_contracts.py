@@ -496,41 +496,228 @@ def test_pit_phase_order_evaluator_state_equivalent_same_source_repeat() -> None
     )
 
 
-def test_compile_phase_order_evaluator_classifies_dependency_ambiguity_issue() -> None:
-    """Packet B (`A-34` scope 3): distinct compile-phase evaluator, same outcome.
-
-    ``evaluate_compile_phase_order`` classifies already-emitted
-    ``TimelineIssue`` rows under the shared order policy identity; it
-    performs no recomputation.
+def test_pit_phase_order_evaluator_is_the_live_decision_path_in_materialize_pit() -> None:
+    """Guard-liveness (`AGENTS.md` §2.9): drive a real cross-source same-moment
+    conflict through the actual ``materialize_pit_ex`` -> ``select_active_
+    version_ex`` -> ``select_active_version_ex_prevalidated`` production
+    path and confirm ``evaluate_pit_phase_order`` is the live decision,
+    not a shadow post-hoc classifier reproduced beside it.
     """
+    import lawvm.core.timeline_selection as selection_module
+
     address = _address()
-    ambiguous_issue = TimelineIssue(
-        kind="same_moment_target_version_dependency_ambiguous",
-        message="withheld for test",
-        address=address,
+    candidates = (
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text="First act text."),
+            source=OperationSource(statute_id="2023/10"),
+            operation_sequence=4,
+        ),
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Second act text."),
+            source=OperationSource(statute_id="2023/11"),
+            operation_sequence=2,
+        ),
     )
-    unrelated_issue = TimelineIssue(
-        kind="missing_replace_payload",
-        message="unrelated",
+    timelines = {address: ProvisionTimeline(address=address, versions=candidates)}
+    base = IRStatute(
+        statute_id="test/pit-phase-liveness",
+        title="PIT phase liveness",
+        body=IRNode(kind=IRNodeKind.BODY),
     )
 
-    evaluation = evaluate_compile_phase_order([ambiguous_issue, unrelated_issue])
+    calls: list[int] = []
+    real_evaluator = selection_module.evaluate_pit_phase_order
+
+    def spy(address: LegalAddress, candidates: list[Any], *, policy: Any = None) -> Any:
+        calls.append(len(candidates))
+        return real_evaluator(address, candidates, policy=policy)
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(selection_module, "evaluate_pit_phase_order", spy)
+        result = materialize_pit_ex(timelines, "2024-06-01", base=base)
+    finally:
+        monkeypatch.undo()
+
+    assert calls, (
+        "the PIT active-frontier selection path did not call "
+        "evaluate_pit_phase_order"
+    )
+    assert any(
+        issue.kind == "cross_source_same_moment_selection_conflict"
+        for issue in result.issues
+    )
+
+
+def test_compile_phase_order_evaluator_withholds_on_non_unique_producer() -> None:
+    """Packet B A-34 AMEND (`B2-4`): the live compile-phase decision path.
+
+    ``evaluate_compile_phase_order`` takes the already-computed cited/
+    competing-writer counts from ``compile_timelines``'s one
+    same-moment-dependency-ambiguity decision point and decides withholding
+    directly -- it performs no separate recomputation of those counts.
+    """
+    evaluation = evaluate_compile_phase_order(
+        cited_count=0,
+        competing_writer_count=0,
+    )
 
     assert isinstance(evaluation, TimelineCompilePhaseOrderEvaluation)
     assert evaluation.policy_id == TimelineHistoryOrderPolicy().policy_id
     assert evaluation.is_withheld is True
-    assert evaluation.withheld_addresses == (str(address),)
+    assert evaluation.cited_count == 0
+    assert evaluation.competing_writer_count == 0
 
 
-def test_compile_phase_order_evaluator_empty_without_dependency_issues() -> None:
-    evaluation = evaluate_compile_phase_order([])
+def test_compile_phase_order_evaluator_withholds_on_competing_writer() -> None:
+    evaluation = evaluate_compile_phase_order(
+        cited_count=1,
+        competing_writer_count=1,
+    )
+
+    assert evaluation.is_withheld is True
+
+
+def test_compile_phase_order_evaluator_admits_unique_uncontested_producer() -> None:
+    evaluation = evaluate_compile_phase_order(
+        cited_count=1,
+        competing_writer_count=0,
+    )
+
     assert evaluation.is_withheld is False
-    assert evaluation.withheld_addresses == ()
+
+
+def test_compile_phase_order_evaluator_is_the_live_decision_path_in_compile_timelines() -> None:
+    """Guard-liveness (`AGENTS.md` §2.9): drive a real same-moment dependency
+    conflict (a competing writer overlapping the cited producer's region)
+    through the actual ``compile_timelines`` production path and confirm the
+    live evaluator -- not a shadow post-hoc classifier -- decides
+    withholding.
+    """
+    import lawvm.core.timeline as timeline_module
+    from lawvm.core.ir import TargetVersionDependency
+
+    section = LegalAddress(path=(("section", "1"),))
+    first = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    second = LegalAddress(path=(("section", "1"), ("subsection", "2")))
+    base = IRStatute(
+        statute_id="test/compile-phase-liveness",
+        title="Compile phase liveness",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="base first"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    producer = LegalOperation(
+        op_id="producer",
+        sequence=10,
+        action=StructuralAction.REPLACE,
+        target=section,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="producer first"),
+            ),
+        ),
+        source=OperationSource(
+            statute_id="2020/1", enacted="2020-01-01", effective="2021-01-01"
+        ),
+        group_id="g:producer",
+    )
+    competing_writer = LegalOperation(
+        op_id="competing-child",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=first,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="competitor"),
+        source=OperationSource(
+            statute_id="2020/3", enacted="2020-03-01", effective="2021-01-01"
+        ),
+        group_id="g:competing",
+    )
+    dependent = LegalOperation(
+        op_id="dependent",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=second,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="forbidden"),
+        source=OperationSource(
+            statute_id="2020/2", enacted="2020-02-01", effective="2021-01-01"
+        ),
+        group_id="g:dependent",
+        target_version_dependency=TargetVersionDependency(
+            source_statute_id="2020/1",
+            target=section,
+            rule_id="test.target_version",
+            source_span=(1, 2),
+        ),
+    )
+    events = tuple(
+        TemporalEvent(
+            event_id=f"{op.group_id}:commence",
+            kind="commence",
+            group_id=op.group_id,
+            effective="2021-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+        )
+        for op in (producer, competing_writer, dependent)
+    )
+
+    calls: list[tuple[int, int]] = []
+    real_evaluator = timeline_module.evaluate_compile_phase_order
+
+    def spy(*, cited_count: int, competing_writer_count: int, policy: Any = None) -> Any:
+        calls.append((cited_count, competing_writer_count))
+        return real_evaluator(
+            cited_count=cited_count,
+            competing_writer_count=competing_writer_count,
+            policy=policy,
+        )
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(timeline_module, "evaluate_compile_phase_order", spy)
+        result = compile_timelines_ex(
+            base,
+            [producer, competing_writer, dependent],
+            temporal_events=events,
+        )
+    finally:
+        monkeypatch.undo()
+
+    assert calls, (
+        "compile_timelines did not call evaluate_compile_phase_order at its "
+        "same-moment target-version-dependency decision point"
+    )
+    assert any(
+        cited == 1 and competing == 1 for cited, competing in calls
+    ), calls
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_ambiguous"
+        and issue.blocking
+        for issue in result.issues
+    )
+    assert second not in result.timelines
 
 
 def test_timeline_history_order_policy_rejects_unregistered_id() -> None:
     with pytest.raises(ValueError, match="not a registered"):
-        TimelineHistoryOrderPolicy(policy_id="lawvm.timeline_history_order_policy.rogue")
+        TimelineHistoryOrderPolicy(
+            policy_id="timeline.history_order_policy.internal.rogue"
+        )
 
 
 def test_active_selection_ignores_superseded_equal_rank_collision() -> None:

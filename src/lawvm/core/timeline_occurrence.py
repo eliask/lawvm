@@ -1767,7 +1767,10 @@ def assemble_timeline_version_index(
 
 
 TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA = (
-    "lawvm.timeline_complete_version_index_account.v1"
+    "timeline.complete_version_index_account.internal.v1"
+)
+_TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA = (
+    "timeline.history_occurrence.executed_or_event.internal.v2"
 )
 
 
@@ -1779,7 +1782,10 @@ class TimelineHistoryOccurrenceReceipt:
     including base seeds, duplicate occurrences, and non-indexed
     candidates. ``sequence`` is the occurrence's position within its own
     declared population order; `A-17` fixes that this is source-local
-    accounting evidence, never a legal precedence relation.
+    accounting evidence, never a legal precedence relation.  Internal only:
+    no public schema id and no public ``to_wire()`` projection (`B2-1`) --
+    ``_canonical_body`` exists solely so the complete index root can commit
+    this receipt's fields; it is not an artifact.
     """
 
     population_kind: TimelineHistoryOriginKind
@@ -1805,7 +1811,7 @@ class TimelineHistoryOccurrenceReceipt:
             )
         _require_account_root(self.occurrence_root)
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def _canonical_body(self) -> dict[str, WireValue]:
         return {
             "population_kind": self.population_kind.value,
             "disposition": self.disposition.value,
@@ -1814,23 +1820,56 @@ class TimelineHistoryOccurrenceReceipt:
         }
 
 
-def _index_item_occurrence_root(item: "TimelineVersionIndexItem") -> str:
-    """Local, self-contained identity root for one operation/event index item.
+def _index_item_occurrence_root(
+    item: "TimelineVersionIndexItem",
+    *,
+    population_kind: TimelineHistoryOriginKind,
+) -> str:
+    """Full typed identity root for one operation/event index item (`A-20`, `B2-5`).
 
-    Deliberately does not import :mod:`lawvm.core.timeline_results` (which
-    imports this module) to avoid a cycle; this root is new internal
-    evidence, not a reuse of any existing wire root.
+    Commits population kind, source occurrence/instrument identity, subject
+    (address), the effective/enacted/expiry/variant temporal facts, ordered
+    applicability, content hash, snapshot declaration, and replay/origin
+    identity -- so two distinct source occurrences (different amending
+    instrument, different op, different applicability, or different content)
+    never collide on the same occurrence root even when address/time/content
+    happen to coincide alone.  Deliberately does not import
+    :mod:`lawvm.core.timeline_results` (which imports this module) to avoid
+    a cycle; this root is new internal evidence, not a reuse of any existing
+    wire root.
     """
 
     version = item.version
+    source = version.source if version is not None else None
+    replay_origin = version.replay_origin if version is not None else None
+    applicability_projection = tuple(
+        (predicate.dimension, tuple(sorted(predicate.includes)))
+        for predicate in (version.applicability if version is not None else ())
+    )
     return semantic_hash(
         {
-            "schema": "lawvm.timeline_history_occurrence.executed_or_event.v1",
+            "schema": _TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA,
+            "population_kind": population_kind.value,
             "disposition": item.disposition.value,
-            "address": str(item.address) if item.address is not None else None,
+            "subject": str(item.address) if item.address is not None else None,
+            "source_instrument_id": source.statute_id if source is not None else None,
+            "source_anchor": (
+                source.source_anchor.as_jsonable()
+                if source is not None and source.source_anchor is not None
+                else None
+            ),
             "effective": version.effective if version is not None else None,
             "enacted": version.enacted if version is not None else None,
+            "expires": version.expires if version is not None else None,
+            "variant_kind": version.variant_kind if version is not None else None,
+            "applicability": applicability_projection,
             "content_hash": version.content_hash if version is not None else None,
+            "snapshot_ownership": (
+                version.snapshot_ownership if version is not None else None
+            ),
+            "replay_origin_op_id": (
+                replay_origin.op_id if replay_origin is not None else None
+            ),
             "operation_sequence": (
                 version.operation_sequence if version is not None else None
             ),
@@ -1849,7 +1888,12 @@ class TimelineCompleteVersionIndexAccount:
     committed-contribution populations are always empty and enforced empty
     by construction (`A-34` scope items 2 and 8): base seeds and executed
     operation/event rows are the only nonempty populations this account may
-    carry today.
+    carry today.  It is constructed unconditionally on every compile,
+    independent of ``include_plan`` (`B2-3`), and carries no
+    ``replay_authorized``/``authorizes_mutation``/permission field and no
+    public schema id or ``to_wire()`` projection (`B2-1`, `B2-6`):
+    non-authority is structural -- the empty migration/contribution
+    invariant enforced below is the only proof this carrier offers.
     """
 
     legacy_index_account: TimelineVersionIndexAccount
@@ -1859,7 +1903,6 @@ class TimelineCompleteVersionIndexAccount:
     migration_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
     contribution_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
     schema: str = TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA
-    replay_authorized: bool = False
 
     def __post_init__(self) -> None:
         if self.schema != TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA:
@@ -1934,11 +1977,6 @@ class TimelineCompleteVersionIndexAccount:
                 "TimelineCompleteVersionIndexAccount.contribution_receipts is "
                 "declared but must be empty in Packet B (A-34 scope 8)"
             )
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError(
-                "TimelineCompleteVersionIndexAccount.replay_authorized is "
-                "fixed false"
-            )
 
     @property
     def complete_index_root(self) -> str:
@@ -1953,20 +1991,19 @@ class TimelineCompleteVersionIndexAccount:
             {
                 "schema": self.schema,
                 "legacy_input_account_root": self.legacy_index_account.input_account_root,
-                "base_receipts": [r.to_wire() for r in self.base_receipts],
-                "operation_receipts": [r.to_wire() for r in self.operation_receipts],
-                "event_receipts": [r.to_wire() for r in self.event_receipts],
-                "migration_receipts": [r.to_wire() for r in self.migration_receipts],
-                "contribution_receipts": [
-                    r.to_wire() for r in self.contribution_receipts
+                "base_receipts": [r._canonical_body() for r in self.base_receipts],
+                "operation_receipts": [
+                    r._canonical_body() for r in self.operation_receipts
                 ],
-                "replay_authorized": self.replay_authorized,
+                "event_receipts": [r._canonical_body() for r in self.event_receipts],
+                "migration_receipts": [
+                    r._canonical_body() for r in self.migration_receipts
+                ],
+                "contribution_receipts": [
+                    r._canonical_body() for r in self.contribution_receipts
+                ],
             }
         )
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
 
     @property
     def indexes_versions(self) -> bool:
@@ -2008,7 +2045,9 @@ def assemble_timeline_complete_version_index(
             population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
             disposition=item.disposition,
             sequence=sequence,
-            occurrence_root=_index_item_occurrence_root(item),
+            occurrence_root=_index_item_occurrence_root(
+                item, population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION
+            ),
         )
         for sequence, item in enumerate(legacy_index_account.operation_items)
     )
@@ -2017,7 +2056,9 @@ def assemble_timeline_complete_version_index(
             population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
             disposition=item.disposition,
             sequence=sequence,
-            occurrence_root=_index_item_occurrence_root(item),
+            occurrence_root=_index_item_occurrence_root(
+                item, population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT
+            ),
         )
         for sequence, item in enumerate(legacy_index_account.event_items)
     )

@@ -33,7 +33,10 @@ from lawvm.core.stage_result import (
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 
 from lawvm.core.timeline_plan import TimelineCompilationPlan
-from lawvm.core.timeline_occurrence import TimelineVersionIndexAccount
+from lawvm.core.timeline_occurrence import (
+    TimelineCompleteVersionIndexAccount,
+    TimelineVersionIndexAccount,
+)
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
 _LINEAGE_PLAN_MODES = frozenset(
@@ -60,10 +63,10 @@ TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA = "timeline_preexecution_observation.v1
 TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID = "timeline.preexecution_observation.v1"
 TIMELINE_ABSENCE_ADMISSION_SCHEMA = "timeline.replay_bound_absence_admission.v1"
 TIMELINE_ABSENCE_ADMISSION_RULE_ID = "timeline.replay_bound_absence_admission.v1"
-TIMELINE_CONTRIBUTION_POLICY_SCHEMA = "lawvm.timeline_contribution_policy.v1"
+TIMELINE_CONTRIBUTION_POLICY_SCHEMA = "timeline.contribution_policy.internal.v1"
 TIMELINE_CONTRIBUTION_POLICY_RULE_ID = "timeline.contribution_policy.v1"
 TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA = (
-    "lawvm.timeline_complete_history_input_account.v1"
+    "timeline.complete_history_input_account.internal.v1"
 )
 TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID = (
     "timeline.complete_history_input_account.v1"
@@ -71,9 +74,11 @@ TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID = (
 # Packet B ships exactly one closed, proved-empty policy identity (Q-6).  A
 # later packet may register a further named id under its own reliance
 # review; this frozenset is the closed Packet B admission list and must not
-# silently widen to admit an enabling policy.
+# silently widen to admit an enabling policy.  This is an internal
+# discriminator, never a public/consumer-visible serialized schema id
+# (`A-34` scope 8/`B2-1`).
 _TIMELINE_CONTRIBUTION_POLICY_IDS = frozenset(
-    {"lawvm.timeline_contribution_policy.v0_empty"}
+    {"timeline.contribution_policy.internal.v0_empty"}
 )
 _TIMELINE_ABSENCE_COMPILE_TOKEN = object()
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
@@ -442,7 +447,7 @@ class TimelineCompilationInputAccount:
 
 
 _EMPTY_CONTRIBUTION_POPULATION_ROOT = semantic_hash(
-    {"schema": "lawvm.timeline_input.contributions.v1", "rows": []}
+    {"schema": "timeline.input.contributions.internal.v1", "rows": []}
 )
 
 
@@ -458,9 +463,17 @@ class TimelineContributionPolicy:
     proved-empty policy -- via ``_TIMELINE_CONTRIBUTION_POLICY_IDS``. A later
     packet may register a further named policy id under its own reliance
     review and Sol ``ACCEPT``; this carrier alone never grants admission.
+
+    Non-authority is structural (`A-34` `B2-6`): the closed identity set is
+    the only proof this carrier offers.  It deliberately carries no
+    ``admits_nonempty_contribution``/permission/capability boolean -- a
+    fixed-false rider on a closed enum is a permission-shaped surface
+    reproducing incumbent debt (`A-22`), not evidence.  It is also
+    internal: no public schema id and no public ``to_wire()`` projection
+    (`B2-1`).
     """
 
-    policy_id: str = "lawvm.timeline_contribution_policy.v0_empty"
+    policy_id: str = "timeline.contribution_policy.internal.v0_empty"
     schema: str = TIMELINE_CONTRIBUTION_POLICY_SCHEMA
 
     def __post_init__(self) -> None:
@@ -473,28 +486,8 @@ class TimelineContributionPolicy:
             )
 
     @property
-    def admits_nonempty_contribution(self) -> bool:
-        """Whether this policy identity may admit a nonempty contribution.
-
-        Fixed false for every policy id registered in Packet B (`A-22`):
-        no policy value in this carrier can itself enable Finland
-        contribution admission ahead of a future Packet C reliance review.
-        """
-
-        return False
-
-    @property
     def policy_root(self) -> str:
         return semantic_hash({"schema": self.schema, "policy_id": self.policy_id})
-
-    def to_wire(self) -> dict[str, WireValue]:
-        return {
-            "schema": self.schema,
-            "rule_id": TIMELINE_CONTRIBUTION_POLICY_RULE_ID,
-            "policy_id": self.policy_id,
-            "policy_root": self.policy_root,
-            "admits_nonempty_contribution": self.admits_nonempty_contribution,
-        }
 
 
 @final
@@ -515,7 +508,13 @@ class TimelineCompleteHistoryInputAccount:
     internal, provisional, and unserialized/unpersisted (`A-14`) -- it is
     never substituted into the legacy ``input_account`` field, root, or
     wire, and its own ``account_root`` is a distinct hash domain from
-    ``TimelineCompilationInputAccount.account_root`` (`A-15`, `Q-3`).
+    ``TimelineCompilationInputAccount.account_root`` (`A-15`, `Q-3`).  It is
+    constructed unconditionally on every ``compile_timelines_ex`` call
+    (`A-34` `B2-2`): there is no caller-selectable policy and no sink-gated
+    existence.  It carries no ``replay_authorized``/permission field and no
+    public ``to_wire()`` projection (`B2-1`, `B2-6`) -- non-authority is
+    structural: the zero-population invariant enforced in
+    ``__post_init__`` is the only proof this carrier offers.
     """
 
     legacy_input_account: TimelineCompilationInputAccount
@@ -523,7 +522,6 @@ class TimelineCompleteHistoryInputAccount:
     contribution_population_root: str = _EMPTY_CONTRIBUTION_POPULATION_ROOT
     contribution_count: int = 0
     schema: str = TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA
-    replay_authorized: bool = False
 
     def __post_init__(self) -> None:
         if self.schema != TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA:
@@ -561,29 +559,22 @@ class TimelineCompleteHistoryInputAccount:
                 "proved-empty Packet B contribution population; a nonempty "
                 "population is Packet C scope, not Packet B"
             )
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError(
-                "TimelineCompleteHistoryInputAccount.replay_authorized is "
-                "fixed false"
-            )
 
     @classmethod
     def from_legacy(
         cls,
         legacy_input_account: TimelineCompilationInputAccount,
-        *,
-        contribution_policy: TimelineContributionPolicy | None = None,
     ) -> TimelineCompleteHistoryInputAccount:
         """Compose the canonical complete account from the exact legacy account.
 
         Packet B never supplies a nonempty contribution population at any
-        call site; the default policy is the sole registered Packet B
-        policy id.
+        call site (`B2-2`): the sole registered Packet B policy is always
+        instantiated internally, never caller-selectable.
         """
 
         return cls(
             legacy_input_account=legacy_input_account,
-            contribution_policy=contribution_policy or TimelineContributionPolicy(),
+            contribution_policy=TimelineContributionPolicy(),
         )
 
     @property
@@ -613,21 +604,8 @@ class TimelineCompleteHistoryInputAccount:
             "contribution_population_root": self.contribution_population_root,
             "contribution_count": self.contribution_count,
             "contribution_policy_root": self.contribution_policy.policy_root,
-            "replay_authorized": self.replay_authorized,
         }
         return semantic_hash(body)
-
-    def to_wire(self) -> dict[str, WireValue]:
-        return {
-            "schema": self.schema,
-            "rule_id": TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID,
-            "legacy_input_account": self.legacy_input_account.to_wire(),
-            "contribution_population_root": self.contribution_population_root,
-            "contribution_count": self.contribution_count,
-            "contribution_policy": self.contribution_policy.to_wire(),
-            "account_root": self.account_root,
-            "replay_authorized": self.replay_authorized,
-        }
 
 
 def _absence_operation_population_root(
@@ -2227,6 +2205,13 @@ class TimelineCompilationResult:
     # artifact below.
     timeline_plan: TimelineCompilationPlan | None = None
     version_index_account: TimelineVersionIndexAccount | None = None
+    # Packet B (`A-34` scopes 1-3) canonical complete owners.  Always
+    # populated by ``compile_timelines_ex`` regardless of ``include_plan``
+    # or which legacy sinks a caller requests (`B2-2`, `B2-3`); internal,
+    # unserialized, and intentionally omitted from the durable artifact
+    # below.
+    complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
+    complete_version_index_account: TimelineCompleteVersionIndexAccount | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
@@ -2299,6 +2284,52 @@ class TimelineCompilationResult:
                 raise TypeError(
                     "TimelineCompilationResult.version_index_account must contain "
                     "an exact TimelineVersionIndexAccount or None"
+                )
+        if (
+            self.complete_history_input_account is not None
+            and type(self.complete_history_input_account)
+            is not TimelineCompleteHistoryInputAccount
+        ):
+            raise TypeError(
+                "TimelineCompilationResult.complete_history_input_account must "
+                "contain an exact TimelineCompleteHistoryInputAccount or None"
+            )
+        if self.complete_history_input_account is not None:
+            if self.input_account is None:
+                raise ValueError(
+                    "TimelineCompilationResult.complete_history_input_account "
+                    "requires the exact result-owned input account"
+                )
+            if (
+                self.complete_history_input_account.legacy_input_account
+                is not self.input_account
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult.complete_history_input_account "
+                    "must join the exact result-owned input account"
+                )
+        if (
+            self.complete_version_index_account is not None
+            and type(self.complete_version_index_account)
+            is not TimelineCompleteVersionIndexAccount
+        ):
+            raise TypeError(
+                "TimelineCompilationResult.complete_version_index_account must "
+                "contain an exact TimelineCompleteVersionIndexAccount or None"
+            )
+        if self.complete_version_index_account is not None:
+            if self.version_index_account is None:
+                raise ValueError(
+                    "TimelineCompilationResult.complete_version_index_account "
+                    "requires the exact result-owned version index account"
+                )
+            if (
+                self.complete_version_index_account.legacy_index_account
+                is not self.version_index_account
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult.complete_version_index_account "
+                    "must join the exact result-owned version index account"
                 )
 
     def to_wire_artifact(

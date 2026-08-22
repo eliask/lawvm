@@ -177,65 +177,81 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert "operations" not in durable_artifact.payload
 
 
-def test_complete_history_input_account_projects_legacy_byte_identically() -> None:
-    """Packet B (`A-34` scope 1): new complete account, unchanged legacy projection.
+def test_complete_history_input_account_is_always_live_and_projects_legacy_byte_identically() -> None:
+    """Packet B A-34 AMEND (`B2-2`, `B2-3`): the complete account is the one
+    always-live canonical owner, not an opt-in post-hoc wrapper.
 
-    The canonical complete history-input account must not change the exact
-    incumbent ``TimelineCompilationInputAccount`` root/wire it wraps, and the
-    contribution population must be proved empty by construction (`A-2`,
-    `Q-6`).
+    ``compile_timelines_ex`` must build ``complete_history_input_account``
+    on every call regardless of whether a caller requests the legacy
+    observation sink, and it must not change the exact incumbent
+    ``TimelineCompilationInputAccount`` root/wire it wraps. The contribution
+    population must be proved empty by construction (`A-2`, `Q-6`).
     """
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
 
     base = _statute()
     baseline = compile_timelines_ex(base, [])
     complete_accounts: list[TimelineCompleteHistoryInputAccount] = []
-    with_complete = compile_timelines_ex(
+    with_sink = compile_timelines_ex(
         base,
         [],
         complete_history_input_account_out=complete_accounts,
     )
 
-    # Requesting the new sink changes nothing about the legacy result.
-    assert with_complete.input_account == baseline.input_account
-    assert with_complete.to_wire_artifact().payload == baseline.to_wire_artifact().payload
+    # The canonical owner is unconditional: it is present on the result even
+    # when no caller ever requests the optional observation sink.
+    assert baseline.complete_history_input_account is not None
+    assert with_sink.complete_history_input_account is not None
+    assert len(complete_accounts) == 1
+    assert with_sink.complete_history_input_account is complete_accounts[0]
 
-    legacy_account = with_complete.input_account
+    # Requesting the sink changes nothing about the legacy result.
+    assert with_sink.input_account == baseline.input_account
+    assert with_sink.to_wire_artifact().payload == baseline.to_wire_artifact().payload
+
+    legacy_account = with_sink.input_account
     baseline_account = baseline.input_account
     assert legacy_account is not None
     assert baseline_account is not None
     assert legacy_account.account_root == baseline_account.account_root
     assert legacy_account.to_wire() == baseline_account.to_wire()
 
-    assert len(complete_accounts) == 1
-    complete_account = complete_accounts[0]
+    complete_account = with_sink.complete_history_input_account
+    baseline_complete_account = baseline.complete_history_input_account
+    assert baseline_complete_account is not None
     assert complete_account.legacy_input_account is legacy_account
     assert complete_account.contribution_count == 0
-    assert complete_account.contribution_policy.admits_nonempty_contribution is False
     assert complete_account.complete == legacy_account.complete
-    assert complete_account.replay_authorized is False
     assert complete_account.account_root.startswith("sha256:")
     # A-15/Q-3: the new complete root is a distinct hash domain from the
     # legacy account root it wraps, even though both project an empty
     # contribution/base population deterministically.
     assert complete_account.account_root != legacy_account.account_root
+    # Byte-identical across independent unconditional builds of the same
+    # input (no opt-in-vs-not divergence).
+    assert complete_account.account_root == baseline_complete_account.account_root
 
-    wire = complete_account.to_wire()
-    assert wire["legacy_input_account"] == legacy_account.to_wire()
-    assert wire["contribution_count"] == 0
-    assert wire["contribution_policy"]["admits_nonempty_contribution"] is False
+    # `B2-1`/`B2-6`: no public schema id/rider, no public `to_wire()`.
+    assert not complete_account.schema.startswith("lawvm.")
+    assert not hasattr(complete_account, "to_wire")
+    assert not hasattr(complete_account, "replay_authorized")
+    assert not hasattr(complete_account.contribution_policy, "admits_nonempty_contribution")
+    assert not hasattr(complete_account.contribution_policy, "to_wire")
+    assert not complete_account.contribution_policy.schema.startswith("lawvm.")
+    assert not complete_account.contribution_policy.policy_id.startswith("lawvm.")
 
 
 def test_contribution_policy_admits_only_the_registered_empty_policy() -> None:
     from lawvm.core.timeline_results import TimelineContributionPolicy
 
     policy = TimelineContributionPolicy()
-    assert policy.policy_id == "lawvm.timeline_contribution_policy.v0_empty"
-    assert policy.admits_nonempty_contribution is False
+    assert policy.policy_id == "timeline.contribution_policy.internal.v0_empty"
     assert policy.policy_root.startswith("sha256:")
 
     with pytest.raises(ValueError, match="not a registered"):
-        TimelineContributionPolicy(policy_id="lawvm.timeline_contribution_policy.enabling")
+        TimelineContributionPolicy(
+            policy_id="timeline.contribution_policy.internal.enabling"
+        )
 
 
 def test_complete_history_input_account_rejects_nonempty_contribution_claim() -> None:
@@ -254,6 +270,20 @@ def test_complete_history_input_account_rejects_nonempty_contribution_claim() ->
             contribution_policy=TimelineContributionPolicy(),
             contribution_count=1,
         )
+
+
+def test_complete_history_input_account_from_legacy_has_no_caller_selectable_policy() -> None:
+    """`B2-2`: no call site may choose a nonempty contribution policy.
+
+    ``from_legacy`` always instantiates the sole registered empty policy
+    internally; it takes no ``contribution_policy`` argument at all.
+    """
+    import inspect
+
+    from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
+
+    signature = inspect.signature(TimelineCompleteHistoryInputAccount.from_legacy)
+    assert "contribution_policy" not in signature.parameters
 
 
 def test_timeline_base_seed_account_binds_dates_and_base_forest() -> None:
