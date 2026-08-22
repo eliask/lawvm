@@ -4989,7 +4989,16 @@ def test_fold_timeline_audit_reuses_preview_when_no_residuals(monkeypatch) -> No
 
 
 def test_timeline_preview_cache_keys_full_temporal_event_semantics() -> None:
-    base_body = IRNode(kind=IRNodeKind.BODY)
+    base_body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="base"),),
+            ),
+        ),
+    )
     ctx = StatuteContext(
         id="synthetic/temporal-preview-cache",
         title="Synthetic temporal preview cache",
@@ -4997,18 +5006,19 @@ def test_timeline_preview_cache_keys_full_temporal_event_semantics() -> None:
         base_xml_bytes=b"<body/>",
     )
     target = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(statute_id="2020/1")
     op = LegalOperation(
-        op_id="insert-section-1",
+        op_id="replace-section-1",
         sequence=1,
-        action=StructuralAction.INSERT,
+        action=StructuralAction.REPLACE,
         target=target,
         group_id="amendment-group",
         payload=IRNode(
             kind=IRNodeKind.SECTION,
             label="1",
-            children=(IRNode(kind=IRNodeKind.CONTENT, text="inserted"),),
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="updated"),),
         ),
-        source=OperationSource(statute_id="2020/1"),
+        source=source,
     )
     cache: dict[object, object] = {}
 
@@ -5022,8 +5032,12 @@ def test_timeline_preview_cache_keys_full_temporal_event_semantics() -> None:
                 TemporalEvent(
                     event_id="commence:2020/1",
                     kind="commence",
-                    scope=TemporalScope(target_statute=ctx.id),
+                    scope=TemporalScope(
+                        target_statute=ctx.id,
+                        exact_addresses=(target,),
+                    ),
                     effective=effective,
+                    source=source,
                     group_id="amendment-group",
                 ),
             ),
@@ -5035,11 +5049,15 @@ def test_timeline_preview_cache_keys_full_temporal_event_semantics() -> None:
 
     assert first.timelines is not None
     assert second.timelines is not None
+    assert target in first.timelines
+    assert target in second.timelines
     assert [version.effective for version in first.timelines[target].versions] == [
-        "2020-01-01"
+        "0000-00-00",
+        "2020-01-01",
     ]
     assert [version.effective for version in second.timelines[target].versions] == [
-        "2021-01-01"
+        "0000-00-00",
+        "2021-01-01",
     ]
     assert second.temporal_events[0].effective == "2021-01-01"
 
@@ -10402,6 +10420,8 @@ def test_build_replay_products_routes_timeline_compile_issues_into_stage() -> No
         base_ir=body,
         base_xml_bytes=b"<body/>",
     )
+    target = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(statute_id="2020/1")
     products = build_replay_products(
         ctx=ctx,
         statute_id=ctx.id,
@@ -10412,7 +10432,11 @@ def test_build_replay_products_routes_timeline_compile_issues_into_stage() -> No
                 event_id="unmatched-exact-selector",
                 kind="commence",
                 effective="2020-01-01",
-                scope=TemporalScope(target_statute=ctx.id),
+                scope=TemporalScope(
+                    target_statute=ctx.id,
+                    exact_addresses=(target,),
+                ),
+                source=source,
                 target_operation=TemporalOperationSelector(
                     source_statute="2020/1",
                     operation_id="missing-op",
