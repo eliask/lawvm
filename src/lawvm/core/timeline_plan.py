@@ -423,7 +423,16 @@ class TimelinePlanOperation:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelinePlanEvent:
-    """One supplied temporal event and its selection/accounting status."""
+    """One supplied temporal event and its selection/accounting status.
+
+    ``occurrence_coordinate`` is the exact input-account occurrence
+    coordinate this row reports on (`A-34` `B9-1`): the accounting index
+    into the same typed temporal-event population the finalizer's
+    ``TimelineHistoryEventOccurrencePopulation`` carries. It lets the
+    finalizer join a plan row to its canonical event by coordinate instead
+    of by ``event_id`` alone, so a plan row cannot silently drift from the
+    event it claims to report on while keeping the same id.
+    """
 
     event_id: str
     kind: str
@@ -434,6 +443,7 @@ class TimelinePlanEvent:
     selected: bool
     standalone: bool
     excluded_authority_context: bool
+    occurrence_coordinate: int
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT
 
     def __post_init__(self) -> None:
@@ -450,6 +460,14 @@ class TimelinePlanEvent:
         ):
             if type(value) is not bool:
                 raise TypeError(f"TimelinePlanEvent.{name} must be bool")
+        if (
+            type(self.occurrence_coordinate) is not int
+            or self.occurrence_coordinate < 0
+        ):
+            raise ValueError(
+                "TimelinePlanEvent.occurrence_coordinate must be a "
+                "non-negative int"
+            )
         if type(self.authority_context) is not BranchContext:
             raise TypeError("TimelinePlanEvent.authority_context must be BranchContext")
 
@@ -464,6 +482,7 @@ class TimelinePlanEvent:
             "selected": self.selected,
             "standalone": self.standalone,
             "excluded_authority_context": self.excluded_authority_context,
+            "occurrence_coordinate": self.occurrence_coordinate,
             "authority_context": _branch_context_wire(self.authority_context),
         }
 
@@ -625,6 +644,14 @@ class TimelineCompilationPlan:
             raise ValueError(
                 "TimelineCompilationPlan.operations must retain one row per "
                 "input occurrence coordinate"
+            )
+        event_occurrence_coordinates = tuple(
+            event.occurrence_coordinate for event in self.events
+        )
+        if len(event_occurrence_coordinates) != len(set(event_occurrence_coordinates)):
+            raise ValueError(
+                "TimelineCompilationPlan.events must retain one row per "
+                "input occurrence coordinate (B9-1)"
             )
         for name, values, value_type in (
             ("input_residuals", self.input_residuals, TimelinePlanInputResidual),

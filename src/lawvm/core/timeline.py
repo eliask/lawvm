@@ -3093,6 +3093,7 @@ def compile_timelines(
                     selected=event.event_id in selected_event_ids,
                     standalone=event.event_id in standalone_event_ids,
                     excluded_authority_context=event_ref not in executable_event_ref_set,
+                    occurrence_coordinate=event_coordinate,
                     authority_context=branch_context_from_source(event.source),
                 )
             )
