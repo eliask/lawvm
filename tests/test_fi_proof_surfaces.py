@@ -746,8 +746,9 @@ def test_finland_he_branch_evidence_surface_keeps_proposals_non_enacted() -> Non
     proposed = report["rows"][0]
     assert proposed["authority_status"] == "proposed_branch_op_not_enacted_authority"
     assert proposed["target_resolution"] == "proposal_relative"
-    assert proposed["execution_authorization"]["executable"] is False
-    assert proposed["execution_authorization"]["effect_execution_authorization"] is False
+    assert proposed["execution_authorization"]["assessment_verdict"] == "unsatisfied"
+    assert "executable" not in proposed["execution_authorization"]
+    assert "effect_execution_authorization" not in proposed["execution_authorization"]
     assert proposed["execution_authorization"]["authorization_status"] == "he_branch_proposal_not_replay_authority"
     target_finding = report["rows"][1]
     assert target_finding["owner_phase"] == "target_resolution"
@@ -1238,8 +1239,9 @@ def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None
     rows_by_surface = {row["surface"]: row for row in report["rows"]}
     source_admission = rows_by_surface["source_bundle_admission"]
     assert source_admission["admitted"] is True
-    assert source_admission["execution_authorization"]["executable"] is False
-    assert source_admission["execution_authorization"]["effect_execution_authorization"] is False
+    assert source_admission["execution_authorization"]["assessment_verdict"] == "unsatisfied"
+    assert "executable" not in source_admission["execution_authorization"]
+    assert "effect_execution_authorization" not in source_admission["execution_authorization"]
     assert (
         source_admission["execution_authorization"]["authorization_status"]
         == "source_bundle_admitted_not_replay_authority"
@@ -1248,7 +1250,8 @@ def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None
     assert source_status["row_status"] == "incomplete"
     assert source_status["owner_phase"] == "source_acquisition"
     assert source_status["effect_execution_authorization"] is False
-    assert source_status["execution_authorization"]["effect_execution_authorization"] is False
+    assert source_status["execution_authorization"]["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in source_status["execution_authorization"]
     assert "source_manifest_as_replay_authorization" in report["forbidden_shortcuts"]
     assert "source_bundle_admission_as_replay_authorization" in report["forbidden_shortcuts"]
     assert to_wire_jsonable(report) == report
@@ -1592,7 +1595,8 @@ def test_source_pathology_frontier_work_item_is_non_executable() -> None:
     assert item["source_witness"]["preview_digest"]
     assert item["target_witness"]["target_label"] == "section 5 subsection 2 item 3"
     assert "validate_source_pathology_resolution_claim" in item["required_validator_checks"]
-    assert item["detail"]["execution_authorization"]["effect_execution_authorization"] is False
+    assert item["detail"]["execution_authorization"]["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in item["detail"]["execution_authorization"]
     assert item["suggested_claim_template_status"] == "available"
     assert item["suggested_claim_template"]["claim_kind"] == "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION"
     assert item["suggested_claim_template"]["required_value_fields"] == [
@@ -1714,7 +1718,6 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
     }
     assert authorized["summary"]["phase_gate_authorized_count"] == 1
     assert authorized["summary"]["assessment_satisfied_count"] == 1
-    assert authorized["replay_claims"] is False
     assert authorized["rows"][0]["executable"] is True
     assert authorized["rows"][0]["effect_execution_authorization"] is True
 
@@ -1979,7 +1982,8 @@ def test_finland_strict_report_evidence_surface_declares_claim_boundary() -> Non
     assert source_authorization["subject_id"] == "fi_source_pathology_destructive_shape_loss_risk"
     assert source_authorization["row_status"] == "source_pathology_not_replay_authority"
     assert source_authorization["authorization_ref"] == "fi_source_pathology_destructive_shape_loss_risk"
-    assert source_authorization["effect_execution_authorization"] is False
+    assert source_authorization["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in source_authorization
     assert "authorization_report_as_operation_payload" in source_authorization["forbidden_shortcuts"]
     source_frontier = rows_by_surface["source_pathology_frontier_work_item"]
     assert source_frontier["row_id"] == source_frontier["work_item_id"]
@@ -2000,7 +2004,8 @@ def test_finland_strict_report_evidence_surface_declares_claim_boundary() -> Non
     assert recovery["row_status"] == "strict_recovery_blocked"
     assert recovery["authorization_ref"] == "fi_recovery_apply_uncovered_body_recovery"
     assert recovery["authorization_status"] == "strict_recovery_blocked"
-    assert recovery["effect_execution_authorization"] is False
+    assert recovery["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in recovery
     assert recovery["owner_phase"] == "replay_apply"
     assert recovery["finding_kind"] == "APPLY.UNCOVERED_BODY_RECOVERY"
     assert recovery["family"] == "uncovered_body_recovery"
@@ -2579,7 +2584,8 @@ def test_recovery_execution_authorization_rows_project_finland_recoveries() -> N
     assert rows[0]["authorization_status"] == "recovery_projection_not_replay_authority"
     assert rows[0]["owner_phase"] == "canonical_op_compilation"
     assert rows[0]["strict_disposition"] == "record"
-    assert rows[0]["effect_execution_authorization"] is False
+    assert rows[0]["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in rows[0]
     assert rows[0]["detail"]["family"] == "context_dependent_anchor_resolution"
     assert rows[0]["source_artifact_id"] == "2020/1"
     assert rows[1]["authorization_status"] == "strict_recovery_blocked"
