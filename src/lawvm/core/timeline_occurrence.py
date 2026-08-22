@@ -2778,13 +2778,30 @@ def _indexed_version_joins_timeline_versions(
         for version in timeline_versions
     ):
         return True
+  # `B7-1`: post-execution temporal enrichment may update only ``expires`` /
+  # ``variant_kind`` on the map-resident copy. Every other committed field
+  # (including full ``OperationSource`` projection and content hash derived
+  # from ``content``, not the caller-carried hash field) must still match --
+  # a write-identity-only fallback would let altered ``source`` pass (`B10-2`).
     return any(
-        version.effective == indexed_version.effective
-        and version.enacted == indexed_version.enacted
-        and version.operation_sequence == indexed_version.operation_sequence
-        and version.content_hash == indexed_version.content_hash
+        _provision_version_projection_except_enrichment(version)
+        == _provision_version_projection_except_enrichment(indexed_version)
         for version in timeline_versions
     )
+
+
+def _provision_version_projection_except_enrichment(
+    version: ProvisionVersion,
+) -> JsonValue:
+    """Full projection minus post-execution enrichment fields (`B7-1`)."""
+
+    projection = _full_provision_version_projection(version)
+    if not isinstance(projection, dict):
+        raise TypeError("provision version projection must be a dict")
+    return {key: value for key, value in projection.items() if key not in {
+        "expires",
+        "variant_kind",
+    }}
 
 
 def _finalized_map_root(

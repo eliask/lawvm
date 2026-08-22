@@ -16,7 +16,7 @@ import string
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
@@ -108,6 +108,11 @@ def _temporal_commence(group_id: str, statute_id: str, effective: str) -> Tempor
         kind="commence",
         scope=TemporalScope(target_statute=statute_id),
         effective=effective,
+        source=OperationSource(statute_id=statute_id, effective=effective),
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date=effective,
+        ),
     )
 
 

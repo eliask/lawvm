@@ -236,6 +236,10 @@ def test_materialization_guard_liveness_rejects_unbound_absence(
         group_id=operation.group_id,
         kind="commence",
         effective="2009-01-01",
+        source=OperationSource(
+            statute_id="2009/1",
+            effective="2009-01-01",
+        ),
         activation_rule=ActivationRule(
             kind="fixed_date",
             effective_date="2009-01-01",

@@ -640,7 +640,7 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
     from lawvm.core.timeline import compile_timelines_ex
 
     address = LegalAddress(path=(("section", "1"),))
@@ -667,6 +667,11 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
         scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
         effective="2024-01-01",
         group_id="missing-group",
+        source=OperationSource(statute_id="2024/missing", effective="2024-01-01"),
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date="2024-01-01",
+        ),
     )
     version_execution_accounts: list[TimelineVersionExecutionAccount] = []
     version_index_accounts: list[TimelineVersionIndexAccount] = []
@@ -2181,16 +2186,12 @@ def test_b9_1_rejects_reordered_plan_event_rows() -> None:
 
 
 def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> None:
-    """`B9-2`: an indexed item's ``expires``/``variant_kind`` must move the
-    forward per-item join, not only ``effective``/``enacted``/``content_hash``.
+    """`B9-2`: altering non-enrichment fields must fail the forward join.
 
-    Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v8.md``) found
-    the forward join compared only a four-field subset
-    (address/effective/enacted/operation_sequence/content_hash), so a version
-    that differed solely in ``expires`` or ``variant_kind`` passed the join
-    unnoticed. ``_full_provision_version_projection`` now backs both the
-    forward join and the finalized-map root, so an omitted-field alteration
-    is rejected here exactly like a mutated ``effective`` already was.
+    ``expires``/``variant_kind`` drift with preserved write identity is
+    permitted for post-execution temporal enrichment (`B7-1`). This case
+    alters ``effective`` so both the full projection and the write-identity
+    join reject the forged map row.
     """
 
     from lawvm.core.branch_authority import BranchContext
@@ -2293,18 +2294,17 @@ def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> No
         sequence=0,
         occurrence_root=root,
     )
-    # `expires` differs from the indexed item's version but was excluded from
-    # the old four-field join projection -- the map must still reject.
-    altered_expires_version = ProvisionVersion(
-        effective="2024-01-01",
+    # `effective` differs from the indexed item's version -- the map must reject.
+    altered_effective_version = ProvisionVersion(
+        effective="2025-01-01",
         enacted="2024-01-01",
-        expires="2030-01-01",
+        expires="",
         content=content,
         content_hash=irnode_content_hash(content),
         snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY.value,
     )
     altered_timelines = {
-        address: ProvisionTimeline(address=address, versions=(altered_expires_version,)),
+        address: ProvisionTimeline(address=address, versions=(altered_effective_version,)),
         second: ProvisionTimeline(address=second, versions=(version,)),
     }
     complete_with_alteration = TimelineCompleteVersionIndexAccount(

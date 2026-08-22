@@ -25,7 +25,7 @@ from lawvm.core.commencement_totality_audit import (
 )
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import StructuralAction
-from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 
 _TARGET = LegalAddress(path=(("section", "1"),))
 
@@ -423,6 +423,11 @@ def test_audit_does_not_fire_through_compile_timelines_when_op_is_commenced() ->
         scope=TemporalScope(target_statute="ukpga/2020/1", exact_addresses=(_TARGET,)),
         effective="2024-01-01",
         group_id="g-prod-commenced",
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2024-01-01"),
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date="2024-01-01",
+        ),
     )
     result = compile_timelines_ex(
         base, [op], temporal_events=(commence,)
