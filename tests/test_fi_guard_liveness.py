@@ -4845,6 +4845,36 @@ def drill_renumber_destination_payload_root_mismatch_timeline_issue() -> None:
     )
 
 
+def drill_compile_value_unavailable_from_absent_phase_output() -> None:
+    """Absent PhaseResult.output reaches COMPILE.VALUE_UNAVAILABLE on the dossier.
+
+    Production lane: ``CompileDossier.from_phase_result`` refuses to mint an
+    empty successful bundle when compiler output is missing; the public
+    processing status is ``blocked`` with the exact barrier code.
+    """
+    from lawvm.core.compile_facade import CompileDossier
+
+    facade = CompileDossier.from_phase_result(
+        PhaseResult(output=None),
+        replay_mode="legal_pit",
+    )
+    hits = [
+        finding
+        for finding in facade.finding_ledger
+        if finding.kind == "COMPILE.VALUE_UNAVAILABLE"
+    ]
+    assert len(hits) == 1
+    assert hits[0].blocking is True
+    assert hits[0].role == "obligation"
+    assert facade.value_availability == "unavailable"
+    status = facade.processing_status()
+    assert status.kind == "blocked"
+    assert "COMPILE.VALUE_UNAVAILABLE" in status.blockers
+    assert "COMPILE.VALUE_UNAVAILABLE" in _verdict_barrier_codes_from_findings(
+        findings=list(facade.finding_ledger)
+    )
+
+
 def drill_atomic_subsection_relabel_wave_blocked_apply_lane() -> None:
     """Atomic-wave preflight denial reaches the real per-op apply emitter."""
     from lawvm.core.provenance import OperationSource
@@ -5536,6 +5566,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH": (
         drill_renumber_destination_payload_root_mismatch_timeline_issue
+    ),
+    "COMPILE.VALUE_UNAVAILABLE": (
+        drill_compile_value_unavailable_from_absent_phase_output
     ),
     "TIME.CANDIDATE_IDENTITY_UNRESOLVED": (
         drill_timeline_candidate_identity_unresolved
