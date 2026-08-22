@@ -152,13 +152,13 @@ def test_scan_store_reuses_one_read_only_handle_per_process(
             self.archive = archive
 
     import farchive
+    import lawvm.finland.corpus_paths as corpus_paths
     import lawvm.finland.transparent_store as transparent_store
-    import lawvm.tools.parse_bench as parse_bench
 
     monkeypatch.setattr(coverage_census, "_FALLBACK_SCAN_STORE", None)
     monkeypatch.setattr(farchive, "Farchive", FakeArchive)
     monkeypatch.setattr(transparent_store, "TransparentCorpusStore", FakeStore)
-    monkeypatch.setattr(parse_bench, "_archive_path", lambda: "archive.farchive")
+    monkeypatch.setattr(corpus_paths, "finlex_archive_path", lambda: "archive.farchive")
 
     first = coverage_census._fallback_scan_store()
     second = coverage_census._fallback_scan_store()

@@ -4668,6 +4668,8 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
         base_ir=body,
         base_xml_bytes=b"<body/>",
     )
+    target = LegalAddress(path=(("section", "1"),))
+    event_source = OperationSource(statute_id="2020/1")
     plan = ReplayPlan(
         parent_id=ctx.id,
         replay_mode="legal_pit",
@@ -4686,7 +4688,11 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
             event_id="guard-liveness-unmatched-selector",
             kind="commence",
             effective="2020-01-01",
-            scope=TemporalScope(target_statute=ctx.id),
+            scope=TemporalScope(
+                target_statute=ctx.id,
+                exact_addresses=(target,),
+            ),
+            source=event_source,
             target_operation=TemporalOperationSelector(
                 source_statute="2020/1",
                 operation_id="missing-op",
@@ -4777,6 +4783,11 @@ def drill_renumber_destination_payload_root_mismatch_timeline_issue() -> None:
 
     source = LegalAddress(path=(("section", "27f"),))
     destination = LegalAddress(path=(("section", "27g"),))
+    op_source = OperationSource(
+        statute_id="guard-liveness/renumber-payload-root",
+        enacted="2003-06-06",
+        effective="2003-09-01",
+    )
     base = IRStatute(
         statute_id="guard-liveness/renumber-payload-root",
         title="renumber payload root",
@@ -4796,11 +4807,7 @@ def drill_renumber_destination_payload_root_mismatch_timeline_issue() -> None:
                 destination=destination,
                 payload=IRNode(kind=IRNodeKind.SECTION, label="27h", text="must not land"),
                 group_id="guard-liveness:renumber-payload-root",
-                source=OperationSource(
-                    statute_id="guard-liveness/renumber-payload-root",
-                    enacted="2003-06-06",
-                    effective="2003-09-01",
-                ),
+                source=op_source,
             )
         ],
         base_date="1999-09-01",
@@ -4814,7 +4821,11 @@ def drill_renumber_destination_payload_root_mismatch_timeline_issue() -> None:
                     kind="fixed_date",
                     effective_date="2003-09-01",
                 ),
-                scope=TemporalScope(target_statute=base.statute_id),
+                scope=TemporalScope(
+                    target_statute=base.statute_id,
+                    exact_addresses=(source, destination),
+                ),
+                source=op_source,
             ),
         ),
     )
