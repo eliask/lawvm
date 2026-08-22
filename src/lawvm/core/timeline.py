@@ -96,6 +96,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingWorkDisposition,
     TimelineBoundVersionSeedAccount,
     TimelineHistoryBaseOccurrencePopulation,
+    TimelineHistoryEventOccurrencePopulation,
     TimelineHistoryEmptyDeclaredPopulation,
     TimelineHistoryOriginKind,
     TimelineInputOccurrenceRef,
@@ -1122,6 +1123,7 @@ def compile_timelines(
     ) = None,
     complete_history_input_root: str = "",
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
+    label_normalization_policy_id: str | None = None,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -2138,101 +2140,58 @@ def compile_timelines(
         compile_context_root_out.append(compile_context_root)
     if accepted_operations_out is not None:
         accepted_operations_out.append(tuple(executable_ops))
+    # B6-1: always rebuild the authoritative legacy/complete input account
+    # from the actual base/ops/events/migrations/policies for this invocation.
+    # A caller-supplied typed account must equal that rebuilt account even
+    # when no raw root is supplied; foreign-invocation accounts are rejected.
+    legacy_input_account_for_roots = _build_timeline_compilation_input_account(
+        base,
+        tuple(ops),
+        base_date=base_date,
+        base_enacted_date=base_enacted_date,
+        label_norm=label_norm,
+        label_normalization_policy_id=label_normalization_policy_id,
+        temporal_events=tuple(temporal_events),
+        authority_context=authority_context,
+        authorizations=tuple(authorizations),
+        migration_events=tuple(migration_events),
+    )
+    rebuilt_complete_history_input_account = (
+        TimelineCompleteHistoryInputAccount.from_legacy(
+            legacy_input_account_for_roots
+        )
+    )
     if complete_history_input_account is not None:
         if type(complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
             raise TypeError(
                 "complete_history_input_account must be an exact "
                 "TimelineCompleteHistoryInputAccount"
             )
-        legacy_root = (
-            complete_history_input_account.legacy_input_account.account_root
-        )
-        if plan_input_account_root.startswith("sha256:") and (
-            plan_input_account_root != legacy_root
-        ):
+        if complete_history_input_account != rebuilt_complete_history_input_account:
             raise ValueError(
-                "complete-history-input account legacy root does not join "
-                "plan_input_account_root (B5-1)"
+                "complete_history_input_account does not match the rebuilt "
+                "account for this compile_timelines invocation (B6-1)"
             )
-        if complete_history_input_root.startswith("sha256:") and (
-            complete_history_input_root
-            != complete_history_input_account.account_root
-        ):
-            raise ValueError(
-                "complete-history-input root does not match the typed "
-                "complete-history-input account (B5-1)"
-            )
-        occurrence_account_root = legacy_root
-        bound_complete_history_input_account = complete_history_input_account
-    elif complete_history_input_root.startswith("sha256:"):
-        # Adversarial / direct raw-root path: rebuild the typed account and
-        # reject a syntactically valid but mismatched root (`B5-1`).
-        legacy_input_account_for_roots = _build_timeline_compilation_input_account(
-            base,
-            tuple(ops),
-            base_date=effective_base,
-            base_enacted_date=base_enacted_date,
-            label_norm=label_norm,
-            label_normalization_policy_id=None,
-            temporal_events=tuple(temporal_events),
-            authority_context=authority_context,
-            authorizations=tuple(authorizations),
-            migration_events=tuple(migration_events),
+    if plan_input_account_root.startswith("sha256:") and (
+        plan_input_account_root != legacy_input_account_for_roots.account_root
+    ):
+        raise RuntimeError(
+            "plan_input_account_root must match the rebuilt legacy "
+            "TimelineCompilationInputAccount root"
         )
-        if plan_input_account_root.startswith("sha256:") and (
-            legacy_input_account_for_roots.account_root != plan_input_account_root
-        ):
-            raise RuntimeError(
-                "plan_input_account_root must match the rebuilt legacy "
-                "TimelineCompilationInputAccount root"
-            )
-        bound_complete_history_input_account = (
-            TimelineCompleteHistoryInputAccount.from_legacy(
-                legacy_input_account_for_roots
-            )
+    if complete_history_input_root.startswith("sha256:") and (
+        complete_history_input_root
+        != rebuilt_complete_history_input_account.account_root
+    ):
+        raise ValueError(
+            "complete-history-input root does not match the typed "
+            "complete-history-input account (B6-1)"
         )
-        if (
-            complete_history_input_root
-            != bound_complete_history_input_account.account_root
-        ):
-            raise ValueError(
-                "complete-history-input root does not match the typed "
-                "complete-history-input account (B5-1)"
-            )
-        occurrence_account_root = legacy_input_account_for_roots.account_root
+    bound_complete_history_input_account = rebuilt_complete_history_input_account
+    if plan_input_account_root.startswith("sha256:"):
+        occurrence_account_root = plan_input_account_root
     else:
-        # Direct ``compile_timelines`` callers: derive the exact complete
-        # account from the legacy input account. Never substitute
-        # occurrence_account_root (B5-1/B4-2).
-        legacy_input_account_for_roots = _build_timeline_compilation_input_account(
-            base,
-            tuple(ops),
-            base_date=effective_base,
-            base_enacted_date=base_enacted_date,
-            label_norm=label_norm,
-            label_normalization_policy_id=None,
-            temporal_events=tuple(temporal_events),
-            authority_context=authority_context,
-            authorizations=tuple(authorizations),
-            migration_events=tuple(migration_events),
-        )
-        if plan_input_account_root.startswith("sha256:"):
-            if (
-                legacy_input_account_for_roots.account_root
-                != plan_input_account_root
-            ):
-                raise RuntimeError(
-                    "plan_input_account_root must match the rebuilt legacy "
-                    "TimelineCompilationInputAccount root"
-                )
-            occurrence_account_root = plan_input_account_root
-        else:
-            occurrence_account_root = legacy_input_account_for_roots.account_root
-        bound_complete_history_input_account = (
-            TimelineCompleteHistoryInputAccount.from_legacy(
-                legacy_input_account_for_roots
-            )
-        )
+        occurrence_account_root = legacy_input_account_for_roots.account_root
     account_operation_rows = temporal_selection_account.operation_rows
     ops_occurrence_indexes = tuple(executable_operation_occurrence_indexes)
 
@@ -4442,12 +4401,29 @@ def compile_timelines(
         timelines=timelines,
         execution_account=version_execution_account,
         complete_history_input_account=bound_complete_history_input_account,
-        base_population=TimelineHistoryBaseOccurrencePopulation(
+        base_population=TimelineHistoryBaseOccurrencePopulation.build(
             occurrence_roots=_timeline_base_seed_occurrence_roots(
                 base, label_norm=label_norm
-            )
+            ),
+            complete_history_input_root=(
+                bound_complete_history_input_account.account_root
+            ),
+            input_account_root=(
+                bound_complete_history_input_account.legacy_input_account.account_root
+            ),
         ),
-        temporal_events=tuple(temporal_events),
+        event_population=TimelineHistoryEventOccurrencePopulation.build(
+            events=tuple(temporal_events),
+            population_root=(
+                bound_complete_history_input_account.legacy_input_account.temporal_event_root
+            ),
+            complete_history_input_root=(
+                bound_complete_history_input_account.account_root
+            ),
+            input_account_root=(
+                bound_complete_history_input_account.legacy_input_account.account_root
+            ),
+        ),
         migration_population=TimelineHistoryEmptyDeclaredPopulation(
             kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
         ),
@@ -4658,6 +4634,7 @@ def compile_timelines_ex(
         complete_version_index_account_out=complete_version_index_account_out,
         complete_history_input_root=complete_history_input_account.account_root,
         complete_history_input_account=complete_history_input_account,
+        label_normalization_policy_id=label_normalization_policy_id,
     )
     complete_version_index_account = (
         complete_version_index_account_out[-1]

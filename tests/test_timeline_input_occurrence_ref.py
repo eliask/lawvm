@@ -1212,16 +1212,20 @@ def test_packet_b_frozen_pre_packet_b_legacy_projection_parity() -> None:
 
 
 def test_finalize_rejects_missing_or_mismatched_complete_history_input_account() -> None:
-    """`B5-1`/`B4-2`: finalizer binds typed account; rejects missing/mismatched root."""
+    """`B6-1`/`B5-1`: finalizer binds typed account; rejects missing/mismatched root."""
+    from typing import cast
+
     from lawvm.core.ir import IRNode, IRStatute
     from lawvm.core.semantic_types import IRNodeKind
     from lawvm.core.timeline import compile_timelines, compile_timelines_ex
     from lawvm.core.timeline_occurrence import (
         TimelineHistoryBaseOccurrencePopulation,
         TimelineHistoryEmptyDeclaredPopulation,
+        TimelineHistoryEventOccurrencePopulation,
         TimelineHistoryOriginKind,
         finalize_timeline_version_index,
     )
+    from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
 
     base = IRStatute(
         statute_id="test/finalize-missing-root",
@@ -1233,21 +1237,34 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
         base, [], version_execution_account_out=execution_accounts
     )
     assert compiled.complete_history_input_account is not None
+    account = compiled.complete_history_input_account
     empty_migration = TimelineHistoryEmptyDeclaredPopulation(
         kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
     )
     empty_contribution = TimelineHistoryEmptyDeclaredPopulation(
         kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
     )
+    empty_events = TimelineHistoryEventOccurrencePopulation.build(
+        events=(),
+        population_root=account.legacy_input_account.temporal_event_root,
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    empty_base = TimelineHistoryBaseOccurrencePopulation.build(
+        occurrence_roots=(),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
     with pytest.raises(TypeError, match="TimelineCompleteHistoryInputAccount"):
         finalize_timeline_version_index(
             timelines=compiled.timelines,
             execution_account=execution_accounts[0],
-            complete_history_input_account="sha256:" + ("aa" * 32),
-            base_population=TimelineHistoryBaseOccurrencePopulation(
-                occurrence_roots=()
+            complete_history_input_account=cast(
+                TimelineCompleteHistoryInputAccount,
+                "sha256:" + ("aa" * 32),
             ),
-            temporal_events=(),
+            base_population=empty_base,
+            event_population=empty_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
         )
@@ -1265,16 +1282,14 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
             timelines=compiled.timelines,
             execution_account=execution_accounts[0],
             complete_history_input_account=other.complete_history_input_account,
-            base_population=TimelineHistoryBaseOccurrencePopulation(
-                occurrence_roots=()
-            ),
-            temporal_events=(),
+            base_population=empty_base,
+            event_population=empty_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
         )
     # Production path: syntactically valid but mismatched root is rejected.
     wrong_root = "sha256:" + ("ab" * 32)
-    assert wrong_root != compiled.complete_history_input_account.account_root
+    assert wrong_root != account.account_root
     with pytest.raises(ValueError, match="does not match the typed"):
         compile_timelines(
             base,
@@ -1285,16 +1300,164 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
     finalization = finalize_timeline_version_index(
         timelines=compiled.timelines,
         execution_account=execution_accounts[0],
-        complete_history_input_account=compiled.complete_history_input_account,
-        base_population=TimelineHistoryBaseOccurrencePopulation(occurrence_roots=()),
-        temporal_events=(),
+        complete_history_input_account=account,
+        base_population=empty_base,
+        event_population=empty_events,
         migration_population=empty_migration,
         contribution_population=empty_contribution,
     )
     assert (
         finalization.complete_index_account.complete_history_input_root
-        == compiled.complete_history_input_account.account_root
+        == account.account_root
     )
+
+
+def test_compile_rejects_foreign_typed_complete_history_input_account() -> None:
+    """`B6-1`: foreign typed account is rejected even without raw roots."""
+    from lawvm.core.ir import IRNode, IRStatute
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline import compile_timelines, compile_timelines_ex
+
+    base_a = IRStatute(
+        statute_id="test/foreign-account-a",
+        title="A",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    base_b = IRStatute(
+        statute_id="test/foreign-account-b",
+        title="B",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    foreign = compile_timelines_ex(base_b, []).complete_history_input_account
+    assert foreign is not None
+    with pytest.raises(ValueError, match="does not match the rebuilt"):
+        compile_timelines(
+            base_a,
+            [],
+            complete_history_input_account=foreign,
+        )
+
+
+def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
+    """`B6-1`: empty/wrong base or event populations are rejected at finalize."""
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import (
+        compile_timelines_ex,
+        _timeline_base_seed_occurrence_roots,
+    )
+    from lawvm.core.timeline_occurrence import (
+        TimelineHistoryBaseOccurrencePopulation,
+        TimelineHistoryEmptyDeclaredPopulation,
+        TimelineHistoryEventOccurrencePopulation,
+        TimelineHistoryOriginKind,
+        finalize_timeline_version_index,
+    )
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/pop-join",
+        title="Pop join",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="pop-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/pop", effective="2024-01-01"),
+        group_id="g:pop",
+    )
+    event = TemporalEvent(
+        event_id="g:pop:commence",
+        kind="commence",
+        group_id="g:pop",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=operation.source,
+    )
+    execution_accounts: list = []
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        version_execution_account_out=execution_accounts,
+    )
+    account = compiled.complete_history_input_account
+    assert account is not None
+    empty_migration = TimelineHistoryEmptyDeclaredPopulation(
+        kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
+    )
+    empty_contribution = TimelineHistoryEmptyDeclaredPopulation(
+        kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
+    )
+    good_base = TimelineHistoryBaseOccurrencePopulation.build(
+        occurrence_roots=_timeline_base_seed_occurrence_roots(
+            base, label_norm=None
+        ),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    good_events = TimelineHistoryEventOccurrencePopulation.build(
+        events=(event,),
+        population_root=account.legacy_input_account.temporal_event_root,
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    with pytest.raises(ValueError, match="base population occurrence roots"):
+        finalize_timeline_version_index(
+            timelines=compiled.timelines,
+            execution_account=execution_accounts[0],
+            complete_history_input_account=account,
+            base_population=TimelineHistoryBaseOccurrencePopulation.build(
+                occurrence_roots=(),
+                complete_history_input_root=account.account_root,
+                input_account_root=account.legacy_input_account.account_root,
+            ),
+            event_population=good_events,
+            migration_population=empty_migration,
+            contribution_population=empty_contribution,
+        )
+    with pytest.raises(ValueError, match="event population row_count"):
+        finalize_timeline_version_index(
+            timelines=compiled.timelines,
+            execution_account=execution_accounts[0],
+            complete_history_input_account=account,
+            base_population=good_base,
+            event_population=TimelineHistoryEventOccurrencePopulation.build(
+                events=(),
+                population_root=account.legacy_input_account.temporal_event_root,
+                complete_history_input_root=account.account_root,
+                input_account_root=account.legacy_input_account.account_root,
+            ),
+            migration_population=empty_migration,
+            contribution_population=empty_contribution,
+        )
+    # Direct construction with a mismatched timeline map is rejected.
+    good = finalize_timeline_version_index(
+        timelines=compiled.timelines,
+        execution_account=execution_accounts[0],
+        complete_history_input_account=account,
+        base_population=good_base,
+        event_population=good_events,
+        migration_population=empty_migration,
+        contribution_population=empty_contribution,
+    )
+    from lawvm.core.timeline_occurrence import TimelineVersionIndexFinalization
+
+    with pytest.raises(ValueError, match="timelines map is missing"):
+        TimelineVersionIndexFinalization(
+            timelines={},
+            legacy_index_account=good.legacy_index_account,
+            complete_index_account=good.complete_index_account,
+        )
+
 
 
 def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> None:
@@ -2856,3 +3019,424 @@ def test_binding_work_rejects_plan_seed_disagreement() -> None:
     )
     with pytest.raises(ValueError, match="does not match the seed partition"):
         consume_timeline_binding_seed_input(seed_input)
+
+
+def _assert_receipt_commits_full_plan_identity(compiled, *, item_index: int = 0) -> None:
+    """Assert one operation receipt root commits the full plan identity carrier."""
+    from lawvm.core.timeline_occurrence import (
+        TimelineHistoryOriginKind,
+        join_timeline_history_producer_identity,
+        project_timeline_history_candidate_occurrence,
+    )
+
+    assert compiled.complete_version_index_account is not None
+    assert compiled.timeline_plan is not None
+    account = compiled.complete_version_index_account
+    item = account.legacy_index_account.operation_items[item_index]
+    receipt = account.operation_receipts[item_index]
+    plan = compiled.timeline_plan
+    plan_operations = {
+        operation.reference.occurrence_index: operation
+        for operation in plan.operations
+    }
+    coordinate = (
+        item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
+    )
+    joined = join_timeline_history_producer_identity(
+        occurrence_coordinate=coordinate,
+        plan=plan,
+        plan_operations=plan_operations,
+    )
+    plan_operation = plan_operations.get(coordinate)
+    assert plan_operation is not None
+    assert joined == plan_operation.reference.identity
+    expected_root = project_timeline_history_candidate_occurrence(
+        item,
+        population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
+        plan_operation=plan_operation,
+        producer_identity=joined,
+    ).occurrence_root()
+    assert receipt.occurrence_root == expected_root
+    # Full identity carrier, not a nullable occurrence_id alone.
+    assert joined.identity_status in {
+        "resolved",
+        "partial",
+        "unresolved",
+        "unavailable",
+    }
+    assert type(joined.residual_codes) is tuple
+
+
+@pytest.mark.parametrize(
+    ("label", "builder"),
+    [
+        ("INDEXED", "indexed"),
+        ("SKIPPED_FAILED", "failed"),
+        ("SKIPPED_UNBOUND", "unbound"),
+        ("SKIPPED_EXCLUDED", "excluded"),
+        ("SKIPPED_WITHHELD", "withheld"),
+        ("SKIPPED_UNAVAILABLE", "unavailable"),
+        ("SKIPPED_PREWRITE", "prewrite"),
+        ("SKIPPED_NOT_REQUIRED", "not_required"),
+    ],
+)
+def test_b6_2_production_dispositions_commit_full_producer_identity(
+    label: str,
+    builder: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`B6-2`: compile_timelines_ex→finalize commits full identity per disposition."""
+    import lawvm.core.timeline as timeline_module
+    from lawvm.core.branch_authority import DRAFT_AUTHORITY
+    from lawvm.core.ir import (
+        IRNode,
+        IRStatute,
+        LegalAddress,
+        LegalOperation,
+        TargetVersionDependency,
+    )
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import TimelineVersionIndexDisposition
+
+    address = LegalAddress(path=(("section", "1"),))
+    second = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id=f"test/b6-2-{builder}",
+        title="B6-2 disposition",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old-1"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old-2"),
+            ),
+        ),
+    )
+    disposition = TimelineVersionIndexDisposition[label]
+    if builder == "indexed":
+        operation = LegalOperation(
+            op_id="indexed-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+            source=OperationSource(statute_id="2024/indexed", effective="2024-01-01"),
+            group_id="g:indexed",
+        )
+        events = (
+            TemporalEvent(
+                event_id="g:indexed:commence",
+                kind="commence",
+                group_id="g:indexed",
+                effective="2024-01-01",
+                scope=TemporalScope(target_statute=base.statute_id),
+                source=operation.source,
+            ),
+        )
+        compiled = compile_timelines_ex(
+            base, [operation], temporal_events=events, include_plan=True
+        )
+        item_index = 0
+    elif builder == "failed":
+        operation = LegalOperation(
+            op_id="failed-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=None,
+            source=OperationSource(statute_id="2024/failed", effective="2024-01-01"),
+            group_id="g:failed",
+        )
+        events = (
+            TemporalEvent(
+                event_id="g:failed:commence",
+                kind="commence",
+                group_id="g:failed",
+                effective="2024-01-01",
+                scope=TemporalScope(target_statute=base.statute_id),
+                source=operation.source,
+            ),
+        )
+        compiled = compile_timelines_ex(
+            base, [operation], temporal_events=events, include_plan=True
+        )
+        item_index = 0
+    elif builder == "unbound":
+        operation = LegalOperation(
+            op_id="unbound-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "99"),)),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="99", text="x"),
+            source=OperationSource(statute_id="2024/unbound", effective="2024-01-01"),
+            group_id="g:unbound",
+        )
+        compiled = compile_timelines_ex(base, [operation], include_plan=True)
+        item_index = 0
+    elif builder == "excluded":
+        draft = TemporalEvent(
+            event_id="draft-event",
+            kind="commence",
+            group_id="g:draft",
+            effective="2024-01-01",
+            scope=TemporalScope(
+                target_statute=base.statute_id, exact_addresses=(address,)
+            ),
+            source=OperationSource(
+                statute_id="2024/draft",
+                effective="2024-01-01",
+                authority_layer=DRAFT_AUTHORITY,
+                branch_id="draft",
+            ),
+        )
+        compiled = compile_timelines_ex(
+            base, [], temporal_events=(draft,), include_plan=True
+        )
+        # Event population disposition; still production finalize path.
+        account = compiled.complete_version_index_account
+        assert account is not None
+        assert any(
+            item.disposition is disposition for item in account.legacy_index_account.event_items
+        )
+        return
+    elif builder == "withheld":
+        dep_a = TargetVersionDependency(
+            source_statute_id="2024/b",
+            target=second,
+            rule_id="test.target_version",
+            source_span=(0, 1),
+        )
+        dep_b = TargetVersionDependency(
+            source_statute_id="2024/a",
+            target=address,
+            rule_id="test.target_version",
+            source_span=(0, 1),
+        )
+        ops = [
+            LegalOperation(
+                op_id="a",
+                sequence=0,
+                action=StructuralAction.REPLACE,
+                target=address,
+                payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="n1"),
+                source=OperationSource(statute_id="2024/a", effective="2024-01-01"),
+                group_id="g:a",
+                target_version_dependency=dep_a,
+            ),
+            LegalOperation(
+                op_id="b",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=second,
+                payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="n2"),
+                source=OperationSource(statute_id="2024/b", effective="2024-01-01"),
+                group_id="g:b",
+                target_version_dependency=dep_b,
+            ),
+        ]
+        compiled = compile_timelines_ex(base, ops, include_plan=True)
+        item_index = 0
+    elif builder == "unavailable":
+        operation = LegalOperation(
+            op_id="unavailable-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+            source=OperationSource(
+                statute_id="2024/unavailable", effective="2024-01-01"
+            ),
+            group_id="g:unavailable",
+        )
+        real_plan = timeline_module.TimelineCompilationPlan
+
+        def fail_plan(**kwargs):
+            if kwargs.get("operations"):
+                raise ValueError("synthetic plan observer failure")
+            return real_plan(**kwargs)
+
+        monkeypatch.setattr(timeline_module, "TimelineCompilationPlan", fail_plan)
+        compiled = compile_timelines_ex(base, [operation], include_plan=True)
+        item_index = 0
+    elif builder == "prewrite":
+        operation = LegalOperation(
+            op_id="renumber-op",
+            sequence=0,
+            action=StructuralAction.RENUMBER,
+            target=address,
+            payload=None,
+            destination=second,
+            source=OperationSource(statute_id="2024/renumber", effective="2024-01-01"),
+            group_id="g:renumber",
+        )
+        compiled = compile_timelines_ex(base, [operation], include_plan=True)
+        item_index = 0
+    elif builder == "not_required":
+        operation = LegalOperation(
+            op_id="indexed-for-event",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+            source=OperationSource(statute_id="2024/nr", effective="2024-01-01"),
+            group_id="g:nr",
+        )
+        events = (
+            TemporalEvent(
+                event_id="g:nr:commence",
+                kind="commence",
+                group_id="g:nr",
+                effective="2024-01-01",
+                scope=TemporalScope(target_statute=base.statute_id),
+                source=operation.source,
+            ),
+        )
+        compiled = compile_timelines_ex(
+            base, [operation], temporal_events=events, include_plan=True
+        )
+        account = compiled.complete_version_index_account
+        assert account is not None
+        assert any(
+            item.disposition is disposition
+            for item in account.legacy_index_account.event_items
+        )
+        return
+    else:
+        raise AssertionError(builder)
+
+    account = compiled.complete_version_index_account
+    assert account is not None
+    assert (
+        account.legacy_index_account.operation_items[item_index].disposition
+        is disposition
+    )
+    _assert_receipt_commits_full_plan_identity(compiled, item_index=item_index)
+
+
+def test_b6_2_production_absent_occurrence_id_statuses_and_residuals() -> None:
+    """`B6-2`: absent occurrence_id covers partial/unresolved/unavailable + residuals."""
+    import lawvm.core.timeline as timeline_module
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/b6-2-absent-occurrence",
+        title="Absent occurrence",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+
+    def _compile(operation: LegalOperation):
+        events = (
+            TemporalEvent(
+                event_id=f"{operation.group_id}:commence",
+                kind="commence",
+                group_id=operation.group_id or "g",
+                effective="2024-01-01",
+                scope=TemporalScope(target_statute=base.statute_id),
+                source=operation.source,
+            ),
+        )
+        return compile_timelines_ex(
+            base, [operation], temporal_events=events, include_plan=True
+        )
+
+    # partial: effect_id present, occurrence_id absent, residual codes present
+    partial_op = LegalOperation(
+        op_id="partial-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="partial"),
+        source=OperationSource(statute_id="2024/partial", effective="2024-01-01"),
+        group_id="g:partial",
+    )
+    partial = _compile(partial_op)
+    assert partial.timeline_plan is not None
+    partial_identity = partial.timeline_plan.operations[0].reference.identity
+    assert partial_identity.identity_status == "partial"
+    assert partial_identity.occurrence_id is None
+    assert partial_identity.effect_id
+    assert partial_identity.residual_codes
+    _assert_receipt_commits_full_plan_identity(partial)
+
+    # unresolved: no effect_id and no occurrence_id
+    real_project = timeline_module.project_operation_identity
+
+    def unresolved_project(operation):
+        projection = real_project(operation)
+        object.__setattr__(projection, "effect_id", "") if False else None
+        from lawvm.core.operation_calculus import OperationIdentityProjection
+
+        return OperationIdentityProjection(
+            effect_body=projection.effect_body,
+            effect_id="",
+            occurrence_body=None,
+            occurrence_id=None,
+            legacy=projection.legacy,
+            residuals=projection.residuals,
+        )
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(
+        timeline_module, "project_operation_identity", unresolved_project
+    )
+    try:
+        unresolved_op = LegalOperation(
+            op_id="unresolved-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="unresolved"),
+            source=OperationSource(
+                statute_id="2024/unresolved", effective="2024-01-01"
+            ),
+            group_id="g:unresolved",
+        )
+        unresolved = _compile(unresolved_op)
+        assert unresolved.timeline_plan is not None
+        unresolved_identity = unresolved.timeline_plan.operations[0].reference.identity
+        assert unresolved_identity.identity_status == "unresolved"
+        assert unresolved_identity.occurrence_id is None
+        assert unresolved_identity.effect_id == ""
+        _assert_receipt_commits_full_plan_identity(unresolved)
+    finally:
+        monkeypatch.undo()
+
+    # unavailable: identity projection raises → committed unavailable residual
+    def boom(_operation):
+        raise ValueError("identity projection unavailable")
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(timeline_module, "project_operation_identity", boom)
+    try:
+        unavailable_op = LegalOperation(
+            op_id="unavailable-id-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="unavailable"),
+            source=OperationSource(
+                statute_id="2024/unavailable-id", effective="2024-01-01"
+            ),
+            group_id="g:unavailable-id",
+        )
+        unavailable = _compile(unavailable_op)
+        assert unavailable.timeline_plan is not None
+        unavailable_identity = unavailable.timeline_plan.operations[
+            0
+        ].reference.identity
+        assert unavailable_identity.identity_status == "unavailable"
+        assert unavailable_identity.occurrence_id is None
+        assert unavailable_identity.residual_codes
+        _assert_receipt_commits_full_plan_identity(unavailable)
+    finally:
+        monkeypatch.undo()
