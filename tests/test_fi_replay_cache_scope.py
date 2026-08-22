@@ -66,6 +66,14 @@ def test_public_amendment_entrypoint_cleans_before_resolution_returns(
     )
 
     with pytest.raises(RuntimeError, match="synthetic resolution failure"):
-        process_pipeline.process_muutoslaki(cast(Any, SimpleNamespace()))
+        process_pipeline.process_muutoslaki(
+            cast(
+                Any,
+                SimpleNamespace(
+                    amendment_id="synthetic/cache-scope",
+                    source_formula_occurrence_request=None,
+                ),
+            )
+        )
 
     _assert_amendment_local_caches_are_empty()
