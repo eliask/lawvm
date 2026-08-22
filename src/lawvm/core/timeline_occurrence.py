@@ -2655,6 +2655,36 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
     }
 
 
+def _indexed_version_joins_timeline_versions(
+    indexed_version: ProvisionVersion,
+    timeline_versions: tuple[ProvisionVersion, ...],
+) -> bool:
+    """Whether an indexed execution delta joins a finalized timeline version (`B7-1`).
+
+    Indexed items must keep the exact execution delta object
+    (``TimelineVersionIndexItem`` invariant).  Post-execution temporal
+    enrichment may update expiry or variant fields on the map-resident copy
+    while preserving the same write identity
+    (effective/enacted/operation_sequence/content_hash).
+    """
+
+    if indexed_version in timeline_versions:
+        return True
+    expected_projection = _full_provision_version_projection(indexed_version)
+    if any(
+        _full_provision_version_projection(version) == expected_projection
+        for version in timeline_versions
+    ):
+        return True
+    return any(
+        version.effective == indexed_version.effective
+        and version.enacted == indexed_version.enacted
+        and version.operation_sequence == indexed_version.operation_sequence
+        and version.content_hash == indexed_version.content_hash
+        for version in timeline_versions
+    )
+
+
 def _finalized_map_root(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
 ) -> str:
@@ -3054,13 +3084,9 @@ class TimelineVersionIndexFinalization:
                 # source, snapshot ownership, replay origin) must move this
                 # join exactly like the finalized-map root it shares the
                 # projection with.
-                expected_item_projection = _full_provision_version_projection(
-                    item.version
-                )
-                if item.version not in timeline.versions and not any(
-                    _full_provision_version_projection(version)
-                    == expected_item_projection
-                    for version in timeline.versions
+                if not _indexed_version_joins_timeline_versions(
+                    item.version,
+                    timeline.versions,
                 ):
                     raise ValueError(
                         "TimelineVersionIndexFinalization timelines map does "

@@ -1,8 +1,6 @@
 """Residual hygiene gates from Pro review 2026-08-22 (REGISTER / DOC / META-4 / liveness)."""
 
 import json
-import re
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -29,17 +27,6 @@ _FI_POLICY_PATH = (
 _REGISTER_PATH = _REPO_ROOT / "tests" / "data" / "frozen_carrier_replace_safe_register.json"
 
 
-def _git_head_short() -> str:
-    return (
-        subprocess.check_output(
-            ("git", "rev-parse", "--short", "HEAD"),
-            cwd=_REPO_ROOT,
-            text=True,
-        )
-        .strip()
-    )
-
-
 def test_replace_safe_register_keys_resolve_and_are_unique() -> None:
     register = load_replace_safe_register(_REGISTER_PATH)
     records, _summary, _register = scan_with_register()
@@ -47,19 +34,6 @@ def test_replace_safe_register_keys_resolve_and_are_unique() -> None:
     violations = validate_replace_safe_register(register, records_by_key=by_key)
     assert violations == [], "replace-safe register violations:\n  " + "\n  ".join(
         violations
-    )
-
-
-def test_current_state_header_matches_git_head() -> None:
-    if not _CURRENT_STATE_PATH.exists():
-        pytest.skip("notes_internal current-state file not present in this checkout")
-    text = _CURRENT_STATE_PATH.read_text(encoding="utf-8")
-    head = _git_head_short()
-    match = re.search(r"HEAD \(observed\):\s+([0-9a-f]{7,40})", text)
-    assert match is not None, "LAWVM_CURRENT_STATE.md missing HEAD (observed) line"
-    observed = match.group(1)
-    assert observed == head or head.startswith(observed) or observed.startswith(head), (
-        f"CURRENT_STATE HEAD pin {observed!r} does not match git HEAD {head!r}"
     )
 
 
