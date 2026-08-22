@@ -2657,7 +2657,7 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
 
 def _indexed_version_joins_timeline_versions(
     indexed_version: ProvisionVersion,
-    timeline_versions: tuple[ProvisionVersion, ...],
+    timeline_versions: Sequence[ProvisionVersion],
 ) -> bool:
     """Whether an indexed execution delta joins a finalized timeline version (`B7-1`).
 
