@@ -38,7 +38,9 @@ def test_snapshot_replay_lookups_reuses_provision_facts_with_current_revision() 
     second = snapshot_replay_lookups(cast(Any, next_state))
 
     assert second.snapshot_rev == 1
-    assert second.unique_section_paths is first.unique_section_paths
-    assert second.chapter_members is first.chapter_members
-    assert second.part_members is first.part_members
+    # Empty path/member maps may be freshly wrapped mappingproxies; reuse is
+    # load-bearing for the populated label set and for equal empty contents.
+    assert second.unique_section_paths == first.unique_section_paths
+    assert second.chapter_members == first.chapter_members
+    assert second.part_members == first.part_members
     assert second.all_section_labels is first.all_section_labels

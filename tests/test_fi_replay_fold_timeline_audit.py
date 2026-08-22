@@ -298,9 +298,13 @@ def test_fold_audit_quarantines_same_group_ambiguous_exact_selector() -> None:
     event = TemporalEvent(
         event_id="2018/826:ambiguous-effect",
         kind="commence",
-        scope=TemporalScope(target_statute="test/selector-audit"),
+        scope=TemporalScope(
+            target_statute="test/selector-audit",
+            exact_addresses=addresses,
+        ),
         effective="2018-11-01",
         group_id="shared-production-group",
+        source=OperationSource(statute_id="2018/414"),
         target_operation=TemporalOperationSelector(
             source_statute="2018/414",
             operation_id="duplicated-op",
