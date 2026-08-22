@@ -30,6 +30,43 @@ def _commencement(source: OperationSource, group_id: str, statute_id: str) -> Te
     )
 
 
+def test_flattened_payload_descendants_assign_ordinals_to_direct_duplicate_siblings() -> None:
+    """Direct duplicate-labelled siblings receive ordinals, not only transparent-carrier cases."""
+
+    from lawvm.core.timeline_addresses import iter_flattened_addressed_descendants
+
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="a", text="first"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="a", text="second"),
+        ),
+    )
+    root = LegalAddress(path=(("section", "1"),))
+
+    rows = [
+        (address, node.text)
+        for address, node in iter_flattened_addressed_descendants(body, root)
+    ]
+
+    assert rows == [
+        (
+            LegalAddress(
+                path=(("section", "1"), ("paragraph", "a")),
+                ordinals=((1, 1),),
+            ),
+            "first",
+        ),
+        (
+            LegalAddress(
+                path=(("section", "1"), ("paragraph", "a")),
+                ordinals=((1, 2),),
+            ),
+            "second",
+        ),
+    ]
+
+
 def test_parent_replace_indexes_duplicate_payload_children_by_ordinal() -> None:
     statute_id = "test/duplicate-payload/1"
     source = OperationSource(statute_id=statute_id, effective="2020-01-01")

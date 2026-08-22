@@ -2,10 +2,12 @@
 
 import copy
 import os
+from collections.abc import Mapping
 from typing import Literal, Any, cast
 
 import pytest
 
+from lawvm.core.ir import LegalAddress, ProvisionTimeline
 from lawvm.core.timeline_occurrence import (
     TimelineSnapshotOwnership,
     classify_timeline_snapshot_ownership,
@@ -54,6 +56,43 @@ from lawvm.core.timeline import TimelineCompilePhaseOrderEvaluation
 
 _ROOT_A = "sha256:" + ("ab" * 32)
 _ROOT_B = "sha256:" + ("cd" * 32)
+
+
+def _require_produced_version_ledger(compiled: object):
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionLedger
+
+    ledger = getattr(compiled, "produced_version_ledger", None)
+    if type(ledger) is not TimelineProducedVersionLedger:
+        raise AssertionError("compile result must carry a produced-version ledger")
+    return ledger
+
+
+def _synthetic_produced_ledger_for_map(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+):
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducedVersionLedger,
+        TimelineProducedVersionOutputRole,
+        TimelineProducedVersionRow,
+    )
+
+    rows: list[TimelineProducedVersionRow] = []
+    sequence = 0
+    for address, timeline in timelines.items():
+        if address.special is not None:
+            continue
+        for version in timeline.versions:
+            rows.append(
+                TimelineProducedVersionRow(
+                    producer_occurrence_coordinate=None,
+                    output_role=TimelineProducedVersionOutputRole.BASE_SEED,
+                    address=address,
+                    version=version,
+                    row_sequence=sequence,
+                )
+            )
+            sequence += 1
+    return TimelineProducedVersionLedger(tuple(rows))
 
 _PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
     {
@@ -108,6 +147,7 @@ def _packet_b_carrier_samples() -> tuple[object, ...]:
         group_id="g:authority-gate",
     )
     compiled = compile_timelines_ex(base, [operation], include_plan=False)
+    assert compiled.produced_version_ledger is not None
     assert compiled.complete_history_input_account is not None
     assert compiled.complete_version_index_account is not None
     assert compiled.version_index_account is not None
@@ -160,6 +200,7 @@ def _packet_b_carrier_samples() -> tuple[object, ...]:
         timelines=compiled.timelines,
         legacy_index_account=compiled.version_index_account,
         complete_index_account=complete,
+        produced_version_ledger=_require_produced_version_ledger(compiled),
     )
     return (
         TimelineHistoryOrderPolicy(),
@@ -1275,6 +1316,7 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
             event_population=empty_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     other = compile_timelines_ex(
         IRStatute(
@@ -1294,6 +1336,7 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
             event_population=empty_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     # Production path: syntactically valid but mismatched root is rejected.
     wrong_root = "sha256:" + ("ab" * 32)
@@ -1313,6 +1356,7 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
         event_population=empty_events,
         migration_population=empty_migration,
         contribution_population=empty_contribution,
+        produced_version_ledger=_require_produced_version_ledger(compiled),
     )
     assert (
         finalization.complete_index_account.complete_history_input_root
@@ -1430,6 +1474,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             event_population=good_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     with pytest.raises(ValueError, match="event population row_count"):
         finalize_timeline_version_index(
@@ -1444,6 +1489,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             ),
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     # Direct construction with a mismatched timeline map is rejected.
     good = finalize_timeline_version_index(
@@ -1454,6 +1500,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
         event_population=good_events,
         migration_population=empty_migration,
         contribution_population=empty_contribution,
+        produced_version_ledger=_require_produced_version_ledger(compiled),
     )
     from lawvm.core.timeline_occurrence import TimelineVersionIndexFinalization
 
@@ -1462,6 +1509,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             timelines={},
             legacy_index_account=good.legacy_index_account,
             complete_index_account=good.complete_index_account,
+            produced_version_ledger=_require_produced_version_ledger(good),
         )
 
 
@@ -1591,6 +1639,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             event_population=foreign_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     assert len(good_base.occurrence_roots) >= 2
     reordered_base = TimelineHistoryBaseOccurrencePopulation.build(
@@ -1607,6 +1656,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             event_population=good_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
 
     # Indexed event-item map joins: missing / mutated / wrong-with-extra address.
@@ -1707,22 +1757,26 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         migration_receipts=(),
         contribution_receipts=(),
     )
+    joined_ledger = _synthetic_produced_ledger_for_map(joined)
     TimelineVersionIndexFinalization(
         timelines=joined,
         legacy_index_account=index_account,
         complete_index_account=complete,
+        produced_version_ledger=joined_ledger,
     )
     with pytest.raises(ValueError, match="missing an indexed event address"):
         TimelineVersionIndexFinalization(
             timelines={},
             legacy_index_account=index_account,
             complete_index_account=complete,
+            produced_version_ledger=joined_ledger,
         )
     with pytest.raises(ValueError, match="does not join an indexed event version"):
         TimelineVersionIndexFinalization(
             timelines={address: ProvisionTimeline(address=address, versions=())},
             legacy_index_account=index_account,
             complete_index_account=complete,
+            produced_version_ledger=joined_ledger,
         )
     mutated = ProvisionVersion(
         effective="1999-01-01",
@@ -1738,6 +1792,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             },
             legacy_index_account=index_account,
             complete_index_account=complete,
+            produced_version_ledger=joined_ledger,
         )
 
     # `B8-2`: pure-extra-map -- every required indexed entry is correct, but
@@ -1768,12 +1823,15 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
     )
     with pytest.raises(
         ValueError,
-        match="not owned by any base, operation, event, migration, or contribution receipt",
+        match="not owned by the produced-version-row ledger",
     ):
         TimelineVersionIndexFinalization(
             timelines=pure_extra_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_extra,
+            produced_version_ledger=_synthetic_produced_ledger_for_map(
+                {address: ProvisionTimeline(address=address, versions=(version,))}
+            ),
         )
 
 
@@ -1889,6 +1947,7 @@ def test_b8_1_rejects_reordered_two_distinct_events() -> None:
             event_population=reordered_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     assert (
         compiled.complete_version_index_account.complete_index_root == sealed_root
@@ -2024,6 +2083,7 @@ def test_b9_1_rejects_plan_event_drifted_from_its_coordinate() -> None:
             event_population=good_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     assert (
         compiled.complete_version_index_account.complete_index_root == sealed_root
@@ -2179,6 +2239,7 @@ def test_b9_1_rejects_reordered_plan_event_rows() -> None:
             event_population=good_events,
             migration_population=empty_migration,
             contribution_population=empty_contribution,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
     assert (
         compiled.complete_version_index_account.complete_index_root == sealed_root
@@ -2322,6 +2383,7 @@ def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> No
             timelines=altered_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_alteration,
+            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines),
         )
 
 
@@ -2456,12 +2518,15 @@ def test_b9_2_rejects_identical_duplicate_version_beyond_its_receipt_count() -> 
     )
     with pytest.raises(
         ValueError,
-        match="not owned by any base, operation, event, migration, or contribution receipt",
+        match="not owned by the produced-version-row ledger",
     ):
         TimelineVersionIndexFinalization(
             timelines=duplicated_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_duplicate,
+            produced_version_ledger=_synthetic_produced_ledger_for_map(
+                {address: ProvisionTimeline(address=address, versions=(version,))}
+            ),
         )
 
 
@@ -2570,12 +2635,13 @@ def test_b9_2_rejects_copied_renumber_replay_origin_at_extra_address() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by any base, operation, event, migration, or contribution receipt",
+        match="not owned by the produced-version-row ledger",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
 
 
@@ -5094,6 +5160,7 @@ def test_b10_2_rejects_altered_content_with_stale_retained_hash() -> None:
             timelines=altered_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_alteration,
+            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines),
         )
 
 
@@ -5246,10 +5313,11 @@ def test_b10_2_rejects_altered_source_field_beyond_statute_id() -> None:
             timelines=altered_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_alteration,
+            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines),
         )
 
 
-def _b10_2_compile_replace_with_descendant():
+def _compile_replace_with_descendant():
     """Compile a REPLACE that lands a real child descendant row."""
 
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -5298,17 +5366,10 @@ def _b10_2_compile_replace_with_descendant():
     return compiled, descendant_address
 
 
-def test_b10_2_rejects_forged_descendant_with_arbitrary_fields() -> None:
-    """`A-34` `B10-2`: an unsealed descendant write copying a real accepted
-    op_id must be rejected when its content, source, effective date, or
-    operation_sequence do not match the receipted primary's own payload.
-
-    Sol AMEND: "A fresh full-finalizer probe inserted arbitrary content,
-    source, effective date, and sequence at a forged descendant under a
-    valid REPLACE, carrying only an unsealed copied op_id; it was
-    accepted." This pins the exact demonstrated attack: a genuine
-    descendant address under a real REPLACE, with every copied field
-    forged, must now be rejected.
+def test_finalization_rejects_forged_descendant_with_arbitrary_fields() -> None:
+    """An unsealed descendant write copying a real op_id must be rejected when
+    its content, source, effective date, or operation_sequence do not match
+    the receipted primary's own payload.
     """
 
     from lawvm.core.ir import IRNode, ProvisionTimeline, ProvisionVersion
@@ -5321,7 +5382,7 @@ def test_b10_2_rejects_forged_descendant_with_arbitrary_fields() -> None:
         _finalized_map_root,
     )
 
-    compiled, descendant_address = _b10_2_compile_replace_with_descendant()
+    compiled, descendant_address = _compile_replace_with_descendant()
     assert compiled.complete_version_index_account is not None
     real_descendant_timeline = compiled.timelines[descendant_address]
     real_descendant_version = real_descendant_timeline.versions[-1]
@@ -5362,16 +5423,156 @@ def test_b10_2_rejects_forged_descendant_with_arbitrary_fields() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by any base, operation, event, migration, or contribution receipt",
+        match="not owned by the produced-version-row ledger",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
 
 
-def test_b10_2_preserves_genuine_descendant_acceptance() -> None:
+def test_rejects_duplicate_genuine_unsealed_descendant() -> None:
+    """A second byte-identical unsealed descendant row must not bypass the ledger."""
+
+    from lawvm.core.ir import ProvisionTimeline
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexFinalization,
+        _finalized_map_root,
+    )
+
+    compiled, descendant_address = _compile_replace_with_descendant()
+    assert compiled.produced_version_ledger is not None
+    real_version = compiled.timelines[descendant_address].versions[-1]
+    duplicated_timelines = dict(compiled.timelines)
+    duplicated_timelines[descendant_address] = ProvisionTimeline(
+        address=descendant_address,
+        versions=(real_version, real_version),
+    )
+    legacy_index_account = compiled.complete_version_index_account.legacy_index_account
+    duplicated_complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        complete_history_input_root=(
+            compiled.complete_version_index_account.complete_history_input_root
+        ),
+        finalized_map_root=_finalized_map_root(duplicated_timelines),
+        base_receipts=compiled.complete_version_index_account.base_receipts,
+        operation_receipts=compiled.complete_version_index_account.operation_receipts,
+        event_receipts=compiled.complete_version_index_account.event_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="not owned by the produced-version-row ledger",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=duplicated_timelines,
+            legacy_index_account=legacy_index_account,
+            complete_index_account=duplicated_complete,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
+        )
+
+
+def test_rejects_forged_descendant_with_altered_snapshot_ownership() -> None:
+    """Altered descendant snapshot ownership must move the finalized-map join."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.ir import ProvisionTimeline
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexFinalization,
+        _finalized_map_root,
+    )
+
+    compiled, descendant_address = _compile_replace_with_descendant()
+    real_version = compiled.timelines[descendant_address].versions[-1]
+    forged_version = dc_replace(real_version, snapshot_ownership="tombstone")
+    forged_timelines = dict(compiled.timelines)
+    forged_timelines[descendant_address] = ProvisionTimeline(
+        address=descendant_address,
+        versions=(forged_version,),
+    )
+    legacy_index_account = compiled.complete_version_index_account.legacy_index_account
+    forged_complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        complete_history_input_root=(
+            compiled.complete_version_index_account.complete_history_input_root
+        ),
+        finalized_map_root=_finalized_map_root(forged_timelines),
+        base_receipts=compiled.complete_version_index_account.base_receipts,
+        operation_receipts=compiled.complete_version_index_account.operation_receipts,
+        event_receipts=compiled.complete_version_index_account.event_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="not owned by the produced-version-row ledger",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=forged_timelines,
+            legacy_index_account=legacy_index_account,
+            complete_index_account=forged_complete,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
+        )
+
+
+def test_rejects_forged_descendant_with_altered_replay_origin() -> None:
+    """A descendant row with an altered replay-origin field must be rejected."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.ir import ProvisionTimeline
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexFinalization,
+        _finalized_map_root,
+    )
+
+    compiled, descendant_address = _compile_replace_with_descendant()
+    real_version = compiled.timelines[descendant_address].versions[-1]
+    assert real_version.replay_origin is not None
+    forged_origin = dc_replace(
+        real_version.replay_origin,
+        op_id="forged-op-id",
+    )
+    forged_version = dc_replace(real_version, replay_origin=forged_origin)
+    forged_timelines = dict(compiled.timelines)
+    forged_timelines[descendant_address] = ProvisionTimeline(
+        address=descendant_address,
+        versions=(forged_version,),
+    )
+
+    legacy_index_account = compiled.complete_version_index_account.legacy_index_account
+    forged_complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=legacy_index_account,
+        complete_history_input_root=(
+            compiled.complete_version_index_account.complete_history_input_root
+        ),
+        finalized_map_root=_finalized_map_root(forged_timelines),
+        base_receipts=compiled.complete_version_index_account.base_receipts,
+        operation_receipts=compiled.complete_version_index_account.operation_receipts,
+        event_receipts=compiled.complete_version_index_account.event_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="not owned by the produced-version-row ledger",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=forged_timelines,
+            legacy_index_account=legacy_index_account,
+            complete_index_account=forged_complete,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
+        )
+
+
+def test_preserves_genuine_descendant_acceptance() -> None:
     """Negative companion to the forged-descendant regression: the real,
     compile-owned descendant row for the same REPLACE must still be
     accepted unmodified (B10-2 must not have overtightened the genuine
@@ -5383,7 +5584,7 @@ def test_b10_2_preserves_genuine_descendant_acceptance() -> None:
         _finalized_map_root,
     )
 
-    compiled, descendant_address = _b10_2_compile_replace_with_descendant()
+    compiled, descendant_address = _compile_replace_with_descendant()
     assert compiled.complete_version_index_account is not None
     assert descendant_address in compiled.timelines
 
@@ -5404,18 +5605,13 @@ def test_b10_2_preserves_genuine_descendant_acceptance() -> None:
         timelines=compiled.timelines,
         legacy_index_account=legacy_index_account,
         complete_index_account=genuine_complete,
+        produced_version_ledger=_require_produced_version_ledger(compiled),
     )
 
 
-def test_b10_2_rejects_duplicate_renumber_primary() -> None:
-    """`A-34` `B10-2`: a byte-identical duplicate of a legitimate sealed
-    RENUMBER primary's landed write, at the same address, must be rejected.
-
-    Sol AMEND found ``_is_sealed_renumber_primary`` re-derived legitimacy
-    from op_id/action/address alone on every call with no multiplicity
-    tracking (unlike the ``receipted`` ``Counter`` every other lane
-    consumes from), so a second, byte-identical copy of the same sealed
-    primary version at the same address was accepted twice.
+def test_finalization_rejects_duplicate_renumber_primary() -> None:
+    """A byte-identical duplicate of a legitimate sealed RENUMBER primary
+    landed write at the same address must be rejected.
     """
 
     from lawvm.core.ir import (
@@ -5493,25 +5689,19 @@ def test_b10_2_rejects_duplicate_renumber_primary() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by any base, operation, event, migration, or contribution receipt",
+        match="not owned by the produced-version-row ledger",
     ):
         TimelineVersionIndexFinalization(
             timelines=duplicated_timelines,
             legacy_index_account=legacy_index_account,
             complete_index_account=duplicated_complete,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )
 
 
-def test_b10_2_rejects_altered_content_derived_row() -> None:
-    """`A-34` `B10-2`: a sibling row claiming to be a typed exact-descendant
-    relabel of a receipted primary must match the *actual* relabel
-    projection exactly -- altered content with a self-consistent (but
-    non-matching) hash must be rejected.
-
-    This exercises ``_is_content_derived_from_a_receipted_primary``'s
-    recomputation from ``version.content`` rather than trusting a
-    caller-supplied ``content_hash`` that happens to match the altered
-    content but not the genuine relabel projection.
+def test_finalization_rejects_altered_content_derived_row() -> None:
+    """A sibling row claiming to be a typed exact-descendant relabel must
+    match the actual relabel projection exactly.
     """
 
     from lawvm.core.ir import (
@@ -5610,10 +5800,11 @@ def test_b10_2_rejects_altered_content_derived_row() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by any base, operation, event, migration, or contribution receipt",
+        match="not owned by the produced-version-row ledger",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
+            produced_version_ledger=_require_produced_version_ledger(compiled),
         )

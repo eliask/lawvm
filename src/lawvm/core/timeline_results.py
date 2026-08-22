@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionLedger
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
@@ -2290,6 +2291,7 @@ class TimelineCompilationResult:
     # below.
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
     complete_version_index_account: TimelineCompleteVersionIndexAccount | None = None
+    produced_version_ledger: "TimelineProducedVersionLedger | None" = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
@@ -2416,6 +2418,14 @@ class TimelineCompilationResult:
                 raise ValueError(
                     "TimelineCompilationResult.complete_version_index_account "
                     "must bind the exact complete-history-input account root"
+                )
+        if self.produced_version_ledger is not None:
+            from lawvm.core.timeline_occurrence import TimelineProducedVersionLedger
+
+            if type(self.produced_version_ledger) is not TimelineProducedVersionLedger:
+                raise TypeError(
+                    "TimelineCompilationResult.produced_version_ledger must "
+                    "contain an exact TimelineProducedVersionLedger or None"
                 )
 
     def to_wire_artifact(

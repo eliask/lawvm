@@ -15,7 +15,6 @@ and names each indexed version's snapshot ownership.  Authorizing
 mutation remains forbidden.
 """
 
-from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
@@ -44,7 +43,7 @@ from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
-from lawvm.core.timeline_addresses import _retarget_root_node, legal_address_identity_token
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelinePlanEvent,
@@ -1822,18 +1821,11 @@ def assemble_timeline_version_index(
                 raise ValueError("executed item must name the write address")
             landed = execution.deltas[0].version
             versions = _timeline_versions_at(versions_by_address, write_address)
-            # Standalone expire/suspend may cap the landed object via replace.
-            if not any(
-                version is landed
-                or (
-                    version.effective == landed.effective
-                    and version.enacted == landed.enacted
-                    and version.operation_sequence == landed.operation_sequence
-                    and version.content_hash == landed.content_hash
-                )
-                for version in versions
-            ):
-                raise ValueError("executed version is not present at the write address")
+            _map_resident_version_for_indexed_write(
+                write_address,
+                landed,
+                versions,
+            )
             return TimelineVersionIndexItem(
                 execution=execution,
                 disposition=TimelineVersionIndexDisposition.INDEXED,
@@ -2685,40 +2677,198 @@ def _expected_base_occurrence_roots_from_timelines(
 _FINALIZED_MAP_ROOT_SCHEMA = "lawvm.timeline.finalized_map.v2"
 
 
+class TimelineProducedVersionOutputRole(StrEnum):
+    """Semantic write-lane for one compile-owned ``ProvisionVersion`` row."""
+
+    BASE_SEED = "base_seed"
+    STATUTE_TITLE_SEED = "statute_title_seed"
+    INDEXED_OPERATION_DELTA = "indexed_operation_delta"
+    PAYLOAD_DESCENDANT = "payload_descendant"
+    RENUMBER_VACATE = "renumber_vacate"
+    RENUMBER_LANDED = "renumber_landed"
+    DERIVED_ACTIVE_ANCESTOR = "derived_active_ancestor"
+    STANDALONE_TEMPORAL = "standalone_temporal"
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class TimelineProducedVersionRow:
+    """One non-authorizing produced map row at a compile write seam."""
+
+    producer_occurrence_coordinate: int | None
+    output_role: TimelineProducedVersionOutputRole
+    address: LegalAddress
+    version: ProvisionVersion
+    row_sequence: int
+
+    def __post_init__(self) -> None:
+        if (
+            self.producer_occurrence_coordinate is not None
+            and type(self.producer_occurrence_coordinate) is not int
+        ):
+            raise TypeError(
+                "producer_occurrence_coordinate must be int or None"
+            )
+        if type(self.output_role) is not TimelineProducedVersionOutputRole:
+            raise TypeError("output_role must be TimelineProducedVersionOutputRole")
+        if type(self.address) is not LegalAddress:
+            raise TypeError("address must be LegalAddress")
+        if type(self.version) is not ProvisionVersion:
+            raise TypeError("version must be ProvisionVersion")
+        if type(self.row_sequence) is not int or self.row_sequence < 0:
+            raise ValueError("row_sequence must be a non-negative int")
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class TimelineProducedVersionLedger:
+    """Frozen multiset of produced map rows for one compile invocation."""
+
+    rows: tuple[TimelineProducedVersionRow, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.rows) is not tuple or any(
+            type(row) is not TimelineProducedVersionRow for row in self.rows
+        ):
+            raise TypeError("rows must be a tuple of TimelineProducedVersionRow")
+
+
+class TimelineProducedVersionRowBuilder:
+    """Run-scoped accumulator for produced map rows."""
+
+    __slots__ = ("_next_sequence", "_rows")
+
+    def __init__(self) -> None:
+        self._rows: list[TimelineProducedVersionRow] = []
+        self._next_sequence = 0
+
+    def record(
+        self,
+        *,
+        producer_occurrence_coordinate: int | None,
+        output_role: TimelineProducedVersionOutputRole,
+        address: LegalAddress,
+        version: ProvisionVersion,
+    ) -> None:
+        if type(address) is not LegalAddress:
+            raise TypeError("address must be LegalAddress")
+        if type(version) is not ProvisionVersion:
+            raise TypeError("version must be ProvisionVersion")
+        if type(output_role) is not TimelineProducedVersionOutputRole:
+            raise TypeError("output_role must be TimelineProducedVersionOutputRole")
+        self._rows.append(
+            TimelineProducedVersionRow(
+                producer_occurrence_coordinate=producer_occurrence_coordinate,
+                output_role=output_role,
+                address=address,
+                version=version,
+                row_sequence=self._next_sequence,
+            )
+        )
+        self._next_sequence += 1
+
+    def freeze_to_final_map(
+        self,
+        timelines: Mapping[LegalAddress, ProvisionTimeline],
+    ) -> TimelineProducedVersionLedger:
+        finalized: list[TimelineProducedVersionRow] = []
+        for row in self._rows:
+            timeline = timelines.get(row.address)
+            if timeline is None:
+                finalized.append(row)
+                continue
+            resolved = _map_resident_version_for_write_identity(
+                row.version,
+                timeline.versions,
+            )
+            if resolved is None:
+                finalized.append(row)
+            elif resolved is row.version:
+                finalized.append(row)
+            else:
+                finalized.append(dc_replace(row, version=resolved))
+        return TimelineProducedVersionLedger(tuple(finalized))
+
+
+def _version_write_identity_key(
+    address: LegalAddress,
+    version: ProvisionVersion,
+) -> tuple[object, ...]:
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+
+    content_hash = (
+        irnode_content_hash(version.content) if version.content is not None else None
+    )
+    return (
+        semantic_hash({"address": closed_address_projection(address)}),
+        version.effective,
+        version.enacted,
+        version.operation_sequence,
+        content_hash,
+    )
+
+
+def _finalized_map_row_reconciliation_key(
+    address: LegalAddress,
+    version: ProvisionVersion,
+) -> str:
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+
+    return semantic_hash(
+        {
+            "address": closed_address_projection(address),
+            **_full_provision_version_projection(version),
+        }
+    )
+
+
+def _map_resident_version_for_write_identity(
+    written: ProvisionVersion,
+    timeline_versions: Sequence[ProvisionVersion],
+) -> ProvisionVersion | None:
+    if written in timeline_versions:
+        return written
+    expected_projection = _full_provision_version_projection(written)
+    for version in timeline_versions:
+        if _full_provision_version_projection(version) == expected_projection:
+            return version
+    written_content_hash = (
+        irnode_content_hash(written.content) if written.content is not None else None
+    )
+    for version in timeline_versions:
+        version_content_hash = (
+            irnode_content_hash(version.content) if version.content is not None else None
+        )
+        if (
+            version.effective == written.effective
+            and version.enacted == written.enacted
+            and version.operation_sequence == written.operation_sequence
+            and version_content_hash == written_content_hash
+        ):
+            return version
+    return None
+
+
+def _map_resident_version_for_indexed_write(
+    write_address: LegalAddress,
+    landed: ProvisionVersion,
+    versions: Sequence[ProvisionVersion],
+) -> ProvisionVersion:
+    resolved = _map_resident_version_for_write_identity(landed, versions)
+    if resolved is None:
+        raise ValueError("executed version is not present at the write address")
+    return resolved
+
+
 def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
-    """Full canonical ``ProvisionVersion`` projection for map commitment (`B9-2`).
+    """Full canonical ``ProvisionVersion`` projection for map commitment.
 
-    Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v8.md``)
-    found ``_finalized_map_root`` and the forward per-item join committed
-    only address/effective/enacted/operation_sequence/content_hash,
-    omitting expiry, variant_kind, applicability, source, snapshot
-    ownership, and replay origin -- so any of those fields could be
-    silently altered without moving the finalized-map or complete-index
-    root. This is the one canonical full projection both the map-commitment
-    root (:func:`_finalized_map_root`) and the forward per-item join
-    (:class:`TimelineVersionIndexFinalization`) now share, so they cannot
-    drift apart into two different notions of "the same version". Reuses
-    the same ``_replay_origin_projection``/``_applicability_projection``
-    helpers the A-20 candidate-occurrence root already commits (`B5-2`).
-
-    Fresh Sol AMEND (`A-34` `B10-2`,
-    ``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``) found two
-    further holes in this same projection: (1) it committed the
-    caller-carried ``version.content_hash`` verbatim, and
-    ``ProvisionVersion.__post_init__`` never proves that field matches
-    ``version.content`` -- so a version with altered content and a
-    retained stale hash left this root, and therefore
-    ``_finalized_map_root``, unchanged. The hash committed here is now
-    *recomputed* from ``version.content`` (:func:`irnode_content_hash`),
-    never trusted from the carrier field, so altering content alone always
-    moves this projection regardless of what hash the version happens to
-    carry. (2) it committed only ``source.statute_id``, leaving every other
-    ``OperationSource`` field (authority layer, branch/scenario id, raw
-    text, source anchor, expiry chain, ...) free to change without moving
-    the root. It now reuses timeline.py's one canonical full source
-    projection (:func:`~lawvm.core.timeline._timeline_input_source_projection`,
-    the same shape the base input account commits) instead of a
-    single-field summary.
+    Recomputed ``content_hash`` from ``version.content`` is committed rather
+    than trusting a caller-carried hash field. Full ``OperationSource`` and
+    replay-origin projections are included so altering any owned field moves
+    the finalized-map root and produced-row reconciliation keys.
     """
 
     if type(version) is not ProvisionVersion:
@@ -2757,17 +2907,67 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
     }
 
 
+def _indexed_version_joins_enriched_timeline_version(
+    indexed_version: ProvisionVersion,
+    map_version: ProvisionVersion,
+) -> bool:
+    """Whether a map version is a permitted post-execution enrichment of a delta.
+
+    Standalone temporal application may cap ``expires`` or set
+    ``variant_kind`` on an already-executed write without changing the
+    substantive write identity.  Any other projection drift is rejected.
+    """
+
+    if map_version is indexed_version:
+        return True
+    written_content_hash = (
+        irnode_content_hash(indexed_version.content)
+        if indexed_version.content is not None
+        else None
+    )
+    map_content_hash = (
+        irnode_content_hash(map_version.content)
+        if map_version.content is not None
+        else None
+    )
+    if not (
+        map_version.effective == indexed_version.effective
+        and map_version.enacted == indexed_version.enacted
+        and map_version.operation_sequence == indexed_version.operation_sequence
+        and map_content_hash == written_content_hash
+    ):
+        return False
+    indexed_projection = _full_provision_version_projection(indexed_version)
+    map_projection = _full_provision_version_projection(map_version)
+    if indexed_projection == map_projection:
+        return True
+    permitted_enrichment_fields = frozenset({"expires", "variant_kind"})
+    indexed_core = {
+        key: value
+        for key, value in indexed_projection.items()
+        if key not in permitted_enrichment_fields
+    }
+    map_core = {
+        key: value
+        for key, value in map_projection.items()
+        if key not in permitted_enrichment_fields
+    }
+    return indexed_core == map_core
+
+
 def _indexed_version_joins_timeline_versions(
     indexed_version: ProvisionVersion,
     timeline_versions: Sequence[ProvisionVersion],
 ) -> bool:
-    """Whether an indexed execution delta joins a finalized timeline version (`B7-1`).
+    """Whether an indexed execution delta joins a finalized timeline version.
 
     Indexed items must keep the exact execution delta object
-    (``TimelineVersionIndexItem`` invariant).  Post-execution temporal
-    enrichment may update expiry or variant fields on the map-resident copy
-    while preserving the same write identity
-    (effective/enacted/operation_sequence/content_hash).
+    (``TimelineVersionIndexItem`` invariant).  The forward join accepts an
+    exact map resident, a matching full canonical projection, or a
+    write-identity match when post-execution temporal enrichment altered only
+    ``expires``/``variant_kind`` on the map-resident copy.  Enrichment truth
+    is carried by the produced-version-row ledger and finalized-map
+    reconciliation, not by substituting the indexed item's version object.
     """
 
     if indexed_version in timeline_versions:
@@ -2778,30 +2978,48 @@ def _indexed_version_joins_timeline_versions(
         for version in timeline_versions
     ):
         return True
-  # `B7-1`: post-execution temporal enrichment may update only ``expires`` /
-  # ``variant_kind`` on the map-resident copy. Every other committed field
-  # (including full ``OperationSource`` projection and content hash derived
-  # from ``content``, not the caller-carried hash field) must still match --
-  # a write-identity-only fallback would let altered ``source`` pass (`B10-2`).
     return any(
-        _provision_version_projection_except_enrichment(version)
-        == _provision_version_projection_except_enrichment(indexed_version)
+        _indexed_version_joins_enriched_timeline_version(indexed_version, version)
         for version in timeline_versions
     )
 
 
-def _provision_version_projection_except_enrichment(
-    version: ProvisionVersion,
-) -> JsonValue:
-    """Full projection minus post-execution enrichment fields (`B7-1`)."""
+def _require_finalized_map_produced_row_coverage(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    produced_ledger: TimelineProducedVersionLedger,
+) -> None:
+    """Reject map rows not emitted at a compile write seam.
 
-    projection = _full_provision_version_projection(version)
-    if not isinstance(projection, dict):
-        raise TypeError("provision version projection must be a dict")
-    return {key: value for key, value in projection.items() if key not in {
-        "expires",
-        "variant_kind",
-    }}
+    Every (address, version) pair in the finalized map must consume exactly
+    one produced-row ledger unit keyed by exact address plus the full
+    recomputed ``ProvisionVersion`` projection.  Missing, extra, duplicated,
+    or altered rows are rejected in either direction.
+    """
+
+    produced_buckets: dict[str, list[int]] = {}
+    for row in produced_ledger.rows:
+        key = _finalized_map_row_reconciliation_key(row.address, row.version)
+        produced_buckets.setdefault(key, []).append(row.row_sequence)
+
+    for address, timeline in timelines.items():
+        if address.special is not None:
+            continue
+        for version in timeline.versions:
+            key = _finalized_map_row_reconciliation_key(address, version)
+            bucket = produced_buckets.get(key)
+            if bucket is None or not bucket:
+                raise ValueError(
+                    "TimelineVersionIndexFinalization timelines map contains "
+                    "an address/version not owned by the produced-version-row "
+                    "ledger"
+                )
+            bucket.pop()
+
+    if any(bucket for bucket in produced_buckets.values()):
+        raise ValueError(
+            "TimelineVersionIndexFinalization produced-version-row ledger "
+            "contains unconsumed rows"
+        )
 
 
 def _finalized_map_root(
@@ -2845,391 +3063,30 @@ def _finalized_map_root(
     )
 
 
-def _legitimate_renumber_write_op_ids(
-    operation_items: tuple[TimelineVersionIndexItem, ...],
-    plan_operations: Mapping[int, TimelinePlanOperation],
-) -> frozenset[str]:
-    """Op ids of RENUMBER operations actually accepted in this finalization.
-
-    `B9-2`: RENUMBER writes are constructed directly against ``timelines``
-    by the compile fold (vacating the source and writing the migrated
-    destination), bypassing the operation-item indexed lane entirely --
-    its own item carries no address/version
-    (``TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY``), so
-    these writes cannot be owned by the primary base/operation/event
-    receipt multiset. This is the typed, coordinate-cross-referenced
-    substitute for a bare "``replay_origin.op_id`` is truthy" bypass: an
-    op_id only counts as legitimate if it names a RENUMBER operation this
-    exact finalization's own plan and execution actually accepted and
-    attempted at a real occurrence coordinate.
-    """
-
-    op_ids: set[str] = set()
-    for item in operation_items:
-        if (
-            item.disposition
-            is not TimelineVersionIndexDisposition.SKIPPED_RENUMBER_FAMILY
-        ):
-            continue
-        coordinate = (
-            item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
-        )
-        plan_operation = plan_operations.get(coordinate)
-        if (
-            plan_operation is None
-            or plan_operation.action != StructuralAction.RENUMBER.value
-        ):
-            continue
-        op_ids.add(plan_operation.reference.operation_id)
-    return frozenset(op_ids)
-
-
-def _require_finalized_map_reverse_coverage(
-    timelines: Mapping[LegalAddress, ProvisionTimeline],
-    *,
-    operation_items: tuple[TimelineVersionIndexItem, ...],
-    event_items: tuple[TimelineVersionIndexItem, ...],
-    plan_operations: Mapping[int, TimelinePlanOperation],
-) -> None:
-    """Reject a finalized-map address/version owned by no receipt (`B8-2`/`B9-2`).
-
-    Every (address, version) pair actually present in ``timelines`` must be
-    owned by exactly one of: a base-seed version, an INDEXED operation
-    item, an INDEXED event item (each counted with multiplicity -- a
-    duplicated identical occurrence consumes a second receipt unit that
-    does not exist, and is rejected, `B9-2`), a sealed RENUMBER-family
-    primary write whose ``replay_origin`` names a legitimate accepted
-    RENUMBER occurrence and whose landed target is this exact address, an
-    unsealed descendant write of any of the above primaries (any write
-    with ``TimelineVersionDescendantPolicy.ALL``/``REQUESTED`` -- REPLACE
-    included, not only RENUMBER -- seeds child rows directly via
-    ``_seed_payload_descendants`` outside the operation/event-item indexed
-    lane), or a sealed content-derived copy of a receipted primary (a
-    RENUMBER source resolved through ``_active_target_binding_from_ancestor``
-    narrows the nearest active ancestor's own version to the exact
-    descendant sub-node, or a typed exact-descendant relabel projects a
-    primary's content onto a sibling address via ``_retarget_root_node`` --
-    both preserve every other field including the sealed ``replay_origin``
-    unchanged from the primary's write; accepted only when the origin names
-    a real receipted primary and the content is provably derived from that
-    primary's own receipted content by the matching typed transform, never
-    merely a copied origin on arbitrary content). Migration/contribution
-    populations are proved empty in Packet B, so they never own anything
-    here. This is the reverse
-    direction of the existing per-item "indexed item names an
-    address/version present in the map" check: it closes the pure-extra-map
-    forge, where every required indexed entry is correct but the map also
-    carries an unreceipted address/version no population produced and no
-    write provenance names.
-    """
-
-    def _origin_bound_receipt_key(
-        address: LegalAddress, version: ProvisionVersion
-    ) -> tuple[object, ...]:
-        # `timeline_snapshot_ownership_key` is content-only (address,
-        # effective, enacted, sequence, content hash) by public contract, so
-        # two distinct legitimate writes that land byte-identical content at
-        # the same address and moment -- for example a directly-indexed
-        # exact-descendant primary and a separately-derived ancestor
-        # snapshot of the same underlying text -- collapse onto one key and
-        # would let either greedily consume the other's single receipt unit
-        # depending on iteration order.  Extend the key with the origin's
-        # own identity, local to this reconciliation ledger, so each
-        # provenance line always matches its own receipt.
-        base_key = timeline_snapshot_ownership_key(address, version)
-        origin = version.replay_origin
-        if origin is None:
-            return (*base_key, None)
-        return (
-            *base_key,
-            origin.op_id,
-            origin.action,
-            origin.original_target,
-            origin.landed_target,
-            origin.declared_destination,
-            origin.resolved_effective,
-        )
-
-    receipted: Counter[tuple[object, ...]] = Counter()
-    for address, version in _expected_base_seed_versions(timelines):
-        receipted[_origin_bound_receipt_key(address, version)] += 1
-    # Every op_id that legitimately wrote a primary (non-descendant) row in
-    # this exact finalization, and the addresses it wrote there. A
-    # descendant write's own ``replay_origin`` is retargeted to its own
-    # address (`_retarget_for_compilation`), so it can only be corroborated
-    # by tracing its op_id back to one of these proven primary addresses
-    # and checking a strict ``has_prefix`` relationship (`B9-2`).
-    primary_write_addresses_by_op_id: dict[str, set[LegalAddress]] = {}
-    for items in (operation_items, event_items):
-        for item in items:
-            if (
-                item.disposition is TimelineVersionIndexDisposition.INDEXED
-                and item.address is not None
-                and item.version is not None
-            ):
-                receipted[
-                    _origin_bound_receipt_key(item.address, item.version)
-                ] += 1
-                origin = item.version.replay_origin
-                if origin is not None and origin.op_id:
-                    primary_write_addresses_by_op_id.setdefault(
-                        origin.op_id, set()
-                    ).add(item.address)
-
-    legitimate_renumber_op_ids = _legitimate_renumber_write_op_ids(
-        operation_items, plan_operations
-    )
-    # `A-34` `B10-2`: a legitimate RENUMBER vacate/landed write at one
-    # address can legitimately recur across distinct temporal versions in
-    # the same timeline (for example a vacated source address carrying a
-    # pre-effective-date version and a later absence version, both sealed
-    # under the same op_id) -- multiplicity by *address* alone is not the
-    # forge signature. Sol AMEND
-    # (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``) found the
-    # prior predicate stateless: it re-derived "legitimate" from op_id/
-    # action/address alone on every call, so a second, byte-identical
-    # duplicate of one exact sealed primary version was accepted twice
-    # with no receipt-multiplicity check at all (unlike the ``receipted``
-    # ``Counter`` every other lane consumes from). The key is therefore the
-    # full distinguishing version identity, not merely its address: two
-    # genuinely distinct time-slices of one legitimate renumber write both
-    # get their own consumption slot, while an exact duplicate of one
-    # already-consumed slice falls through to the unresolved/rejected lane.
-    _consumed_renumber_primaries: set[
-        tuple[str, LegalAddress, str, str, str, int, str]
-    ] = set()
-
-    def _is_sealed_renumber_primary(
-        address: LegalAddress, version: ProvisionVersion
-    ) -> bool:
-        # RENUMBER's source-vacate and destination-landed writes bypass the
-        # operation-item indexed lane entirely
-        # (``TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY``),
-        # so they are never covered by the ``primary_write_addresses_by_op_id``
-        # population built from indexed items above; this is their one
-        # legitimate route to primary status.
-        origin = version.replay_origin
-        if origin is None or origin._seal is None:
-            return False
-        if origin.op_id not in legitimate_renumber_op_ids:
-            return False
-        if origin.action is not StructuralAction.RENUMBER:
-            return False
-        if address != origin.landed_target:
-            return False
-        consumption_key = (
-            origin.op_id,
-            address,
-            version.effective,
-            version.enacted,
-            version.expires,
-            version.operation_sequence,
-            irnode_content_hash(version.content) if version.content is not None else "",
-        )
-        if consumption_key in _consumed_renumber_primaries:
-            return False
-        _consumed_renumber_primaries.add(consumption_key)
-        primary_write_addresses_by_op_id.setdefault(origin.op_id, set()).add(address)
-        return True
-
-    def _node_at_descendant_address(
-        primary_content: IRNode, primary: LegalAddress, address: LegalAddress
-    ) -> IRNode | None:
-        """Resolve ``address``'s exact node under ``primary_content`` or fail closed.
-
-        `A-34` `B10-2`: a naive ``(kind, label)`` child walk cannot resolve
-        this correctly on its own. Two independent shapes must both be
-        respected: (1) transparent (unlabelled, for example anonymous UK
-        ``p1group``) carrier nodes are skipped by ``LegalAddress.path`` but
-        are real tree depth; (2) a duplicate-labeled sibling family (the
-        same ``(kind, label)`` pair appearing more than once under one
-        parent, disambiguated only by ``LegalAddress.ordinals``) is a
-        genuine, typed-and-tested carrier shape
-        (``tests/test_timeline_duplicate_payload_ordinals.py``), not a
-        forge. Rather than re-deriving this traversal a second time and
-        risking silent divergence from the producer, this calls the one
-        canonical resolver (:func:`~lawvm.core.timeline.flattened_payload_descendants`)
-        ``_seed_payload_descendants`` itself uses to land these exact rows.
-        """
-
-        from lawvm.core.timeline import flattened_payload_descendants
-
-        for candidate_address, candidate_node in flattened_payload_descendants(
-            primary_content, primary
-        ):
-            if candidate_address == address:
-                return candidate_node
-        return None
-
-    def _is_unsealed_descendant_of_a_receipted_primary(
-        address: LegalAddress, version: ProvisionVersion
-    ) -> bool:
-        # `A-34` `B10-2`: descendant writes are never sealed
-        # (`ProvisionWriteOrigin._retarget_for_compilation` always drops the
-        # seal), so op_id + prefix alone is not a compile-owned signature --
-        # Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``)
-        # demonstrated that a hand-fabricated unsealed origin naming a real
-        # accepted op_id and a descendant address was accepted with
-        # arbitrary content, source, effective date, and operation
-        # sequence, none of which were ever checked. ``_seed_payload_descendants``
-        # (the one compile-owned writer of this lane) always copies
-        # effective/enacted/expires/variant_kind/source/applicability
-        # verbatim from its receipted primary and derives content as an
-        # exact sub-node of the primary's own payload at this address's
-        # relative path -- so a genuine descendant's every field, not only
-        # its op_id and address prefix, is provably a function of one
-        # specific receipted primary version. Accept only when such a
-        # primary version actually exists and every copied field and the
-        # content hash match it exactly.
-        origin = version.replay_origin
-        if origin is None or origin._seal is not None:
-            return False
-        if not origin.op_id or address != origin.landed_target:
-            return False
-        primaries = primary_write_addresses_by_op_id.get(origin.op_id, ())
-        for primary in primaries:
-            if address == primary or not address.has_prefix(primary):
-                continue
-            primary_timeline = timelines.get(primary)
-            if primary_timeline is None:
-                continue
-            relative_path = address.path[len(primary.path) :]
-            if not relative_path:
-                continue
-            candidates = [
-                candidate
-                for candidate in primary_timeline.versions
-                if candidate.operation_sequence == version.operation_sequence
-                and candidate.effective == version.effective
-                and candidate.enacted == version.enacted
-                and candidate.expires == version.expires
-                and candidate.variant_kind == version.variant_kind
-                and candidate.source == version.source
-                and candidate.applicability == version.applicability
-                and candidate.content is not None
-            ]
-            if len(candidates) != 1:
-                continue
-            primary_content = candidates[0].content
-            if primary_content is None:
-                continue
-            node = _node_at_descendant_address(primary_content, primary, address)
-            if node is None:
-                continue
-            # Recompute from the version's actual carried content, never its
-            # caller-supplied ``content_hash`` field: a forger could set
-            # that field to the real sub-node hash while storing different
-            # content under it (`B10-2`).
-            if irnode_content_hash(version.content) == irnode_content_hash(node):
-                return True
-        return False
-
-    def _is_content_derived_from_a_receipted_primary(
-        address: LegalAddress, version: ProvisionVersion
-    ) -> bool:
-        # Two compile-owned mechanisms copy a receipted primary's own
-        # ``ProvisionVersion`` onto a different address, preserving every
-        # other field -- including the sealed ``replay_origin`` -- from the
-        # primary's write: (1) ``_active_target_binding_from_ancestor``
-        # resolves an absent RENUMBER source for a not-yet-independently-
-        # indexed INSERT descendant by narrowing the nearest active
-        # ancestor's content to the exact descendant sub-node; (2) a typed
-        # exact-descendant relabel projects a primary's content onto a
-        # sibling address via ``_retarget_root_node``, the same relabeling
-        # core applies for a genuine RENUMBER destination.  Both are the one
-        # legitimate case where a sealed origin's ``landed_target`` names a
-        # *different* address than the one this version is stored under.
-        # Accept either only after proving the content is genuinely derived
-        # from the primary's own receipted content by the matching typed
-        # transform; otherwise a forged origin copied onto arbitrary content
-        # at any related address would sail through unexamined (`B9-2`).
-        origin = version.replay_origin
-        if origin is None or origin._seal is None or not origin.op_id:
-            return False
-        primary = origin.landed_target
-        if primary == address:
-            return False
-        primaries = primary_write_addresses_by_op_id.get(origin.op_id, ())
-        if primary not in primaries:
-            return False
-        primary_timeline = timelines.get(primary)
-        if primary_timeline is None:
-            return False
-        candidates = [
-            candidate
-            for candidate in primary_timeline.versions
-            if candidate.replay_origin == origin
-            and candidate.operation_sequence == version.operation_sequence
-            and candidate.content is not None
-        ]
-        if len(candidates) != 1:
-            return False
-        primary_content = candidates[0].content
-        if primary_content is None:
-            return False
-        # `A-34` `B10-2`: recomputed from ``version.content`` itself, never
-        # the caller-supplied ``content_hash`` field -- a forger could set
-        # that field to the genuine derived hash while storing different
-        # content underneath it.
-        actual_content_hash = irnode_content_hash(version.content)
-        if address.has_prefix(primary):
-            if address == primary:
-                return False
-            node = _node_at_descendant_address(primary_content, primary, address)
-            return node is not None and irnode_content_hash(node) == actual_content_hash
-        if len(address.path) != len(primary.path) or address.path[:-1] != primary.path[:-1]:
-            return False
-        retargeted = _retarget_root_node(primary_content, address)
-        return irnode_content_hash(retargeted) == actual_content_hash
-
-    unresolved: list[tuple[LegalAddress, ProvisionVersion]] = []
-    for address, timeline in timelines.items():
-        # Statute-title facet addresses are excluded from the Packet B
-        # base-seed occurrence population by the same declared exclusion
-        # `_expected_base_seed_versions` applies (`B7-1`); they are a known,
-        # out-of-scope population here too, not an unreceipted forge.
-        if address.special is not None:
-            continue
-        for version in timeline.versions:
-            key = _origin_bound_receipt_key(address, version)
-            if receipted[key] > 0:
-                receipted[key] -= 1
-                continue
-            if _is_sealed_renumber_primary(address, version):
-                continue
-            unresolved.append((address, version))
-    for address, version in unresolved:
-        if _is_unsealed_descendant_of_a_receipted_primary(address, version):
-            continue
-        if _is_content_derived_from_a_receipted_primary(address, version):
-            continue
-        raise ValueError(
-            "TimelineVersionIndexFinalization timelines map contains "
-            "an address/version not owned by any base, operation, "
-            "event, migration, or contribution receipt (B8-2)"
-        )
-
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionIndexFinalization:
     """One finalization owner for the map, receipts, and both projections.
 
-    Packet B A-34 AMEND V7 (`B7-1`): a single owner receives the finalized
-    timeline map, the exact typed complete-history-input account, typed
-    base/operation/event populations, and explicit empty migration /
-    contribution populations, then emits the map plus all receipts and
-    both the legacy index projection and the canonical complete account.
-    Callers must return this map — they may not retain a pre-existing map
-    beside a partial finalization. Map, population, and account joins are
-    frozen and validated at construction against both operation and event
-    index items.
+    A single owner receives the finalized timeline map, the exact typed
+    complete-history-input account, typed base/operation/event populations,
+    and explicit empty migration / contribution populations, then emits the
+    map plus all receipts and both the legacy index projection and the
+    canonical complete account. Map rows are bijectively reconciled against
+    the compile-owned produced-version-row ledger.
     """
 
     timelines: Mapping[LegalAddress, ProvisionTimeline]
     legacy_index_account: TimelineVersionIndexAccount
     complete_index_account: TimelineCompleteVersionIndexAccount
+    produced_version_ledger: TimelineProducedVersionLedger
 
     def __post_init__(self) -> None:
+        if type(self.produced_version_ledger) is not TimelineProducedVersionLedger:
+            raise TypeError(
+                "TimelineVersionIndexFinalization.produced_version_ledger must "
+                "be an exact TimelineProducedVersionLedger"
+            )
         if type(self.legacy_index_account) is not TimelineVersionIndexAccount:
             raise TypeError(
                 "TimelineVersionIndexFinalization.legacy_index_account must be "
@@ -3320,19 +3177,9 @@ class TimelineVersionIndexFinalization:
                 "finalized_map_root does not join the exact finalized "
                 "timelines map (B8-2)"
             )
-        prewrite_plan = (
-            self.legacy_index_account.execution_account.seed_account.binding_account
-            .work_account.seed_input.prewrite_plan
-        )
-        plan_operations = {
-            operation.reference.occurrence_index: operation
-            for operation in prewrite_plan.operations
-        }
-        _require_finalized_map_reverse_coverage(
+        _require_finalized_map_produced_row_coverage(
             self.timelines,
-            operation_items=self.legacy_index_account.operation_items,
-            event_items=self.legacy_index_account.event_items,
-            plan_operations=plan_operations,
+            self.produced_version_ledger,
         )
 
 
@@ -3453,6 +3300,7 @@ def finalize_timeline_version_index(
     event_population: TimelineHistoryEventOccurrencePopulation,
     migration_population: TimelineHistoryEmptyDeclaredPopulation,
     contribution_population: TimelineHistoryEmptyDeclaredPopulation,
+    produced_version_ledger: TimelineProducedVersionLedger,
     base: IRStatute | None = None,
     label_norm: Callable[[str], str] | None = None,
 ) -> TimelineVersionIndexFinalization:
@@ -3513,6 +3361,11 @@ def finalize_timeline_version_index(
         raise ValueError(
             "finalize_timeline_version_index contribution_population must "
             "declare committed_contribution"
+        )
+    if type(produced_version_ledger) is not TimelineProducedVersionLedger:
+        raise TypeError(
+            "finalize_timeline_version_index requires an exact "
+            "TimelineProducedVersionLedger"
         )
     legacy_input_account = complete_history_input_account.legacy_input_account
     legacy_input_root = legacy_input_account.account_root
@@ -3694,6 +3547,7 @@ def finalize_timeline_version_index(
         timelines=timelines,
         legacy_index_account=legacy_index_account,
         complete_index_account=complete_index_account,
+        produced_version_ledger=produced_version_ledger,
     )
 
 

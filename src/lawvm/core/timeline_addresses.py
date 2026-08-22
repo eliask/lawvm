@@ -7,7 +7,7 @@ legacy module re-exports these helpers for compatibility.
 """
 
 import re as _re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import NamedTuple
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
@@ -121,6 +121,62 @@ def _sort_label_key(label: str | None) -> tuple[tuple[int, int, str], ...]:
     return tuple(result)
 
 
+def _flatten_labeled_children(
+    node_value: IRNode,
+    *,
+    through_transparent: bool = False,
+) -> list[tuple[IRNode, bool]]:
+    """Collect the next labelled descendants across transparent carriers."""
+
+    children: list[tuple[IRNode, bool]] = []
+    for child in node_value.children:
+        if child.label is None:
+            children.extend(
+                _flatten_labeled_children(child, through_transparent=True)
+            )
+        else:
+            children.append((child, through_transparent))
+    return children
+
+
+def iter_flattened_addressed_descendants(
+    node: IRNode,
+    parent_address: LegalAddress,
+) -> Iterator[tuple[LegalAddress, IRNode]]:
+    """Yield labelled descendants with duplicate ``(kind, label)`` ordinals.
+
+    Transparent structural carriers are flattened into the parent address
+    depth. Every member of a duplicate family receives a 1-based sparse
+    ordinal whether the duplicates are direct siblings, separated by
+    transparent carriers, or mixed. Unique labels remain ordinal-free.
+    Payload seeding and base statute traversal both consume this owner.
+    """
+
+    labelled_children = _flatten_labeled_children(node)
+    counts: dict[tuple[str, str], int] = {}
+    for child, _is_transparent in labelled_children:
+        key = (_kind_str(child.kind), child.label or "")
+        counts[key] = counts.get(key, 0) + 1
+    seen: dict[tuple[str, str], int] = {}
+    for child, _is_transparent in labelled_children:
+        kind = _kind_str(child.kind)
+        label = child.label or ""
+        key = (kind, label)
+        seen[key] = seen.get(key, 0) + 1
+        ordinal = seen[key] if counts[key] > 1 else None
+        child_address = LegalAddress(
+            path=parent_address.path + ((kind, label),),
+            ordinals=(
+                (*parent_address.ordinals, (len(parent_address.path), ordinal))
+                if ordinal is not None
+                else parent_address.ordinals
+            ),
+            root=parent_address.root,
+        )
+        yield child_address, child
+        yield from iter_flattened_addressed_descendants(child, child_address)
+
+
 def _iter_nodes_with_address(
     node: IRNode,
     current_path: tuple[tuple[str, str], ...] = (),
@@ -138,53 +194,15 @@ def _iter_nodes_with_address(
     entries: list[tuple[LegalAddress, IRNode]] = []
     root_address = LegalAddress(path=current_path, root=root)
 
-    def _flatten_labeled_children(
-        node_value: IRNode,
-        *,
-        through_transparent: bool = False,
-    ) -> list[tuple[IRNode, bool]]:
-        """Collect the next labelled descendants across transparent carriers."""
-
-        children: list[tuple[IRNode, bool]] = []
-        for child in node_value.children:
-            if child.label is None:
-                children.extend(
-                    _flatten_labeled_children(
-                        child,
-                        through_transparent=True,
-                    )
-                )
-            else:
-                children.append((child, through_transparent))
-        return children
-
     def _walk_children(
         node_value: IRNode,
         address: LegalAddress,
     ) -> None:
-        labelled_children = _flatten_labeled_children(node_value)
-        counts: dict[tuple[str, str], int] = {}
-        for child, _is_transparent in labelled_children:
-            key = (_kind_str(child.kind), child.label or "")
-            counts[key] = (counts[key] if key in counts else 0) + 1
-        seen: dict[tuple[str, str], int] = {}
-        for child, _is_transparent in labelled_children:
-            kind = _kind_str(child.kind)
-            label = child.label or ""
-            key = (kind, label)
-            seen[key] = (seen[key] if key in seen else 0) + 1
-            ordinal = seen[key] if counts[key] > 1 else None
-            child_address = LegalAddress(
-                path=address.path + ((kind, label),),
-                ordinals=(
-                    (*address.ordinals, (len(address.path), ordinal))
-                    if ordinal is not None
-                    else address.ordinals
-                ),
-                root=address.root,
-            )
+        for child_address, child in iter_flattened_addressed_descendants(
+            node_value,
+            address,
+        ):
             entries.append((child_address, child))
-            _walk_children(child, child_address)
 
     def _walk(
         node_value: IRNode,
