@@ -6965,6 +6965,10 @@ _PRODUCTION_BUILDER_CALLS = (
     # builder for COVERAGE.CLAIM_UNMATCHED. It is intentionally evidence-only,
     # but the guard must still be reachable and inventoried.
     "assert_coverage_totality(",
+    # Absent PhaseResult.output is sealed at the public CompileDossier boundary;
+    # from_phase_result mints COMPILE.VALUE_UNAVAILABLE rather than an empty
+    # successful bundle.
+    "CompileDossier.from_phase_result(",
 )
 
 # Codes whose ONLY honest production surface is the strict verdict mapping (a
