@@ -346,7 +346,8 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "execute_timeline_bound_version_seed" in source
     assert "version_execution_account_out" in source
     assert "assemble_timeline_version_execution_account" in source
-    assert "assemble_timeline_version_index" in source
+    assert "finalize_timeline_version_index" in source
+    assert "assemble_timeline_complete_version_index" not in source
     assert "version_index_account_out" in source
     assert "insert payload is missing" not in source
     assert "replace payload is missing" not in source

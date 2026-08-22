@@ -109,9 +109,8 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
     TimelineCompleteVersionIndexAccount,
-    assemble_timeline_complete_version_index,
+    finalize_timeline_version_index,
     assemble_timeline_version_execution_account,
-    assemble_timeline_version_index,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
@@ -1117,6 +1116,7 @@ def compile_timelines(
     complete_version_index_account_out: (
         list[TimelineCompleteVersionIndexAccount] | None
     ) = None,
+    complete_history_input_root: str = "",
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1180,12 +1180,20 @@ def compile_timelines(
                     bound versions.  The index cites landed versions; it
                     does not authorize mutation.
         complete_version_index_account_out:
-                    Optional sink for the Packet B (`A-34` `B2-3`) canonical
-                    complete version-index owner.  Unlike the other sinks
-                    above, this account is built unconditionally on every
-                    call regardless of whether a sink is supplied or
+                    Optional sink for the Packet B (`A-34` `B2-3`/`B3-2`)
+                    canonical complete version-index owner.  Unlike the other
+                    sinks above, this account is built unconditionally on
+                    every call regardless of whether a sink is supplied or
                     ``include_plan`` is set; the sink only observes the
                     already-built owner.  It does not authorize mutation.
+        complete_history_input_root:
+                    Exact complete-history-input account root the finalization
+                    owner binds into the complete index root (`B3-2`). When
+                    empty, compile falls back to ``plan_input_account_root``
+                    only for direct ``compile_timelines`` callers that have
+                    not constructed the complete input account; the
+                    ``compile_timelines_ex`` path always supplies the exact
+                    complete root.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -4314,10 +4322,20 @@ def compile_timelines(
         timeline: ProvisionTimeline = tl
         timelines[tl_address] = reseal_provision_timeline_chronological_order(timeline)
 
-    version_index_account = assemble_timeline_version_index(
-        version_execution_account,
+    version_index_finalization = finalize_timeline_version_index(
         versions_by_address=timelines,
+        execution_account=version_execution_account,
+        complete_history_input_root=(
+            complete_history_input_root
+            if complete_history_input_root.startswith("sha256:")
+            else occurrence_account_root
+        ),
+        base_occurrence_roots=_timeline_base_seed_occurrence_roots(
+            base, label_norm=label_norm
+        ),
+        temporal_events=temporal_events,
     )
+    version_index_account = version_index_finalization.legacy_index_account
     if (
         not version_index_account.indexes_versions
         or not version_index_account.names_snapshot_ownership
@@ -4352,14 +4370,11 @@ def compile_timelines(
     if version_index_account_out is not None:
         version_index_account_out.append(version_index_account)
 
-    # Packet B (`A-34` `B2-3`): the canonical complete version-index owner
-    # runs for every compilation, independent of ``include_plan`` -- it is
-    # not an opt-in post-hoc wrapper gated on a caller-supplied sink.
-    complete_version_index_account = assemble_timeline_complete_version_index(
-        version_index_account,
-        base_occurrence_roots=_timeline_base_seed_occurrence_roots(
-            base, label_norm=label_norm
-        ),
+    # Packet B (`A-34` `B3-2`): one finalization owner emits both the exact
+    # legacy projection and the canonical complete account; no post-hoc
+    # assemble-from-legacy path survives. Independent of ``include_plan``.
+    complete_version_index_account = (
+        version_index_finalization.complete_index_account
     )
     if complete_version_index_account_out is not None:
         complete_version_index_account_out.append(complete_version_index_account)
@@ -4521,6 +4536,7 @@ def compile_timelines_ex(
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
         complete_version_index_account_out=complete_version_index_account_out,
+        complete_history_input_root=complete_history_input_account.account_root,
     )
     complete_version_index_account = (
         complete_version_index_account_out[-1]

@@ -941,10 +941,10 @@ def equal_rank_same_source_conflicts_prevalidated(
     ]
     return tuple(
         conflict
-        for conflict in _selection_conflicts(
+        for conflict in evaluate_pit_phase_order(
             timeline.address,
             _latest_candidates(selection_rail),
-        )
+        ).conflicts
         if conflict.conflict_kind == "same_source_equal_rank"
     )
 
@@ -1234,9 +1234,13 @@ def select_background_version(
         territory=territory,
         expires_as_of=expires_as_of,
     )
-    conflicts = _selection_conflicts(timeline.address, candidates)
-    if conflicts:
-        raise VersionSelectionAmbiguityError(conflicts)
+    # Packet B A-34 AMEND V3 (`B3-1`/`PB-2`): every live active-frontier
+    # selector routes through ``evaluate_pit_phase_order`` exactly once per
+    # frontier; the typed evaluator result drives conflict/selection output.
+    # No selector may call ``_selection_conflicts`` outside the evaluator.
+    evaluation = evaluate_pit_phase_order(timeline.address, candidates)
+    if evaluation.conflicts:
+        raise VersionSelectionAmbiguityError(evaluation.conflicts)
     return _pick_proven_candidate(candidates)
 
 
@@ -1262,9 +1266,9 @@ def select_temporary_version(
         eligible_versions,
         territory=territory,
     )
-    conflicts = _selection_conflicts(timeline.address, candidates)
-    if conflicts:
-        raise VersionSelectionAmbiguityError(conflicts)
+    evaluation = evaluate_pit_phase_order(timeline.address, candidates)
+    if evaluation.conflicts:
+        raise VersionSelectionAmbiguityError(evaluation.conflicts)
     return _pick_proven_candidate(candidates)
 
 

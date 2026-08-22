@@ -999,7 +999,7 @@ class TimelineBaseSeedAccount:
     # Packet B (`A-34` scope 2) addition: the exact per-address base-seed
     # identity root population in traversal order, used only to build the
     # new canonical complete version-index base receipts
-    # (``assemble_timeline_complete_version_index``). It is additive: not
+    # (``finalize_timeline_version_index``). It is additive: not
     # included in ``account_root``/``to_wire()`` below, so the legacy
     # account root and wire stay byte-identical (`A-15`, `Q-3`).
     seeded_occurrence_roots: tuple[str, ...] = ()
@@ -2330,6 +2330,14 @@ class TimelineCompilationResult:
                 raise ValueError(
                     "TimelineCompilationResult.complete_version_index_account "
                     "must join the exact result-owned version index account"
+                )
+            if self.complete_history_input_account is not None and (
+                self.complete_version_index_account.complete_history_input_root
+                != self.complete_history_input_account.account_root
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult.complete_version_index_account "
+                    "must bind the exact complete-history-input account root"
                 )
 
     def to_wire_artifact(

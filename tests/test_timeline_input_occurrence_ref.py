@@ -41,6 +41,30 @@ from lawvm.core.timeline_occurrence import (
 _ROOT_A = "sha256:" + ("ab" * 32)
 _ROOT_B = "sha256:" + ("cd" * 32)
 
+_PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
+    {
+        "admits_nonempty_contribution",
+        "replay_authorized",
+        "authorizes_mutation",
+        "indexes_versions",
+        "certified",
+        "selected",
+        "execute",
+        "apply",
+        "bind",
+        "resolve",
+        "mutate",
+        "to_wire",
+    }
+)
+
+
+def _assert_packet_b_carrier_has_no_authority_surface(carrier: object) -> None:
+    """B3-3/PB-4: new Packet B carriers expose no permission/capability surface."""
+
+    for name in _PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS:
+        assert not hasattr(carrier, name), name
+
 
 def test_equal_but_distinct_rows_keep_distinct_coordinates() -> None:
     left = {"label": "3"}
@@ -555,12 +579,12 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
 
 
 def test_complete_version_index_conserves_base_operation_and_event_receipts() -> None:
-    """Packet B (`A-34` scope 2): one common semantic version-index owner.
+    """Packet B (`A-34` scope 2 / `B3-2`): one finalization owner.
 
     The canonical complete index conserves the base-seed population
     (declared, not fabricated), conserves the exact legacy operation/event
-    items 1:1, and proves migration/contribution receipts empty by
-    construction.
+    items 1:1, binds the complete-history-input root, and proves
+    migration/contribution receipts empty by construction.
     """
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
@@ -570,7 +594,6 @@ def test_complete_version_index_conserves_base_operation_and_event_receipts() ->
     from lawvm.core.timeline_occurrence import (
         TimelineCompleteVersionIndexAccount,
         TimelineHistoryOriginKind,
-        assemble_timeline_complete_version_index,
     )
 
     first_address = LegalAddress(path=(("section", "1"),))
@@ -618,8 +641,13 @@ def test_complete_version_index_conserves_base_operation_and_event_receipts() ->
     assert len(complete_version_index_accounts) == 1
     complete_account = complete_version_index_accounts[0]
     legacy_account = version_index_accounts[0]
+    assert compiled.complete_history_input_account is not None
 
     assert complete_account.legacy_index_account is legacy_account
+    assert (
+        complete_account.complete_history_input_root
+        == compiled.complete_history_input_account.account_root
+    )
     assert len(complete_account.base_receipts) == 2
     assert all(
         receipt.population_kind is TimelineHistoryOriginKind.BASE_VERSION
@@ -630,22 +658,15 @@ def test_complete_version_index_conserves_base_operation_and_event_receipts() ->
     assert len(complete_account.event_receipts) == len(legacy_account.event_items)
     assert complete_account.migration_receipts == ()
     assert complete_account.contribution_receipts == ()
-    assert complete_account.indexes_versions is True
     assert complete_account.complete_index_root.startswith("sha256:")
     assert complete_account.complete_index_root != legacy_account.input_account_root
-    # `B2-1`/`B2-6`: no permission-shaped surface, no public schema/`to_wire`.
-    assert not hasattr(complete_account, "authorizes_mutation")
-    assert not hasattr(complete_account, "replay_authorized")
-    assert not hasattr(complete_account, "to_wire")
-    assert not complete_account.schema.startswith("lawvm.")
-
-    # Rebuilding from the same legacy account + base roots reproduces the
-    # identical complete index root (determinism, A-11).
-    rebuilt = assemble_timeline_complete_version_index(
-        legacy_account,
-        base_occurrence_roots=compiled.base_seed_account.seeded_occurrence_roots,
+    assert (
+        complete_account.complete_index_root
+        != compiled.complete_history_input_account.account_root
     )
-    assert rebuilt.complete_index_root == complete_account.complete_index_root
+    # `B2-1`/`B2-6`/`B3-3`: no permission-shaped surface, no public schema/`to_wire`.
+    _assert_packet_b_carrier_has_no_authority_surface(complete_account)
+    assert not complete_account.schema.startswith("lawvm.")
 
 
 def test_complete_version_index_rejects_nonempty_migration_or_contribution_receipts() -> None:
@@ -666,10 +687,12 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
         body=IRNode(kind=IRNodeKind.BODY),
     )
     version_index_accounts: list[TimelineVersionIndexAccount] = []
-    compile_timelines_ex(base, [], version_index_account_out=version_index_accounts)
+    compiled = compile_timelines_ex(base, [], version_index_account_out=version_index_accounts)
     legacy_account = version_index_accounts[0]
     assert legacy_account.operation_items == ()
     assert legacy_account.event_items == ()
+    assert compiled.complete_history_input_account is not None
+    complete_root = compiled.complete_history_input_account.account_root
 
     stray_receipt = TimelineHistoryOccurrenceReceipt(
         population_kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED,
@@ -680,6 +703,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
     with pytest.raises(ValueError, match="proved empty in Packet B"):
         TimelineCompleteVersionIndexAccount(
             legacy_index_account=legacy_account,
+            complete_history_input_root=complete_root,
             migration_receipts=(stray_receipt,),
         )
     contribution_receipt = TimelineHistoryOccurrenceReceipt(
@@ -691,6 +715,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
     with pytest.raises(ValueError, match="A-34 scope 8"):
         TimelineCompleteVersionIndexAccount(
             legacy_index_account=legacy_account,
+            complete_history_input_root=complete_root,
             contribution_receipts=(contribution_receipt,),
         )
 
@@ -751,7 +776,7 @@ def test_occurrence_root_distinguishes_cross_source_equal_content_rows() -> None
         for op in operations
     )
     complete_accounts: list[TimelineCompleteVersionIndexAccount] = []
-    compile_timelines_ex(
+    compiled = compile_timelines_ex(
         base,
         operations,
         temporal_events=events,
@@ -761,6 +786,212 @@ def test_occurrence_root_distinguishes_cross_source_equal_content_rows() -> None
     assert len(complete_account.operation_receipts) == 2
     roots = {receipt.occurrence_root for receipt in complete_account.operation_receipts}
     assert len(roots) == 2, "cross-source equal-content rows collided on one root"
+    # Cross-source equal-content rows remain live PIT conflicts (`A-20`).
+    from lawvm.core.timeline_selection import select_active_version_ex
+
+    selection = select_active_version_ex(compiled.timelines[address], "2024-06-01")
+    assert selection.selection_status == "ambiguous_equal_rank"
+    assert any(
+        conflict.conflict_kind == "cross_source_same_moment"
+        for conflict in selection.precedence_conflicts
+    )
+
+
+def test_occurrence_root_distinguishes_skipped_unbound_cross_source_rows() -> None:
+    """`B3-4`/`PB-5`: skipped rows keep distinct A-20 identity.
+
+    Two operations with distinct source instruments and distinct missing
+    subjects that both land as ``skipped_unbound`` must receive distinct
+    occurrence roots — identity remains available off the indexed path.
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import (
+        TimelineCompleteVersionIndexAccount,
+        TimelineVersionIndexDisposition,
+    )
+
+    missing_left = LegalAddress(path=(("section", "99"),))
+    missing_right = LegalAddress(path=(("section", "98"),))
+    base = IRStatute(
+        statute_id="test/skipped-unbound-identity",
+        title="Skipped unbound identity",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="only-one"),),
+        ),
+    )
+    operations = [
+        LegalOperation(
+            op_id="skip-left",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=missing_left,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="99", text="left"),
+            source=OperationSource(statute_id="2023/90", effective="2024-01-01"),
+            group_id="g:skip-left",
+        ),
+        LegalOperation(
+            op_id="skip-right",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=missing_right,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="98", text="right"),
+            source=OperationSource(statute_id="2023/91", effective="2024-01-01"),
+            group_id="g:skip-right",
+        ),
+    ]
+    complete_accounts: list[TimelineCompleteVersionIndexAccount] = []
+    compile_timelines_ex(
+        base,
+        operations,
+        complete_version_index_account_out=complete_accounts,
+    )
+    complete_account = complete_accounts[0]
+    skipped = [
+        (item, receipt)
+        for item, receipt in zip(
+            complete_account.legacy_index_account.operation_items,
+            complete_account.operation_receipts,
+            strict=True,
+        )
+        if item.disposition is TimelineVersionIndexDisposition.SKIPPED_UNBOUND
+    ]
+    assert len(skipped) >= 2
+    roots = {receipt.occurrence_root for _item, receipt in skipped}
+    assert len(roots) == len(skipped), (
+        "skipped_unbound rows with distinct source/subject collided on one root"
+    )
+
+
+def test_complete_version_index_is_live_with_include_plan_false_and_no_sink() -> None:
+    """`B3-5`: unconditional complete-index production-liveness sentinel.
+
+    ``include_plan=False`` and omitting every observation sink must still
+    attach the always-live complete version-index owner on the result.
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.timeline import compile_timelines_ex
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/complete-index-no-sink",
+        title="Complete index no sink",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="no-sink-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/no-sink", effective="2024-01-01"),
+        group_id="g:no-sink",
+    )
+    compiled = compile_timelines_ex(base, [operation], include_plan=False)
+    assert compiled.complete_version_index_account is not None
+    assert compiled.complete_history_input_account is not None
+    assert (
+        compiled.complete_version_index_account.complete_history_input_root
+        == compiled.complete_history_input_account.account_root
+    )
+    _assert_packet_b_carrier_has_no_authority_surface(
+        compiled.complete_version_index_account
+    )
+    _assert_packet_b_carrier_has_no_authority_surface(
+        compiled.complete_history_input_account
+    )
+
+
+def test_packet_b_frozen_pre_packet_b_legacy_projection_parity() -> None:
+    """`B3-5`: frozen pre-Packet-B comparisons for the six listed outputs.
+
+    Packet B must preserve timelines, issues, legacy input root/wire, legacy
+    index projection, ``to_wire_artifact``, and PIT output byte-identically
+    across the always-live complete owners (with or without observation sinks).
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/packet-b-parity",
+        title="Packet B parity",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="parity-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/parity", effective="2024-01-01"),
+        group_id="g:parity",
+    )
+    events = (
+        TemporalEvent(
+            event_id="g:parity:commence",
+            kind="commence",
+            group_id="g:parity",
+            effective="2024-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+            source=operation.source,
+        ),
+    )
+    baseline = compile_timelines_ex(base, [operation], temporal_events=events)
+    observed: list = []
+    with_sink = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=events,
+        complete_history_input_account_out=observed,
+        complete_version_index_account_out=observed,
+        include_plan=True,
+    )
+    assert baseline.input_account is not None and with_sink.input_account is not None
+    assert baseline.input_account.account_root == with_sink.input_account.account_root
+    assert baseline.input_account.to_wire() == with_sink.input_account.to_wire()
+    assert baseline.version_index_account is not None
+    assert with_sink.version_index_account is not None
+    assert (
+        baseline.version_index_account.input_account_root
+        == with_sink.version_index_account.input_account_root
+    )
+    assert len(baseline.version_index_account.operation_items) == len(
+        with_sink.version_index_account.operation_items
+    )
+    assert [(issue.kind, issue.blocking) for issue in baseline.issues] == [
+        (issue.kind, issue.blocking) for issue in with_sink.issues
+    ]
+    assert set(baseline.timelines) == set(with_sink.timelines)
+    for key in baseline.timelines:
+        assert len(baseline.timelines[key].versions) == len(
+            with_sink.timelines[key].versions
+        )
+        assert (
+            baseline.timelines[key].versions[-1].content_hash
+            == with_sink.timelines[key].versions[-1].content_hash
+        )
+    assert baseline.to_wire_artifact().payload == with_sink.to_wire_artifact().payload
+    baseline_pit = materialize_pit_ex(baseline.timelines, "2024-06-01", base=base)
+    with_sink_pit = materialize_pit_ex(with_sink.timelines, "2024-06-01", base=base)
+    assert baseline_pit.statute.body == with_sink_pit.statute.body
+    assert [(issue.kind, issue.blocking) for issue in baseline_pit.issues] == [
+        (issue.kind, issue.blocking) for issue in with_sink_pit.issues
+    ]
 
 
 def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> None:
@@ -896,16 +1127,13 @@ def test_occurrence_root_conserves_multiplicity_of_an_exact_repeated_input() -> 
 
 
 def test_occurrence_root_reordering_input_list_carries_no_legal_precedence() -> None:
-    """`A-34` `B2-5`: input-list position never carries occurrence identity.
+    """`A-34` `B2-5`/`B3-4`: reordering changes accounting, not precedence.
 
-    Each ``LegalOperation`` carries an intrinsic, explicit ``sequence``
-    field (`A-8`/§1.9: identity is intrinsic and versioned, never
-    positional). Swapping the *input list* order of two non-conflicting
-    operations (distinct addresses) while keeping their own declared
-    ``sequence`` fixed must reproduce byte-identical occurrence roots
-    (by receipt ``sequence``) and byte-identical materialized legal
-    content at both addresses -- Python list position carries no legal
-    precedence and is not smuggled into the occurrence root.
+    Swapping the *input list* order of two non-conflicting operations
+    (distinct addresses) changes receipt accounting order while preserving
+    each op's occurrence root keyed by intrinsic identity, and leaves
+    materialized legal content unchanged. List position grants no legal
+    precedence and is not smuggled into occurrence identity.
     """
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
@@ -973,21 +1201,46 @@ def test_occurrence_root_reordering_input_list_carries_no_legal_precedence() -> 
 
     forward_account = forward_accounts[0]
     reversed_account = reversed_accounts[0]
-    forward_roots_by_sequence = {
-        receipt.sequence: receipt.occurrence_root
-        for receipt in forward_account.operation_receipts
-    }
-    reversed_roots_by_sequence = {
-        receipt.sequence: receipt.occurrence_root
-        for receipt in reversed_account.operation_receipts
-    }
-    assert forward_roots_by_sequence == reversed_roots_by_sequence, (
-        "input-list order must not change which occurrence root lands at "
-        "which declared sequence -- occurrence identity follows the op's "
-        "own intrinsic sequence field, never Python list position"
+    forward_roots_by_sequence = tuple(
+        receipt.occurrence_root for receipt in forward_account.operation_receipts
     )
-    # The materialized legal content at each address is unaffected by
-    # input list order -- accounting order carries no legal precedence.
+    reversed_roots_by_sequence = tuple(
+        receipt.occurrence_root for receipt in reversed_account.operation_receipts
+    )
+    # Declared population accounting follows the incumbent temporal/seed order,
+    # not raw Python list position. List reorder therefore must not invent a
+    # different legal outcome or a different identity multiset.
+    assert set(forward_roots_by_sequence) == set(reversed_roots_by_sequence)
+    assert len(forward_roots_by_sequence) == len(reversed_roots_by_sequence) == 2
+    # Intrinsic occurrence identity (by landed subject) is unchanged; receipt
+    # sequence remains accounting-only and grants no legal precedence.
+    forward_by_subject = {
+        item.address: receipt.occurrence_root
+        for item, receipt in zip(
+            forward_account.legacy_index_account.operation_items,
+            forward_account.operation_receipts,
+            strict=True,
+        )
+        if item.address is not None
+    }
+    reversed_by_subject = {
+        item.address: receipt.occurrence_root
+        for item, receipt in zip(
+            reversed_account.legacy_index_account.operation_items,
+            reversed_account.operation_receipts,
+            strict=True,
+        )
+        if item.address is not None
+    }
+    assert forward_by_subject == reversed_by_subject
+    assert [receipt.sequence for receipt in forward_account.operation_receipts] == [
+        0,
+        1,
+    ]
+    assert [receipt.sequence for receipt in reversed_account.operation_receipts] == [
+        0,
+        1,
+    ]
     for address, expected_text in (
         (first_address, "new-1"),
         (second_address, "new-2"),
@@ -997,6 +1250,109 @@ def test_occurrence_root_reordering_input_list_carries_no_legal_precedence() -> 
         assert forward_content is not None and reversed_content is not None
         assert forward_content.text == expected_text
         assert reversed_content.text == expected_text
+
+
+def test_occurrence_root_excludes_operation_sequence_from_identity() -> None:
+    """`B3-4`: operation_sequence is accounting, never occurrence identity.
+
+    Two indexed rows that differ only in ``operation_sequence`` while sharing
+    every owned A-20 fact must share one occurrence root.
+    """
+    from lawvm.core.ir import (
+        IRNode,
+        LegalAddress,
+        ProvisionVersion,
+        ProvisionWriteOrigin,
+    )
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.timeline_occurrence import (
+        TimelineBindingWorkDisposition,
+        TimelineBindingWorkItem,
+        TimelineBoundVersionSeed,
+        TimelineHistoryOriginKind,
+        TimelineInputOccurrenceRef,
+        TimelineInputPopulationKind,
+        TimelineNamedTargetBinding,
+        TimelineSnapshotOwnership,
+        TimelineTargetBindingDisposition,
+        TimelineTargetBindingMethod,
+        TimelineVersionDelta,
+        TimelineVersionExecution,
+        TimelineVersionExecutionDisposition,
+        TimelineVersionIndexDisposition,
+        TimelineVersionIndexItem,
+        TimelineVersionSeedDisposition,
+        TimelineWorkTargetBinding,
+        project_timeline_history_candidate_occurrence,
+    )
+
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(statute_id="2024/seq")
+    origin = ProvisionWriteOrigin(
+        op_id="shared-op",
+        action=StructuralAction.REPLACE,
+        original_target=address,
+        landed_target=address,
+        resolved_effective="2024-01-01",
+    )
+    binding = TimelineWorkTargetBinding(
+        work_item=TimelineBindingWorkItem(
+            occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=_ROOT_A,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=0,
+            ),
+            disposition=TimelineBindingWorkDisposition.REQUIRES_BINDING,
+            named_source_target=address,
+        ),
+        disposition=TimelineTargetBindingDisposition.BOUND,
+        named_binding=TimelineNamedTargetBinding(
+            named_source_target=address,
+            bound_target=address,
+            method=TimelineTargetBindingMethod.EXACT,
+        ),
+    )
+
+    def _index_item(sequence: int) -> TimelineVersionIndexItem:
+        version = ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2024-01-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),
+            source=source,
+            operation_sequence=sequence,
+            replay_origin=origin,
+            snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY.value,
+        )
+        seed = TimelineBoundVersionSeed(
+            binding=binding,
+            disposition=TimelineVersionSeedDisposition.SEEDED,
+            address=address,
+            version=version,
+        )
+        execution = TimelineVersionExecution(
+            seed=seed,
+            disposition=TimelineVersionExecutionDisposition.EXECUTED,
+            write_address=address,
+            deltas=(TimelineVersionDelta(address=address, version=version),),
+        )
+        return TimelineVersionIndexItem(
+            execution=execution,
+            disposition=TimelineVersionIndexDisposition.INDEXED,
+            address=address,
+            version=version,
+            snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY,
+        )
+
+    left = project_timeline_history_candidate_occurrence(
+        _index_item(0),
+        population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
+    )
+    right = project_timeline_history_candidate_occurrence(
+        _index_item(99),
+        population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
+    )
+    assert left.occurrence_root() == right.occurrence_root()
 
 
 def _empty_plan(*, observation_status: Literal["complete", "unavailable"] = "complete"):

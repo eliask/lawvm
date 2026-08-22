@@ -547,10 +547,75 @@ def test_pit_phase_order_evaluator_is_the_live_decision_path_in_materialize_pit(
         "the PIT active-frontier selection path did not call "
         "evaluate_pit_phase_order"
     )
+    # Once per frontier: each address evaluates overlay then background.
+    # The conflict address contributes the non-empty background frontier of
+    # size 2; empty frontiers from other addresses may also call the evaluator.
+    nonempty = [count for count in calls if count]
+    assert nonempty == [2, 2] or nonempty == [2], calls
     assert any(
         issue.kind == "cross_source_same_moment_selection_conflict"
         for issue in result.issues
     )
+
+
+def test_select_background_and_temporary_route_through_pit_evaluator_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`B3-1`/`PB-2`: background/temporary selectors use the unique evaluator.
+
+    Each public selector calls ``evaluate_pit_phase_order`` exactly once per
+    frontier and never reaches ``_selection_conflicts`` outside it.
+    """
+    import lawvm.core.timeline_selection as selection_module
+    from lawvm.core.timeline_selection import (
+        select_background_version,
+        select_temporary_version,
+    )
+
+    address = _address()
+    permanent = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2023-12-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Permanent."),
+        source=OperationSource(statute_id="2023/10"),
+        variant_kind="permanent",
+    )
+    temporary = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2023-12-01",
+        expires="2025-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Temporary."),
+        source=OperationSource(statute_id="2023/11"),
+        variant_kind="temporary",
+    )
+    timeline = ProvisionTimeline(address=address, versions=(permanent, temporary))
+
+    evaluator_calls: list[str] = []
+    real_evaluator = selection_module.evaluate_pit_phase_order
+    real_conflicts = selection_module._selection_conflicts
+
+    def spy_evaluator(
+        address: LegalAddress, candidates: list[Any], *, policy: Any = None
+    ) -> Any:
+        evaluator_calls.append("evaluate")
+        return real_evaluator(address, candidates, policy=policy)
+
+    def guarded_conflicts(
+        address: LegalAddress, candidates: list[ProvisionVersion]
+    ) -> Any:
+        # Only the evaluator may reach the shared conflict proof.
+        import inspect
+
+        caller = inspect.stack()[1].function
+        assert caller == "evaluate_pit_phase_order", caller
+        return real_conflicts(address, candidates)
+
+    monkeypatch.setattr(selection_module, "evaluate_pit_phase_order", spy_evaluator)
+    monkeypatch.setattr(selection_module, "_selection_conflicts", guarded_conflicts)
+
+    assert select_background_version(timeline, "2024-06-01") is permanent
+    assert select_temporary_version(timeline, "2024-06-01") is temporary
+    assert evaluator_calls == ["evaluate", "evaluate"]
 
 
 def test_compile_phase_order_evaluator_withholds_on_non_unique_producer() -> None:
