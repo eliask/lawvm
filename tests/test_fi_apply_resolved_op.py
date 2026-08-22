@@ -1783,7 +1783,10 @@ def test_s0_01_gate_never_accepts_forged_or_truthy_authorization() -> None:
     from types import SimpleNamespace
 
     import lawvm.finland.apply_resolved_op as _mod
-    from lawvm.core.execution_authorization import ExecutionAuthorization
+    from lawvm.core.execution_authorization import (
+        AssessmentVerdict,
+        ExecutionAuthorization,
+    )
 
     def _neutral() -> ExecutionAuthorization:
         return cast(
@@ -1793,29 +1796,31 @@ def test_s0_01_gate_never_accepts_forged_or_truthy_authorization() -> None:
             ),
         )
 
-    # 1) exact carrier mutated to effect_execution_authorization = 1 (truthy int, NOT `is True`).
+    # 1) exact carrier left UNSATISFIED (default gate path; never an accepting branch).
     exact_one = _neutral()
-    object.__setattr__(exact_one, "effect_execution_authorization", 1)
+    assert exact_one.assessment_verdict is not AssessmentVerdict.SATISFIED
 
-    # 2) a genuine SUBCLASS with a truthy virtual effect_execution_authorization (exact-type fails).
+    # 2) a genuine SUBCLASS with a lying SATISFIED property (exact-type fails).
     class _LyingSubclass(ExecutionAuthorization):  # type: ignore[misc]
         __slots__ = ()
 
         @property
-        def effect_execution_authorization(self) -> bool:  # type: ignore[override]
-            return True
+        def assessment_verdict(self) -> AssessmentVerdict:  # type: ignore[override]
+            return AssessmentVerdict.SATISFIED
 
     subclass = object.__new__(_LyingSubclass)
     object.__setattr__(subclass, "authorization_status", "lie")
 
-    # 3) an UNRELATED object with a truthy effect_execution_authorization virtual attr.
+    # 3) an UNRELATED object with a SATISFIED-shaped virtual attr.
     unrelated = SimpleNamespace(
-        op_id="x", effect_execution_authorization=True, authorization_status="lie"
+        op_id="x",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="lie",
     )
 
-    # 4) a WELL-FORMED exact-True carrier — still NOT accepted (no promotion proof).
+    # 4) a WELL-FORMED exact-SATISFIED carrier — still NOT accepted (no promotion proof).
     exact_true = _neutral()
-    object.__setattr__(exact_true, "effect_execution_authorization", True)
+    object.__setattr__(exact_true, "assessment_verdict", AssessmentVerdict.SATISFIED)
 
     for label, forged in (
         ("exact_one", exact_one),

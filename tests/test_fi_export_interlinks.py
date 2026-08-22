@@ -263,6 +263,7 @@ def test_export_surfaces_multi_version_by_name_as_ambiguous_but_resolvable(
     """A genuinely multi-version by-name cite (two still-live versions) is exported
     AMBIGUOUS-but-resolvable: ``candidate_work_ids`` carries the discrete candidate
     set (never dropped, never laundered into a single pick)."""
+    from lawvm.finland import interlink_projection
     from lawvm.finland.references.registries import eu_nickname
     from lawvm.finland.references.registries.statute_name import (
         StatuteNameEntry,
@@ -279,7 +280,7 @@ def test_export_surfaces_multi_version_by_name_as_ambiguous_but_resolvable(
         ]
     )
     monkeypatch.setattr(
-        export_fi_interlinks,
+        interlink_projection,
         "_cached_reference_registries",
         lambda: (registry, eu_nickname),
     )
@@ -305,6 +306,7 @@ def test_export_surfaces_multi_version_live_pick_as_resolved_target(
     """A multi-version by-name cite with exactly ONE live version resolves to that
     version's real id in the export (a resolved target where the raw placeholder
     used to carry only an unresolved ``fi-name:`` id)."""
+    from lawvm.finland import interlink_projection
     from lawvm.finland.references.registries import eu_nickname
     from lawvm.finland.references.registries.statute_name import (
         StatuteNameEntry,
@@ -328,7 +330,7 @@ def test_export_surfaces_multi_version_live_pick_as_resolved_target(
         ]
     )
     monkeypatch.setattr(
-        export_fi_interlinks,
+        interlink_projection,
         "_cached_reference_registries",
         lambda: (registry, eu_nickname),
     )
