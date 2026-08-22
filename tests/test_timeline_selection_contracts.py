@@ -547,15 +547,45 @@ def test_pit_phase_order_evaluator_is_the_live_decision_path_in_materialize_pit(
         "the PIT active-frontier selection path did not call "
         "evaluate_pit_phase_order"
     )
-    # Once per frontier: each address evaluates overlay then background.
-    # The conflict address contributes the non-empty background frontier of
-    # size 2; empty frontiers from other addresses may also call the evaluator.
-    nonempty = [count for count in calls if count]
-    assert nonempty == [2, 2] or nonempty == [2], calls
+    # Once per frontier on the production materialize path: overlay then
+    # background, invoked twice for the conflict address (selection + issue
+    # projection / second materialization pass). Exact sequence — no permissive
+    # ``[2] or [2, 2]`` alternative (`B4-1`).
+    assert calls == [0, 2, 0, 2], calls
     assert any(
         issue.kind == "cross_source_same_moment_selection_conflict"
         for issue in result.issues
     )
+
+
+def test_select_active_version_single_version_routes_through_pit_evaluator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`B4-1`: single-version timelines still call evaluate_pit_phase_order."""
+    import lawvm.core.timeline_selection as selection_module
+    from lawvm.core.timeline_selection import select_active_version_ex_prevalidated
+
+    address = _address()
+    version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2023-12-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Only."),
+        source=OperationSource(statute_id="2023/10"),
+        variant_kind="permanent",
+    )
+    timeline = ProvisionTimeline(address=address, versions=(version,))
+    calls: list[int] = []
+    real_evaluator = selection_module.evaluate_pit_phase_order
+
+    def spy(address: LegalAddress, candidates: list[Any], *, policy: Any = None) -> Any:
+        calls.append(len(candidates))
+        return real_evaluator(address, candidates, policy=policy)
+
+    monkeypatch.setattr(selection_module, "evaluate_pit_phase_order", spy)
+    result = select_active_version_ex_prevalidated(timeline, "2024-06-01")
+    assert result.selection_status == "selected"
+    # Overlay frontier empty, background frontier size 1.
+    assert calls == [0, 1], calls
 
 
 def test_select_background_and_temporary_route_through_pit_evaluator_once(

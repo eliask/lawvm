@@ -1112,104 +1112,6 @@ def _ambiguous_precedence_result(
     )
 
 
-def _select_single_active_version(
-    timeline: ProvisionTimeline,
-    version: ProvisionVersion,
-    *,
-    as_of: str,
-    query_type: str,
-    territory: str | None,
-    expires_as_of: str,
-) -> VersionSelectionResult | None:
-    """Fast path for one-version timelines, preserving selector certificates."""
-    if not _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of):
-        return VersionSelectionResult(
-            selection_status="absent",
-            certificate=VersionSelectionCoverage(
-                address=timeline.address,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-                selected_rail="absent",
-                candidate_count=0,
-            ),
-        )
-
-    required_dimensions = _required_scope_dimensions_from_eligible([version])
-    if territory is None and required_dimensions:
-        return VersionSelectionResult(
-            selection_status="ambiguous_missing_scope",
-            required_dimensions=required_dimensions,
-            certificate=VersionSelectionCoverage(
-                address=timeline.address,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-                selected_rail="ambiguous_missing_scope",
-                candidate_count=1,
-                required_dimensions=required_dimensions,
-            ),
-        )
-    if not applicability_matches(version, territory=territory):
-        return VersionSelectionResult(
-            selection_status="absent",
-            certificate=VersionSelectionCoverage(
-                address=timeline.address,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-                selected_rail="absent",
-                candidate_count=1,
-            ),
-        )
-
-    if version.variant_kind == "temporary":
-        selected_rail = "overlay"
-    elif version.variant_kind == "permanent":
-        expiry_horizon = expires_as_of or as_of
-        if (
-            version.expires
-            and version.expires <= expiry_horizon
-            and (
-                version.content is None
-                or content_is_repeal_placeholder(version.content)
-            )
-        ) or _suppress_untagged_repeal_across_detached_horizon(
-            version,
-            as_of=as_of,
-            expires_as_of=expires_as_of,
-        ):
-            return VersionSelectionResult(
-                selection_status="absent",
-                certificate=VersionSelectionCoverage(
-                    address=timeline.address,
-                    as_of=as_of,
-                    query_type=query_type,
-                    territory=territory,
-                    selected_rail="absent",
-                    candidate_count=1,
-                ),
-            )
-        selected_rail = "background"
-    else:
-        return None
-
-    return VersionSelectionResult(
-        selection_status="selected",
-        version=version,
-        certificate=VersionSelectionCoverage(
-            address=timeline.address,
-            as_of=as_of,
-            query_type=query_type,
-            territory=territory,
-            selected_rail=selected_rail,
-            candidate_count=1,
-            selected_effective=version.effective,
-            selected_enacted=version.enacted,
-        ),
-    )
-
-
 def select_background_version(
     timeline: ProvisionTimeline,
     as_of: str,
@@ -1306,23 +1208,13 @@ def select_active_version_ex_prevalidated(
     """Return active-version selection after caller has validated the query.
 
     This is the main PIT-serving active-frontier decision path (`A-34`
-    `B2-4`), reached from ``materialize_pit_ex`` via
-    :func:`select_active_version_ex`. Its overlay and background conflict
-    checks both route through :func:`evaluate_pit_phase_order` exactly
-    once; the evaluator's own conflict population drives withholding and
-    the existing conflict projection, with no separate recomputation.
+    `B2-4`/`B4-1`), reached from ``materialize_pit_ex`` via
+    :func:`select_active_version_ex`. Every live frontier — including the
+    former single-version fast path — routes through
+    :func:`evaluate_pit_phase_order` exactly once per frontier; the
+    evaluator's own conflict population drives withholding and the
+    existing conflict projection, with no separate recomputation.
     """
-    if len(timeline.versions) == 1:
-        fast = _select_single_active_version(
-            timeline,
-            timeline.versions[0],
-            as_of=as_of,
-            query_type=query_type,
-            territory=territory,
-            expires_as_of=expires_as_of,
-        )
-        if fast is not None:
-            return fast
     eligible_versions = [
         version
         for version in timeline.versions

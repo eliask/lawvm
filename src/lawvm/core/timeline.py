@@ -1188,12 +1188,12 @@ def compile_timelines(
                     already-built owner.  It does not authorize mutation.
         complete_history_input_root:
                     Exact complete-history-input account root the finalization
-                    owner binds into the complete index root (`B3-2`). When
-                    empty, compile falls back to ``plan_input_account_root``
-                    only for direct ``compile_timelines`` callers that have
-                    not constructed the complete input account; the
-                    ``compile_timelines_ex`` path always supplies the exact
-                    complete root.
+                    owner binds into the complete index root (`B4-2`). When
+                    empty or not a ``sha256:`` root, compile derives the exact
+                    complete-history-input root from the same legacy input
+                    account via ``TimelineCompleteHistoryInputAccount``; it
+                    never substitutes the legacy ``occurrence_account_root``.
+                    Finalization rejects any missing complete root.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -2129,10 +2129,31 @@ def compile_timelines(
         compile_context_root_out.append(compile_context_root)
     if accepted_operations_out is not None:
         accepted_operations_out.append(tuple(executable_ops))
-    occurrence_account_root = (
-        plan_input_account_root
-        if plan_input_account_root.startswith("sha256:")
-        else _build_timeline_compilation_input_account(
+    if complete_history_input_root.startswith("sha256:"):
+        # Preferred path: caller (``compile_timelines_ex``) already built the
+        # exact complete-history-input account and supplies its root.
+        bound_complete_history_input_root = complete_history_input_root
+        occurrence_account_root = (
+            plan_input_account_root
+            if plan_input_account_root.startswith("sha256:")
+            else _build_timeline_compilation_input_account(
+                base,
+                tuple(ops),
+                base_date=effective_base,
+                base_enacted_date=base_enacted_date,
+                label_norm=label_norm,
+                label_normalization_policy_id=None,
+                temporal_events=tuple(temporal_events),
+                authority_context=authority_context,
+                authorizations=tuple(authorizations),
+                migration_events=tuple(migration_events),
+            ).account_root
+        )
+    else:
+        # Direct ``compile_timelines`` callers: derive the exact complete root
+        # from the legacy input account. Never substitute
+        # occurrence_account_root (B4-2).
+        legacy_input_account_for_roots = _build_timeline_compilation_input_account(
             base,
             tuple(ops),
             base_date=effective_base,
@@ -2143,8 +2164,24 @@ def compile_timelines(
             authority_context=authority_context,
             authorizations=tuple(authorizations),
             migration_events=tuple(migration_events),
-        ).account_root
-    )
+        )
+        if plan_input_account_root.startswith("sha256:"):
+            if (
+                legacy_input_account_for_roots.account_root
+                != plan_input_account_root
+            ):
+                raise RuntimeError(
+                    "plan_input_account_root must match the rebuilt legacy "
+                    "TimelineCompilationInputAccount root"
+                )
+            occurrence_account_root = plan_input_account_root
+        else:
+            occurrence_account_root = legacy_input_account_for_roots.account_root
+        bound_complete_history_input_root = (
+            TimelineCompleteHistoryInputAccount.from_legacy(
+                legacy_input_account_for_roots
+            ).account_root
+        )
     account_operation_rows = temporal_selection_account.operation_rows
     ops_occurrence_indexes = tuple(executable_operation_occurrence_indexes)
 
@@ -4323,17 +4360,15 @@ def compile_timelines(
         timelines[tl_address] = reseal_provision_timeline_chronological_order(timeline)
 
     version_index_finalization = finalize_timeline_version_index(
-        versions_by_address=timelines,
+        timelines=timelines,
         execution_account=version_execution_account,
-        complete_history_input_root=(
-            complete_history_input_root
-            if complete_history_input_root.startswith("sha256:")
-            else occurrence_account_root
-        ),
+        complete_history_input_root=bound_complete_history_input_root,
         base_occurrence_roots=_timeline_base_seed_occurrence_roots(
             base, label_norm=label_norm
         ),
         temporal_events=temporal_events,
+        migration_receipts=(),
+        contribution_receipts=(),
     )
     version_index_account = version_index_finalization.legacy_index_account
     if (
@@ -4370,9 +4405,9 @@ def compile_timelines(
     if version_index_account_out is not None:
         version_index_account_out.append(version_index_account)
 
-    # Packet B (`A-34` `B3-2`): one finalization owner emits both the exact
-    # legacy projection and the canonical complete account; no post-hoc
-    # assemble-from-legacy path survives. Independent of ``include_plan``.
+    # Packet B (`A-34` `B4-2`): one finalization owner emits the timeline map,
+    # all receipts, and both projections; the caller returns that map and does
+    # not retain a pre-existing map beside a partial finalization.
     complete_version_index_account = (
         version_index_finalization.complete_index_account
     )
@@ -4382,7 +4417,7 @@ def compile_timelines(
     if plan_out is not None:
         plan_out.append(prewrite_plan)
 
-    return timelines
+    return dict(version_index_finalization.timelines)
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

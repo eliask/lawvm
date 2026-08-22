@@ -3207,6 +3207,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/fi_apply_sibling_mutation_run_v1.json": ("core_tree_apply",),
     "tests/data/fi_receipt_coverage_mutation_run_v1.json": ("core_tree_apply",),
     "tests/data/fi_precedence_mutation_run_v1.json": ("core_replay_timeline",),
+    "tests/data/packet_b_pre_packet_b_frozen_parity_e8a737db9.json": (
+        "core_replay_timeline",
+    ),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a
