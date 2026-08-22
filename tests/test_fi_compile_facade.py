@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireEncodingError
+from lawvm.contracts import TransportEnvelope, ProcessingStatus
 from lawvm.core.compile_facade import (
     CompileDossier,
     CompilerService,
@@ -2053,13 +2053,11 @@ class TestWireArtifact:
             stage="test_stage",
             detail={"bad": {1, 2}},
         )
-        facade = CompileDossier.from_phase_result(
-            _pr(observations=[obs]),
-            replay_mode="legal_pit",
-        )
-
-        with pytest.raises(WireEncodingError, match="no exact codec"):
-            facade.to_wire_artifact()
+        with pytest.raises(ValueError, match="wire-encodable"):
+            CompileDossier.from_phase_result(
+                _pr(observations=[obs]),
+                replay_mode="legal_pit",
+            )
 
 
 class TestFacadeSummaryPrinting:

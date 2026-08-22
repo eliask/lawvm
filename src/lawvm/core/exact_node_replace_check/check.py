@@ -60,6 +60,7 @@ def _recompute_operation_root(transition: ExactNodeReplaceTransition) -> str:
             "operation_id": operation.operation_id,
             "subject_path": _path_json(operation.subject_path),
             "payload_root": operation.payload_root,
+            "replace_action_root": operation.replace_action_root,
         },
     )
 

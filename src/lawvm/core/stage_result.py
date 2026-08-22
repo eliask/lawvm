@@ -1,9 +1,10 @@
-"""Canonical core stage-result types — the StageResult endgame keystone.
+"""Canonical core stage-result types — transitional StageResult waist carrier.
 
 Program spine:  (the goal, the target
 contract, the §LEDGER, the wave plan). Doctrine: ``pro_on_architectural_coherence.md``
 §2 (the stage contract) and §7 (a SMALL set of typed waists, NOT one universal
-object).
+object). This module is not yet a finished endgame keystone; claim identity and
+typed value availability remain open (RES-CLOSE-1).
 
 WHAT THIS MODULE IS
 ===================

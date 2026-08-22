@@ -1,12 +1,12 @@
-"""Required semantic-gate retention.
+"""Release-hygiene wiring retention for named semantic-gate inventory.
 
-System-level DoD: *No mandatory gate can be removed while repository checks
-remain green.*  Host-side branch protection (GitHub/GitLab rulesets) is an
-external ops control and is **not** simulated by in-repo YAML that pretends to
-be GitHub settings.  The in-repo owner is this inventory plus
-``scripts/release_hygiene.sh`` / ``scripts/ci_sharded.sh`` wiring: each
-mandatory semantic check is enumerated with exact file needles so deleting the
-wiring turns a deterministic gate red.
+This module does **not** prove gate liveness, falsifier rejection, production-path
+reachability, or hosted merge protection. It only retains exact wiring needles so
+accidental deletion of named release-hygiene / distribution gate text turns a
+deterministic check red while repository checks would otherwise stay green.
+
+Host-side branch protection remains an external ops control. Mutation-tested
+gate liveness belongs to a separate packet (GATE-LIVENESS-1), not this inventory.
 """
 
 from dataclasses import dataclass

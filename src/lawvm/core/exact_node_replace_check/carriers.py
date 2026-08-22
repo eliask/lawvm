@@ -80,6 +80,7 @@ class ClosedReplaceOperation:
     operation_id: str
     subject_path: AddressPath
     payload_root: str
+    replace_action_root: str
     operation_root: str
 
     replay_authorized: ClassVar[bool] = False
@@ -101,6 +102,11 @@ class ClosedReplaceOperation:
             self,
             "payload_root",
             _require_sha256(self.payload_root, field_name="payload_root"),
+        )
+        object.__setattr__(
+            self,
+            "replace_action_root",
+            _require_sha256(self.replace_action_root, field_name="replace_action_root"),
         )
         object.__setattr__(
             self,

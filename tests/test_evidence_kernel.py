@@ -178,31 +178,9 @@ def _authorize_expr(expr: PolicyExpr):
 
 
 def test_no_arbitrary_python_in_policy():
-    """PolicyExpr with unknown op raises ValueError at evaluation time."""
-    assertion = _make_assertion()
-    bad_policy = EvidenceGraphPredicate(
-        predicate_id="test.bad",
-        claim_kind="fi.v1.TEST",
-        required=(PolicyExpr(op="__import__('os').system", args={}),),
-    )
-    graph = _build_graph([assertion], [])
-    ai, att_i = _make_indexes([assertion], [])
-    profile = StrictProfile(name="test")
-    subject = ArtifactRef(
-        artifact_type="assertion",
-        artifact_id=assertion.assertion_id,
-        content_hash=assertion.assertion_id,
-    )
-    with pytest.raises(ValueError, match="unknown PolicyExpr op"):
-        authorize(
-            subject=subject,
-            profile=profile,
-            policy=bad_policy,
-            graph=graph,
-            assertion_index=ai,
-            attestation_index=att_i,
-            at=datetime.now(tz=timezone.utc),
-        )
+    """PolicyExpr with unknown op raises ValueError at construction time."""
+    with pytest.raises(ValueError, match="not a known evidence-policy"):
+        PolicyExpr(op="__import__('os').system", args={})
 
 
 def test_all_unknown_suboperation_fails_closed_through_authorize():

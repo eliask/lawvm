@@ -1,16 +1,16 @@
-"""Compile dossier + compiler service — split public compile result surface.
+"""Compile dossier + compiler service — split compile result read model.
 
-``CompileDossier`` is the immutable result-only aggregate over the semantic
-bundle and finding ledger. ``CompilerService`` owns compile / materialize /
-query methods that run against a dossier. The former mixed façade that stored
-both result state and service methods is deleted — there is no convenience
-alias retaining both.
+``CompileDossier`` is an immutable internal/tool read-model aggregate over the
+transitional semantic bundle and finding ledger. ``CompilerService`` owns
+compile / materialize / query methods that run against a dossier. The former
+mixed façade that stored both result state and service methods is deleted —
+there is no convenience alias retaining both.
 
 Planes aggregated by the dossier:
 
   Semantic plane  → bundle (CanonicalBundle)
   Epistemic plane → finding_ledger (Finding)
-  Dossier plane   → optional verdict when already computed
+  Projection plane → optional verdict when already computed
 
 Design rules
 ------------
@@ -21,7 +21,9 @@ Design rules
 * No recovered_ops split.  Recovery provenance lives in observations/trace.
 * No adjudications list.  Adjudications are a presentation concern; the primary
   surface is the finding ledger, with wrapper views projected from the ledger.
-* replay_mode and strict_profile_name capture context for traceability.
+* replay_mode and strict_profile_name are unvalidated display/context metadata
+  for traceability (frontends own vocabulary; core does not treat them as
+  sealed policy identities).
 * Absent ``PhaseResult.output`` is ``VALUE_UNAVAILABLE`` / ``blocked``, never an
   empty successful complete dossier. Dossier identity differs for unavailable
   vs a legitimately empty available value.
@@ -29,17 +31,20 @@ Design rules
 Relation to existing types
 --------------------------
 PhaseResult     — internal stage boundary contract (unchanged)
-CompileDossier  — this module — final public result built from PhaseResult(s)
+CompileDossier  — this module — rebuildable tool projection over PhaseResult(s)
 CompilerService — dossier-bound compile / materialize / query methods
 
 API tier
 --------
-Stable public dossier surface. Reporting/storage consumers should prefer this
-module over ``compile_result`` for top-level compile products.
+Internal/tool compile-result projection. Not a sealed public dossier or
+reliance certificate; prefer typed account/certificate owners for outward
+claims. Reporting consumers may use this module over ``compile_result`` for
+top-level tool products only.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
+import json
 from typing import Literal
 from collections.abc import Callable, Mapping
 
@@ -73,11 +78,29 @@ CompileValueAvailability = Literal["available", "unavailable"]
 
 COMPILE_VALUE_UNAVAILABLE_KIND = "COMPILE.VALUE_UNAVAILABLE"
 COMPILE_VALUE_UNAVAILABLE_BLOCKER = "COMPILE.VALUE_UNAVAILABLE"
-COMPILE_DOSSIER_IDENTITY_DOMAIN = "lawvm.compile_dossier.identity.v1"
+COMPILE_DOSSIER_IDENTITY_DOMAIN = "lawvm.compile_dossier.identity.v2"
 COMPILE_DOSSIER_WIRE_SCHEMA = "lawvm.compile_dossier"
 
 
-def _finding_sort_key(finding: Finding) -> tuple[str | bool | tuple[tuple[str, str], ...], ...]:
+def _finding_detail_canonical(detail: Mapping[str, JsonValue]) -> str:
+    """Exact wire-stable detail codec for ordering/uniqueness (never ``repr``)."""
+
+    try:
+        wire_detail = {str(k): to_wire_jsonable(v) for k, v in sorted(detail.items())}
+    except Exception as exc:  # WireEncodingError and type failures
+        raise ValueError(
+            "CompileDossier finding detail must be wire-encodable for canonical "
+            f"ordering/uniqueness: {exc}"
+        ) from exc
+    return json.dumps(
+        wire_detail,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+
+
+def _finding_sort_key(finding: Finding) -> tuple[str | bool, ...]:
     """Canonical ordering key for persisted/projected findings."""
     return (
         finding.role,
@@ -85,7 +108,7 @@ def _finding_sort_key(finding: Finding) -> tuple[str | bool | tuple[tuple[str, s
         finding.stage,
         finding.source_statute,
         bool(finding.blocking),
-        tuple(sorted((str(k), repr(v)) for k, v in finding.detail.items())),
+        _finding_detail_canonical(finding.detail),
     )
 
 
@@ -120,18 +143,18 @@ def _absent_output_unavailable_finding() -> Finding:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CompileDossier:
-    """Immutable public result of a completed compilation.
+    """Immutable tool read-model of a completed compilation.
 
-    Tools, tests, and strict-path analysis should consume this rather than
-    reaching into raw PhaseResult internals. Compile / materialize / lineage
-    queries live on ``CompilerService``, not on this result object.
+    Tools and tests may consume this rather than reaching into raw PhaseResult
+    internals. It is not a sealed public dossier or reliance certificate.
+    Compile / materialize / lineage queries live on ``CompilerService``.
 
     Fields
     ------
         bundle
-        The authoritative semantic bundle. Structural operations live in
-        ``bundle.structural_ops``; temporal authority lives in
-        ``bundle.temporal_events``; lineage authority lives in
+        The compiled semantic bundle carried by this projection. Structural
+        operations live in ``bundle.structural_ops``; temporal events live in
+        ``bundle.temporal_events``; migration events live in
         ``bundle.migration_events``.
 
     finding_ledger
@@ -141,18 +164,19 @@ class CompileDossier:
 
     verdict
         Optional strict verdict when the caller has already computed one. If
-        present, it is the authoritative strictness summary for the dossier.
+        present, it is the dossier's current strictness summary projection —
+        not an independent authority mint.
 
     replay_mode
-        The materialization axis used.  Frontends own the vocabulary: Finland
-        uses ``"official_consolidation"`` and ``"legal_pit"``; other jurisdictions use
-        whatever non-empty string their frontend declares.  Core does not
-        interpret or validate the mode string — each frontend is responsible
-        for validating its own mode values before constructing CompileDossier.
+        Unvalidated display/context metadata naming the materialization axis.
+        Frontends own the vocabulary: Finland uses ``"official_consolidation"``
+        and ``"legal_pit"``; other jurisdictions use whatever non-empty string
+        their frontend declares. Core does not interpret or validate the mode
+        string as a sealed policy identity.
 
     strict_profile_name
-        The name of the StrictProfile used, if one was provided.  None means
-        no explicit profile was applied.
+        Unvalidated display name of the StrictProfile used, if one was
+        provided. None means no explicit profile was applied.
     """
 
     bundle: CanonicalBundle
@@ -190,7 +214,7 @@ class CompileDossier:
                 finding.stage,
                 finding.source_statute,
                 finding.blocking,
-                tuple(sorted((str(k), repr(v)) for k, v in finding.detail.items())),
+                _finding_detail_canonical(finding.detail),
             )
             for finding in self.finding_ledger
         }
@@ -224,11 +248,11 @@ class CompileDossier:
         return any(finding.blocking for finding in self.finding_ledger)
 
     def processing_status(self) -> ProcessingStatus:
-        """Derive wire processing status from blockers only.
+        """Derive wire processing status from availability and blockers only.
 
-        ``complete`` requires an available value and zero blockers. Absent
-        compiler output is ``blocked`` with ``COMPILE.VALUE_UNAVAILABLE``.
-        Other blocking findings yield ``partial``.
+        ``complete`` here means available value and zero blockers in the current
+        finding/verdict projection — not that the source/program population was
+        proposition-complete.
         """
         blockers = list(
             strict_fail_reasons_from_findings_and_verdict(
@@ -252,10 +276,13 @@ class CompileDossier:
         return ProcessingStatus(kind="complete")
 
     def dossier_identity(self) -> str:
-        """Stable identity distinguishing unavailable from empty-available values.
+        """Projection identity for equality/regression — not a reliance certificate.
 
-        This is a dossier-plane identity for equality/regression checks — not a
-        public reliance certificate (Wave D2 owns that surface).
+        Commits to exact structural op_ids, temporal/migration event identities,
+        and wire-stable finding details so count-only collisions cannot equate
+        materially different compilations. Still not a sealed public dossier
+        root: effect-graph bodies, full op payloads, and policy roots are not
+        fully committed here.
         """
         status = self.processing_status()
         return leaf_hash(
@@ -266,10 +293,24 @@ class CompileDossier:
                 "strict_profile_name": self.strict_profile_name,
                 "source_statute": self.bundle.source_statute,
                 "target_statute": self.bundle.target_statute,
-                "structural_ops_count": len(self.bundle.structural_ops),
-                "temporal_events_count": len(self.bundle.executable_temporal_events),
-                "migration_events_count": len(self.bundle.migration_events),
-                "finding_kinds": tuple(finding.kind for finding in self.finding_ledger),
+                "structural_op_ids": tuple(op.op_id for op in self.bundle.structural_ops),
+                "temporal_event_ids": tuple(
+                    event.event_id for event in self.bundle.executable_temporal_events
+                ),
+                "migration_event_ids": tuple(
+                    event.event_id for event in self.bundle.migration_events
+                ),
+                "findings": tuple(
+                    (
+                        finding.kind,
+                        finding.role,
+                        finding.stage,
+                        finding.source_statute,
+                        finding.blocking,
+                        _finding_detail_canonical(finding.detail),
+                    )
+                    for finding in self.finding_ledger
+                ),
                 "processing_status_kind": status.kind,
                 "processing_status_blockers": status.blockers,
             },
@@ -549,7 +590,7 @@ class CompilerService:
         label_normalization_policy_id: str | None = None,
         authority_context: BranchContext | None = None,
     ) -> TimelineCompilationResult:
-        """Compile timelines from the dossier's authoritative bundle."""
+        """Compile timelines from the dossier's projected semantic bundle."""
         return _compile_timelines_ex(
             base,
             list(self.dossier.bundle.structural_ops),
@@ -599,7 +640,7 @@ class CompilerService:
         query_type: Literal["governing", "in_force"] = "governing",
         territory: str | None = None,
     ) -> MaterializationResult:
-        """Materialize a PIT view from the dossier's authoritative bundle."""
+        """Materialize a PIT view from the dossier's projected semantic bundle."""
         compiled = self.compile_timelines_ex(
             base,
             base_date=base_date,

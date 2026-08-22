@@ -1,0 +1,29 @@
+{
+  "schema_id": "lawvm.golden_semantic_state_root_pins.v1",
+  "pins": [
+    {
+      "pin_id": "fi.candidate_account.replace_family_base_snapshot",
+      "file": "tests/test_fi_candidate_account.py",
+      "digest": "sha256:0a51985496ad4bd762865ac2ceb9ba0b5edba6250e7d5936f931a6d0b2adbb41",
+      "semantic_change_account": "Attrs-inclusive IR snapshot root recipe; pin tracks closed Replace-family candidate-account witness."
+    },
+    {
+      "pin_id": "fi.candidate_account.replace_family_after_1997_snapshot",
+      "file": "tests/test_fi_candidate_account.py",
+      "digest": "sha256:7abcd4be50d8aea47eeb5925ab6c055bc1c8d261d07d64f1e3573c9ab226c2b7",
+      "semantic_change_account": "Post-1997 replay successor snapshot for Replace-family candidate-account regression."
+    },
+    {
+      "pin_id": "fi.candidate_account.replace_family_prefix_snapshot",
+      "file": "tests/test_fi_candidate_account.py",
+      "digest": "sha256:34a3603b9b0e44f0f49b7db9f9856bd106527c9e46589b2f023f109d59b7cc79",
+      "semantic_change_account": "Prefix snapshot pin for Replace-family sequential witness."
+    },
+    {
+      "pin_id": "fi.amendment_member_effect.population_root",
+      "file": "tests/test_fi_amendment_member_effect.py",
+      "digest": "sha256:de89652b3e2dc8735c09cdbd3e6fa9b4b05f6df2a0535adf893b0b489230ae7f",
+      "semantic_change_account": "Attrs-inclusive amendment-member population root for closed Replace closure."
+    }
+  ]
+}

@@ -17,7 +17,9 @@ not_retracted / reachable / independent / materials_match_dependencies
 Design constraints (§12 anti-patterns)
 ---------------------------------------
   - NO arbitrary Python closures in PolicyExpr.  Evaluator lives in evidence_kernel.py.
-  - PolicyExpr.op must be in KNOWN_OPS; unknown ops hard-fail at evaluation time.
+  - PolicyExpr.op must be in KNOWN_OPS at construction; unknown ops fail closed.
+  - PolicyExpr args must satisfy the closed per-op required-key schema.
+  - EvidencePolicyRegistry.build rejects duplicate predicate_id / claim_kind.
   - Registry hash is deterministic: same predicates → same hash across processes.
   - No Pydantic; frozen dataclasses + module-level Python dicts.
 """
@@ -132,6 +134,58 @@ def _carrier_args(value) -> Mapping[str, JsonValue]:
     return freeze_mapping(value)
 
 
+# Required argument keys per known op. ``exists`` / ``none`` also admit open
+# filter keys beyond the required set (payload/producer filters).
+_POLICY_EXPR_REQUIRED_ARGS: Mapping[str, frozenset[str]] = {
+    "exists": frozenset({"attestation_kind"}),
+    "none": frozenset({"attestation_kind"}),
+    "count_distinct_at_least": frozenset({"attestation_kind", "path", "n"}),
+    "all": frozenset({"sub_op"}),
+    "within_time": frozenset({"interval_start"}),
+    "signed_by": frozenset({"keyring"}),
+    "not_retracted": frozenset({"subject"}),
+    "reachable": frozenset({"subject", "edge_types"}),
+    "independent": frozenset({"attestation_kind", "by"}),
+    "materials_match_dependencies": frozenset(),
+}
+
+# Ops that forbid undeclared argument keys (no open filter bag).
+_POLICY_EXPR_CLOSED_ARGS: frozenset[str] = frozenset(
+    {
+        "count_distinct_at_least",
+        "all",
+        "within_time",
+        "signed_by",
+        "not_retracted",
+        "reachable",
+        "independent",
+        "materials_match_dependencies",
+    }
+)
+
+
+def _validate_policy_expr_args(op: str, args: Mapping[str, JsonValue]) -> None:
+    """Fail closed on missing required keys / undeclared keys for closed ops."""
+
+    required = _POLICY_EXPR_REQUIRED_ARGS[op]
+    missing = sorted(required - frozenset(args))
+    if missing:
+        raise ValueError(
+            f"PolicyExpr.op {op!r} missing required args {missing}; "
+            f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+        )
+    if op in _POLICY_EXPR_CLOSED_ARGS:
+        allowed = required | (
+            frozenset({"interval_end"}) if op == "within_time" else frozenset()
+        )
+        extra = sorted(frozenset(args) - allowed)
+        if extra:
+            raise ValueError(
+                f"PolicyExpr.op {op!r} has undeclared args {extra}; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
+
+
 def _carrier_expr_tuple(field_name: str, value) -> tuple["PolicyExpr", ...]:
     """Validate one native tuple of policy expressions."""
 
@@ -177,12 +231,9 @@ def _carrier_predicate_tuple(value) -> tuple["EvidenceGraphPredicate", ...]:
 class PolicyExpr:
     """One declarative DSL clause.
 
-    ``op`` must be one of KNOWN_OPS.  ``args`` is a frozen mapping of
-    operator-specific parameters.  The evaluator in evidence_kernel.py
-    interprets these — no Python closures live here.
-
-    Unknown ``op`` values are accepted at construction but will hard-fail
-    when the evaluator encounters them (§12.3).
+    ``op`` must be one of KNOWN_OPS at construction.  ``args`` is validated
+    against the closed per-operation required-key schema; unknown ops and
+    missing required keys fail closed here (not only at evaluation).
     """
 
     op: str
@@ -190,7 +241,14 @@ class PolicyExpr:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "op", _carrier_string("PolicyExpr.op", self.op))
+        if self.op not in KNOWN_OPS:
+            raise ValueError(
+                f"PolicyExpr.op {self.op!r} is not a known evidence-policy "
+                f"operation; known={sorted(KNOWN_OPS)}; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
         object.__setattr__(self, "args", _carrier_args(self.args))
+        _validate_policy_expr_args(self.op, self.args)
 
     def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
         """Return a canonical JSON-encodable dict for hashing."""
@@ -296,18 +354,36 @@ class EvidencePolicyRegistry:
             _carrier_string("EvidencePolicyRegistry.registry_hash", self.registry_hash),
         )
         object.__setattr__(self, "predicates", _carrier_predicate_tuple(self.predicates))
+        predicate_ids = [p.predicate_id for p in self.predicates]
+        if len(set(predicate_ids)) != len(predicate_ids):
+            raise ValueError(
+                "EvidencePolicyRegistry rejects duplicate predicate_id values; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
+        claim_kinds = [p.claim_kind for p in self.predicates]
+        if len(set(claim_kinds)) != len(claim_kinds):
+            raise ValueError(
+                "EvidencePolicyRegistry rejects duplicate claim_kind values; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
 
     def get_predicate(self, predicate_id: str) -> EvidenceGraphPredicate | None:
-        for p in self.predicates:
-            if p.predicate_id == predicate_id:
-                return p
-        return None
+        matches = [p for p in self.predicates if p.predicate_id == predicate_id]
+        if len(matches) > 1:
+            raise ValueError(
+                f"EvidencePolicyRegistry has duplicate predicate_id {predicate_id!r}; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
+        return matches[0] if matches else None
 
     def get_predicate_for_claim_kind(self, claim_kind: str) -> EvidenceGraphPredicate | None:
-        for p in self.predicates:
-            if p.claim_kind == claim_kind:
-                return p
-        return None
+        matches = [p for p in self.predicates if p.claim_kind == claim_kind]
+        if len(matches) > 1:
+            raise ValueError(
+                f"EvidencePolicyRegistry has duplicate claim_kind {claim_kind!r}; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
+        return matches[0] if matches else None
 
     @classmethod
     def build(
@@ -316,7 +392,19 @@ class EvidencePolicyRegistry:
         registry_version: str,
         predicates: tuple[EvidenceGraphPredicate, ...],
     ) -> EvidencePolicyRegistry:
-        """Construct a registry with computed hash."""
+        """Construct a registry with computed hash; reject duplicate keys."""
+        predicate_ids = [p.predicate_id for p in predicates]
+        if len(set(predicate_ids)) != len(predicate_ids):
+            raise ValueError(
+                "EvidencePolicyRegistry rejects duplicate predicate_id values; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
+        claim_kinds = [p.claim_kind for p in predicates]
+        if len(set(claim_kinds)) != len(claim_kinds):
+            raise ValueError(
+                "EvidencePolicyRegistry rejects duplicate claim_kind values; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
         h = _compute_registry_hash(registry_id, registry_version, predicates)
         return cls(
             registry_id=registry_id,

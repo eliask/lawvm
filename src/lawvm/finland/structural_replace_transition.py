@@ -714,11 +714,67 @@ def build_finland_structural_replace_transition(
             immediate_state,
         )
 
-    assert attempt.binding.selected_candidate is not None
-    assert member.payload is not None
+    if attempt.binding.selected_candidate is None:
+        return _emit(
+            _outcome_shell(
+                attempt=attempt,
+                terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
+                detail="final guard passed but selected candidate is absent",
+                before_state_root=before_root,
+                after_state_root=before_root,
+                before_node_count=before_count,
+                after_node_count=before_count,
+                resolved_target_path=resolved,
+                receipt_root=None,
+                audit_root=None,
+                audit_status=None,
+                boundary_root=None,
+                unexplained_boundary_path_count=0,
+            ),
+            immediate_state,
+        )
+    if member.payload is None:
+        return _emit(
+            _outcome_shell(
+                attempt=attempt,
+                terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
+                detail="final guard passed but member payload is absent",
+                before_state_root=before_root,
+                after_state_root=before_root,
+                before_node_count=before_count,
+                after_node_count=before_count,
+                resolved_target_path=resolved,
+                receipt_root=None,
+                audit_root=None,
+                audit_status=None,
+                boundary_root=None,
+                unexplained_boundary_path_count=0,
+            ),
+            immediate_state,
+        )
+    if member.payload_value_root is None or member.replace_action_root is None:
+        return _emit(
+            _outcome_shell(
+                attempt=attempt,
+                terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
+                detail="final guard passed but source-owned payload/action roots absent",
+                before_state_root=before_root,
+                after_state_root=before_root,
+                before_node_count=before_count,
+                after_node_count=before_count,
+                resolved_target_path=resolved,
+                receipt_root=None,
+                audit_root=None,
+                audit_status=None,
+                boundary_root=None,
+                unexplained_boundary_path_count=0,
+            ),
+            immediate_state,
+        )
     selected_path = attempt.binding.selected_candidate.resolved_path
     before_tree = before_snapshot.to_ir_node()
-    op_id = f"fi.structural_replace:{attempt.label}:{attempt.attempt_order}"
+    # Compiled member occurrence identity — never label/attempt-order locator.
+    op_id = member.member_identity
 
     # Trusted structural mutation (Core tree_ops substrate; not a full kernel).
     try:
@@ -869,9 +925,11 @@ def build_finland_structural_replace_transition(
     # on the production path (guard-liveness for receipt key surface).
     _ = receipt_address_string(selected_path)
 
-    # Packet 3: APPLIED sealing requires standalone core checker acceptance.
-    # Non-Checked results fail closed as FAILED_AFTER_DURING_AUDIT — sealing is
-    # not mutation authorization; Checked is evidence only.
+    # Packet 3 / REPLACE-ASSURANCE-4: APPLIED sealing requires standalone core
+    # checker acceptance against the source-owned payload/action roots.
+    # Non-Checked results fail closed as FAILED_AFTER_DURING_AUDIT.
+    # Projection TypeError/ValueError are unexpected defects and are not
+    # normalized into that legal-domain terminal.
     from lawvm.finland.exact_node_replace_seal_adapter import (
         ExactNodeReplaceSealRejected,
         require_checked_exact_node_replace_for_applied_seal,
@@ -881,20 +939,18 @@ def build_finland_structural_replace_transition(
         require_checked_exact_node_replace_for_applied_seal(
             operation_id=op_id,
             subject_path=selected_path,
+            payload_value_root=member.payload_value_root,
+            replace_action_root=member.replace_action_root,
             before_state_root=before_root,
             after_state_root=after_root,
             before_tree=before_tree,
             after_tree=write.tree,
             receipt=write.receipt,
             audit=write.audit,
+            population_complete=unexplained == 0 and write.audit.audit_status != "violation",
         )
-    except (ExactNodeReplaceSealRejected, TypeError, ValueError) as error:
-        if type(error) is ExactNodeReplaceSealRejected:
-            reject_detail = error.detail_text()
-        else:
-            reject_detail = (
-                f"exact_node_replace_check projection failed: {error}"
-            )[:400]
+    except ExactNodeReplaceSealRejected as error:
+        reject_detail = error.detail_text()
         sealed_after = after_root
         if sealed_after == before_root:
             sealed_after = leaf_hash(

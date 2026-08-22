@@ -368,6 +368,72 @@ def scan_roots(roots: list[Path], *, repo_root: Path) -> list[ClassRecord]:
     return records
 
 
+def resolve_register_class_key(key: str) -> type:
+    """Resolve ``module.path:ClassName`` to the live class object."""
+
+    if key.count(":") != 1:
+        raise ValueError(f"register key must be module.path:ClassName, got {key!r}")
+    module_name, class_name = key.split(":", 1)
+    if not module_name or not class_name:
+        raise ValueError(f"register key must be module.path:ClassName, got {key!r}")
+    import importlib
+
+    module = importlib.import_module(module_name)
+    target = getattr(module, class_name, None)
+    if target is None:
+        raise LookupError(f"register key {key!r} does not resolve to a live symbol")
+    if not isinstance(target, type):
+        raise TypeError(
+            f"register key {key!r} resolves to {type(target).__name__}, not type"
+        )
+    return target
+
+
+def validate_replace_safe_register(
+    register: ReplaceSafeRegister,
+    *,
+    records_by_key: Mapping[str, ClassRecord] | None = None,
+) -> list[str]:
+    """Return human-readable violations for stale/duplicate register keys."""
+
+    violations: list[str] = []
+    seen_replace_safe: set[str] = set()
+    for key in register.replace_safe:
+        if key in seen_replace_safe:
+            violations.append(f"duplicate replace_safe key: {key}")
+        seen_replace_safe.add(key)
+        try:
+            resolve_register_class_key(key)
+        except (LookupError, TypeError, ValueError) as exc:
+            violations.append(f"replace_safe key does not resolve: {key} ({exc})")
+    seen_overrides: set[str] = set()
+    for key in register.disposition_overrides:
+        if key in seen_overrides:
+            violations.append(f"duplicate disposition_overrides key: {key}")
+        seen_overrides.add(key)
+        if key not in register.replace_safe:
+            violations.append(
+                f"disposition_overrides key missing from replace_safe: {key}"
+            )
+        try:
+            resolve_register_class_key(key)
+        except (LookupError, TypeError, ValueError) as exc:
+            violations.append(f"override key does not resolve: {key} ({exc})")
+    for key in register.override_reasons:
+        if key not in register.disposition_overrides:
+            violations.append(
+                f"override_reasons key missing from disposition_overrides: {key}"
+            )
+    if records_by_key is not None:
+        missing = [key for key in register.replace_safe if key not in records_by_key]
+        if missing:
+            violations.append(
+                "replace_safe keys missing from frozen-carrier census: "
+                + ", ".join(missing)
+            )
+    return violations
+
+
 def load_replace_safe_register(path: Path | None = None) -> ReplaceSafeRegister:
     register_path = path if path is not None else _REGISTER_PATH
     raw = json.loads(register_path.read_text(encoding="utf-8"))

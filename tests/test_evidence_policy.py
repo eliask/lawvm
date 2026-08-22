@@ -39,6 +39,46 @@ def test_policy_expr_requires_nonempty_op():
         PolicyExpr(op="", args={})
 
 
+def test_policy_expr_rejects_unknown_op_at_construction():
+    with pytest.raises(ValueError, match="not a known evidence-policy"):
+        PolicyExpr(op="eval", args={})
+
+
+def test_policy_expr_rejects_missing_required_args():
+    with pytest.raises(ValueError, match="missing required args"):
+        PolicyExpr(op="exists", args={})
+
+
+def test_registry_build_rejects_duplicate_predicate_ids():
+    pred_a = EvidenceGraphPredicate(
+        predicate_id="dup",
+        claim_kind="claim.a",
+        required=(exists("x"),),
+    )
+    pred_b = EvidenceGraphPredicate(
+        predicate_id="dup",
+        claim_kind="claim.b",
+        required=(exists("y"),),
+    )
+    with pytest.raises(ValueError, match="duplicate predicate_id"):
+        EvidencePolicyRegistry.build("lawvm.test", "v0", (pred_a, pred_b))
+
+
+def test_registry_build_rejects_duplicate_claim_kinds():
+    pred_a = EvidenceGraphPredicate(
+        predicate_id="p.a",
+        claim_kind="claim.same",
+        required=(exists("x"),),
+    )
+    pred_b = EvidenceGraphPredicate(
+        predicate_id="p.b",
+        claim_kind="claim.same",
+        required=(exists("y"),),
+    )
+    with pytest.raises(ValueError, match="duplicate claim_kind"):
+        EvidencePolicyRegistry.build("lawvm.test", "v0", (pred_a, pred_b))
+
+
 def test_policy_expr_requires_mapping_args():
     with pytest.raises(ValueError, match="Mapping"):
         PolicyExpr(op="exists", args=cast(Any, "bad"))
@@ -56,7 +96,7 @@ def test_policy_expr_rejects_non_string_argument_keys_and_snapshots_mapping() ->
 
 
 def test_policy_expr_canonical_dict_sorted():
-    expr = PolicyExpr(op="exists", args={"z": 1, "a": 2})
+    expr = PolicyExpr(op="exists", args={"z": 1, "a": 2, "attestation_kind": "x"})
     d = expr.canonical_dict()
     keys = list(d["args"].keys())
     assert keys == sorted(keys)
@@ -426,3 +466,6 @@ def test_shipped_policy_file_loads_and_verifies():
     pred = reg.get_predicate("fi.v1.INLINE_STATUTE_RESOLUTION.strict")
     assert pred is not None
     assert pred.claim_kind == "fi.v1.INLINE_STATUTE_RESOLUTION"
+    from lawvm.core.evidence_policy import check_presence_seed_bundle_coherence
+
+    assert check_presence_seed_bundle_coherence(reg) is True

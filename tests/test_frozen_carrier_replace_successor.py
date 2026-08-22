@@ -303,6 +303,7 @@ from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
     load_replace_safe_register,
     scan_source_text,
     scan_with_register,
+    validate_replace_safe_register,
 )
 from lawvm.core.effect_lifecycle import (
     EffectRef,
@@ -924,6 +925,8 @@ class TestFrozenCarrierReplaceSafeRegister:
     def test_replace_safe_keys_exist_and_are_effectively_replace_safe(self) -> None:
         records, summary, register = scan_with_register()
         by_key = {record.key: record for record in records}
+        violations = validate_replace_safe_register(register, records_by_key=by_key)
+        assert violations == [], "register validation failed:\n  " + "\n  ".join(violations)
         missing = [key for key in register.replace_safe if key not in by_key]
         assert missing == [], f"replace_safe keys missing from census: {missing}"
         not_safe = [

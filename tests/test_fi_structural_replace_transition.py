@@ -531,29 +531,33 @@ def test_good_fixture_applied_outcomes_pass_core_checker_projection() -> None:
             continue
         assert attempt.binding.selected_candidate is not None
         assert member.payload is not None
+        assert member.payload_value_root is not None
+        assert member.replace_action_root is not None
         selected = attempt.binding.selected_candidate.resolved_path
         before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=state)
         before_tree = before_snap.to_ir_node()
-        op_id = f"fi.structural_replace:{attempt.label}:{attempt.attempt_order}"
         write = replace_at_witnessed(
             before_tree,
             selected,
             member.payload,
-            op_id=op_id,
+            op_id=member.member_identity,
             helper="finland.structural_replace_transition.replace_at_witnessed",
         )
         after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
         if after_snap.snapshot_root == before_snap.snapshot_root:
             continue
         transition = project_finland_exact_node_replace_transition(
-            operation_id=op_id,
+            operation_id=member.member_identity,
             subject_path=selected,
+            payload_value_root=member.payload_value_root,
+            replace_action_root=member.replace_action_root,
             before_state_root=before_snap.snapshot_root,
             after_state_root=after_snap.snapshot_root,
             before_tree=before_tree,
             after_tree=write.tree,
             receipt=write.receipt,
             audit=write.audit,
+            population_complete=True,
         )
         result = check_exact_node_replace_transition(transition)
         assert type(result) is Checked
@@ -604,28 +608,32 @@ def test_checker_reject_classes_block_applied_seal_projection(
     attempt = attempts.attempts[0]
     assert attempt.binding.selected_candidate is not None
     assert member.payload is not None
+    assert member.payload_value_root is not None
+    assert member.replace_action_root is not None
     selected = attempt.binding.selected_candidate.resolved_path
     before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
     before_tree = before_snap.to_ir_node()
-    op_id = f"fi.structural_replace:{attempt.label}:{attempt.attempt_order}"
     write = replace_at_witnessed(
         before_tree,
         selected,
         member.payload,
-        op_id=op_id,
+        op_id=member.member_identity,
         helper="probe",
     )
     after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
     assert after_snap.snapshot_root != before_snap.snapshot_root
     good = project_finland_exact_node_replace_transition(
-        operation_id=op_id,
+        operation_id=member.member_identity,
         subject_path=selected,
+        payload_value_root=member.payload_value_root,
+        replace_action_root=member.replace_action_root,
         before_state_root=before_snap.snapshot_root,
         after_state_root=after_snap.snapshot_root,
         before_tree=before_tree,
         after_tree=write.tree,
         receipt=write.receipt,
         audit=write.audit,
+        population_complete=True,
     )
     if mutate == "payload":
         forged = replace(
@@ -703,3 +711,186 @@ def test_seal_adapter_does_not_import_into_checker_package() -> None:
                 assert not node.module.startswith("lawvm.finland")
                 assert "tree_ops" not in node.module
                 assert "exact_node_replace_seal_adapter" not in node.module
+
+
+def test_source_owned_payload_mismatch_rejects_self_consistent_after_state() -> None:
+    """REPLACE-ASSURANCE-4: expected payload is upstream, not the after-state."""
+
+    from dataclasses import replace
+
+    from lawvm.core.exact_node_replace_check import (
+        PayloadMismatch,
+        check_exact_node_replace_transition,
+    )
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.finland.exact_node_replace_seal_adapter import (
+        project_finland_exact_node_replace_transition,
+    )
+
+    population, parent_ir = _verified_closed_population()
+    attempts = build_finland_replace_attempt_population(
+        member_effect_population=population,
+        immediate_state=parent_ir,
+        state_revision=0,
+        admission_mode="observe",
+    )
+    member = population.members[0]
+    attempt = attempts.attempts[0]
+    assert attempt.binding.selected_candidate is not None
+    assert member.payload is not None
+    assert member.payload_value_root is not None
+    assert member.replace_action_root is not None
+    selected = attempt.binding.selected_candidate.resolved_path
+    before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
+    before_tree = before_snap.to_ir_node()
+    write = replace_at_witnessed(
+        before_tree,
+        selected,
+        member.payload,
+        op_id=member.member_identity,
+        helper="probe",
+    )
+    after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
+    good = project_finland_exact_node_replace_transition(
+        operation_id=member.member_identity,
+        subject_path=selected,
+        payload_value_root=member.payload_value_root,
+        replace_action_root=member.replace_action_root,
+        before_state_root=before_snap.snapshot_root,
+        after_state_root=after_snap.snapshot_root,
+        before_tree=before_tree,
+        after_tree=write.tree,
+        receipt=write.receipt,
+        audit=write.audit,
+        population_complete=True,
+    )
+    # After-state is self-consistent, but the closed operation claims a different
+    # source-owned payload root — must reject (circular after==after is forbidden).
+    foreign_payload = leaf_hash("replace-assurance-4.foreign_payload.v1", "A")
+    forged = replace(
+        good,
+        operation=replace(
+            good.operation,
+            payload_root=foreign_payload,
+            operation_root=leaf_hash(
+                "lawvm.exact_node_replace_check.operation.v1",
+                {
+                    "operation_id": good.operation.operation_id,
+                    "subject_path": [[k, v] for k, v in good.operation.subject_path],
+                    "payload_root": foreign_payload,
+                    "replace_action_root": good.operation.replace_action_root,
+                },
+            ),
+        ),
+    )
+    result = check_exact_node_replace_transition(forged)
+    assert type(result) is PayloadMismatch
+
+
+def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects() -> None:
+    """Same target/payload under a different action commitment is a different closed op."""
+
+    from dataclasses import replace
+
+    from lawvm.core.exact_node_replace_check import (
+        Checked,
+        InvalidInput,
+        check_exact_node_replace_transition,
+    )
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.finland.exact_node_replace_seal_adapter import (
+        project_finland_exact_node_replace_transition,
+    )
+    from lawvm.substrate.roots import leaf_hash
+
+    population, parent_ir = _verified_closed_population()
+    attempts = build_finland_replace_attempt_population(
+        member_effect_population=population,
+        immediate_state=parent_ir,
+        state_revision=0,
+        admission_mode="observe",
+    )
+    member = population.members[0]
+    attempt = attempts.attempts[0]
+    assert attempt.binding.selected_candidate is not None
+    assert member.payload is not None
+    assert member.payload_value_root is not None
+    assert member.replace_action_root is not None
+    selected = attempt.binding.selected_candidate.resolved_path
+    before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
+    before_tree = before_snap.to_ir_node()
+    write = replace_at_witnessed(
+        before_tree,
+        selected,
+        member.payload,
+        op_id=member.member_identity,
+        helper="probe",
+    )
+    after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
+    source_owned = project_finland_exact_node_replace_transition(
+        operation_id=member.member_identity,
+        subject_path=selected,
+        payload_value_root=member.payload_value_root,
+        replace_action_root=member.replace_action_root,
+        before_state_root=before_snap.snapshot_root,
+        after_state_root=after_snap.snapshot_root,
+        before_tree=before_tree,
+        after_tree=write.tree,
+        receipt=write.receipt,
+        audit=write.audit,
+        population_complete=True,
+    )
+    foreign_action = leaf_hash("replace-assurance-4.foreign_action.v1", "B")
+    foreign_action_subject = project_finland_exact_node_replace_transition(
+        operation_id=member.member_identity,
+        subject_path=selected,
+        payload_value_root=member.payload_value_root,
+        replace_action_root=foreign_action,
+        before_state_root=before_snap.snapshot_root,
+        after_state_root=after_snap.snapshot_root,
+        before_tree=before_tree,
+        after_tree=write.tree,
+        receipt=write.receipt,
+        audit=write.audit,
+        population_complete=True,
+    )
+    assert type(check_exact_node_replace_transition(source_owned)) is Checked
+    assert type(check_exact_node_replace_transition(foreign_action_subject)) is Checked
+    assert (
+        foreign_action_subject.operation.operation_root
+        != source_owned.operation.operation_root
+    )
+    # Changing only the action field without recomputing operation_root is InvalidInput.
+    forged = replace(
+        source_owned,
+        operation=replace(
+            source_owned.operation,
+            replace_action_root=foreign_action,
+        ),
+    )
+    assert type(check_exact_node_replace_transition(forged)) is InvalidInput
+
+
+def test_attrs_only_payload_alteration_is_visible_to_seal_adapter() -> None:
+    """Attrs-inclusive root recipe sees attr-only drift the structural hash misses."""
+
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.ir_helpers import structural_subtree_hash
+    from lawvm.finland.exact_node_replace_seal_adapter import (
+        attrs_inclusive_payload_value_root,
+    )
+
+    base = IRNode(kind=IRNodeKind.SECTION, label="1", text="body", attrs={"eId": "sec_1"})
+    attrs_only = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="body",
+        attrs={"eId": "sec_1", "note": "drift"},
+    )
+    assert structural_subtree_hash(base) == structural_subtree_hash(attrs_only)
+    assert attrs_inclusive_payload_value_root(base) != attrs_inclusive_payload_value_root(
+        attrs_only
+    )

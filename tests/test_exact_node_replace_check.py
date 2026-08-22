@@ -50,13 +50,14 @@ def _digest(label: str) -> str:
     return leaf_hash("lawvm.exact_node_replace_check.test", label)
 
 
-def _operation_root(*, operation_id: str, subject_path, payload_root: str) -> str:
+def _operation_root(*, operation_id: str, subject_path, payload_root: str, replace_action_root: str) -> str:
     return leaf_hash(
         "lawvm.exact_node_replace_check.operation.v1",
         {
             "operation_id": operation_id,
             "subject_path": [[kind, label] for kind, label in subject_path],
             "payload_root": payload_root,
+            "replace_action_root": replace_action_root,
         },
     )
 
@@ -79,14 +80,17 @@ def _valid_transition() -> ExactNodeReplaceTransition:
     after_subject = payload
     operation_id = "op:section-3-replace"
     changed_paths = (_SUBJECT,)
+    action = _digest("replace-action")
     operation = ClosedReplaceOperation(
         operation_id=operation_id,
         subject_path=_SUBJECT,
         payload_root=payload,
+        replace_action_root=action,
         operation_root=_operation_root(
             operation_id=operation_id,
             subject_path=_SUBJECT,
             payload_root=payload,
+            replace_action_root=action,
         ),
     )
     return ExactNodeReplaceTransition(
@@ -266,6 +270,7 @@ def test_closed_replace_operation_rejects_empty_subject_path() -> None:
             operation_id="op:x",
             subject_path=(),
             payload_root=_digest("payload"),
+            replace_action_root=_digest("action"),
             operation_root=_digest("op-root"),
         )
 
@@ -625,6 +630,7 @@ def test_clause_liveness_unchanged_subject_root() -> None:
                 operation_id=transition.operation.operation_id,
                 subject_path=transition.operation.subject_path,
                 payload_root=transition.before.subject_root or _digest("x"),
+                replace_action_root=transition.operation.replace_action_root,
             ),
         ),
     )
@@ -739,6 +745,7 @@ def test_every_checker_reject_detail_literal_is_live() -> None:
                     operation_id=transition.operation.operation_id,
                     subject_path=transition.operation.subject_path,
                     payload_root=transition.before.subject_root or _digest("x"),
+                    replace_action_root=transition.operation.replace_action_root,
                 ),
             ),
         ),
@@ -838,6 +845,7 @@ def test_adversarial_carriers_remain_non_authorizing() -> None:
             operation_id=transition.operation.operation_id,
             subject_path=transition.operation.subject_path,
             payload_root=_digest("mutated-payload"),
+            replace_action_root=transition.operation.replace_action_root,
             operation_root=transition.operation.operation_root,
         ),
     )
