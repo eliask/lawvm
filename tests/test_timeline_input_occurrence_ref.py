@@ -1246,7 +1246,6 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
     )
     empty_events = TimelineHistoryEventOccurrencePopulation.build(
         events=(),
-        population_root=account.legacy_input_account.temporal_event_root,
         complete_history_input_root=account.account_root,
         input_account_root=account.legacy_input_account.account_root,
     )
@@ -1406,7 +1405,6 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
     )
     good_events = TimelineHistoryEventOccurrencePopulation.build(
         events=(event,),
-        population_root=account.legacy_input_account.temporal_event_root,
         complete_history_input_root=account.account_root,
         input_account_root=account.legacy_input_account.account_root,
     )
@@ -1432,7 +1430,6 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             base_population=good_base,
             event_population=TimelineHistoryEventOccurrencePopulation.build(
                 events=(),
-                population_root=account.legacy_input_account.temporal_event_root,
                 complete_history_input_root=account.account_root,
                 input_account_root=account.legacy_input_account.account_root,
             ),
@@ -1458,6 +1455,278 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             complete_index_account=good.complete_index_account,
         )
 
+
+
+def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None:
+    """`B7-1`: foreign same-count events, reordered base, event-index map joins."""
+    from lawvm.core.branch_authority import BranchContext
+    from lawvm.core.ir import (
+        IRNode,
+        IRStatute,
+        LegalAddress,
+        LegalOperation,
+        ProvisionTimeline,
+        ProvisionVersion,
+    )
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import (
+        _timeline_base_seed_occurrence_roots,
+        compile_timelines_ex,
+    )
+    from lawvm.core.timeline_occurrence import (
+        TimelineBindingSeedInput,
+        TimelineCompleteVersionIndexAccount,
+        TimelineHistoryBaseOccurrencePopulation,
+        TimelineHistoryEmptyDeclaredPopulation,
+        TimelineHistoryEventOccurrencePopulation,
+        TimelineHistoryOccurrenceReceipt,
+        TimelineHistoryOriginKind,
+        TimelineInputOccurrenceRef,
+        TimelineInputPopulationKind,
+        TimelineSnapshotOwnership,
+        TimelineVersionDelta,
+        TimelineVersionExecution,
+        TimelineVersionExecutionAccount,
+        TimelineVersionExecutionDisposition,
+        TimelineVersionIndexAccount,
+        TimelineVersionIndexDisposition,
+        TimelineVersionIndexFinalization,
+        TimelineVersionIndexItem,
+        bind_timeline_binding_work_account,
+        consume_timeline_binding_seed_input,
+        finalize_timeline_version_index,
+        seed_timeline_target_binding_account,
+    )
+    from lawvm.core.timeline_plan import TimelineCompilationPlan, TimelinePlanEvent
+
+    address = LegalAddress(path=(("section", "1"),))
+    second = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/b7-1-joins",
+        title="B7-1 joins",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="a"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="b"),
+            ),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="b7-1-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/b7-1", effective="2024-01-01"),
+        group_id="g:b7-1",
+    )
+    event = TemporalEvent(
+        event_id="g:b7-1:commence",
+        kind="commence",
+        group_id="g:b7-1",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=operation.source,
+    )
+    foreign_event = TemporalEvent(
+        event_id="foreign:commence",
+        kind="commence",
+        group_id="foreign",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=OperationSource(statute_id="2024/foreign", effective="2024-01-01"),
+    )
+    execution_accounts: list = []
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        version_execution_account_out=execution_accounts,
+    )
+    account = compiled.complete_history_input_account
+    assert account is not None
+    empty_migration = TimelineHistoryEmptyDeclaredPopulation(
+        kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
+    )
+    empty_contribution = TimelineHistoryEmptyDeclaredPopulation(
+        kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
+    )
+    good_base = TimelineHistoryBaseOccurrencePopulation.build(
+        occurrence_roots=_timeline_base_seed_occurrence_roots(
+            base, label_norm=None
+        ),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    good_events = TimelineHistoryEventOccurrencePopulation.build(
+        events=(event,),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    foreign_events = TimelineHistoryEventOccurrencePopulation.build(
+        events=(foreign_event,),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    with pytest.raises(ValueError, match="exact ordered event tuple"):
+        finalize_timeline_version_index(
+            timelines=compiled.timelines,
+            execution_account=execution_accounts[0],
+            complete_history_input_account=account,
+            base_population=good_base,
+            event_population=foreign_events,
+            migration_population=empty_migration,
+            contribution_population=empty_contribution,
+        )
+    assert len(good_base.occurrence_roots) >= 2
+    reordered_base = TimelineHistoryBaseOccurrencePopulation.build(
+        occurrence_roots=tuple(reversed(good_base.occurrence_roots)),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    with pytest.raises(ValueError, match="exact order"):
+        finalize_timeline_version_index(
+            timelines=compiled.timelines,
+            execution_account=execution_accounts[0],
+            complete_history_input_account=account,
+            base_population=reordered_base,
+            event_population=good_events,
+            migration_population=empty_migration,
+            contribution_population=empty_contribution,
+        )
+
+    # Indexed event-item map joins: missing / mutated / wrong-with-extra address.
+    root = "sha256:" + ("b7" * 32)
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="indexed-event")
+    version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=content,
+        content_hash=irnode_content_hash(content),
+        snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY.value,
+    )
+    plan_event = TimelinePlanEvent(
+        event_id="indexed-event",
+        kind="commence",
+        effective="2024-01-01",
+        expires="",
+        source_statute="2024/indexed-event",
+        binding_mode="standalone",
+        selected=True,
+        standalone=True,
+        excluded_authority_context=False,
+        authority_context=BranchContext(),
+    )
+    plan = TimelineCompilationPlan(
+        input_account_root=root,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(),
+        events=(plan_event,),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=("indexed-event",),
+        dependencies=(),
+    )
+    event_ref = TimelineInputOccurrenceRef(
+        input_account_root=root,
+        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+        occurrence_coordinate=0,
+    )
+    work = consume_timeline_binding_seed_input(
+        TimelineBindingSeedInput(
+            prewrite_plan=plan,
+            input_account_root=root,
+            accepted_operation_refs=(),
+            withheld_operation_refs=(),
+            excluded_operation_refs=(),
+            executable_event_refs=(event_ref,),
+            excluded_event_refs=(),
+        )
+    )
+    seeded = seed_timeline_target_binding_account(
+        bind_timeline_binding_work_account(work, owned_addresses={}),
+        versions_by_address={},
+    )
+    execution = TimelineVersionExecution(
+        seed=seeded.event_seeds[0],
+        disposition=TimelineVersionExecutionDisposition.EXECUTED,
+        write_address=address,
+        deltas=(TimelineVersionDelta(address=address, version=version),),
+    )
+    index_account = TimelineVersionIndexAccount(
+        execution_account=TimelineVersionExecutionAccount(
+            seed_account=seeded,
+            input_account_root=root,
+            operation_executions=(),
+            event_executions=(execution,),
+        ),
+        input_account_root=root,
+        operation_items=(),
+        event_items=(
+            TimelineVersionIndexItem(
+                execution=execution,
+                disposition=TimelineVersionIndexDisposition.INDEXED,
+                address=address,
+                version=version,
+                snapshot_ownership=TimelineSnapshotOwnership.NODE_ONLY,
+            ),
+        ),
+    )
+    receipt = TimelineHistoryOccurrenceReceipt(
+        population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
+        disposition=TimelineVersionIndexDisposition.INDEXED,
+        sequence=0,
+        occurrence_root=root,
+    )
+    complete = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=index_account,
+        complete_history_input_root=root,
+        base_receipts=(),
+        operation_receipts=(),
+        event_receipts=(receipt,),
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    joined = {address: ProvisionTimeline(address=address, versions=(version,))}
+    TimelineVersionIndexFinalization(
+        timelines=joined,
+        legacy_index_account=index_account,
+        complete_index_account=complete,
+    )
+    with pytest.raises(ValueError, match="missing an indexed event address"):
+        TimelineVersionIndexFinalization(
+            timelines={},
+            legacy_index_account=index_account,
+            complete_index_account=complete,
+        )
+    with pytest.raises(ValueError, match="does not join an indexed event version"):
+        TimelineVersionIndexFinalization(
+            timelines={address: ProvisionTimeline(address=address, versions=())},
+            legacy_index_account=index_account,
+            complete_index_account=complete,
+        )
+    mutated = ProvisionVersion(
+        effective="1999-01-01",
+        enacted="1999-01-01",
+        content=content,
+        content_hash=irnode_content_hash(content),
+    )
+    with pytest.raises(ValueError, match="does not join an indexed event version"):
+        TimelineVersionIndexFinalization(
+            timelines={
+                address: ProvisionTimeline(address=address, versions=(mutated,)),
+                second: ProvisionTimeline(address=second, versions=(version,)),
+            },
+            legacy_index_account=index_account,
+            complete_index_account=complete,
+        )
 
 
 def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> None:
@@ -3067,6 +3336,38 @@ def _assert_receipt_commits_full_plan_identity(compiled, *, item_index: int = 0)
     assert type(joined.residual_codes) is tuple
 
 
+def _assert_event_receipt_commits_plan_event(compiled, *, item_index: int = 0) -> None:
+    """Assert one event receipt root commits the exact plan-event proposition."""
+    from lawvm.core.timeline_occurrence import (
+        TimelineHistoryOriginKind,
+        project_timeline_history_candidate_occurrence,
+    )
+
+    assert compiled.complete_version_index_account is not None
+    assert compiled.timeline_plan is not None
+    account = compiled.complete_version_index_account
+    item = account.legacy_index_account.event_items[item_index]
+    receipt = account.event_receipts[item_index]
+    plan = compiled.timeline_plan
+    matched = None
+    for plan_event in plan.events:
+        candidate = project_timeline_history_candidate_occurrence(
+            item,
+            population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
+            plan_event=plan_event,
+        )
+        if candidate.occurrence_root() == receipt.occurrence_root:
+            matched = plan_event
+            break
+    assert matched is not None
+    assert matched.event_id
+    assert receipt.occurrence_root == project_timeline_history_candidate_occurrence(
+        item,
+        population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
+        plan_event=matched,
+    ).occurrence_root()
+
+
 @pytest.mark.parametrize(
     ("label", "builder"),
     [
@@ -3077,7 +3378,7 @@ def _assert_receipt_commits_full_plan_identity(compiled, *, item_index: int = 0)
         ("SKIPPED_WITHHELD", "withheld"),
         ("SKIPPED_UNAVAILABLE", "unavailable"),
         ("SKIPPED_PREWRITE", "prewrite"),
-        ("SKIPPED_NOT_REQUIRED", "not_required"),
+        ("SKIPPED_RENUMBER_FAMILY", "renumber_family"),
     ],
 )
 def test_b6_2_production_dispositions_commit_full_producer_identity(
@@ -3085,7 +3386,7 @@ def test_b6_2_production_dispositions_commit_full_producer_identity(
     builder: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`B6-2`: compile_timelines_ex→finalize commits full identity per disposition."""
+    """`B7-2`/`B6-2`: compile→finalize commits full identity per op disposition."""
     import lawvm.core.timeline as timeline_module
     from lawvm.core.branch_authority import DRAFT_AUTHORITY
     from lawvm.core.ir import (
@@ -3176,31 +3477,22 @@ def test_b6_2_production_dispositions_commit_full_producer_identity(
         compiled = compile_timelines_ex(base, [operation], include_plan=True)
         item_index = 0
     elif builder == "excluded":
-        draft = TemporalEvent(
-            event_id="draft-event",
-            kind="commence",
-            group_id="g:draft",
-            effective="2024-01-01",
-            scope=TemporalScope(
-                target_statute=base.statute_id, exact_addresses=(address,)
-            ),
+        operation = LegalOperation(
+            op_id="excluded-op",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
             source=OperationSource(
-                statute_id="2024/draft",
+                statute_id="2024/excluded",
                 effective="2024-01-01",
                 authority_layer=DRAFT_AUTHORITY,
                 branch_id="draft",
             ),
+            group_id="g:excluded",
         )
-        compiled = compile_timelines_ex(
-            base, [], temporal_events=(draft,), include_plan=True
-        )
-        # Event population disposition; still production finalize path.
-        account = compiled.complete_version_index_account
-        assert account is not None
-        assert any(
-            item.disposition is disposition for item in account.legacy_index_account.event_items
-        )
-        return
+        compiled = compile_timelines_ex(base, [operation], include_plan=True)
+        item_index = 0
     elif builder == "withheld":
         dep_a = TargetVersionDependency(
             source_statute_id="2024/b",
@@ -3273,21 +3565,24 @@ def test_b6_2_production_dispositions_commit_full_producer_identity(
         )
         compiled = compile_timelines_ex(base, [operation], include_plan=True)
         item_index = 0
-    elif builder == "not_required":
+    elif builder == "renumber_family":
         operation = LegalOperation(
-            op_id="indexed-for-event",
+            op_id="renumber-family-op",
             sequence=0,
-            action=StructuralAction.REPLACE,
+            action=StructuralAction.RENUMBER,
             target=address,
-            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
-            source=OperationSource(statute_id="2024/nr", effective="2024-01-01"),
-            group_id="g:nr",
+            payload=None,
+            destination=second,
+            source=OperationSource(
+                statute_id="2024/renumber-family", effective="2024-01-01"
+            ),
+            group_id="g:renumber-family",
         )
         events = (
             TemporalEvent(
-                event_id="g:nr:commence",
+                event_id="g:renumber-family:commence",
                 kind="commence",
-                group_id="g:nr",
+                group_id="g:renumber-family",
                 effective="2024-01-01",
                 scope=TemporalScope(target_statute=base.statute_id),
                 source=operation.source,
@@ -3296,13 +3591,7 @@ def test_b6_2_production_dispositions_commit_full_producer_identity(
         compiled = compile_timelines_ex(
             base, [operation], temporal_events=events, include_plan=True
         )
-        account = compiled.complete_version_index_account
-        assert account is not None
-        assert any(
-            item.disposition is disposition
-            for item in account.legacy_index_account.event_items
-        )
-        return
+        item_index = 0
     else:
         raise AssertionError(builder)
 
@@ -3313,6 +3602,81 @@ def test_b6_2_production_dispositions_commit_full_producer_identity(
         is disposition
     )
     _assert_receipt_commits_full_plan_identity(compiled, item_index=item_index)
+
+
+def test_b7_2_event_only_skipped_not_required_commits_plan_event_receipt() -> None:
+    """`B7-2`: event-only SKIPPED_NOT_REQUIRED commits exact plan-event receipt."""
+    from pathlib import Path
+
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import (
+        TimelineTargetBindingDisposition,
+        TimelineVersionIndexDisposition,
+        bind_timeline_binding_work_account,
+    )
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/b7-2-event-not-required",
+        title="Event not required",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="indexed-for-event",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/nr", effective="2024-01-01"),
+        group_id="g:nr",
+    )
+    events = (
+        TemporalEvent(
+            event_id="g:nr:commence",
+            kind="commence",
+            group_id="g:nr",
+            effective="2024-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+            source=operation.source,
+        ),
+    )
+    compiled = compile_timelines_ex(
+        base, [operation], temporal_events=events, include_plan=True
+    )
+    account = compiled.complete_version_index_account
+    assert account is not None
+    event_indexes = [
+        index
+        for index, item in enumerate(account.legacy_index_account.event_items)
+        if item.disposition is TimelineVersionIndexDisposition.SKIPPED_NOT_REQUIRED
+    ]
+    assert event_indexes
+    _assert_event_receipt_commits_plan_event(compiled, item_index=event_indexes[0])
+
+    # Typed production-unreachability: operation bindings never emit NOT_REQUIRED.
+    assert TimelineTargetBindingDisposition.NOT_REQUIRED.value == "not_required"
+    source = Path(
+        bind_timeline_binding_work_account.__code__.co_filename
+    ).read_text(encoding="utf-8")
+    # `_operation_binding` maps only WITHHELD/EXCLUDED/PLAN_UNAVAILABLE;
+    # NOT_REQUIRED is assigned solely inside `_event_binding`.
+    assert "def _operation_binding" in source
+    assert "def _event_binding" in source
+    op_fn = source.split("def _operation_binding", 1)[1].split(
+        "def _event_binding", 1
+    )[0]
+    assert "NOT_REQUIRED" not in op_fn
+    event_fn = source.split("def _event_binding", 1)[1].split(
+        "return TimelineTargetBindingAccount", 1
+    )[0]
+    assert "NOT_REQUIRED" in event_fn
 
 
 def test_b6_2_production_absent_occurrence_id_statuses_and_residuals() -> None:

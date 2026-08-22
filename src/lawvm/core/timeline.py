@@ -4414,9 +4414,6 @@ def compile_timelines(
         ),
         event_population=TimelineHistoryEventOccurrencePopulation.build(
             events=tuple(temporal_events),
-            population_root=(
-                bound_complete_history_input_account.legacy_input_account.temporal_event_root
-            ),
             complete_history_input_root=(
                 bound_complete_history_input_account.account_root
             ),

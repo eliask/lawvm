@@ -2387,9 +2387,50 @@ class TimelineHistoryBaseOccurrencePopulation:
         )
 
 
+def _temporal_event_root_from_ordered_events(
+    events: tuple[TemporalEvent, ...],
+) -> str:
+    """Recompute the input-account temporal-event root from ordered events (`B7-1`).
+
+    Uses the same projection and population-root owner as
+    ``_build_timeline_compilation_input_account`` so a foreign same-count
+    event tuple cannot retain a prior account root.
+    """
+
+    from lawvm.core.timeline import (
+        _timeline_input_rows_root,
+        _timeline_input_temporal_event_projection,
+    )
+
+    temporal_rows: list[JsonValue] = []
+    for event in events:
+        try:
+            temporal_rows.append(_timeline_input_temporal_event_projection(event))
+        except (TypeError, ValueError):
+            if type(event) is TemporalEvent:
+                temporal_rows.append(
+                    {
+                        "event_id": event.event_id,
+                        "kind": event.kind,
+                        "effective": event.effective,
+                        "projection_status": "unavailable",
+                    }
+                )
+            else:
+                raise
+    return _timeline_input_rows_root(
+        "lawvm.timeline_input.temporal_events.v1", temporal_rows
+    )
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class TimelineHistoryEventOccurrencePopulation:
-    """Typed temporal-event population joining complete+execution (`B6-1`)."""
+    """Typed temporal-event population joining complete+execution (`B7-1`).
+
+    ``population_root`` is derived from the exact canonical ordered event
+    tuple — callers cannot supply a foreign same-count substitution while
+    retaining a prior account root.
+    """
 
     events: tuple[TemporalEvent, ...]
     row_count: int
@@ -2418,20 +2459,27 @@ class TimelineHistoryEventOccurrencePopulation:
         _require_account_root(self.population_root)
         _require_account_root(self.complete_history_input_root)
         _require_account_root(self.input_account_root)
+        expected_population_root = _temporal_event_root_from_ordered_events(
+            self.events
+        )
+        if self.population_root != expected_population_root:
+            raise ValueError(
+                "TimelineHistoryEventOccurrencePopulation.population_root does "
+                "not join its exact ordered event tuple (B7-1)"
+            )
 
     @classmethod
     def build(
         cls,
         *,
         events: tuple[TemporalEvent, ...],
-        population_root: str,
         complete_history_input_root: str,
         input_account_root: str,
     ) -> "TimelineHistoryEventOccurrencePopulation":
         return cls(
             events=events,
             row_count=len(events),
-            population_root=population_root,
+            population_root=_temporal_event_root_from_ordered_events(events),
             complete_history_input_root=complete_history_input_root,
             input_account_root=input_account_root,
         )
@@ -2497,14 +2545,15 @@ def _expected_base_occurrence_roots_from_timelines(
 class TimelineVersionIndexFinalization:
     """One finalization owner for the map, receipts, and both projections.
 
-    Packet B A-34 AMEND V6 (`B6-1`): a single owner receives the finalized
+    Packet B A-34 AMEND V7 (`B7-1`): a single owner receives the finalized
     timeline map, the exact typed complete-history-input account, typed
     base/operation/event populations, and explicit empty migration /
     contribution populations, then emits the map plus all receipts and
     both the legacy index projection and the canonical complete account.
     Callers must return this map — they may not retain a pre-existing map
     beside a partial finalization. Map, population, and account joins are
-    frozen and validated at construction.
+    frozen and validated at construction against both operation and event
+    index items.
     """
 
     timelines: Mapping[LegalAddress, ProvisionTimeline]
@@ -2558,32 +2607,38 @@ class TimelineVersionIndexFinalization:
                 "TimelineVersionIndexFinalization event receipts must join "
                 "legacy event_items 1:1"
             )
-        for item in self.legacy_index_account.operation_items:
-            if item.disposition is not TimelineVersionIndexDisposition.INDEXED:
-                continue
-            if item.address is None or item.version is None:
-                raise ValueError(
-                    "indexed operation items must name address and version"
-                )
-            timeline = self.timelines.get(item.address)
-            if timeline is None:
-                raise ValueError(
-                    "TimelineVersionIndexFinalization timelines map is missing "
-                    "an indexed operation address (B6-1)"
-                )
-            if item.version not in timeline.versions and not any(
-                (
-                    version.effective == item.version.effective
-                    and version.enacted == item.version.enacted
-                    and version.operation_sequence == item.version.operation_sequence
-                    and version.content_hash == item.version.content_hash
-                )
-                for version in timeline.versions
-            ):
-                raise ValueError(
-                    "TimelineVersionIndexFinalization timelines map does not "
-                    "join an indexed operation version (B6-1)"
-                )
+        for population_name, items in (
+            ("operation", self.legacy_index_account.operation_items),
+            ("event", self.legacy_index_account.event_items),
+        ):
+            for item in items:
+                if item.disposition is not TimelineVersionIndexDisposition.INDEXED:
+                    continue
+                if item.address is None or item.version is None:
+                    raise ValueError(
+                        f"indexed {population_name} items must name address "
+                        "and version"
+                    )
+                timeline = self.timelines.get(item.address)
+                if timeline is None:
+                    raise ValueError(
+                        "TimelineVersionIndexFinalization timelines map is "
+                        f"missing an indexed {population_name} address (B7-1)"
+                    )
+                if item.version not in timeline.versions and not any(
+                    (
+                        version.effective == item.version.effective
+                        and version.enacted == item.version.enacted
+                        and version.operation_sequence
+                        == item.version.operation_sequence
+                        and version.content_hash == item.version.content_hash
+                    )
+                    for version in timeline.versions
+                ):
+                    raise ValueError(
+                        "TimelineVersionIndexFinalization timelines map does "
+                        f"not join an indexed {population_name} version (B7-1)"
+                    )
 
 
 def _plan_event_by_coordinate(
@@ -2706,15 +2761,15 @@ def finalize_timeline_version_index(
             "execution accounts (B6-1)"
         )
     expected_base_roots = _expected_base_occurrence_roots_from_timelines(timelines)
-    if sorted(base_population.occurrence_roots) != sorted(expected_base_roots):
+    if base_population.occurrence_roots != expected_base_roots:
         raise ValueError(
             "base population occurrence roots do not join the timeline map "
-            "base-seed versions (B6-1)"
+            "base-seed versions in exact order (B7-1)"
         )
     if base_population.row_count != len(expected_base_roots):
         raise ValueError(
             "base population row_count does not join the timeline map "
-            "base-seed population (B6-1)"
+            "base-seed population (B7-1)"
         )
     if (
         event_population.complete_history_input_root != complete_history_input_root
@@ -2722,17 +2777,23 @@ def finalize_timeline_version_index(
     ):
         raise ValueError(
             "event population does not join complete-history-input and "
-            "execution accounts (B6-1)"
+            "execution accounts (B7-1)"
         )
     if event_population.row_count != legacy_input_account.temporal_event_count:
         raise ValueError(
             "event population row_count does not join complete-history-input "
-            "temporal_event_count (B6-1)"
+            "temporal_event_count (B7-1)"
         )
-    if event_population.population_root != legacy_input_account.temporal_event_root:
+    recomputed_event_root = _temporal_event_root_from_ordered_events(
+        event_population.events
+    )
+    if (
+        event_population.population_root != recomputed_event_root
+        or recomputed_event_root != legacy_input_account.temporal_event_root
+    ):
         raise ValueError(
-            "event population root does not join complete-history-input "
-            "temporal_event_root (B6-1)"
+            "event population root does not join the exact ordered event "
+            "tuple and complete-history-input temporal_event_root (B7-1)"
         )
     if event_population.row_count != len(execution_account.event_executions):
         raise ValueError(
