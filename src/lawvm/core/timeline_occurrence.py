@@ -18,6 +18,7 @@ mutation remains forbidden.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
+from types import MappingProxyType
 from typing import TypeVar, Any
 
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
@@ -34,6 +35,7 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patch_replace
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -41,6 +43,7 @@ from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelinePlanEvent,
     TimelinePlanOperation,
+    TimelinePlanOperationIdentity,
 )
 
 class TimelineInputPopulationKind(StrEnum):
@@ -1774,8 +1777,22 @@ def assemble_timeline_version_index(
 TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA = (
     "timeline.complete_version_index_account.internal.v1"
 )
+# V4 bumps V3 by committing the total producer-identity join (status /
+# residuals / occurrence_id) instead of an optional occurrence_id alone
+# (`B5-2`/`B4-4`). Internal-only and unpersisted: no public consumer and no
+# durable schema freeze, so no crosswalk is required.
 _TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA = (
+    "timeline.history_occurrence.candidate.internal.v4"
+)
+_TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA_PREVIOUS = (
     "timeline.history_occurrence.candidate.internal.v3"
+)
+_TIMELINE_HISTORY_OCCURRENCE_ROOT_NO_CONSUMER_NO_PERSISTENCE = True
+_PRODUCER_IDENTITY_PLAN_UNAVAILABLE_RESIDUAL = (
+    "TIMELINE_HISTORY_PRODUCER_IDENTITY_PLAN_UNAVAILABLE"
+)
+_PRODUCER_IDENTITY_JOIN_MISSING_RESIDUAL = (
+    "TIMELINE_HISTORY_PRODUCER_IDENTITY_JOIN_MISSING"
 )
 
 
@@ -1827,11 +1844,11 @@ class TimelineHistoryOccurrenceReceipt:
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class TimelineHistoryCandidateOccurrence:
-    """Typed A-20 candidate-occurrence identity projection (`B4-4`/`B3-4`).
+    """Typed A-20 candidate-occurrence identity projection (`B5-2`/`B4-4`).
 
     Available for indexed, skipped, withheld, excluded, unavailable, and
     failed rows. Commits the currently owned A-20 facts plus complete
-    replay/origin identity and the producer's typed occurrence identity.
+    replay/origin identity and the producer's total typed identity join.
     Deliberately excludes terminal disposition, operation sequence, receipt
     sequence, and list order from identity; disposition remains accounting
     evidence on the receipt only (`A-17`, `B2-5`, `B4-4`).
@@ -1854,7 +1871,7 @@ class TimelineHistoryCandidateOccurrence:
     replay_origin_landed_target: JsonValue | None
     replay_origin_declared_destination: JsonValue | None
     replay_origin_resolved_effective: str | None
-    producer_occurrence_id: str | None = None
+    producer_identity: TimelinePlanOperationIdentity | None = None
     event_id: str | None = None
     event_kind: str | None = None
 
@@ -1868,9 +1885,32 @@ class TimelineHistoryCandidateOccurrence:
             raise TypeError(
                 "TimelineHistoryCandidateOccurrence.applicability must be a tuple"
             )
+        if self.producer_identity is not None and type(
+            self.producer_identity
+        ) is not TimelinePlanOperationIdentity:
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence.producer_identity must be "
+                "TimelinePlanOperationIdentity or None"
+            )
+        if (
+            self.population_kind is TimelineHistoryOriginKind.EXECUTED_OPERATION
+            and self.producer_identity is None
+        ):
+            raise ValueError(
+                "operation candidate occurrences require a total producer "
+                "identity join (B5-2)"
+            )
+
+    @property
+    def producer_occurrence_id(self) -> str | None:
+        """Convenience view of the joined producer occurrence_id, if any."""
+
+        if self.producer_identity is None:
+            return None
+        return self.producer_identity.occurrence_id
 
     def occurrence_root(self) -> str:
-        """Domain-separated occurrence identity root (`A-20`, `B4-4`)."""
+        """Domain-separated occurrence identity root (`A-20`, `B5-2`)."""
 
         return semantic_hash(
             {
@@ -1886,7 +1926,11 @@ class TimelineHistoryCandidateOccurrence:
                 "applicability": list(self.applicability),
                 "content_hash": self.content_hash,
                 "snapshot_ownership": self.snapshot_ownership,
-                "producer_occurrence_id": self.producer_occurrence_id,
+                "producer_identity": (
+                    None
+                    if self.producer_identity is None
+                    else self.producer_identity.to_wire()
+                ),
                 "replay_origin": {
                     "op_id": self.replay_origin_op_id,
                     "action": self.replay_origin_action,
@@ -1958,12 +2002,43 @@ def _replay_origin_projection(
     )
 
 
-def _producer_occurrence_id(
-    plan_operation: TimelinePlanOperation | None,
-) -> str | None:
-    if plan_operation is None:
-        return None
-    return plan_operation.reference.identity.occurrence_id
+def join_timeline_history_producer_identity(
+    *,
+    occurrence_coordinate: int,
+    plan: TimelineCompilationPlan,
+    plan_operations: Mapping[int, TimelinePlanOperation],
+) -> TimelinePlanOperationIdentity:
+    """Total producer-identity join for one operation coordinate (`B5-2`).
+
+    Never silently omits identity via nullable ``.get(...)->None``. When the
+    plan row is present, return its owned identity (including status and
+    residuals even when ``occurrence_id`` is absent). When the plan observer
+    is unavailable and the coordinate is missing, emit a committed typed
+    residual rather than dropping the axis.
+    """
+
+    if type(occurrence_coordinate) is not int or occurrence_coordinate < 0:
+        raise ValueError(
+            "occurrence_coordinate must be a non-negative int for producer "
+            "identity join"
+        )
+    if type(plan) is not TimelineCompilationPlan:
+        raise TypeError(
+            "join_timeline_history_producer_identity requires an exact "
+            "TimelineCompilationPlan"
+        )
+    plan_operation = plan_operations.get(occurrence_coordinate)
+    if plan_operation is not None:
+        return plan_operation.reference.identity
+    if plan.observation_status == "unavailable":
+        return TimelinePlanOperationIdentity(
+            identity_status="unavailable",
+            residual_codes=(_PRODUCER_IDENTITY_PLAN_UNAVAILABLE_RESIDUAL,),
+        )
+    return TimelinePlanOperationIdentity(
+        identity_status="unavailable",
+        residual_codes=(_PRODUCER_IDENTITY_JOIN_MISSING_RESIDUAL,),
+    )
 
 
 def project_timeline_history_candidate_occurrence(
@@ -1972,8 +2047,9 @@ def project_timeline_history_candidate_occurrence(
     population_kind: TimelineHistoryOriginKind,
     plan_operation: TimelinePlanOperation | None = None,
     plan_event: TimelinePlanEvent | None = None,
+    producer_identity: TimelinePlanOperationIdentity | None = None,
 ) -> TimelineHistoryCandidateOccurrence:
-    """Project typed A-20 candidate identity for one index item (`B4-4`).
+    """Project typed A-20 candidate identity for one index item (`B5-2`).
 
     Indexed rows prefer the landed :class:`ProvisionVersion` facts and the
     complete :class:`ProvisionWriteOrigin`. Non-indexed rows (skipped /
@@ -1981,11 +2057,23 @@ def project_timeline_history_candidate_occurrence(
     binding work item and the matching plan operation/event facts so distinct
     source instruments or subjects never collapse onto one occurrence root.
     Terminal disposition stays on the receipt, not the candidate identity.
+    Operation populations require a total producer-identity join.
     """
 
     version = item.version
     work_item = item.execution.seed.binding.work_item
-    producer_occurrence_id = _producer_occurrence_id(plan_operation)
+    if population_kind is TimelineHistoryOriginKind.EXECUTED_OPERATION:
+        if producer_identity is not None:
+            joined_identity = producer_identity
+        elif plan_operation is not None:
+            joined_identity = plan_operation.reference.identity
+        else:
+            joined_identity = TimelinePlanOperationIdentity(
+                identity_status="unavailable",
+                residual_codes=(_PRODUCER_IDENTITY_JOIN_MISSING_RESIDUAL,),
+            )
+    else:
+        joined_identity = producer_identity
     if version is not None:
         source = version.source
         (
@@ -2020,7 +2108,7 @@ def project_timeline_history_candidate_occurrence(
             replay_origin_landed_target=origin_landed,
             replay_origin_declared_destination=origin_destination,
             replay_origin_resolved_effective=origin_effective,
-            producer_occurrence_id=producer_occurrence_id,
+            producer_identity=joined_identity,
             event_id=plan_event.event_id if plan_event is not None else None,
             event_kind=plan_event.kind if plan_event is not None else None,
         )
@@ -2052,7 +2140,7 @@ def project_timeline_history_candidate_occurrence(
             replay_origin_landed_target=subject,
             replay_origin_declared_destination=None,
             replay_origin_resolved_effective=plan_operation.effective or None,
-            producer_occurrence_id=producer_occurrence_id,
+            producer_identity=joined_identity,
             event_id=None,
             event_kind=None,
         )
@@ -2075,7 +2163,7 @@ def project_timeline_history_candidate_occurrence(
             replay_origin_landed_target=None,
             replay_origin_declared_destination=None,
             replay_origin_resolved_effective=None,
-            producer_occurrence_id=None,
+            producer_identity=None,
             event_id=plan_event.event_id,
             event_kind=plan_event.kind,
         )
@@ -2097,7 +2185,7 @@ def project_timeline_history_candidate_occurrence(
         replay_origin_landed_target=None,
         replay_origin_declared_destination=None,
         replay_origin_resolved_effective=None,
-        producer_occurrence_id=None,
+        producer_identity=joined_identity,
     )
 
 
@@ -2227,33 +2315,110 @@ class TimelineCompleteVersionIndexAccount:
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
+class TimelineHistoryBaseOccurrencePopulation:
+    """Typed base-seed occurrence-root population for finalization (`B5-1`)."""
+
+    occurrence_roots: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.occurrence_roots) is not tuple:
+            raise TypeError(
+                "TimelineHistoryBaseOccurrencePopulation.occurrence_roots "
+                "must be a tuple"
+            )
+        for occurrence_root in self.occurrence_roots:
+            _require_account_root(occurrence_root)
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class TimelineHistoryEmptyDeclaredPopulation:
+    """Packet B proved-empty migration/contribution population (`B5-1`).
+
+    Finalization consumes this typed empty population rather than a raw
+    receipt tuple or a defaulted empty argument.
+    """
+
+    kind: TimelineHistoryOriginKind
+
+    def __post_init__(self) -> None:
+        if self.kind not in {
+            TimelineHistoryOriginKind.MIGRATION_PRODUCED,
+            TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION,
+        }:
+            raise ValueError(
+                "TimelineHistoryEmptyDeclaredPopulation.kind must be "
+                "migration_produced or committed_contribution"
+            )
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionIndexFinalization:
     """One finalization owner for the map, receipts, and both projections.
 
-    Packet B A-34 AMEND V4 (`B4-2`/`B3-2`): a single owner receives the
-    finalized timeline map, complete-history-input root, typed
-    base/operation/event populations, and explicit empty migration /
+    Packet B A-34 AMEND V5 (`B5-1`/`B4-2`): a single owner receives the
+    finalized timeline map, the exact typed complete-history-input account,
+    typed base/operation/event populations, and explicit empty migration /
     contribution populations, then emits the map plus all receipts and
     both the legacy index projection and the canonical complete account.
     Callers must return this map — they may not retain a pre-existing map
-    beside a partial finalization.
+    beside a partial finalization. Map and account joins are frozen at
+    construction.
     """
 
     timelines: Mapping[LegalAddress, ProvisionTimeline]
     legacy_index_account: TimelineVersionIndexAccount
     complete_index_account: TimelineCompleteVersionIndexAccount
 
+    def __post_init__(self) -> None:
+        if type(self.legacy_index_account) is not TimelineVersionIndexAccount:
+            raise TypeError(
+                "TimelineVersionIndexFinalization.legacy_index_account must be "
+                "an exact TimelineVersionIndexAccount"
+            )
+        if type(self.complete_index_account) is not TimelineCompleteVersionIndexAccount:
+            raise TypeError(
+                "TimelineVersionIndexFinalization.complete_index_account must "
+                "be an exact TimelineCompleteVersionIndexAccount"
+            )
+        if (
+            self.complete_index_account.legacy_index_account
+            is not self.legacy_index_account
+        ):
+            raise ValueError(
+                "TimelineVersionIndexFinalization must join the complete index "
+                "to the exact legacy index account"
+            )
+        if not isinstance(self.timelines, MappingProxyType):
+            frozen = MappingProxyType(dict(self.timelines))
+            object.__setattr__(self, "timelines", frozen)
+        for address, timeline in self.timelines.items():
+            if type(address) is not LegalAddress:
+                raise TypeError(
+                    "TimelineVersionIndexFinalization.timelines keys must be "
+                    "LegalAddress"
+                )
+            if type(timeline) is not ProvisionTimeline:
+                raise TypeError(
+                    "TimelineVersionIndexFinalization.timelines values must be "
+                    "ProvisionTimeline"
+                )
+
 
 def _plan_event_by_coordinate(
     plan: TimelineCompilationPlan,
     *,
     occurrence_coordinate: int,
-    temporal_events: Sequence[Any],
+    temporal_events: tuple[TemporalEvent, ...],
 ) -> TimelinePlanEvent | None:
     if occurrence_coordinate < 0 or occurrence_coordinate >= len(temporal_events):
         return None
     event = temporal_events[occurrence_coordinate]
-    event_id = getattr(event, "event_id", None)
+    if type(event) is not TemporalEvent:
+        raise TypeError(
+            "finalize_timeline_version_index temporal_events must contain "
+            "exact TemporalEvent values"
+        )
+    event_id = event.event_id
     if type(event_id) is not str or not event_id:
         return None
     for plan_event in plan.events:
@@ -2266,18 +2431,22 @@ def finalize_timeline_version_index(
     *,
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     execution_account: TimelineVersionExecutionAccount,
-    complete_history_input_root: str,
-    base_occurrence_roots: tuple[str, ...] = (),
-    temporal_events: Sequence[Any] = (),
-    migration_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = (),
-    contribution_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = (),
+    complete_history_input_account: object,
+    base_population: TimelineHistoryBaseOccurrencePopulation,
+    temporal_events: tuple[TemporalEvent, ...],
+    migration_population: TimelineHistoryEmptyDeclaredPopulation,
+    contribution_population: TimelineHistoryEmptyDeclaredPopulation,
 ) -> TimelineVersionIndexFinalization:
-    """Finalize the timeline map with legacy and complete index owners (`B4-2`).
+    """Finalize the timeline map with legacy and complete index owners (`B5-1`).
 
-    Rejects absence of the exact complete-history-input root — there is no
-    ``occurrence_account_root`` fallback. Declared migration and contribution
-    populations must be supplied explicitly (Packet B: empty tuples).
+    Consumes required typed populations and the exact typed
+    complete-history-input account. Verifies the account's legacy-root join
+    against the execution account. Rejects receipt-as-input and defaulted
+    empty populations. There is no ``occurrence_account_root`` fallback and
+    no raw-root trust path.
     """
+
+    from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
 
     if type(execution_account) is not TimelineVersionExecutionAccount:
         raise TypeError(
@@ -2288,25 +2457,65 @@ def finalize_timeline_version_index(
         raise TypeError(
             "finalize_timeline_version_index requires a timeline map"
         )
-    if type(complete_history_input_root) is not str or not (
-        complete_history_input_root.startswith("sha256:")
+    if type(complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
+        raise TypeError(
+            "finalize_timeline_version_index requires an exact "
+            "TimelineCompleteHistoryInputAccount"
+        )
+    if type(base_population) is not TimelineHistoryBaseOccurrencePopulation:
+        raise TypeError(
+            "finalize_timeline_version_index requires an exact "
+            "TimelineHistoryBaseOccurrencePopulation"
+        )
+    if type(temporal_events) is not tuple or any(
+        type(event) is not TemporalEvent for event in temporal_events
+    ):
+        raise TypeError(
+            "finalize_timeline_version_index requires a tuple of TemporalEvent"
+        )
+    if type(migration_population) is not TimelineHistoryEmptyDeclaredPopulation:
+        raise TypeError(
+            "finalize_timeline_version_index requires an exact typed "
+            "migration_population"
+        )
+    if type(contribution_population) is not TimelineHistoryEmptyDeclaredPopulation:
+        raise TypeError(
+            "finalize_timeline_version_index requires an exact typed "
+            "contribution_population"
+        )
+    if migration_population.kind is not TimelineHistoryOriginKind.MIGRATION_PRODUCED:
+        raise ValueError(
+            "finalize_timeline_version_index migration_population must declare "
+            "migration_produced"
+        )
+    if (
+        contribution_population.kind
+        is not TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
     ):
         raise ValueError(
-            "finalize_timeline_version_index requires the exact "
-            "complete-history-input root; occurrence_account_root fallback "
-            "is forbidden (B4-2)"
+            "finalize_timeline_version_index contribution_population must "
+            "declare committed_contribution"
         )
-    _require_account_root(complete_history_input_root)
-    if migration_receipts:
+    legacy_input_root = (
+        complete_history_input_account.legacy_input_account.account_root
+    )
+    if legacy_input_root != execution_account.input_account_root:
         raise ValueError(
-            "finalize_timeline_version_index migration_receipts must be the "
-            "explicit empty Packet B population"
+            "complete-history-input account legacy root does not join "
+            "execution_account.input_account_root (B5-1)"
         )
-    if contribution_receipts:
+    expected_complete = TimelineCompleteHistoryInputAccount.from_legacy(
+        complete_history_input_account.legacy_input_account
+    )
+    if (
+        complete_history_input_account.account_root
+        != expected_complete.account_root
+    ):
         raise ValueError(
-            "finalize_timeline_version_index contribution_receipts must be the "
-            "explicit empty Packet B population"
+            "complete-history-input account root does not match its typed "
+            "legacy join (B5-1)"
         )
+    complete_history_input_root = complete_history_input_account.account_root
     legacy_index_account = assemble_timeline_version_index(
         execution_account,
         versions_by_address=timelines,
@@ -2327,7 +2536,7 @@ def finalize_timeline_version_index(
             sequence=sequence,
             occurrence_root=occurrence_root,
         )
-        for sequence, occurrence_root in enumerate(base_occurrence_roots)
+        for sequence, occurrence_root in enumerate(base_population.occurrence_roots)
     )
     operation_receipts = tuple(
         TimelineHistoryOccurrenceReceipt(
@@ -2339,6 +2548,13 @@ def finalize_timeline_version_index(
                 population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
                 plan_operation=plan_operations.get(
                     item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
+                ),
+                producer_identity=join_timeline_history_producer_identity(
+                    occurrence_coordinate=(
+                        item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
+                    ),
+                    plan=plan,
+                    plan_operations=plan_operations,
                 ),
             ).occurrence_root(),
         )
@@ -2369,8 +2585,8 @@ def finalize_timeline_version_index(
         base_receipts=base_receipts,
         operation_receipts=operation_receipts,
         event_receipts=event_receipts,
-        migration_receipts=migration_receipts,
-        contribution_receipts=contribution_receipts,
+        migration_receipts=(),
+        contribution_receipts=(),
     )
     return TimelineVersionIndexFinalization(
         timelines=timelines,

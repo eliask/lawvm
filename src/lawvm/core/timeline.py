@@ -95,6 +95,9 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
     TimelineBoundVersionSeedAccount,
+    TimelineHistoryBaseOccurrencePopulation,
+    TimelineHistoryEmptyDeclaredPopulation,
+    TimelineHistoryOriginKind,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineTargetBindingAccount,
@@ -155,6 +158,7 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperation,
     TimelinePlanOperationRef,
 )
+import lawvm.core.timeline_plan as _timeline_plan_module
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.core.timeline_selection import (
     VersionSelectionResult,
@@ -1117,6 +1121,7 @@ def compile_timelines(
         list[TimelineCompleteVersionIndexAccount] | None
     ) = None,
     complete_history_input_root: str = "",
+    complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1187,13 +1192,17 @@ def compile_timelines(
                     ``include_plan`` is set; the sink only observes the
                     already-built owner.  It does not authorize mutation.
         complete_history_input_root:
-                    Exact complete-history-input account root the finalization
-                    owner binds into the complete index root (`B4-2`). When
-                    empty or not a ``sha256:`` root, compile derives the exact
-                    complete-history-input root from the same legacy input
-                    account via ``TimelineCompleteHistoryInputAccount``; it
-                    never substitutes the legacy ``occurrence_account_root``.
-                    Finalization rejects any missing complete root.
+                    Optional raw complete-history-input root. When supplied
+                    without the typed account, compile rebuilds the typed
+                    account and **rejects** a syntactically valid but
+                    mismatched root (`B5-1`). Prefer
+                    ``complete_history_input_account``.
+        complete_history_input_account:
+                    Exact typed complete-history-input account the
+                    finalization owner binds (`B5-1`). When supplied, its
+                    legacy root must join ``plan_input_account_root`` when
+                    that root is also supplied. Finalization binds this
+                    account, not a raw root string.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -2129,30 +2138,72 @@ def compile_timelines(
         compile_context_root_out.append(compile_context_root)
     if accepted_operations_out is not None:
         accepted_operations_out.append(tuple(executable_ops))
-    if complete_history_input_root.startswith("sha256:"):
-        # Preferred path: caller (``compile_timelines_ex``) already built the
-        # exact complete-history-input account and supplies its root.
-        bound_complete_history_input_root = complete_history_input_root
-        occurrence_account_root = (
-            plan_input_account_root
-            if plan_input_account_root.startswith("sha256:")
-            else _build_timeline_compilation_input_account(
-                base,
-                tuple(ops),
-                base_date=effective_base,
-                base_enacted_date=base_enacted_date,
-                label_norm=label_norm,
-                label_normalization_policy_id=None,
-                temporal_events=tuple(temporal_events),
-                authority_context=authority_context,
-                authorizations=tuple(authorizations),
-                migration_events=tuple(migration_events),
-            ).account_root
+    if complete_history_input_account is not None:
+        if type(complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
+            raise TypeError(
+                "complete_history_input_account must be an exact "
+                "TimelineCompleteHistoryInputAccount"
+            )
+        legacy_root = (
+            complete_history_input_account.legacy_input_account.account_root
         )
+        if plan_input_account_root.startswith("sha256:") and (
+            plan_input_account_root != legacy_root
+        ):
+            raise ValueError(
+                "complete-history-input account legacy root does not join "
+                "plan_input_account_root (B5-1)"
+            )
+        if complete_history_input_root.startswith("sha256:") and (
+            complete_history_input_root
+            != complete_history_input_account.account_root
+        ):
+            raise ValueError(
+                "complete-history-input root does not match the typed "
+                "complete-history-input account (B5-1)"
+            )
+        occurrence_account_root = legacy_root
+        bound_complete_history_input_account = complete_history_input_account
+    elif complete_history_input_root.startswith("sha256:"):
+        # Adversarial / direct raw-root path: rebuild the typed account and
+        # reject a syntactically valid but mismatched root (`B5-1`).
+        legacy_input_account_for_roots = _build_timeline_compilation_input_account(
+            base,
+            tuple(ops),
+            base_date=effective_base,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            label_normalization_policy_id=None,
+            temporal_events=tuple(temporal_events),
+            authority_context=authority_context,
+            authorizations=tuple(authorizations),
+            migration_events=tuple(migration_events),
+        )
+        if plan_input_account_root.startswith("sha256:") and (
+            legacy_input_account_for_roots.account_root != plan_input_account_root
+        ):
+            raise RuntimeError(
+                "plan_input_account_root must match the rebuilt legacy "
+                "TimelineCompilationInputAccount root"
+            )
+        bound_complete_history_input_account = (
+            TimelineCompleteHistoryInputAccount.from_legacy(
+                legacy_input_account_for_roots
+            )
+        )
+        if (
+            complete_history_input_root
+            != bound_complete_history_input_account.account_root
+        ):
+            raise ValueError(
+                "complete-history-input root does not match the typed "
+                "complete-history-input account (B5-1)"
+            )
+        occurrence_account_root = legacy_input_account_for_roots.account_root
     else:
-        # Direct ``compile_timelines`` callers: derive the exact complete root
-        # from the legacy input account. Never substitute
-        # occurrence_account_root (B4-2).
+        # Direct ``compile_timelines`` callers: derive the exact complete
+        # account from the legacy input account. Never substitute
+        # occurrence_account_root (B5-1/B4-2).
         legacy_input_account_for_roots = _build_timeline_compilation_input_account(
             base,
             tuple(ops),
@@ -2177,10 +2228,10 @@ def compile_timelines(
             occurrence_account_root = plan_input_account_root
         else:
             occurrence_account_root = legacy_input_account_for_roots.account_root
-        bound_complete_history_input_root = (
+        bound_complete_history_input_account = (
             TimelineCompleteHistoryInputAccount.from_legacy(
                 legacy_input_account_for_roots
-            ).account_root
+            )
         )
     account_operation_rows = temporal_selection_account.operation_rows
     ops_occurrence_indexes = tuple(executable_operation_occurrence_indexes)
@@ -2846,16 +2897,34 @@ def compile_timelines(
         *,
         input_root: str,
         residual_code: str,
+        owned_operations: tuple[TimelinePlanOperation, ...] = (),
     ) -> TimelineCompilationPlan:
-        return TimelineCompilationPlan(
+        # B5-2: when the plan observer fails, retain already-owned producer
+        # identity rows rather than silently emitting an empty operation
+        # population that drops occurrence_id from later receipt roots.
+        identity_statuses = tuple(
+            operation.reference.identity.identity_status
+            for operation in owned_operations
+        )
+        if not owned_operations:
+            identity_capture_status = "unavailable"
+        elif all(status == "resolved" for status in identity_statuses):
+            identity_capture_status = "complete"
+        elif "unavailable" in identity_statuses and all(
+            status == "unavailable" for status in identity_statuses
+        ):
+            identity_capture_status = "unavailable"
+        else:
+            identity_capture_status = "partial"
+        return _timeline_plan_module.TimelineCompilationPlan(
             input_account_root=input_root,
             observation_status="unavailable",
             declared_population_status=(
                 "complete" if input_root.startswith("sha256:") else "unavailable"
             ),
-            identity_capture_status="unavailable",
+            identity_capture_status=identity_capture_status,
             execution_observation_status="not_observed",
-            operations=(),
+            operations=owned_operations,
             events=(),
             migrations=(),
             selected_operation_order=(),
@@ -3190,6 +3259,15 @@ def compile_timelines(
     try:
         prewrite_plan = _build_prewrite_compilation_plan()
     except (TypeError, ValueError) as exc:
+        owned_identity_operations = tuple(
+            TimelinePlanOperation(
+                reference=_plan_ref(operation, occurrence_index=occurrence_index),
+                action=operation.action.value,
+                effective="",
+                disposition="excluded_authority_context",
+            )
+            for occurrence_index, operation in enumerate(ops)
+        )
         prewrite_plan = _unavailable_prewrite_plan(
             (
                 "pre-write timeline plan construction failed "
@@ -3197,6 +3275,7 @@ def compile_timelines(
             ),
             input_root=occurrence_account_root,
             residual_code="TIMELINE_PLAN_OBSERVER_UNAVAILABLE",
+            owned_operations=owned_identity_operations,
         )
     binding_seed_input = TimelineBindingSeedInput(
         prewrite_plan=prewrite_plan,
@@ -4362,13 +4441,19 @@ def compile_timelines(
     version_index_finalization = finalize_timeline_version_index(
         timelines=timelines,
         execution_account=version_execution_account,
-        complete_history_input_root=bound_complete_history_input_root,
-        base_occurrence_roots=_timeline_base_seed_occurrence_roots(
-            base, label_norm=label_norm
+        complete_history_input_account=bound_complete_history_input_account,
+        base_population=TimelineHistoryBaseOccurrencePopulation(
+            occurrence_roots=_timeline_base_seed_occurrence_roots(
+                base, label_norm=label_norm
+            )
         ),
-        temporal_events=temporal_events,
-        migration_receipts=(),
-        contribution_receipts=(),
+        temporal_events=tuple(temporal_events),
+        migration_population=TimelineHistoryEmptyDeclaredPopulation(
+            kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
+        ),
+        contribution_population=TimelineHistoryEmptyDeclaredPopulation(
+            kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
+        ),
     )
     version_index_account = version_index_finalization.legacy_index_account
     if (
@@ -4572,6 +4657,7 @@ def compile_timelines_ex(
         accepted_operations_out=accepted_operations_out,
         complete_version_index_account_out=complete_version_index_account_out,
         complete_history_input_root=complete_history_input_account.account_root,
+        complete_history_input_account=complete_history_input_account,
     )
     complete_version_index_account = (
         complete_version_index_account_out[-1]
