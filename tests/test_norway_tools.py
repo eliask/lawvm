@@ -1133,7 +1133,7 @@ def test_no_source_tool_embeds_direct_candidate_scan(monkeypatch, tmp_path, caps
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "lawvm.tools.no_commencement_candidates.build_no_commencement_candidate_report",
+        "lawvm.norway.commencement_candidates.build_no_commencement_candidate_report",
         lambda *args, **kwargs: {
             "source_id": "no/lovtid/2025-02-02-5",
             "candidate_count": 1,
@@ -1203,7 +1203,7 @@ def test_no_commencement_candidates_tool_writes_artifact(tmp_path, monkeypatch, 
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "lawvm.tools.no_commencement_candidates.build_no_commencement_candidate_report",
+        "lawvm.norway.commencement_candidates.build_no_commencement_candidate_report",
         lambda **kwargs: {
             "source_id": "no/lovtid/2025-02-02-5",
             "source_title": "A",
@@ -1373,7 +1373,7 @@ def test_no_commencement_backfill_artifact_includes_action_hints(tmp_path, monke
         },
     )
     monkeypatch.setattr(
-        "lawvm.tools.no_commencement_candidates.build_no_commencement_candidate_report",
+        "lawvm.norway.commencement_candidates.build_no_commencement_candidate_report",
         lambda **kwargs: {
             "candidate_source_counts": {"local_corpus": 1, "statsrad": 1},
             "candidate_groups": [
@@ -1549,7 +1549,7 @@ def test_no_commencement_backfill_artifact_marks_unresolved_next_source(tmp_path
         },
     )
     monkeypatch.setattr(
-        "lawvm.tools.no_commencement_candidates.build_no_commencement_candidate_report",
+        "lawvm.norway.commencement_candidates.build_no_commencement_candidate_report",
         lambda **kwargs: {
             "candidate_source_counts": {"local_corpus": 0, "statsrad": 0},
             "candidate_groups": [
@@ -2292,7 +2292,7 @@ def test_no_workqueue_tool_emits_json(tmp_path, monkeypatch, capsys) -> None:
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "lawvm.tools.no_commencement_candidates.build_no_commencement_candidate_report",
+        "lawvm.norway.commencement_candidates.build_no_commencement_candidate_report",
         lambda **kwargs: {
             "candidate_count": 2,
             "candidate_source_counts": {"local_corpus": 1, "statsrad": 1},
@@ -2480,7 +2480,7 @@ def test_no_progress_tool_emits_json(tmp_path, monkeypatch, capsys) -> None:
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "lawvm.tools.no_commencement_candidates.build_no_commencement_candidate_report",
+        "lawvm.norway.commencement_candidates.build_no_commencement_candidate_report",
         lambda **kwargs: {
             "candidate_count": 2,
             "candidate_source_counts": {"local_corpus": 1, "statsrad": 1},
