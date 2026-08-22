@@ -2207,6 +2207,7 @@ class TimelineCompleteVersionIndexAccount:
 
     legacy_index_account: TimelineVersionIndexAccount
     complete_history_input_root: str
+    finalized_map_root: str
     base_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
     operation_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
     event_receipts: tuple[TimelineHistoryOccurrenceReceipt, ...] = ()
@@ -2225,6 +2226,7 @@ class TimelineCompleteVersionIndexAccount:
                 "be an exact TimelineVersionIndexAccount"
             )
         _require_account_root(self.complete_history_input_root)
+        _require_account_root(self.finalized_map_root)
         for name, receipts, kind in (
             ("base_receipts", self.base_receipts, TimelineHistoryOriginKind.BASE_VERSION),
             (
@@ -2294,7 +2296,11 @@ class TimelineCompleteVersionIndexAccount:
         """Canonical complete index root over every population (`A-11`, `A-15`).
 
         Binds the exact complete-history-input root (`B3-2`), not the legacy
-        input-account root. Domain-separated from both legacy roots.
+        input-account root. Domain-separated from both legacy roots. Also
+        binds ``finalized_map_root`` (`B8-2`) so a map carrying an
+        unreceipted extra address/version cannot retain a prior complete
+        index root even before ``TimelineVersionIndexFinalization``'s
+        reverse-coverage check runs.
         """
 
         return semantic_hash(
@@ -2302,6 +2308,7 @@ class TimelineCompleteVersionIndexAccount:
                 "schema": self.schema,
                 "complete_history_input_root": self.complete_history_input_root,
                 "legacy_input_account_root": self.legacy_index_account.input_account_root,
+                "finalized_map_root": self.finalized_map_root,
                 "base_receipts": [r._canonical_body() for r in self.base_receipts],
                 "operation_receipts": [
                     r._canonical_body() for r in self.operation_receipts
@@ -2390,11 +2397,20 @@ class TimelineHistoryBaseOccurrencePopulation:
 def _temporal_event_root_from_ordered_events(
     events: tuple[TemporalEvent, ...],
 ) -> str:
-    """Recompute the input-account temporal-event root from ordered events (`B7-1`).
+    """Recompute the legacy, order-independent input-account temporal-event
+    root from the exact event tuple (byte-stable compatibility projection).
 
-    Uses the same projection and population-root owner as
-    ``_build_timeline_compilation_input_account`` so a foreign same-count
-    event tuple cannot retain a prior account root.
+    Uses the same sorted-row projection and population-root owner as
+    ``_build_timeline_compilation_input_account``
+    (``_timeline_input_rows_root``) so it stays byte-identical to
+    ``TimelineCompilationInputAccount.temporal_event_root`` for any tuple
+    carrying the same rows, regardless of order. This root is deliberately
+    NOT order-sensitive -- Sol AMEND
+    ``sol_adjudication_2026-08-22_fi_bplus_packet_b_v7.md`` found that a
+    same-count *reordering* of two distinct events retains this root
+    unchanged, so it cannot alone detect a reordered-event forge. The
+    order-sensitive join is :func:`_ordered_temporal_event_root_from_tuple`
+    (`B8-1`).
     """
 
     from lawvm.core.timeline import (
@@ -2423,18 +2439,41 @@ def _temporal_event_root_from_ordered_events(
     )
 
 
+def _ordered_temporal_event_root_from_tuple(
+    events: tuple[TemporalEvent, ...],
+) -> str:
+    """Recompute the domain-separated, order-sensitive event population root
+    (`B8-1`) from the exact tuple this population carries.
+
+    Delegates to the one owner of this root
+    (``TimelineCompleteHistoryInputAccount``'s
+    ``_ordered_temporal_event_population_root``) so the population and the
+    complete-history-input account can never diverge on how the root is
+    computed.
+    """
+
+    from lawvm.core.timeline_results import _ordered_temporal_event_population_root
+
+    return _ordered_temporal_event_population_root(events)
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class TimelineHistoryEventOccurrencePopulation:
-    """Typed temporal-event population joining complete+execution (`B7-1`).
+    """Typed temporal-event population joining complete+execution (`B7-1`, `B8-1`).
 
-    ``population_root`` is derived from the exact canonical ordered event
-    tuple — callers cannot supply a foreign same-count substitution while
-    retaining a prior account root.
+    ``population_root`` is the domain-separated, order-sensitive root over
+    the exact canonical event tuple (`B8-1`): callers cannot supply a
+    foreign same-count substitution, and cannot supply a same-set
+    *reordering*, while retaining a prior account root.
+    ``legacy_population_root`` is retained solely as the byte-stable,
+    order-independent compatibility projection joined against
+    ``TimelineCompilationInputAccount.temporal_event_root`` (`B7-1`).
     """
 
     events: tuple[TemporalEvent, ...]
     row_count: int
     population_root: str
+    legacy_population_root: str
     complete_history_input_root: str
     input_account_root: str
 
@@ -2457,15 +2496,23 @@ class TimelineHistoryEventOccurrencePopulation:
                 "len(events)"
             )
         _require_account_root(self.population_root)
+        _require_account_root(self.legacy_population_root)
         _require_account_root(self.complete_history_input_root)
         _require_account_root(self.input_account_root)
-        expected_population_root = _temporal_event_root_from_ordered_events(
+        expected_population_root = _ordered_temporal_event_root_from_tuple(
             self.events
         )
         if self.population_root != expected_population_root:
             raise ValueError(
                 "TimelineHistoryEventOccurrencePopulation.population_root does "
-                "not join its exact ordered event tuple (B7-1)"
+                "not join its exact ordered event tuple (B8-1)"
+            )
+        expected_legacy_root = _temporal_event_root_from_ordered_events(self.events)
+        if self.legacy_population_root != expected_legacy_root:
+            raise ValueError(
+                "TimelineHistoryEventOccurrencePopulation.legacy_population_root "
+                "does not join its exact event tuple's byte-stable "
+                "compatibility projection (B7-1)"
             )
 
     @classmethod
@@ -2479,7 +2526,8 @@ class TimelineHistoryEventOccurrencePopulation:
         return cls(
             events=events,
             row_count=len(events),
-            population_root=_temporal_event_root_from_ordered_events(events),
+            population_root=_ordered_temporal_event_root_from_tuple(events),
+            legacy_population_root=_temporal_event_root_from_ordered_events(events),
             complete_history_input_root=complete_history_input_root,
             input_account_root=input_account_root,
         )
@@ -2506,20 +2554,19 @@ class TimelineHistoryEmptyDeclaredPopulation:
             )
 
 
-def _expected_base_occurrence_roots_from_timelines(
+def _expected_base_seed_versions(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
-) -> tuple[str, ...]:
-    """Rebuild base-seed occurrence roots from finalized timeline base versions.
+) -> tuple[tuple[LegalAddress, ProvisionVersion], ...]:
+    """Select the one base-seed version per address from finalized timelines.
 
     Statute-title facet addresses are excluded; they are not part of the
-    Packet B base-seed occurrence population.
+    Packet B base-seed occurrence population. Shared by
+    :func:`_expected_base_occurrence_roots_from_timelines` (`B7-1`) and the
+    reverse finalized-map coverage check (`B8-2`) so both use one owner for
+    "which version is the base seed at this address".
     """
 
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_address_projection,
-    )
-
-    roots: list[str] = []
+    pairs: list[tuple[LegalAddress, ProvisionVersion]] = []
     for address, timeline in timelines.items():
         if type(address) is not LegalAddress:
             raise TypeError("timeline map keys must be LegalAddress")
@@ -2529,16 +2576,130 @@ def _expected_base_occurrence_roots_from_timelines(
             continue
         for version in timeline.versions:
             if version.operation_sequence == 0 and version.replay_origin is None:
-                roots.append(
-                    semantic_hash(
-                        {
-                            "address": closed_address_projection(address),
-                            "content_root": version.content_hash,
-                        }
-                    )
-                )
+                pairs.append((address, version))
                 break
-    return tuple(roots)
+    return tuple(pairs)
+
+
+def _expected_base_occurrence_roots_from_timelines(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+) -> tuple[str, ...]:
+    """Rebuild base-seed occurrence roots from finalized timeline base versions."""
+
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+
+    return tuple(
+        semantic_hash(
+            {
+                "address": closed_address_projection(address),
+                "content_root": version.content_hash,
+            }
+        )
+        for address, version in _expected_base_seed_versions(timelines)
+    )
+
+
+_FINALIZED_MAP_ROOT_SCHEMA = "lawvm.timeline.finalized_map.v1"
+
+
+def _finalized_map_root(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+) -> str:
+    """Canonical root over every (address, version) pair in the finalized map.
+
+    `B8-2`: this commits the exact finalized population the complete index
+    account joins, independent of dict iteration order (addresses are
+    unique map keys; there is no caller-tuple-order semantics to protect
+    here, unlike the ordered temporal-event root -- rows are sorted by hash
+    for deterministic canonicalization, matching the established
+    ``_timeline_input_rows_root``/``_absence_operation_population_root``
+    convention).
+    """
+
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+
+    rows: list[JsonValue] = []
+    for address, timeline in timelines.items():
+        if type(address) is not LegalAddress:
+            raise TypeError("timeline map keys must be LegalAddress")
+        if type(timeline) is not ProvisionTimeline:
+            raise TypeError("timeline map values must be ProvisionTimeline")
+        for version in timeline.versions:
+            rows.append(
+                {
+                    "address": closed_address_projection(address),
+                    "effective": version.effective,
+                    "enacted": version.enacted,
+                    "operation_sequence": version.operation_sequence,
+                    "content_hash": version.content_hash,
+                }
+            )
+    return semantic_hash(
+        {
+            "schema": _FINALIZED_MAP_ROOT_SCHEMA,
+            "rows": sorted(rows, key=semantic_hash),
+        }
+    )
+
+
+def _require_finalized_map_reverse_coverage(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    *,
+    operation_items: tuple[TimelineVersionIndexItem, ...],
+    event_items: tuple[TimelineVersionIndexItem, ...],
+) -> None:
+    """Reject a finalized-map address/version owned by no receipt (`B8-2`).
+
+    Every (address, version) pair actually present in ``timelines`` must be
+    owned by a base-seed version, an INDEXED operation item, an INDEXED
+    event item, or a version whose ``replay_origin`` carries a typed write
+    provenance (``ProvisionWriteOrigin.op_id``) tying it to the operation
+    that produced it -- this covers family-skip dispositions (for example
+    ``SKIPPED_RENUMBER_FAMILY``) whose *item* carries no address/version
+    even though the operation still landed a real, attributable write (a
+    vacate marker at the original address) in ``timelines`` (migration/
+    contribution populations are proved empty in Packet B, so they never
+    own anything here). This is the reverse direction of the existing
+    per-item "indexed item names an address/version present in the map"
+    check: it closes the pure-extra-map forge, where every required
+    indexed entry is correct but the map also carries an unreceipted
+    address/version no population produced and no write provenance names.
+    """
+
+    receipted: set[tuple[str | int, ...]] = set()
+    for address, version in _expected_base_seed_versions(timelines):
+        receipted.add(timeline_snapshot_ownership_key(address, version))
+    for items in (operation_items, event_items):
+        for item in items:
+            if (
+                item.disposition is TimelineVersionIndexDisposition.INDEXED
+                and item.address is not None
+                and item.version is not None
+            ):
+                receipted.add(
+                    timeline_snapshot_ownership_key(item.address, item.version)
+                )
+    for address, timeline in timelines.items():
+        # Statute-title facet addresses are excluded from the Packet B
+        # base-seed occurrence population by the same declared exclusion
+        # `_expected_base_seed_versions` applies (`B7-1`); they are a known,
+        # out-of-scope population here too, not an unreceipted forge.
+        if address.special is not None:
+            continue
+        for version in timeline.versions:
+            if timeline_snapshot_ownership_key(address, version) in receipted:
+                continue
+            if version.replay_origin is not None and version.replay_origin.op_id:
+                continue
+            raise ValueError(
+                "TimelineVersionIndexFinalization timelines map contains "
+                "an address/version not owned by any base, operation, "
+                "event, migration, or contribution receipt (B8-2)"
+            )
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -2639,6 +2800,24 @@ class TimelineVersionIndexFinalization:
                         "TimelineVersionIndexFinalization timelines map does "
                         f"not join an indexed {population_name} version (B7-1)"
                     )
+        # `B8-2`: the checks above are one-way (every indexed item names an
+        # address/version present in the map). Close the reverse direction --
+        # every address/version actually present in the map must be owned by
+        # a receipt -- and join the canonical finalized-map root into the
+        # complete account so a caller cannot retain a prior complete_index
+        # root while substituting a map carrying an unreceipted extra entry.
+        expected_finalized_map_root = _finalized_map_root(self.timelines)
+        if self.complete_index_account.finalized_map_root != expected_finalized_map_root:
+            raise ValueError(
+                "TimelineVersionIndexFinalization complete_index_account."
+                "finalized_map_root does not join the exact finalized "
+                "timelines map (B8-2)"
+            )
+        _require_finalized_map_reverse_coverage(
+            self.timelines,
+            operation_items=self.legacy_index_account.operation_items,
+            event_items=self.legacy_index_account.event_items,
+        )
 
 
 def _plan_event_by_coordinate(
@@ -2740,8 +2919,16 @@ def finalize_timeline_version_index(
             "complete-history-input account legacy root does not join "
             "execution_account.input_account_root (B6-1)"
         )
+    # Reflect the given account's own claimed ordered root back into this
+    # rebuild: this check's job is to prove complete_history_input_account
+    # is a legitimate contribution-policy/count derivative of
+    # legacy_input_account alone (`B6-1`); whether its
+    # ordered_temporal_event_root truthfully joins the actual event
+    # population is a separate, dedicated check below (`B8-1`) against
+    # event_population, not this self-referential rebuild.
     expected_complete = TimelineCompleteHistoryInputAccount.from_legacy(
-        legacy_input_account
+        legacy_input_account,
+        ordered_temporal_event_root=complete_history_input_account.ordered_temporal_event_root,
     )
     if (
         complete_history_input_account.account_root
@@ -2784,16 +2971,30 @@ def finalize_timeline_version_index(
             "event population row_count does not join complete-history-input "
             "temporal_event_count (B7-1)"
         )
-    recomputed_event_root = _temporal_event_root_from_ordered_events(
+    recomputed_ordered_event_root = _ordered_temporal_event_root_from_tuple(
         event_population.events
     )
     if (
-        event_population.population_root != recomputed_event_root
-        or recomputed_event_root != legacy_input_account.temporal_event_root
+        event_population.population_root != recomputed_ordered_event_root
+        or recomputed_ordered_event_root
+        != complete_history_input_account.ordered_temporal_event_root
     ):
         raise ValueError(
             "event population root does not join the exact ordered event "
-            "tuple and complete-history-input temporal_event_root (B7-1)"
+            "tuple and complete-history-input ordered_temporal_event_root "
+            "(B8-1)"
+        )
+    recomputed_legacy_event_root = _temporal_event_root_from_ordered_events(
+        event_population.events
+    )
+    if (
+        event_population.legacy_population_root != recomputed_legacy_event_root
+        or recomputed_legacy_event_root != legacy_input_account.temporal_event_root
+    ):
+        raise ValueError(
+            "event population legacy root does not join the exact event "
+            "tuple's byte-stable compatibility projection and "
+            "complete-history-input temporal_event_root (B7-1)"
         )
     if event_population.row_count != len(execution_account.event_executions):
         raise ValueError(
@@ -2866,6 +3067,7 @@ def finalize_timeline_version_index(
     complete_index_account = TimelineCompleteVersionIndexAccount(
         legacy_index_account=legacy_index_account,
         complete_history_input_root=complete_history_input_root,
+        finalized_map_root=_finalized_map_root(timelines),
         base_receipts=base_receipts,
         operation_receipts=operation_receipts,
         event_receipts=event_receipts,

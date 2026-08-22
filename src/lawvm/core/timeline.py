@@ -143,6 +143,7 @@ from lawvm.core.timeline_results import (
     Timelines,
     TombstoneRecord,
     _absence_operation_population_root,
+    _ordered_temporal_event_population_root,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
 )
@@ -2158,7 +2159,10 @@ def compile_timelines(
     )
     rebuilt_complete_history_input_account = (
         TimelineCompleteHistoryInputAccount.from_legacy(
-            legacy_input_account_for_roots
+            legacy_input_account_for_roots,
+            ordered_temporal_event_root=_ordered_temporal_event_population_root(
+                tuple(temporal_events)
+            ),
         )
     )
     if complete_history_input_account is not None:
@@ -4591,7 +4595,10 @@ def compile_timelines_ex(
         migration_events=tuple(migration_events),
     )
     complete_history_input_account = TimelineCompleteHistoryInputAccount.from_legacy(
-        input_account
+        input_account,
+        ordered_temporal_event_root=_ordered_temporal_event_population_root(
+            tuple(temporal_events)
+        ),
     )
     if complete_history_input_account_out is not None:
         complete_history_input_account_out.append(complete_history_input_account)

@@ -21,6 +21,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.provenance import ExpiryOverride, MigrationEvent, OperationSource
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.timeline_selection import validate_selection_query
 from lawvm.core.stage_result import (
@@ -450,6 +451,61 @@ _EMPTY_CONTRIBUTION_POPULATION_ROOT = semantic_hash(
     {"schema": "timeline.input.contributions.internal.v1", "rows": []}
 )
 
+TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA = (
+    "lawvm.timeline_input.temporal_events.ordered.v1"
+)
+
+
+def _ordered_temporal_event_population_root(
+    events: tuple[TemporalEvent, ...],
+) -> str:
+    """Domain-separated, order-sensitive temporal-event population root (`B8-1`).
+
+    The legacy ``TimelineCompilationInputAccount.temporal_event_root`` is a
+    deliberately order-independent sorted-row commitment, retained solely as
+    a byte-stable compatibility projection (Sol AMEND
+    ``sol_adjudication_2026-08-22_fi_bplus_packet_b_v7.md``): reordering two
+    distinct events never changes it, so a finalization that only rejoined
+    that root could not detect a reordered-event forge. This root instead
+    hashes the exact projection of each event in the caller's exact tuple
+    order -- reversing two distinct events changes this root even when the
+    set of rows is identical.
+
+    Both call sites invoke this with the identical ``temporal_events`` tuple
+    they also pass to ``_build_timeline_compilation_input_account``, which
+    independently projects each event and emits a
+    ``TIMELINE_INPUT_TEMPORAL_EVENT_PROJECTION_UNAVAILABLE`` residual for any
+    event that fails typed projection. This function does not duplicate that
+    residual; it degrades to the identical byte-stable fallback row so the
+    two roots stay mutually consistent for the same failure, and the
+    diagnostic is owned once, by the paired legacy-account call.
+    """
+
+    from lawvm.core.timeline import _timeline_input_temporal_event_projection
+
+    rows: list[JsonValue] = []
+    for event in events:
+        try:
+            rows.append(_timeline_input_temporal_event_projection(event))
+        except (TypeError, ValueError):
+            if type(event) is TemporalEvent:
+                rows.append(
+                    {
+                        "event_id": event.event_id,
+                        "kind": event.kind,
+                        "effective": event.effective,
+                        "projection_status": "unavailable",
+                    }
+                )
+            else:
+                raise
+    return semantic_hash(
+        {
+            "schema": TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA,
+            "rows": rows,
+        }
+    )
+
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -519,6 +575,7 @@ class TimelineCompleteHistoryInputAccount:
 
     legacy_input_account: TimelineCompilationInputAccount
     contribution_policy: TimelineContributionPolicy
+    ordered_temporal_event_root: str
     contribution_population_root: str = _EMPTY_CONTRIBUTION_POPULATION_ROOT
     contribution_count: int = 0
     schema: str = TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA
@@ -538,6 +595,10 @@ class TimelineCompleteHistoryInputAccount:
                 "TimelineCompleteHistoryInputAccount.contribution_policy must "
                 "be an exact TimelineContributionPolicy"
             )
+        _require_sha256_root(
+            self.ordered_temporal_event_root,
+            "TimelineCompleteHistoryInputAccount.ordered_temporal_event_root",
+        )
         _require_sha256_root(
             self.contribution_population_root,
             "TimelineCompleteHistoryInputAccount.contribution_population_root",
@@ -564,17 +625,32 @@ class TimelineCompleteHistoryInputAccount:
     def from_legacy(
         cls,
         legacy_input_account: TimelineCompilationInputAccount,
+        *,
+        ordered_temporal_event_root: str,
     ) -> TimelineCompleteHistoryInputAccount:
         """Compose the canonical complete account from the exact legacy account.
 
         Packet B never supplies a nonempty contribution population at any
         call site (`B2-2`): the sole registered Packet B policy is always
         instantiated internally, never caller-selectable.
+
+        ``ordered_temporal_event_root`` (`B8-1`) must be captured
+        independently, by the caller, from the exact temporal-event tuple
+        presented at compile-input construction (via
+        :func:`_ordered_temporal_event_population_root`) -- it is
+        deliberately NOT re-derived here from ``legacy_input_account``,
+        which retains only the order-independent sorted compatibility root
+        and cannot recover the caller's true tuple order.
         """
 
+        _require_sha256_root(
+            ordered_temporal_event_root,
+            "TimelineCompleteHistoryInputAccount.from_legacy ordered_temporal_event_root",
+        )
         return cls(
             legacy_input_account=legacy_input_account,
             contribution_policy=TimelineContributionPolicy(),
+            ordered_temporal_event_root=ordered_temporal_event_root,
         )
 
     @property
@@ -595,12 +671,14 @@ class TimelineCompleteHistoryInputAccount:
         This root is never substituted for
         ``TimelineCompilationInputAccount.account_root``; it commits the
         legacy account's own root plus the contribution population/policy
-        commitments the legacy account does not carry.
+        commitments and the domain-separated ordered temporal-event root
+        (`B8-1`) the legacy account does not carry.
         """
 
         body: dict[str, WireValue] = {
             "schema": self.schema,
             "legacy_input_account_root": self.legacy_input_account.account_root,
+            "ordered_temporal_event_root": self.ordered_temporal_event_root,
             "contribution_population_root": self.contribution_population_root,
             "contribution_count": self.contribution_count,
             "contribution_policy_root": self.contribution_policy.policy_root,

@@ -794,6 +794,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
         TimelineHistoryOccurrenceReceipt,
         TimelineHistoryOriginKind,
         TimelineVersionIndexDisposition,
+        _finalized_map_root,
     )
 
     base = IRStatute(
@@ -808,6 +809,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
     assert legacy_account.event_items == ()
     assert compiled.complete_history_input_account is not None
     complete_root = compiled.complete_history_input_account.account_root
+    finalized_map_root = _finalized_map_root(compiled.timelines)
 
     stray_receipt = TimelineHistoryOccurrenceReceipt(
         population_kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED,
@@ -819,6 +821,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
         TimelineCompleteVersionIndexAccount(
             legacy_index_account=legacy_account,
             complete_history_input_root=complete_root,
+            finalized_map_root=finalized_map_root,
             migration_receipts=(stray_receipt,),
         )
     contribution_receipt = TimelineHistoryOccurrenceReceipt(
@@ -831,6 +834,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
         TimelineCompleteVersionIndexAccount(
             legacy_index_account=legacy_account,
             complete_history_input_root=complete_root,
+            finalized_map_root=finalized_map_root,
             contribution_receipts=(contribution_receipt,),
         )
 
@@ -1495,6 +1499,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         TimelineVersionIndexDisposition,
         TimelineVersionIndexFinalization,
         TimelineVersionIndexItem,
+        _finalized_map_root,
         bind_timeline_binding_work_account,
         consume_timeline_binding_seed_input,
         finalize_timeline_version_index,
@@ -1685,16 +1690,17 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         sequence=0,
         occurrence_root=root,
     )
+    joined = {address: ProvisionTimeline(address=address, versions=(version,))}
     complete = TimelineCompleteVersionIndexAccount(
         legacy_index_account=index_account,
         complete_history_input_root=root,
+        finalized_map_root=_finalized_map_root(joined),
         base_receipts=(),
         operation_receipts=(),
         event_receipts=(receipt,),
         migration_receipts=(),
         contribution_receipts=(),
     )
-    joined = {address: ProvisionTimeline(address=address, versions=(version,))}
     TimelineVersionIndexFinalization(
         timelines=joined,
         legacy_index_account=index_account,
@@ -1727,6 +1733,160 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             legacy_index_account=index_account,
             complete_index_account=complete,
         )
+
+    # `B8-2`: pure-extra-map -- every required indexed entry is correct, but
+    # the map also carries one additional address/version owned by no base,
+    # operation, event, migration, or contribution receipt. Reverse coverage
+    # must reject even though the forward per-item joins above all pass.
+    extra_content = IRNode(kind=IRNodeKind.SECTION, label="9", text="unreceipted-extra")
+    extra_version = ProvisionVersion(
+        effective="2024-09-01",
+        enacted="2024-09-01",
+        content=extra_content,
+        content_hash=irnode_content_hash(extra_content),
+        operation_sequence=99,
+    )
+    pure_extra_timelines = {
+        address: ProvisionTimeline(address=address, versions=(version,)),
+        second: ProvisionTimeline(address=second, versions=(extra_version,)),
+    }
+    complete_with_extra = TimelineCompleteVersionIndexAccount(
+        legacy_index_account=index_account,
+        complete_history_input_root=root,
+        finalized_map_root=_finalized_map_root(pure_extra_timelines),
+        base_receipts=(),
+        operation_receipts=(),
+        event_receipts=(receipt,),
+        migration_receipts=(),
+        contribution_receipts=(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="not owned by any base, operation, event, migration, or contribution receipt",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=pure_extra_timelines,
+            legacy_index_account=index_account,
+            complete_index_account=complete_with_extra,
+        )
+
+
+def test_b8_1_rejects_reordered_two_distinct_events() -> None:
+    """`B8-1`: reversing two distinct events must reject and leave the
+    sealed complete-index root unchanged.
+
+    Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v7.md``)
+    found that the purported ordered-event helper delegated to a sorted,
+    order-independent root, so a fresh ``(A,B) -> (B,A)`` probe was
+    accepted with an unchanged complete-index root. The domain-separated
+    ordered root closes this: swapping two distinct events changes
+    ``ordered_temporal_event_root`` even though the sorted legacy root
+    (and hence the row *set*) is identical.
+    """
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import (
+        _timeline_base_seed_occurrence_roots,
+        compile_timelines_ex,
+    )
+    from lawvm.core.timeline_occurrence import (
+        TimelineHistoryBaseOccurrencePopulation,
+        TimelineHistoryEmptyDeclaredPopulation,
+        TimelineHistoryEventOccurrencePopulation,
+        TimelineHistoryOriginKind,
+        finalize_timeline_version_index,
+    )
+
+    first_address = LegalAddress(path=(("section", "1"),))
+    second_address = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/b8-1-reorder",
+        title="B8-1 reorder",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="a"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="b"),
+            ),
+        ),
+    )
+    operation_a = LegalOperation(
+        op_id="b8-1-op-a",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=first_address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new-a"),
+        source=OperationSource(statute_id="2024/b8-1-a", effective="2024-01-01"),
+        group_id="g:b8-1-a",
+    )
+    operation_b = LegalOperation(
+        op_id="b8-1-op-b",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=second_address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="new-b"),
+        source=OperationSource(statute_id="2024/b8-1-b", effective="2024-02-01"),
+        group_id="g:b8-1-b",
+    )
+    event_a = TemporalEvent(
+        event_id="g:b8-1-a:commence",
+        kind="commence",
+        group_id="g:b8-1-a",
+        effective="2024-01-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=operation_a.source,
+    )
+    event_b = TemporalEvent(
+        event_id="g:b8-1-b:commence",
+        kind="commence",
+        group_id="g:b8-1-b",
+        effective="2024-02-01",
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=operation_b.source,
+    )
+    execution_accounts: list = []
+    compiled = compile_timelines_ex(
+        base,
+        [operation_a, operation_b],
+        temporal_events=(event_a, event_b),
+        version_execution_account_out=execution_accounts,
+    )
+    account = compiled.complete_history_input_account
+    assert account is not None
+    assert compiled.complete_version_index_account is not None
+    sealed_root = compiled.complete_version_index_account.complete_index_root
+
+    empty_migration = TimelineHistoryEmptyDeclaredPopulation(
+        kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
+    )
+    empty_contribution = TimelineHistoryEmptyDeclaredPopulation(
+        kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
+    )
+    good_base = TimelineHistoryBaseOccurrencePopulation.build(
+        occurrence_roots=_timeline_base_seed_occurrence_roots(base, label_norm=None),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    reordered_events = TimelineHistoryEventOccurrencePopulation.build(
+        events=(event_b, event_a),
+        complete_history_input_root=account.account_root,
+        input_account_root=account.legacy_input_account.account_root,
+    )
+    with pytest.raises(ValueError, match="ordered_temporal_event_root"):
+        finalize_timeline_version_index(
+            timelines=compiled.timelines,
+            execution_account=execution_accounts[0],
+            complete_history_input_account=account,
+            base_population=good_base,
+            event_population=reordered_events,
+            migration_population=empty_migration,
+            contribution_population=empty_contribution,
+        )
+    assert (
+        compiled.complete_version_index_account.complete_index_root == sealed_root
+    )
 
 
 def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> None:

@@ -258,6 +258,7 @@ def test_complete_history_input_account_rejects_nonempty_contribution_claim() ->
     from lawvm.core.timeline_results import (
         TimelineCompleteHistoryInputAccount,
         TimelineContributionPolicy,
+        _ordered_temporal_event_population_root,
     )
 
     base = _statute()
@@ -268,6 +269,7 @@ def test_complete_history_input_account_rejects_nonempty_contribution_claim() ->
         TimelineCompleteHistoryInputAccount(
             legacy_input_account=legacy_account,
             contribution_policy=TimelineContributionPolicy(),
+            ordered_temporal_event_root=_ordered_temporal_event_population_root(()),
             contribution_count=1,
         )
 
