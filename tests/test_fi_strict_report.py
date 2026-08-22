@@ -1173,7 +1173,7 @@ def test_to_json_preserves_source_pathology_target_unit_kind() -> None:
     assert frontier_item["required_claim_kind"] == "fi.v1.MUTATION_BOUNDARY_RESOLUTION"
     assert frontier_item["source_witness"]["preview_digest_algorithm"] == "sha256"
     assert frontier_item["source_witness"]["preview_digest"]
-    assert frontier_item["detail"]["execution_authorization"]["effect_execution_authorization"] is False
+    assert frontier_item["detail"]["execution_authorization"]["assessment_verdict"] != "satisfied"
     assert payload["evidence_surface_report"]["summary"]["source_pathology_count"] == 1
     assert payload["evidence_surface_report"]["summary"]["source_pathology_kind_counts"] == {
         "DESTRUCTIVE_SHAPE_LOSS_RISK": 1

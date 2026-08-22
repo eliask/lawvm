@@ -4414,7 +4414,7 @@ def test_uk_effect_row_json_exposes_manual_compile_frontier() -> None:
     assert payload["execution_authorization"]["authorization_status"] == (
         "manual_claim_required"
     )
-    assert payload["execution_authorization"]["effect_execution_authorization"] is False
+    assert payload["execution_authorization"]["assessment_verdict"] == "unsatisfied"
     assert "mutation_boundary_proof" in payload["execution_authorization"][
         "required_proofs"
     ]
@@ -4636,7 +4636,7 @@ def test_single_uk_effect_report_includes_manual_claim_template() -> None:
         "manual_claim_required"
     )
     assert report["execution_authorization"]["owner_phase"] == "typed_elaboration"
-    assert report["execution_authorization"]["effect_execution_authorization"] is False
+    assert report["execution_authorization"]["assessment_verdict"] == "unsatisfied"
     assert report["frontier_work_item"]["frontier_family"] == (
         "uk_manual_frontier_heading_facet_candidate"
     )
@@ -4771,7 +4771,7 @@ def test_single_uk_effect_frontier_work_item_preserves_projection_detail() -> No
     assert report["execution_authorization"]["authorization_status"] == (
         "source_insufficient"
     )
-    assert report["execution_authorization"]["effect_execution_authorization"] is False
+    assert report["execution_authorization"]["assessment_verdict"] == "unsatisfied"
     assert report["frontier_work_item"]["candidate_operation_family"] == (
         "source_chain_text_patch"
     )

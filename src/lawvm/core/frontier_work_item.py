@@ -687,6 +687,7 @@ def frontier_work_item_claim_closure_report(
         "authorization_subject_match_count": 1 if row["authorization_subject_matches"] else 0,
         "phase_gate_required_count": 1 if row["phase_gate_required"] else 0,
         "phase_gate_authorized_count": 1 if row["phase_gate_authorized"] else 0,
+        "effect_execution_authorization_count": 1 if effect_execution_authorization else 0,
         "assessment_satisfied_count": 1 if assessment_satisfied else 0,
         "assessment_nonsatisfied_count": 0 if assessment_satisfied else 1,
         "claim_flags": {

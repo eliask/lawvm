@@ -3981,7 +3981,7 @@ def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
     from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 
     parent = LegalAddress(path=(("section", "1"),))
@@ -4029,6 +4029,11 @@ def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
                 scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(parent,)),
                 effective="2024-01-01",
                 group_id="own-group",
+                source=OperationSource(statute_id="2024/own", effective="2024-01-01"),
+                activation_rule=ActivationRule(
+                    kind="fixed_date",
+                    effective_date="2024-01-01",
+                ),
             ),
         ),
     )
@@ -4036,7 +4041,9 @@ def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
     indexed = [
         item
         for item in compiled.version_index_account.operation_items
-        if item.address == parent and item.snapshot_ownership is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+        if item.address == parent
+        and item.snapshot_ownership is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+        and item.disposition.name != "SKIPPED_PREWRITE"
     ]
     assert indexed
     stripped_timelines = {

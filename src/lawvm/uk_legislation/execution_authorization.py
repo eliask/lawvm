@@ -40,16 +40,24 @@ def uk_execution_authorization_from_manual_frontier(
     rule_id = str(manual_compile_rule_id or "")
     if status == "deterministic_frontend_supported":
         return ExecutionAuthorization(
-        assessment_verdict=AssessmentVerdict.SATISFIED,
+            assessment_verdict=AssessmentVerdict.SATISFIED,
             authorization_status="assessment_satisfied",
             authorization_rule_id="uk_execution_authorization_deterministic_supported",
             owner_phase=owner_phase,
             strict_disposition=strict_disposition,
             quirks_disposition=quirks_disposition,
             validator_status=validator_status,
-            required_proofs=(),
+            required_proofs=(
+                "canonical_operation_compilation",
+                "mutation_boundary_proof",
+            ),
             safe_default="execute_lowered_operations",
-            forbidden_shortcuts=(),
+            forbidden_shortcuts=(
+                "oracle_backed_mutation",
+                "target_guessing",
+                "parent_widening",
+                "unvalidated_manual_claim_execution",
+            ),
             detail={"manual_compile_status": status, "manual_compile_rule_id": rule_id},
         )
     if status == "deterministic_frontend_candidate":

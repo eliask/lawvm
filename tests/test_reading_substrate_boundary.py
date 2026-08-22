@@ -76,6 +76,18 @@ ALLOWED_CORE_LEAVES: dict[str, str] = {
         "Strict typed-row validation for projection/transport boundaries; it "
         "preserves carrier shape without interpreting legal state."
     ),
+    "lawvm.core.dehyphenate": (
+        "Canonical soft/discretionary hyphen fold for reading-layer text. Pure "
+        "text normalization with no amendment/PIT logic."
+    ),
+    "lawvm.core.prompt_fingerprint": (
+        "Content-addressed prompt/vocabulary fingerprint helper for cache keys. "
+        "Pure digest composition with no I/O or replay authority."
+    ),
+    "lawvm.substrate.canonical_json": (
+        "Substrate identity encoding for canonical JSON bytes and semantic hashes. "
+        "Engine-free trust-spine helper shared by source-document carriers."
+    ),
 }
 
 #: Bare package-namespace markers a ``from lawvm.core import x`` style edge may

@@ -6222,14 +6222,14 @@ def test_uk_bench_replay_preimage_gap_reclassifies_manual_frontier_row() -> None
     assert diagnostics[0]["authorization_rule_id"] == (
         "uk_execution_authorization_source_insufficient"
     )
-    assert diagnostics[0]["execution_authorization"]["effect_execution_authorization"] is False
+    assert diagnostics[0]["execution_authorization"]["assessment_verdict"] == "unsatisfied"
     assert diagnostics[0]["authorization_reconciliation_rule_id"] == (
         "uk_manual_frontier_preimage_gap_authorization_reconciled"
     )
     assert diagnostics[0]["frontier_work_item"]["effect_execution_authorization"] is False
     assert diagnostics[0]["frontier_work_item"]["detail"]["execution_authorization"][
-        "effect_execution_authorization"
-    ] is False
+        "assessment_verdict"
+    ] == "unsatisfied"
     assert diagnostics[1]["manual_compile_status"] == "deterministic_frontend_supported"
     assert diagnostics[1]["manual_compile_rule_id"] == "uk_manual_frontier_deterministic_supported"
 

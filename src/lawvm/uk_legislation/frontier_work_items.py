@@ -1261,58 +1261,98 @@ def _nonnegative_int(value: Any) -> int:
 def _execution_authorization_packet(row: Mapping[str, Any]) -> Mapping[str, Any]:
     packet = _mapping(row.get("execution_authorization"))
     if packet:
-        compact_packet = _compact_witness(
-            {
-                "executable": _bool_flag(packet.get("executable")),
-                "effect_execution_authorization": _bool_flag(packet.get("effect_execution_authorization")),
-                "authorization_status": str(packet.get("authorization_status") or ""),
-                "authorization_rule_id": str(packet.get("authorization_rule_id") or ""),
-                "owner_phase": str(packet.get("owner_phase") or ""),
-                "strict_disposition": str(packet.get("strict_disposition") or ""),
-                "quirks_disposition": str(packet.get("quirks_disposition") or ""),
-                "validator_status": str(packet.get("validator_status") or ""),
-                "required_proofs": _string_tuple(packet.get("required_proofs")),
-                "safe_default": str(packet.get("safe_default") or ""),
-                "forbidden_shortcuts": _string_tuple(packet.get("forbidden_shortcuts")),
-                "detail": _mapping(packet.get("detail")),
-            }
-        )
-        required_contract_keys = (
-            "executable",
-            "effect_execution_authorization",
-            "authorization_status",
-            "authorization_rule_id",
-            "owner_phase",
-            "strict_disposition",
-            "quirks_disposition",
-            "validator_status",
-        )
-        if all(key in packet for key in required_contract_keys):
-            return compact_packet
+        assessment_packet = _assessment_execution_authorization_overrides(packet)
+        if _is_complete_assessment_packet(assessment_packet):
+            return _compact_witness(
+                _with_assessment_verdict(assessment_packet)
+            )
         default_packet = _default_execution_authorization_packet(row)
-        return _compact_witness({**default_packet, **compact_packet})
+        return _compact_witness(
+            _with_assessment_verdict({**default_packet, **assessment_packet})
+        )
     default_packet = _default_execution_authorization_packet(row)
-    compact_row = _compact_witness(
+    overrides = _assessment_execution_authorization_overrides(
         {
-            "executable": _bool_flag(row.get("executable")),
-            "effect_execution_authorization": _bool_flag(row.get("effect_execution_authorization")),
-            "authorization_status": str(row.get("authorization_status") or ""),
-            "authorization_rule_id": str(row.get("authorization_rule_id") or ""),
-            "owner_phase": str(
+            "authorization_status": row.get("authorization_status"),
+            "authorization_rule_id": row.get("authorization_rule_id"),
+            "owner_phase": (
                 row.get("current_owner_phase")
                 or row.get("owner_phase")
                 or row.get("manual_compile_owner_phase")
-                or ""
             ),
-            "strict_disposition": str(row.get("strict_disposition") or ""),
-            "quirks_disposition": str(row.get("quirks_disposition") or ""),
-            "validator_status": str(row.get("validator_status") or ""),
-            "required_proofs": _string_tuple(row.get("required_proofs")),
-            "safe_default": str(row.get("safe_default") or ""),
-            "forbidden_shortcuts": _string_tuple(row.get("forbidden_shortcuts")),
+            "strict_disposition": row.get("strict_disposition"),
+            "quirks_disposition": row.get("quirks_disposition"),
+            "validator_status": row.get("validator_status"),
+            "required_proofs": row.get("required_proofs"),
+            "safe_default": row.get("safe_default"),
+            "forbidden_shortcuts": row.get("forbidden_shortcuts"),
+            "assessment_verdict": row.get("assessment_verdict"),
+            "detail": row.get("detail"),
         }
     )
-    return _compact_witness({**default_packet, **compact_row})
+    if not default_packet and not overrides:
+        return {}
+    return _compact_witness(
+        _with_assessment_verdict({**default_packet, **overrides})
+    )
+
+
+_REQUIRED_ASSESSMENT_PACKET_KEYS: frozenset[str] = frozenset(
+    (
+        "authorization_status",
+        "authorization_rule_id",
+        "owner_phase",
+        "strict_disposition",
+        "quirks_disposition",
+        "validator_status",
+    )
+)
+
+
+def _is_complete_assessment_packet(packet: Mapping[str, Any]) -> bool:
+    return all(str(packet.get(key) or "") for key in _REQUIRED_ASSESSMENT_PACKET_KEYS)
+
+
+def _with_assessment_verdict(packet: Mapping[str, Any]) -> Mapping[str, Any]:
+    if str(packet.get("assessment_verdict") or ""):
+        return packet
+    status = str(packet.get("authorization_status") or "")
+    if status in {"assessment_satisfied", "validated_non_executable_claim"}:
+        verdict = "satisfied"
+    else:
+        verdict = "unsatisfied"
+    return {**packet, "assessment_verdict": verdict}
+
+
+_ASSESSMENT_EXECUTION_AUTHORIZATION_KEYS: frozenset[str] = frozenset(
+    (
+        "assessment_verdict",
+        "authorization_status",
+        "authorization_rule_id",
+        "owner_phase",
+        "strict_disposition",
+        "quirks_disposition",
+        "validator_status",
+        "required_proofs",
+        "safe_default",
+        "forbidden_shortcuts",
+        "detail",
+    )
+)
+
+
+def _assessment_execution_authorization_overrides(
+    source: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    overrides: dict[str, Any] = {}
+    for key in _ASSESSMENT_EXECUTION_AUTHORIZATION_KEYS:
+        if key not in source:
+            continue
+        value = source[key]
+        if value in (None, "", (), []):
+            continue
+        overrides[key] = value
+    return _compact_witness(overrides)
 
 
 def _default_execution_authorization_packet(row: Mapping[str, Any]) -> Mapping[str, Any]:

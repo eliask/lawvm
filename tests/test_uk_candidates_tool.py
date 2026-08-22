@@ -4844,6 +4844,7 @@ def test_uk_candidates_fast_json_exports_replay_adjudication_evidence_jsonl(
         "replay_adjudication_nonblocking_observation"
     )
     assert evidence_rows[0]["execution_authorization"] == {
+        "assessment_verdict": "unsatisfied",
         "authorization_rule_id": (
             "uk_execution_authorization_replay_adjudication_nonblocking_observation"
         ),
@@ -4853,7 +4854,6 @@ def test_uk_candidates_fast_json_exports_replay_adjudication_evidence_jsonl(
             "bucket": "nonblocking_observation",
             "record_rule_id": "text_duplication_warning",
         },
-        "executable": False,
         "forbidden_shortcuts": [
             "adjudication_as_replay_authority",
             "oracle_backed_mutation",
@@ -4862,7 +4862,6 @@ def test_uk_candidates_fast_json_exports_replay_adjudication_evidence_jsonl(
         ],
         "owner_phase": "replay_invariants",
         "quirks_disposition": "record",
-        "effect_execution_authorization": False,
         "required_proofs": ["replay_authority_not_claimed"],
         "safe_default": "treat_adjudication_as_residual_not_replay_authority",
         "strict_disposition": "record",

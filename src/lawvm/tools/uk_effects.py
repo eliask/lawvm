@@ -1603,7 +1603,10 @@ def _effect_report_row_jsonable(
         ),
         "lowering_rejections": [dict(item) for item in lowering_rejections],
     }
-    if str(execution_authorization.get("assessment_verdict") or "") != "satisfied":
+    if (
+        execution_authorization
+        and str(execution_authorization.get("assessment_verdict") or "") != "satisfied"
+    ):
         payload["frontier_work_item"] = (
             uk_frontier_work_item_from_manual_frontier_row(
                 {
@@ -1611,7 +1614,9 @@ def _effect_report_row_jsonable(
                     "owner_phase": owner_phase,
                     "manual_compile_status": summary.manual_compile_status or "",
                     "manual_compile_rule_id": summary.manual_compile_rule_id or "",
-                    "assessment_verdict": execution_authorization["assessment_verdict"],
+                    "assessment_verdict": execution_authorization.get(
+                        "assessment_verdict", "unsatisfied"
+                    ),
                     "authorization_status": execution_authorization[
                         "authorization_status"
                     ],
