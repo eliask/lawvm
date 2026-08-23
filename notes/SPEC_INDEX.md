@@ -53,9 +53,10 @@ the architecture, keep it explanatory.
   `ARCHITECTURE_LEAK_LEDGER.md`.
 - [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
   architecture**, authority: detailed proposition and phase-owner handoffs;
-  owner: LawVM semantic architecture; review base `bf66f0a37`; successor:
-  none. It is the maintained synthesis for source use, source-compilation
-  plan/unit/program, compiled occurrence, planning, exact binding, admission,
+  owner: LawVM semantic architecture; review base `b2f9d3e2a`; successor:
+  none. It is the maintained synthesis for source use, base origin,
+  source-compilation plan/unit/program, compiled occurrence, planning, exact
+  binding, admission,
   transition, closed legal state, lineage, legal absence, timeline
   output/freeze, materialization, checking, sealing, and outward claims. It
   does not claim the target is already implemented.
@@ -65,6 +66,12 @@ the architecture, keep it explanatory.
   conservation, immutable frontend-local whole-work program and account,
   contextual state-read evacuation, independent checks, and the handoff to
   effective-time planning without source-order legal mutation
+- [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md) — current
+  normative base-origin subowner: exact base-source roles and compartments,
+  total source-to-legal elaboration, source-gap preservation, distinct
+  enactment-genesis and imported-snapshot computations, checked base origin,
+  planner-owned initial-history handoff, independent checks, and Finland
+  predecessor/cutover discipline
 - [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md) — current
   normative computation-lifecycle subowner: exact claim and producer identity,
   proposition-nominal outcomes/accounts/checks, computation references,

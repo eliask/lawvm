@@ -549,7 +549,9 @@ uv run lawvm trace-section 1990/1295 --mode legal_pit --source 1993/805 --sectio
 Expected target direction:
 
 - textual base gaps like `Puuttuu luvut 7-11` become explicit source/base-gap
-  pathology or seeding inputs
+  pathology and a blocking full-work base-origin frontier
+- later amendment chapter material remains a later transition or a non-legal
+  diagnostic scaffold; it does not become original base content
 - slot ownership is explained by an elaborated-group product, not by late
   first-unmatched-subsection fallback once the containing section is real
 - the family becomes either:

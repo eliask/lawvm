@@ -60,6 +60,12 @@ string surgery is the wrong shape.
 
 The real difficulty is split across layers.
 
+Before amendment compilation, LawVM also has to establish an exact legal
+origin. Original enactment sources may express differentiated commencement;
+imported snapshots have exact horizons but no proved prehistory; and an
+abridged source gap is not legal absence. The maintained boundary is
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
+
 ### A. Surface syntax difficulty
 
 - verbs, conjunctions, and target lists

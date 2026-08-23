@@ -2,7 +2,7 @@
 > Authority: constitutional scope and hard boundaries. Detailed vocabulary is
 > owned by `LAWVM_PIPELINE_CONTRACT.md`; detailed phase/proposition ownership is
 > owned by `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture.
-> Review base: `bf66f0a370632487c7d72de6b1bc6eef932b76e4`.
+> Review base: `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`.
 > Successor: none.
 
 # LawVM Constitution
@@ -133,6 +133,13 @@ The historical canonical-execution waist refines into whole-work program,
 effective-time plan, exact-prestate binding, phase-local admission, and checked
 transition owners.
 
+The whole-work program binds one checked base origin: either an enactment-
+genesis programme or an imported legal-state snapshot. It never treats a bare
+source-normalized tree as an automatically simultaneous initial state, and a
+source gap cannot become legal absence or be filled from later amendment text.
+The detailed base boundary is
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
+
 The stable fact is not the exact class name. The stable fact is this boundary:
 **transition consumes only an exact plan-bound, exactly bound,
 process-locally admitted attempt—not amendment XML, parser fields, a bare
@@ -165,10 +172,10 @@ Current implementation center: `src/lawvm/finland/elaborated_group.py`
 The semantic authority is not the replay tree and not the rendered PIT text.
 Those are derived views.
 
-The semantic center is the forward-only chain from a compiled occurrence,
-through exact planning/binding/admission and a checked transition, into frozen
-legal-state, identity/history, and selection facts. The typed effect layer is
-the program at the front of that chain:
+The semantic center is the forward-only chain from a checked base origin and
+compiled occurrences, through exact planning/binding/admission and checked
+transitions, into frozen legal-state, identity/history, and selection facts.
+The typed effect layer is the program at the front of that chain:
 - **structural effects**: replace / insert / repeal / relabel / move,
 - **text effects**: explicit text-patch operations,
 - **temporal/applicability claims**: commence / expire / suspend / revive /
@@ -236,6 +243,11 @@ state/context read receives one disposition:
 
 No disposition lets source compilation mutate canonical state or treat a
 source-order working tree as legal history.
+
+Base construction is a separate proposition inside this boundary. Exact base
+source roles and compartments elaborate into checked genesis or import; the
+planner owns initial legal instants and waves. Genesis is not modeled as fake
+amendment inserts into an empty predecessor.
 
 ### Transition applies; it does not reinterpret
 

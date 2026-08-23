@@ -329,10 +329,18 @@ Meaning:
 Required response:
 
 - classify the gap explicitly as source/base incompleteness
-- allow chapter seeding to consume the sentinel when later source material
-  provides a real chapter wrapper
+- preserve any later amendment chapter wrapper as a later-transition payload or
+  a non-legal diagnostic/source-compilation scaffold; never copy it into the
+  original legal-state genesis
+- withhold a positive full-work base origin unless an exact base source closes
+  the gap; omission is not proved legal absence
 - do not misclassify downstream section failures in that span as pure frontend
   sparse-slot bugs first
+
+The exact base-origin owner is
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). The incumbent
+chapter-seed repair remains a serving compatibility predecessor, not precedent
+for base semantics.
 
 ### 8.2 Container membership mismatch
 

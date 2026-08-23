@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
-> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # LawVM semantic-spine implementation status
 
@@ -50,6 +50,7 @@ program.
 | --- | --- | --- | --- |
 | Source record/history/use | `TRANSITIONAL` | `lawvm.substrate.source` owns a four-object source spine; `lawvm.substrate.source_history` separately owns append-only source-account, policy, use, and currentness carriers. | The two lineages have not converged into one canonical proposition-bound source-use selection consumed immutably by compilation. Later parser/replay success must remain unable to select a source. |
 | Source-compilation plan/unit/program | `DIRECT_FAMILY` + `TRANSITIONAL` + `PREDECESSOR` | Finland's physical-formula/member-effect population owns intrinsic members and closed Replace values/terminals for one selected family. `FiSourceCompilationProduct` binds production-ordered per-amendment `StageResult[list[ResolvedOp]]` records. `ReplayPlan`, `replay_xml`, and `process_muutoslaki` jointly perform the broader source-order compile/apply/product flow. | No complete selected source-input plan, nominal source-unit computation/account/check, whole-work program outcome/account/check, or direct maintained `HistoryPlan` consumer exists. Live `state`/`base_ir` still enter frontend normalization; program facts remain split across `PhaseResult`/`ReplayProducts`; the selected direct transition is interleaved with compatibility compilation. |
+| Base origin and initial history | `PREDECESSOR` | `StatuteContext` parses and normalizes selected base XML into `base_ir`; `ReplayPlan` wraps it directly as `initial_state`; the compatibility fold may replace thin XML from a PDF spine, attach supplements, and insert later-amendment chapter bodies before ordinary replay. `TimelineBaseSeedAccount` enumerates the resulting base projection. | No exact base-source-set/compartment account, total source-to-legal crosswalk, enactment-genesis or imported-snapshot computation, checked base origin, or planner-owned base-history algebra exists. Source gaps can still be bridged by later amendment content in the compatibility state, and optional/base-less materialization remains. |
 | Compiled operation occurrence | `TRANSITIONAL` | Core `CanonicalIntent` and Finland member-effect carriers own substantial typed action/payload facts. The selected Finland whole-section Replace route has a direct typed member/transition consumer. Other families retain compatibility carriers. | No single source-member-to-compiled-occurrence-or-terminal owner covers the full compiler population. Source target claim, occurrence identity, plan handoff, and total member terminals are not one canonical rail. |
 | Effective-time plan | `OBSERVATION` + `PREDECESSOR` | `core.timeline_plan` declares itself an observation; `compile_timelines` still owns live temporal selection, dependency, withholding, target-version checks, and execution order. | One pure, complete plan is not yet the sole input consumed by timeline execution. The observation must replace embedded planning rather than coexist indefinitely. |
 | Exact-prestate binding | `DIRECT_FAMILY` | Finland exact whole-section Replace captures immutable prestates and typed candidate/binding accounts. | The candidate population is the producer's plan-equivalent filtered set rather than an independently enumerable complete section population with stable duplicate occurrence coordinates and total exclusion rows. |
@@ -89,7 +90,37 @@ No type or file named like source compilation changes serving ownership. A
 cutover requires a real selected-family consumer plus predecessor deletion;
 the incumbent timeline/history compiler and PIT materializer remain serving.
 
-### 3.2 Dependency/reuse scaffold boundary
+### 3.2 Finland base-origin predecessor boundary
+
+The maintained target is
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). Current
+production supplies useful inputs but no checked base origin:
+
+- `StatuteContext` combines metadata/body bytes, normalized `base_ir`, source
+  observations and normalization facts, issue date, work binding, open ingest
+  metadata, attachments, and physical occurrences;
+- missing source metadata can become success-shaped `0/0`, `Unknown`, or empty
+  values inside that context;
+- `prepare_replay_plan` applies source corrections, expression pairing,
+  work-id binding, optional PDF-spine substitution, and attachment projection,
+  then constructs `ReplayState(ir=ctx.base_ir)` directly;
+- `seed_missing_chapters` scans later amendment sources and inserts chapter
+  payloads before the amendment fold. Its findings preserve useful evidence,
+  but the inserted content is not proved original genesis;
+- `TimelineBaseSeedAccount` accounts the supplied base projection and permits
+  compatibility seed dates such as `0000-00-00`; and
+- `materialize_pit_ex` still accepts an optional base and retains the
+  `unknown/unknown` diagnostic compatibility path.
+
+These paths remain serving predecessors. The first safe work is an
+observation-only exact Finland base-source-set/account, followed by a shadow
+qualified genesis programme. A direct whole-work consumer must bind the
+checked base origin and delete the selected-family peer `StatuteContext`
+semantic owner in the same wave. `1990/1295` is the required negative source-
+frontier witness: its later chapter material cannot be retrojected into the
+original base state.
+
+### 3.3 Dependency/reuse scaffold boundary
 
 The current dependency and reuse classes preserve useful fail-closed mechanics:
 canonical role ordering, missing/unknown-role rejection, exact root comparison,
@@ -291,6 +322,8 @@ occurs:
 - a dependency contract, freshness owner, or incremental-reconstruction path
   is qualified or begins serving;
 - a source-compilation plan/unit/program owner or consumer is qualified or
+  begins serving;
+- a base-source-set, base-origin, or planner base-history owner is qualified or
   begins serving;
 - a public or persistent contract is introduced.
 

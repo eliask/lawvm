@@ -2,7 +2,7 @@
 > subowner. Authority: selected-state query, selection, cut, composition, and
 > publication-firewall contract under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
 > semantic architecture. Review base:
-> `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
+> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # LawVM materialization contract
 
@@ -94,7 +94,8 @@ provided by exactly one serving-history owner. It binds:
 - the complete history-input account;
 - the complete version index and root;
 - produced-version, final-occurrence, placement, and assignment joins;
-- one exact base `LegalStateValue` and root for complete-state queries;
+- one exact checked base-origin reference plus its base `LegalStateValue` and
+  root for complete-state queries;
 - version snapshot semantics;
 - committed legal topology;
 - checked identity-history and current/interval assignment facts;
@@ -107,7 +108,9 @@ It contains no source bytes, raw operative formula, operation executor, target
 resolver, migration resolver, query-time absence-admission context, semantic
 callback, oracle, renderer, or output sink.
 
-A complete legal-state materialization requires an exact base value. A
+A complete legal-state materialization requires an exact base value derived
+from the checked genesis/import boundary in
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). A
 base-less request may produce an `AddressedFragmentDiagnostic`; it cannot
 produce a completed `unknown/unknown` statute or treat a fragment as a complete
 legal state.

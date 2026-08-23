@@ -1,15 +1,15 @@
 > **Status (2026-08-23):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> base: `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # LawVM semantic spine
 
 This document is the maintained specification of the semantic path from an
 exact source use to an exact legal-state answer. It owns the distinctions and
-handoffs between source selection, operation compilation, planning, binding,
-transition, state, lineage, history indexing, materialization, checking,
-sealing, and claims.
+handoffs between source selection, base origin, operation compilation,
+planning, binding, transition, state, lineage, history indexing,
+materialization, checking, sealing, and claims.
 
 It is a target contract, not a claim that every target type is implemented.
 The exact implementation gap is maintained separately in
@@ -118,6 +118,15 @@ proposition computation
 
 source-compilation plan
   != effective-time HistoryPlan
+
+base-source set
+  != enactment-genesis programme
+  != imported legal-state snapshot
+  != planner-owned base-history origin
+
+source gap
+  != proved legal absence
+  != outside an explicitly scoped product
 
 compiler-relevant source order
   != intrinsic source/member identity
@@ -307,10 +316,13 @@ hierarchy.
 
 ### 4.2 Source-compilation program and occurrence owners
 
-Source compilation contains three distinct propositions: one complete plan
-over the selected source-use population, one nominal computation per source
-unit, and one whole-work program assembly. Their detailed subowner is
-[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
+Source compilation contains four distinct propositions: one complete plan
+over the selected source-use population, one exact base-origin computation,
+one nominal computation per amendment/standalone source unit, and one
+whole-work program assembly. The plan/unit/program subowner is
+[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md);
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md) owns the exact
+base-source/genesis/import boundary.
 
 #### 4.2.1 Source-compilation plan
 
@@ -328,7 +340,16 @@ Source compilation order is not legal history order. Directory, acquisition,
 record-list, dictionary, or worker-completion order is never semantic unless a
 named source relation owns the edge.
 
-#### 4.2.2 Source-unit compilation and compiled occurrence
+#### 4.2.2 Base origin
+
+Base origin is the special source-to-state boundary described by
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). It closes exact
+base-source roles and compartments, preserves source gaps as gaps, and produces
+either a checked enactment-genesis programme or a checked imported legal-state
+snapshot. Enactment source is not automatically one simultaneous in-force
+state; a later amendment payload cannot be retrojected into original genesis.
+
+#### 4.2.3 Source-unit compilation and compiled occurrence
 
 The operation compiler answers:
 
@@ -358,14 +379,14 @@ may not reconstruct a replacement operation from raw prose, compatibility
 Each source-unit computation also owns its physical formula/source-member
 population, one terminal per member, standalone temporal/applicability and
 source-lineage claims, contextual-binding requirements, and a
-multiplicity-preserving source-to-output crosswalk. Base and standalone
+multiplicity-preserving source-to-output crosswalk. Amendment and standalone
 instrument computations remain nominal rather than entering a universal unit
 result union.
 
-#### 4.2.3 Whole-work program assembly
+#### 4.2.4 Whole-work program assembly
 
 The assembler freezes one frontend-local, plan-ready program containing the
-checked base input reference, complete compiled-operation/event/claim
+checked base-origin computation reference, complete compiled-operation/event/claim
 populations, contextual-binding requirements, source relations, and exact
 source-to-program crosswalk. Its complete account conserves every selected
 source unit, source member, and program output.
@@ -388,9 +409,13 @@ The planner answers:
 > branch/applicability contexts, with what dependency, grouping, conflict, and
 > withholding relations?
 
-The planner is pure. It consumes compiled occurrences and source-owned graph
-claims. It emits a complete plan account covering included, excluded,
-withheld, conflicting, unresolved, and unavailable members.
+The planner is pure. It consumes the checked base origin, compiled occurrences,
+and source-owned graph claims. It emits a complete plan account covering
+included, excluded, withheld, conflicting, unresolved, and unavailable
+members. Its initial-history handoff is the closed algebra
+`PlannedGenesisOrigin | ImportedSnapshotSeed`: only the planner resolves
+genesis waves, legal instants, branch/applicability context, and withheld
+contingent members.
 
 It may commit conservative target, lineage, and write-region envelopes. An
 envelope bounds later candidate generation; it is not the exact live-state
@@ -521,6 +546,12 @@ typed owner before it can enter a mature state-root profile. Old state roots
 retain their exact historical profiles and are never reinterpreted as if they
 committed negative space or lineage.
 
+After the planner closes genesis instants and waves, an initial legal-state
+value is constructed from a checked enactment-genesis programme; imported mode
+instead closes the exact snapshot value at its supplied horizon. The state
+owner validates each value; it does not decide source-role completeness,
+source-to-legal elaboration, genesis timing, or imported-prehistory nonclaims.
+
 All mutation goes through witnessed `tree_ops` over immutable `IRNode` values.
 Parsed source trees are acquisition inputs, never mutable legal state.
 
@@ -606,6 +637,10 @@ ProducedEffects
 ZeroOutput
 Unavailable
 ```
+
+Every base occurrence must trace to a planned genesis occurrence or an exact
+imported-snapshot locus. It does not receive a fake amendment-operation
+identity or write receipt.
 
 A producer session is private, one-shot, and bound to one exact producer. It
 may create output keys and transform their values, then close once. It may not
@@ -796,4 +831,5 @@ deleted or explicitly retained outside the selected family.
 - Computation/check/seal/retention/reuse lifecycle: [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
 - Dependency closure/freshness/incremental reconstruction: [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
 - Source-compilation plan/unit/program boundary: [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
+- Base origin and initial-history boundary: [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
 - Current implementation gap: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

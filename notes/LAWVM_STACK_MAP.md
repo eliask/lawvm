@@ -106,6 +106,10 @@ source population -> source-compilation plan -> nominal source-unit
 computations -> checked frontend-local whole-work program boundary in
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
 That refinement does not claim the serving compatibility path has cut over.
+Its base input is the separate checked genesis/import proposition in
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md), not a bare
+source-normalized `base_ir`; current `StatuteContext`/`ReplayPlan` base seeding
+remains a predecessor.
 
 Current reality: the grafter conflates elaboration, payload normalization,
 and some apply-time inference. The three waists exist conceptually but are

@@ -1,9 +1,10 @@
 > **Status (2026-08-23):** Current. Kind: Normative source-compilation
-> subowner. Authority: source-compilation planning, source-unit compilation,
-> whole-work compiled-program assembly, contextual dependency evacuation, and
-> the handoff to effective-time planning under `LAWVM_SEMANTIC_SPINE.md`.
+> subowner. Authority: source-compilation planning, checked base-origin
+> integration, source-unit compilation, whole-work compiled-program assembly,
+> contextual dependency evacuation, and the handoff to effective-time planning
+> under `LAWVM_SEMANTIC_SPINE.md`.
 > Owner: LawVM semantic architecture. Review base:
-> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # LawVM source-compilation plan and whole-work program
 
@@ -16,7 +17,8 @@ state:
 ```text
 exact source-use selection
   -> source-compilation plan
-  -> one proposition-specific computation per source unit
+  -> checked base-origin computation
+  -> one proposition-specific computation per amendment/standalone source unit
   -> one terminal per source member
   -> source-to-output crosswalk
   -> whole-work compiled-program outcome and complete account
@@ -52,6 +54,13 @@ source-compilation plan
 source unit
   != source member occurrence
   != compiled operation occurrence
+
+base source set
+  != checked base origin
+  != planner-owned base-history origin
+
+enactment genesis programme
+  != imported legal-state snapshot
 
 source-unit compilation
   != whole-work program assembly
@@ -94,7 +103,7 @@ program value
 These distinctions remain typed even where a compatibility orchestrator
 currently combines them.
 
-## 2. Three proposition owners
+## 2. Four proposition owners
 
 ### 2.1 Source-compilation plan owner
 
@@ -107,18 +116,31 @@ It emits one frontend-nominal plan or a typed non-positive outcome and a
 complete source-plan account. It neither parses source meaning nor reads legal
 state.
 
-### 2.2 Source-unit compilation owner
+### 2.2 Base-origin owner
+
+The base-origin owner answers:
+
+> Which exact initial legal origin follows from the selected base-source roles
+> and compartments: an enactment-genesis programme, an imported legal-state
+> snapshot, or a typed non-positive outcome?
+
+It is specified by
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). It neither
+pretends enactment is one simultaneous snapshot nor retrojects later amendment
+content into original state.
+
+### 2.3 Source-unit compilation owner
 
 Each source-unit compiler answers:
 
-> What did this exact selected base, amendment, corrigendum, or standalone
+> What did this exact selected amendment, corrigendum, or standalone
 > instrument compile into?
 
-Base, amendment, and standalone-instrument computations have nominal outcome
-and account types. They may share exact root and population primitives without
+Amendment and standalone-instrument computations have nominal outcome and
+account types. They may share exact root and population primitives without
 being forced into a universal compiler-unit result union.
 
-### 2.3 Whole-work program assembly owner
+### 2.4 Whole-work program assembly owner
 
 The assembler answers:
 
@@ -129,7 +151,7 @@ It freezes one frontend-local program value or emits a withheld/unavailable
 outcome. It cannot parse source again, bind current targets, execute
 operations, or repair missing unit outputs.
 
-The three owners join through exact checked references. There is no giant
+The four owners join through exact checked references. There is no giant
 `CompileEverythingResult`.
 
 ## 3. Exact source-compilation plan
@@ -161,7 +183,7 @@ loaded” or “the records that produced operations.”
 
 The denominator contains:
 
-- the selected base source input;
+- every selected base source use in the exact base-source-set population;
 - every selected amendment source input;
 - selected standalone commencement, expiry, or corrigendum instruments; and
 - exact supporting source inputs required by the compilation policy.
@@ -231,18 +253,27 @@ amendment-program root
 It contains no current state, bound live path, occupancy outcome, admission,
 write result, receipt, timeline version, PIT result, or oracle agreement.
 
-### 4.2 Base and standalone compilation values
+### 4.2 Base-origin value
 
-A base compilation references the checked base legal-state input, topology,
-and exact source-to-legal binding plus any source-owned temporal/applicability
-facts. The legal-state value remains owned by the legal-state proposition; the
-compiler does not redefine its equality.
+A base-origin computation produces either a checked enactment-genesis
+programme or a checked imported legal-state snapshot, with exact base-source
+roles, compartments, source-to-legal binding, frontiers, and identity
+nonclaims. It is not a bare tree or an automatically simultaneous initial
+snapshot. Its exact contract is
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
+
+The legal-state value remains owned by the legal-state proposition; the base
+owner does not redefine its equality. The effective-time planner separately
+lowers the checked origin to `PlannedGenesisOrigin` or
+`ImportedSnapshotSeed`.
+
+### 4.3 Standalone-instrument compilation values
 
 Standalone commencement, expiry, corrigendum, or applicability instruments
 receive their own nominal computations. They do not become fake amendment
 operations merely to enter the whole-work program.
 
-### 4.3 Formula/member/output totality
+### 4.4 Formula/member/output totality
 
 For one amendment:
 
@@ -299,7 +330,7 @@ A frontend compiled program binds:
 
 ```text
 work and source-compilation-plan references
-checked base legal-state input reference
+checked base-origin computation reference
 compiled-operation occurrence population
 standalone temporal-event population
 standalone applicability population
@@ -311,7 +342,7 @@ compilation profile
 program root
 ```
 
-This is the complete semantic input to effective-time planning. The planner
+This is the complete source-program input to effective-time planning. The planner
 does not reconstruct membership from generic findings, raw source, loose side
 streams, or compatibility operation lists.
 
@@ -353,8 +384,10 @@ The nominal account binds:
 ```text
 exact claim and producer
 source-use selection and source-plan references
+checked base-origin computation and account reference
 selected source-input population
-one source-unit compilation row per plan member
+one checked base-origin computation row
+one source-unit compilation row per amendment/standalone plan member
 formula and member populations
 formula-to-member relations
 one terminal per member
@@ -500,12 +533,19 @@ crosswalks. It does not acquire semantic compilation or planning authority.
 
 ## 10. Independent checking
 
-Three distinct trust cuts are required.
+Four distinct trust cuts are required.
 
 The source-plan checker independently verifies selection correspondence,
 complete source-input denominator, every unit disposition, source dependency
 edges/order, absence of legal-state/effective-time semantics, roots, and counts.
 It does not parse source meaning.
+
+The base-origin checkers verify the exact base-source set, total
+source-to-legal elaboration, mode-appropriate legal-contribution/imported-state
+closure, and the nominal enactment-genesis or imported-snapshot proposition
+under [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). They do not call
+amendment compilation, chapter seeding, timeline construction, materialization,
+or the oracle.
 
 Each selected source-unit family has a nominal checker. For the initial Finland
 whole-section Replace family, it independently verifies source revision/use,
@@ -515,11 +555,12 @@ applicability claims, terminals, and source-to-output crosswalk. It does not
 call the producer parser/normalizer, binder, transition, timeline, PIT, or
 oracle.
 
-The program-assembly checker independently verifies that every positive unit
-contributes exactly its owned outputs, none is missing/duplicated, every output
-has one source relation, blocking unit/member outcomes prevent positive program
-production, the base reference is exact, all roots recompute, and no live
-state/admission/receipt/history/publication fact entered the program.
+The program-assembly checker independently verifies that the checked base
+origin is exact, that every positive amendment/standalone unit contributes
+exactly its owned outputs, none is missing/duplicated, every output has one
+source relation, blocking unit/member outcomes prevent positive program
+production, all roots recompute, and no live state/admission/receipt/history/
+publication fact entered the program.
 
 Each checker emits a nominal pass, contradiction, or unavailable outcome. A
 required contradiction/unavailability prevents a checked program but never
@@ -552,10 +593,19 @@ duplicate action/payload/target reconstruction, raw-source fallbacks after
 compilation, and adapter-only tests. A new semantic carrier without deletion
 is observation scaffolding, not cutover.
 
-Only after that vertical serves may Finland add the complete source plan and
-whole-work program assembly, project checked populations into the incumbent
-timeline/history compiler input, evacuate contextual state reads, and make the
-maintained effective-time planner consume the program directly.
+An observation-only exact base-source-set computation and a shadow qualified
+genesis programme may proceed without claiming this amendment vertical or the
+whole-work program serves. Before a direct whole-work consumer, however, the
+program must bind the checked base-origin computation described by
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md), and the selected
+family must delete peer `StatuteContext.base_ir` semantics and raw source
+fallbacks in the same wave.
+
+Only after those direct-family boundaries serve may Finland add the complete
+source plan and whole-work program assembly, project checked populations and
+the exact base-history origin into the incumbent timeline/history compiler
+input, evacuate contextual state reads, and make the maintained effective-time
+planner consume the program directly.
 
 For each migrated family, the source-order fold stops applying that family to
 a peer legal-state tree. Genuine frontend context survives only as the
@@ -574,6 +624,13 @@ At the review base:
   `initial_state: ReplayState`, mutable-shaped amendment records, source
   correction facts, oracle context, and expression projections. It is a typed
   compatibility replay plan, not the target source-compilation plan;
+- `StatuteContext` mixes metadata/body source bytes, normalized `base_ir`,
+  source observations/facts, success-shaped metadata defaults, open ingest
+  metadata, work binding, attachments, and physical occurrences. `ReplayPlan`
+  immediately wraps `ctx.base_ir` as `initial_state`;
+- `seed_missing_chapters` reads later amendment sources and inserts their
+  chapter payloads into that initial replay state before the amendment fold.
+  This remains a compatibility repair, not original enactment genesis;
 - `replay_xml` acquires/selects sources, prepares base and amendment context,
   drives a source-order parse/normalize/compile/apply fold, assembles timeline
   and PIT products, and emits many terminal projections. It remains the Finland
@@ -597,9 +654,10 @@ At the review base:
 - `ReplayProducts.canonical_op_stage` aggregates compatibility canonical-op
   accounts, while temporal, migration, source-effect, relation, and lifecycle
   streams remain separate fields or `PhaseResult` side streams; and
-- no `FinlandSourceCompilationPlan`, nominal source-unit compilation, complete
-  `FinlandCompiledProgram`, independent program checker, or direct maintained
-  `HistoryPlan` consumer exists.
+- no checked Finland base-origin computation, `FinlandSourceCompilationPlan`,
+  nominal source-unit compilation, complete `FinlandCompiledProgram`,
+  independent program checker, or direct maintained `HistoryPlan` consumer
+  exists.
 
 Useful typed request boundaries, selected-source witnesses, physical formula
 and member populations, exact Replace values, canonical-op decline accounting,
@@ -627,6 +685,10 @@ Qualification includes at least:
 - poisoning replay state, mutation functions, timeline, or PIT after source
   closure does not affect source compilation;
 - parser failure cannot open an alternate source;
+- a base source gap cannot become legal absence or be filled by retrojecting a
+  later amendment payload;
+- differentiated enactment commencement cannot collapse into one
+  undifferentiated base seed;
 - oracle agreement cannot change the program;
 - zero-operation temporal-only and benign units retain positive/benign typed
   outcomes;
@@ -661,6 +723,9 @@ This contract does not authorize:
   history-primary architecture;
 - source compilation to mutate canonical state;
 - source order as legal effective-time order;
+- treating enactment source as one automatically in-force snapshot;
+- treating an imported snapshot as proof of original enactment or prehistory;
+- copying future amendment content into original base genesis;
 - target binding to change action, payload, date, scope, or membership;
 - a generic frontend context, compiler facade, or universal runtime result;
 - immediate Core promotion of frontend source-language carriers;
@@ -674,6 +739,8 @@ This contract does not authorize:
   [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
 - Exact source-use selection:
   [LAWVM_SEMANTIC_SPINE.md §4.1](LAWVM_SEMANTIC_SPINE.md#41-source-use-owner)
+- Exact base origin and initial history:
+  [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
 - Common computation and checking lifecycle:
   [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
 - Dependency closure and incremental reuse:

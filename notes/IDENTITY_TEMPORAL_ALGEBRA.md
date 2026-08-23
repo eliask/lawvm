@@ -2,7 +2,7 @@
 > Authority: provision identity subjects, incarnations, lifecycle, semantic
 > version occurrences, address assignments, and checked lineage. Owner: LawVM
 > legal-state/lineage boundary. Review base:
-> `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # Relation-first identity, lineage, and temporal-state algebra
 
@@ -20,6 +20,13 @@ are recorded in
 > incarnation without claiming its original entity or prehistory. Lifecycle
 > closure never changes identity. Address changes are checked assignment
 > transitions. Materialization only selects already committed facts.
+
+The base-origin owner supplies the checked occasion for an establishment or
+import request; it does not mint identity. Under
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md), enactment mode
+may request establishment only for complete source-owned creation relations,
+while imported-snapshot mode defaults to horizon-limited imported incarnation
+or unresolved identity.
 
 The closed progression is:
 

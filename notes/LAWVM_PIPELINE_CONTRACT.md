@@ -53,9 +53,10 @@ law is [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md). A lookup hit
 or intact retained artifact is never a substitute for that current account.
 
 The table is the coarse ten-waist pipeline view. The semantic spine refines the
-source-to-legal handoff into source-compilation plan, source-unit compilation,
-whole-work program, effective-time plan, binding, admission, transition,
-state/lineage, timeline output/freeze, and materialization owners.
+source-to-legal handoff into source-compilation plan, exact base origin,
+source-unit compilation, whole-work program, effective-time plan, binding,
+admission, transition, state/lineage, timeline output/freeze, and
+materialization owners.
 
 | Waist | Canonical input type | Canonical output type | Coverage cert | Authority |
 |---|---|---|---|---|
@@ -63,7 +64,7 @@ state/lineage, timeline output/freeze, and materialization owners.
 | token_structure | SourceWitness/SourceUnit (TODAY: bare `str` / `lxml._Element`) | ONE TokenTape (TODAY: 4 rival token types + IRNode) | TokenPartitionCertificate | source_witness, non-replay |
 | surface_syntax | (SurfaceGraphSubject, source_units, body) + TokenTape | SourceSyntaxGraph → LegalSurfaceGraph | SyntaxCoverage (4-class union partition) | surface_only=True (firewalled, RAISES) |
 | surface_families | SourceSurfaceBundle (TODAY public entry is `bytes`+`str`) | LegalSurfaceGraph (closed NODE/EDGE_KINDS) | TokenPartitionCertificate + certify_graph_coverage | surface_only=True (firewalled) |
-| canonical_op | exact selected source-use population + resolved typed source clauses/members | frontend source-compilation plan + nominal source-unit outcomes/accounts + checked whole-work compiled program containing CompiledOperationOccurrences or typed member terminals (TODAY: compatibility ops, source-order replay state, and broad side-stream carriers remain outside one canonical program rail) | exact selected source-unit, formula/member, and program-output populations with total crosswalks | source/surface-derived program; source order is not legal order; not mutation authority |
+| canonical_op | exact selected source-use population + resolved typed base/amendment source clauses/members | frontend source-compilation plan + checked enactment-genesis/imported-snapshot base origin + nominal amendment/standalone source-unit outcomes/accounts + checked whole-work compiled program containing CompiledOperationOccurrences or typed member terminals (TODAY: compatibility base trees/ops, source-order replay state, and broad side-stream carriers remain outside one canonical program rail) | exact base source/compartment/occurrence populations plus selected amendment source-unit, formula/member, and program-output populations with total crosswalks | source/surface-derived program; source gap is not legal absence, source order is not legal order, and no value is mutation authority |
 | apply_receipt | plan-bound attempt + exact prestate + exact binding + phase-local admission (TODAY: most families still enter through compatibility `ResolvedOp`/apply requests) | CheckedTransitionOutcome + WriteReceipt + ObservedWriteAudit + transition account | complete attempt terminals + MutationBoundaryProof | admission exists only for the exact in-process attempt; no portable capability (TODAY: the exact fresh-admission path is bounded to a Finland direct family and retains transitional dry-run/account state) |
 | timeline_materialization | checked/base/event producer populations, then exact frozen history subject + closed legal-PIT request | frozen timeline/index account, then total selected-state cut + completed/withheld/unavailable materialization result + derivation account (TODAY: the serving materializer still combines selection with rekey, absence admission, sparse-content inference, topology recovery, and publication projection) | producer/output/placement bijection + one disposition per candidate occurrence + one outcome per relevant locus + total snapshot-relation/assembly accounting | legal-state plane; no source/operation reach-back; incomplete cuts never occupy the completed legal-value slot |
 | certificate | exact nominal proposition computation + fixed CheckProfile + checker outcomes (TODAY: the concrete certificate builder consumes compatibility stage and identity surfaces) | SealEvaluation + optional assurance seal + separately justified retained artifact; certificate schemas are product-specific | one outcome per required checker + proposition-specific coverage | checking/sealing/retention/reuse are non-authorizing; outward claim and mutation admission are separate |
@@ -72,8 +73,10 @@ state/lineage, timeline output/freeze, and materialization owners.
 
 The detailed canonical-op aggregation boundary is
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
-Source selection, compiler order, legal effective-time planning, and
-exact-prestate binding remain four different propositions; no compatibility
+Its exact base-source/genesis/import subowner is
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
+Source selection, base origin, compiler order, legal effective-time planning,
+and exact-prestate binding remain five different propositions; no compatibility
 orchestrator may collapse their identities or authority.
 
 ## 3. The six planes — one-line rule each

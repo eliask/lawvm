@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Normative Finland phase-boundary
 > target. Authority: Finland source parsing, elaboration, source compilation,
 > and the handoff to shared legal-state owners. Owner: Finland frontend. Review
-> base: `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> base: `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # Finland Frontend / Elaboration Architecture
 
@@ -12,6 +12,7 @@ Companion specs:
 
 - [SPEC_INDEX.md](SPEC_INDEX.md)
 - [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md)
+- [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
 - [CONFORMANCE_CORPUS.md](CONFORMANCE_CORPUS.md)
 - [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
 - [FINLAND_CLAUSE_AST_SPEC.md](FINLAND_CLAUSE_AST_SPEC.md)
@@ -182,20 +183,29 @@ This phase is allowed to be heuristic, but only under constraints:
 - heuristics must emit adjudications / hints / proof evidence
 - heuristics must not silently collapse into replay execution
 
-### 2.4 Source-Unit Compilation + Whole-Work Program Assembly
+### 2.4 Base Origin + Source-Unit Compilation + Whole-Work Program Assembly
 
 Input:
 
+- exact selected base-source uses, source roles, and top-level compartments
 - elaborated typed amendment intents
 
 Output:
 
+- one checked Finland base origin: enactment-genesis programme or imported
+  legal-state snapshot, never a semantically unqualified `base_ir`
 - compiled operation/effect occurrences or typed source-member terminals
 - one nominal source-unit outcome/account
 - one checked frontend-local whole-work program/account after all selected
   source units are assembled
 
 By this point, replay should not still be discovering basic clause structure.
+Base elaboration must also have accounted every selected base source,
+compartment, and structural occurrence. A source gap remains a blocking
+frontier; later amendment content cannot be copied backward into original
+genesis. Exact base-origin ownership is specified in
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
+
 The frontend/elaboration boundary should already have resolved:
 
 - the closed source target claim and any finite contextual-binding envelope

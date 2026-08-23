@@ -3,7 +3,7 @@
 > check, assurance seal, retained-artifact, reuse, and summary-projection
 > boundaries under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic
 > architecture. Review base:
-> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # LawVM proposition-computation lifecycle
 
@@ -533,6 +533,8 @@ This contract does not authorize:
   [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
 - Source-compilation plan, source-unit, and whole-work program lifecycle:
   [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
+- Base-origin nominal computations and independent checks:
+  [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
 - Materialization proposition-specific computation/account:
   [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md)
 - Public and retained schema-plane rules:

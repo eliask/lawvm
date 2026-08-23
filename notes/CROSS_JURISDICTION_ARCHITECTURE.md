@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Normative. Authority: portable,
 > parameterized, and frontend-local ownership split. Owner: LawVM semantic
 > architecture. Review base:
-> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # Cross-Jurisdiction Architecture
 
@@ -70,6 +70,9 @@ It owns:
 - source-pathology production
 - oracle/topology/source audit producers
 - lowering from elaborated meaning to canonical ops
+- exact base-source roles and compartments, source-to-legal elaboration,
+  enactment-genesis/imported-snapshot computation, and base-origin accounting
+  until a second maintained frontend proves a shared shape
 - source-compilation planning, proposition-specific source-unit computations,
   and frontend-local whole-work program assembly until a second maintained
   frontend proves a shared shape
@@ -82,6 +85,11 @@ source-compilation boundary is specified in
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
 This does not define one portable program type: an exact frontend adapter owns
 the handoff until a second maintained frontend proves a shared proposition.
+The same restraint applies to base origin. The two-mode proposition and
+conservation laws are specified in
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md), but Finland
+source roles, compartment policy, and genesis grammar remain local until a
+materially different frontend proves the common boundary.
 
 Each compiled operation occurrence must already determine:
 
@@ -162,7 +170,8 @@ That means:
 The best near-term use of this split is:
 
 - keep Finland-specific sparse subsection, row-table, and source-pathology
-  logic local
+  logic, base-source roles, compartment classification, and enactment-genesis
+  elaboration local
 - keep canonical op vocabulary, effective-time planning shapes, timeline
   semantics, and replay invariants portable only where more than one frontend
   proves the same proposition

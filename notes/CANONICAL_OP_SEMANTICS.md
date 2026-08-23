@@ -3,7 +3,7 @@
 > source-temporal-claim semantics for `LegalOperation`, `CanonicalIntent`, and
 > `EffectIntent`.
 > Owner: LawVM semantic architecture. Review base:
-> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
 
 # Canonical Op Semantics
 
@@ -39,6 +39,12 @@ four-way distinction is real and intentional:
   expire / suspend / revive / applicability), which is not a tree mutation.
 - **op / operation** — used as the umbrella term for the above; prefer the
   specific type name in normative lines.
+
+Original base genesis is deliberately outside this operation model. A genesis
+member has no amendment prestate, occupancy decision, phase-local mutation
+admission, or `WriteReceipt`; imported snapshots likewise do not masquerade as
+operations. Their owner is
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
 
 Related design docs:
 
