@@ -72,7 +72,6 @@ def _synthetic_produced_ledger_for_map(
 ):
     from lawvm.core.timeline_occurrence import (
         BaseVersionProducer,
-        TimelineProducedVersionLedger,
         TimelineProducedVersionOutputRole,
         TimelineProducedVersionOutputSubject,
         TimelineProducedVersionPopulation,

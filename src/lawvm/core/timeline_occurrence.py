@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, TypeVar, Any, final
+from typing import TYPE_CHECKING, Literal, TypeVar, Any, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
