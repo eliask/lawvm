@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Kind: Normative compiler-source-selection
+> **Status (2026-08-24):** Current. Kind: Normative compiler-source-selection
 > subowner. Authority: candidate-neutral compiler-source requirements,
 > checkpointed candidate-universe closure, total selection, immutable selected
 > source sets, exact selected-source reads, currentness separation, and the
@@ -159,6 +159,12 @@ Answers:
 
 Only positive selected uses appear in the value. Rejected, unavailable,
 ambiguous, and contradicted candidates remain in the complete account.
+
+Downstream base-origin role or compartment realization may use the word
+"candidate" only for alternatives drawn from this immutable selected set and
+its exact read results. It is not another compiler-source candidate universe:
+it cannot enumerate ambient sources, choose a replacement revision, or reopen
+selection when parsing, elaboration, checking, or a selected read fails.
 
 There is no durable `SourceResolverService`, universal `SourceContext`, or
 cross-frontend requirement enum at this stage.

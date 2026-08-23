@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Kind: Normative source-compilation
+> **Status (2026-08-24):** Current. Kind: Normative source-compilation
 > subowner. Authority: source-compilation planning, checked base-origin
 > integration, source-unit compilation, whole-work compiled-program assembly,
 > contextual dependency evacuation, and the handoff to effective-time planning
@@ -608,6 +608,12 @@ program must bind the checked base-origin computation described by
 [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md), and the selected
 family must delete peer `StatuteContext.base_ir` semantics and raw source
 fallbacks in the same wave.
+
+These are two different first consumers: the selected whole-section Replace
+vertical remains the first direct amendment-transition consumer, while the
+first maintained consumer of a checked base origin is the frontend-local
+whole-work program assembly. Neither milestone implies that the other, the
+planner, or incumbent history already serves.
 
 Only after those direct-family boundaries serve may Finland add the complete
 source plan and whole-work program assembly, project checked populations and

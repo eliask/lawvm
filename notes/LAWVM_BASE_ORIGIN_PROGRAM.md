@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Kind: Normative base-origin subowner.
+> **Status (2026-08-24):** Current. Kind: Normative base-origin subowner.
 > Authority: exact base-source closure, source-to-legal elaboration, enactment
 > genesis, imported legal-state snapshots, and the initial-history handoff
 > under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review
@@ -25,6 +25,11 @@ candidate-neutral base-source requirements
   -> planner-owned base-history origin
   -> incumbent history adapter during migration
 ```
+
+The first legal state is therefore a computed result, not an arbitrary input
+tree. A parsed or normalized `IRStatute`, `StatuteContext`, or `base_ir` is at
+most a candidate input or compatibility projection until this computation and
+its independent checks close the exact base-origin proposition.
 
 This document owns the base-origin proposition between exact compiler-source
 selection and the whole-work source-compilation program. Compiler-source
@@ -170,6 +175,11 @@ not establish provision identity.
 Defaults such as `0/0`, `Unknown`, an empty issue date, or an empty attachment
 tuple cannot satisfy a positive base-source role or completeness claim.
 
+Any base-local "candidate" below this boundary is only a proposed realization
+of a base role or compartment from those already-selected exact reads. It
+cannot reopen the upstream candidate universe, select another revision, or
+fall back after a selected read fails.
+
 ### 3.2 Source and legal horizons
 
 The source set states why its selected source population is the relevant
@@ -212,7 +222,7 @@ operative.
 
 ## 4. Source normalization and legal elaboration
 
-### 4.1 Three transformation classes
+### 4.1 Total transformation classification
 
 Every current base-tree transformation receives exactly one owner:
 
@@ -220,11 +230,18 @@ Every current base-tree transformation receives exactly one owner:
 source-representation normalization
 source-to-legal elaboration
 legal-state closure
+legal transition
+publication projection
+diagnostic only
+delete
 ```
 
-Publication cleanup and later legal transitions are separate. A callback such
-as a generic label postprocessor is not the semantic policy boundary; the
-maintained frontend supplies a named, exact policy with a complete account.
+The first three belong to the base-origin production chain. Publication
+cleanup and later legal transitions remain separate owners; diagnostic-only
+rows cannot affect legal value, and rows classified for deletion acquire no
+replacement semantics. A callback such as a generic label postprocessor is
+not the semantic policy boundary; the maintained frontend supplies a named,
+exact policy with a complete account.
 
 Source normalization may repair only source representation under a named
 rule. Source-to-legal elaboration may construct legal occurrences and topology
@@ -275,6 +292,15 @@ The source-to-legal crosswalk is multiplicity-preserving and total. Source
 order, XML object identity, tree position, labels, and content hashes are not
 legal provision identity.
 
+Every source normalization row binds its exact input occurrence, before and
+after source-value roots, named rule and policy, terminal, and findings. An
+exact source correction changes the source-set/elaboration input root; it is
+neither an ambient correction dictionary nor an amendment operation. A thin
+XML body combined with a PDF-derived spine requires a typed composite-source
+basis that names what each exact source supplies, the substitution policy, and
+the complete retained/replaced occurrence populations. Apparent output
+fullness cannot authorize that substitution.
+
 ## 5. Source gaps are not legal absence
 
 A `SourceGapOccurrence` means that the selected source does not supply enough
@@ -299,6 +325,15 @@ In particular, a chapter assembled from a later amendment body may remain a
 diagnostic scaffold or the payload of a planned later transition. It cannot
 enter the original legal-state root merely because doing so makes subsequent
 replay targets resolvable.
+
+The successor to state-mutating `seed_missing_chapters` is a typed,
+observation-only relation between an exact base-source gap and an exact later
+source occurrence. Each observation classifies the later material as a later
+creation, replacement/restatement, possible missing-original-source evidence,
+a later-horizon imported-snapshot candidate, diagnostic-only scaffolding,
+unresolved, or contradicted. None of those terminals repairs original
+genesis; they may only guide acquisition, diagnostics, a later transition, or
+a separately scoped later imported snapshot.
 
 ## 6. Enactment genesis programme
 
@@ -386,6 +421,12 @@ The base owner does not redefine `LegalStateValue` or place source bytes,
 normalization facts, publication wrappers, findings, or the base-origin
 account into a legal-state root.
 
+A source-elaboration terminal called `ProvedLegalAbsence` is an exact
+source-and-rule-backed initial negative fact under the declared state profile.
+It is not the transition-created address vacancy or incarnation closure owned
+by [LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md).
+Ordinary source omission establishes neither object.
+
 The roots remain distinct:
 
 ```text
@@ -424,6 +465,19 @@ profile/root or explicit nonrepresentation.
 Two histories may share the same legal-state root while differing in genesis
 membership, legal instant, branch, applicability, or import horizon. The
 base-history-origin root commits those distinctions.
+
+During migration there is one semantic origin with multiple one-way
+projections:
+
+```text
+checked base origin -> Finland replay initial-state projection
+BaseHistoryOrigin   -> incumbent timeline base-seed projection
+```
+
+Each projection has a total locus crosswalk and an independent conservation
+check. Neither `StatuteContext`, `base_ir`, nor `TimelineBaseSeedAccount` may
+be decoded back into a checked origin or rerun source normalization to invent
+one.
 
 ## 10. Complete account and conservation
 
@@ -478,6 +532,8 @@ occurrences, and a passed legal-state check.
 The initial Finland computations are proposition-specific:
 
 ```text
+FinlandBaseSourceSetComputation
+FinlandBaseElaborationComputation
 FinlandEnactmentGenesisComputation
 FinlandImportedSnapshotComputation
 FinlandBaseBodyFragmentComputation
@@ -503,6 +559,14 @@ Independent checks are separated by trust cut:
 4. A genesis-programme or imported-snapshot checker verifies the nominal
    mode, complete population, temporal/import-horizon facts, identity
    nonclaims, source-to-value correspondence, and root.
+5. The compatibility-projection checker verifies the total legal-locus
+   crosswalk, excludes semantic `0000-00-00`/`Unknown` defaults, and proves
+   that no parsing, normalization, compartment classification, or chapter
+   insertion is rerun.
+
+Producer computation, checker result, and checked reference have distinct
+roots. A successful checker strengthens assurance for the same exact value;
+it does not create a second semantic origin or grant mutation authority.
 
 These checkers do not call chapter seeding, amendment compilation, target
 binding, transition execution, timeline construction, materialization, oracle
@@ -624,7 +688,11 @@ Qualification includes at least:
 - observer/sink presence and failure cannot change the computation;
 - resource exhaustion emits unavailable/withheld accounting rather than a
   smaller clean state; and
-- a compatibility adapter dropping a base locus fails conservation.
+- a compatibility adapter dropping a base locus fails conservation;
+- boundary cursors, XML iterators, file handles, generators, and callbacks do
+  not escape into the semantic input; and
+- source-order, worker-order, and hash-seed perturbations preserve values,
+  accounts, roots, and projection crosswalks.
 
 Stop and re-adjudicate if implementation would require a universal base type,
 a generic ontology, durable/public schema, persistence, portable mutation

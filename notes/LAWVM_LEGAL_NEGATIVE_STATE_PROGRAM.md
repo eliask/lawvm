@@ -46,6 +46,10 @@ structural node removal
 absence of positive evidence
   != evidence of legal absence
 
+source-and-rule-proved initial negative fact
+  != transition-created address vacancy
+  != transition-created incarnation closure
+
 permanent repeal
   != temporary expiry
   != suspension
@@ -87,6 +91,13 @@ The following do not establish legal absence by themselves:
 
 Each is evidence, a predecessor representation, a projection, or a typed
 frontier. None may be promoted by complement inference.
+
+The base-origin owner may elaborate a `ProvedLegalAbsence` only from an exact
+source witness and legal rule under its declared initial-state profile. That
+source-owned initial fact remains distinct from this programme's
+transition-created negative occurrence. A base-source gap or omission proves
+neither; see
+[LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md#5-source-gaps-are-not-legal-absence).
 
 ## 2. Two independent negative-state axes
 

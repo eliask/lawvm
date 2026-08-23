@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Normative map + descriptive inventory. Active entries
+> **Status (2026-08-24):** Current. Normative map + descriptive inventory. Active entries
 > below resolve in this tree. Names inherited from older internal indexes whose files are absent
 > are isolated in “Unavailable historical references” and carry no authority.
 
@@ -77,7 +77,8 @@ the architecture, keep it explanatory.
   normative base-origin subowner: exact base-source roles and compartments,
   total source-to-legal elaboration, source-gap preservation, distinct
   enactment-genesis and imported-snapshot computations, checked base origin,
-  planner-owned initial-history handoff, independent checks, and Finland
+  planner-owned initial-history handoff, one-way incumbent projections,
+  independent source-set/elaboration/state/mode/projection checks, and Finland
   predecessor/cutover discipline
 - [LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md) —
   current normative legal-negative-state subowner: address vacancy and

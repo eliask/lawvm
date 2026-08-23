@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Kind: Normative architecture. Authority:
+> **Status (2026-08-24):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
 > base: `286ef17940b665587373336771363d0e96210977`. Successor: none.
@@ -360,9 +360,12 @@ named source relation owns the edge.
 
 Base origin is the special source-to-state boundary described by
 [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). It closes exact
-base-source roles and compartments, preserves source gaps as gaps, and produces
-either a checked enactment-genesis programme or a checked imported legal-state
-snapshot. Enactment source is not automatically one simultaneous in-force
+base-source roles and compartments through nominal source-set and elaboration
+computations, preserves source gaps as gaps, and produces either a checked
+enactment-genesis programme or a checked imported legal-state snapshot.
+Separate source-set, elaboration, legal-state, mode, and compatibility-
+projection checks establish one semantic origin with one-way incumbent
+adapters. Enactment source is not automatically one simultaneous in-force
 state; a later amendment payload cannot be retrojected into original genesis.
 
 #### 4.2.3 Source-unit compilation and compiled occurrence

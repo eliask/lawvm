@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Kind: Descriptive implementation map.
+> **Status (2026-08-24):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
 > `286ef17940b665587373336771363d0e96210977`. Successor: none.
@@ -144,12 +144,17 @@ production supplies useful inputs but no checked base origin:
   `unknown/unknown` diagnostic compatibility path.
 
 These paths remain serving predecessors. The first safe work is an
-observation-only exact Finland base-source-set/account, followed by a shadow
-qualified genesis programme. A direct whole-work consumer must bind the
-checked base origin and delete the selected-family peer `StatuteContext`
-semantic owner in the same wave. `1990/1295` is the required negative source-
-frontier witness: its later chapter material cannot be retrojected into the
-original base state.
+observation-only exact Finland base-source-set/account with a finite role and
+compartment denominator, followed by a total source-to-legal elaboration and
+shadow qualified genesis programme. Separate source-set, elaboration,
+legal-state, mode, and compatibility-projection checks must remain independent
+of chapter seeding, replay, timeline, PIT, and oracle code. A direct whole-work
+consumer must bind the checked base origin and delete the selected-family peer
+`StatuteContext` semantic owner in the same wave. `1990/1295` is the required
+negative source-frontier witness: its later chapter material may become only a
+typed observation, later transition, or later-horizon snapshot candidate; it
+cannot be retrojected into the original base state. This remains design and
+observation work only, with no serving cutover.
 
 ### 3.4 Dependency/reuse scaffold boundary
 
