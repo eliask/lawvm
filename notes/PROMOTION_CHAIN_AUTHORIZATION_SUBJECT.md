@@ -9,7 +9,8 @@
 > admission for that proposition. Its `PromotionDossier` is not the universal
 > phase-result, account, checker-result, or seal carrier; those distinctions
 > are owned by `LAWVM_SEMANTIC_SPINE.md` and its detailed
-> `LAWVM_COMPUTATION_LIFECYCLE.md` subowner.
+> `LAWVM_COMPUTATION_LIFECYCLE.md` subowner. Dependency closure and checked
+> reuse are owned by `LAWVM_DEPENDENCY_CLOSURE.md`; neither grants admission.
 
 ## 1. The authority question
 
@@ -31,6 +32,10 @@ No intermediate evidence object grants permission merely by existing. A
 candidate assessment occurs before execution and cannot prove the transition.
 A dry run proves only its pinned runner, subject, and state. A landed write
 cannot retroactively prove permission to attempt that write.
+
+A reused computation is also an intermediate result. Even after its current
+dependency closure and independent check pass, the exact attempted transition
+must enter this process-local gate against the current state head.
 
 The mutation boundary is therefore a process-local predicate, evaluated at the
 transaction boundary:

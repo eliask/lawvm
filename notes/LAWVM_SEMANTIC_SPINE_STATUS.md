@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
-> `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
+> `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
 
 # LawVM semantic-spine implementation status
 
@@ -40,7 +40,7 @@ compile_timelines_ex
 There is no production cutover to a state-history-primary model, public stable
 provision identity, explicit legal negative space, closed materialization
 request/subject/cut/result algebra, proposition-computation/check/seal
-lifecycle, or
+lifecycle, qualified dependency closure or incremental reconstruction, or
 proposition-bound canonical source-use owner.
 
 ## 3. Owner matrix
@@ -59,6 +59,31 @@ proposition-bound canonical source-use owner.
 | Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. | Only base, operation, and temporal-event producer classes are modeled; migration/contribution are declared empty. Private integer handles and their roots participate in output subjects and reconciliation. Producer sessions/terminals, zero-output closure, transformation effects, the mandatory closed five-partition value, and a checker independent of the mutable workspace are not the final contract. |
 | PIT selection and composition | `SERVING` + `PREDECESSOR` | `materialize_pit_ex` returns `MaterializationResult`, `IRStatute`, degradation metadata, tombstones, coverage, and substantial lineage/materialization evidence. | There is no closed `MaterializationRequest`/`MaterializationSubject`, total distinct locus and candidate populations, `SelectedLegalStateCut`, total snapshot-relation set, closed legal-state value, or completed/withheld/unavailable result algebra. Selection remains interleaved with content cleaning, sparse-ownership inference, migration/rekey choice, query-time absence admission, topology heuristics, and publication projection. |
 | Computation lifecycle/check/seal/retention/reuse | `TRANSITIONAL` + `PREDECESSOR` | `StageResult`, `PhaseResult`, transition/certificate accounts, public certificate schema, promotion-chain carriers, and a bounded assurance composition pilot exist. Artifact-store and reuse-admission scaffolds are implemented in Core and exercised by tests. | There is no landed common claim/producer/computation-reference lifecycle with proposition-nominal outcomes, accounts, checks, and checked wrappers. `StageResult` remains a broad generic compatibility carrier; `PhaseResult.merge` retains later-output-wins plus accumulated semantic side streams. Current artifact identity combines semantic and retention concerns, storage IO lives in Core, and no non-test source consumer of the store/reuse scaffold was found at the review base. A universal dossier is not the target. |
+| Dependency closure/freshness/incremental reconstruction | `OBSERVATION` + `PREDECESSOR` | `StageDependencySchema` rejects missing, unknown, or duplicate declared string roles; `StageReuseAdmission` compares stored-artifact dependency roots with supplied live-head roots. Finland cited scope has one detached five-role schema used by tests/qualification surfaces. | Declared role-map completeness is not a qualified dependency theorem. There is no production owner for a complete current closure account, freshness obligations, exact checked reuse decisions, current/prior unit correspondence, removed-unit accounting, or fresh aggregate reconstruction. The store-coupled scaffold and live-head equality cannot claim semantic reuse; no serving or persistent cutover follows. |
+
+### 3.1 Dependency/reuse scaffold boundary
+
+The current dependency and reuse classes preserve useful fail-closed mechanics:
+canonical role ordering, missing/unknown-role rejection, exact root comparison,
+and corrupt-artifact rejection. Their present scope is narrower than the
+maintained [dependency-closure contract](LAWVM_DEPENDENCY_CLOSURE.md):
+
+- `StageDependencySchema` closes only the roles declared by its caller; it has
+  not been qualified against every load-bearing input of a production stage;
+- `StageDependencyDimension(role: str)` does not supply stage-nominal
+  dependency meaning or complete-population obligations;
+- `StageReuseAdmission` couples reuse to `StageArtifactIdentity` and treats
+  supplied upstream-head equality as freshness rather than running named
+  current freshness queries;
+- `StageArtifactIdentity` mixes semantic, producer, evidence, policy/profile,
+  and retention concerns; and
+- `StageArtifactStore` contains filesystem, locking, JSON/base64, and atomic
+  publication mechanics in Core without a known non-test source consumer.
+
+`finland.cited_scope_stage` is a detached reference/qualification adapter. Its
+five declared roles demonstrate role-map accounting but do not establish a
+qualified semantic dependency closure, persistent consumer, checked reuse
+owner, or current-population incremental compiler.
 
 ## 4. Current direct-family transition
 
@@ -219,7 +244,10 @@ The target disposition is specified by
 [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md). It calls for a
 family-by-family vertical cutover with one-way compatibility projections, not a
 parallel generic result hierarchy or a cache consumer invented to justify the
-abstraction.
+abstraction. Its dependency, freshness, invalidation, and current-population
+requirements are specified by
+[LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md); the current
+schema/store/admission classes do not satisfy that target by existing.
 
 ## 9. Maintenance rule
 
@@ -232,6 +260,8 @@ occurs:
 - an identity/root/profile/schema changes;
 - the serving timeline or PIT owner changes;
 - a common claim/producer/check/seal/retention/reuse lifecycle is adopted;
+- a dependency contract, freshness owner, or incremental-reconstruction path
+  is qualified or begins serving;
 - a public or persistent contract is introduced.
 
 Every update must bump the review commit, name the exact proposition and

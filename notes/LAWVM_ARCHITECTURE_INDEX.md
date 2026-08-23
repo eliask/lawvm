@@ -2,7 +2,7 @@
 > crosswalk. Authority: navigation only; term definitions belong to
 > `LAWVM_PIPELINE_CONTRACT.md` and detailed proposition ownership belongs to
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
+> `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
 
 # LawVM Architecture Index
 
@@ -33,6 +33,12 @@ The common proposition-computation lifecycle is
 producer, computation-reference, check, seal, retention, and reuse laws pair
 with proposition-nominal outcomes/accounts rather than one universal runtime
 result bag.
+Its dependency and incremental-computation subowner is
+[LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md): semantic claim
+dependencies, current freshness, and artifact mechanics stay distinct; exact
+reuse requires a qualified current closure; current-population reconstruction
+accounts for new, changed, reused, withheld, unavailable, and removed units
+before rebuilding the aggregate.
 
 ## Terminology reconciliation (crosswalk)
 
@@ -223,12 +229,13 @@ explicit in release docs.
 4. [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
 5. [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
 6. [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
-7. [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
-8. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
-9. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
-10. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
-11. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
-12. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
+7. [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
+8. [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
+9. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
+10. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
+11. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
+12. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
+13. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
 
 ## Historical Material
 

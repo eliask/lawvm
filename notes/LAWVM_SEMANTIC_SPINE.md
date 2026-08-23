@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
+> base: `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
 
 # LawVM semantic spine
 
@@ -105,6 +105,7 @@ positive legal node
 
 proposition computation
   != producer identity
+  != dependency closure or current freshness result
   != operational run/telemetry record
   != checker result
   != assurance seal
@@ -122,6 +123,9 @@ identity.
 There is one common claim/producer/check/seal/reuse law and no universal
 semantic result dossier or runtime base class. The detailed subowner is
 [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md).
+Exact dependency closure, present-time freshness, checked reuse, invalidation,
+and current-population reconstruction are separately detailed in
+[LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md).
 
 ### 3.1 Exact proposition
 
@@ -231,8 +235,8 @@ CheckUnavailable
 A checker infrastructure failure is an operational failure outside the
 semantic check result. It blocks a passing seal but cannot be converted to a
 pass or erase the frozen computation. A checker consumes that computation and
-cannot change it. A checker
-may claim independent semantic recomputation only when its dependency boundary
+cannot change it. A checker may claim independent semantic recomputation only
+when its dependency boundary
 excludes the producer's semantic implementation. Shared codecs, nominal types,
 hash primitives, and invariant specifications are allowed only when the check
 profile declares them. Each proposition owns a nominal check result and checked
@@ -245,13 +249,14 @@ codec, exact payload digest/length, retention policy, and real consumer. Neither
 implies public retention, currentness, completeness outside the claim, legal
 authority, or mutation permission.
 
-Reuse reconstructs the nominal computation and check through a strict decoder,
-then matches the current claim, producer, dependencies, checker lifecycle, and
-retention lifecycle. It returns the exact outcome and complete account. A cache
-hit never grants replay or mutation admission, and cold/warm parity covers the
-whole computation and account rather than only the primary value. Storage IO,
-locking, and atomic publication belong to a boundary profile, not semantic
-Core.
+Reuse reconstructs a complete current dependency closure and evaluates current
+freshness before it compares a checked prior computation. Retained reuse also
+strictly decodes and validates the retained artifact. A cache lookup or intact
+artifact is only a candidate, never dependency proof. Exact reuse returns the
+whole outcome and account; population incrementality freshly enumerates the
+current universe, accounts for removed prior units, and rebuilds the aggregate.
+No reuse decision grants replay or mutation admission. Storage IO, locking,
+and atomic publication belong to a boundary profile, not semantic Core.
 
 An outward claim is a separate proposition. Broad completeness or currentness
 claims require an independently owned expected universe or external anchor;
@@ -726,4 +731,5 @@ deleted or explicitly retained outside the selected family.
 - Existing certificate product: [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md)
 - Public schema plane rules: [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
 - Computation/check/seal/retention/reuse lifecycle: [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
+- Dependency closure/freshness/incremental reconstruction: [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
 - Current implementation gap: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

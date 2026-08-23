@@ -3,7 +3,7 @@
 > check, assurance seal, retained-artifact, reuse, and summary-projection
 > boundaries under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic
 > architecture. Review base:
-> `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
+> `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
 
 # LawVM proposition-computation lifecycle
 
@@ -115,6 +115,14 @@ Each `StageDependencyBinding` has one closed role and one exact root. Roles are
 unique, canonical ordering is defined by the claim specification, mapping
 insertion order is not semantic, and an unknown or absent required role blocks
 claim construction.
+
+Those bindings identify the semantic question; they do not by themselves
+prove that every dependency was declared or that a prior answer is current.
+Each reusable stage owns a qualified dependency contract, complete current
+closure account, and freshness obligations under
+[LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md). Semantic claim
+dependencies, present-time freshness, and mechanical artifact dependencies
+remain separate propositions.
 
 The claim root commits the proposition reference and recipe, exact subject,
 declared input population, policy/profile bindings, and canonical dependency
@@ -366,19 +374,28 @@ The target reuse sequence is:
 ```text
 current exact request
   -> current StageClaimIdentity
-  -> exact lookup key
-  -> boundary read and integrity check
-  -> proposition-specific strict decode
-  -> reconstruct exact computation and check
-  -> compare claim, producer, lifecycle, and dependencies
-  -> admit or reject reuse
+  -> current stage-owned dependency closure
+  -> current freshness evaluation
+  -> optional exact lookup key
+  -> optional boundary read and integrity check
+  -> proposition-specific strict decode when retained
+  -> reconstruct exact prior computation and check
+  -> exact prior/current comparison
+  -> checked reuse, recomputation, or typed blocked terminal
   -> return the exact outcome and complete account
 ```
 
-Initial reuse requires the same claim, producer, codec lifecycle, checker
-lifecycle, and dependency roots. Cross-producer reuse stays disabled until a
-separate policy is qualified; the architectural ability to compare two
-producers does not authorize reuse between them.
+Initial reuse requires the same claim, qualified producer and lifecycle
+footing, complete current dependency closure, exact outcome/account, and usable
+independent check. Retained reuse additionally requires the same codec and
+artifact lifecycle. Cross-producer and value-only reuse stay disabled until
+separate proposition-specific policies are qualified.
+
+A cache key merely locates a candidate. Artifact integrity proves retained
+bytes, not semantic reusability. Previous freshness is historical evidence,
+not a current verdict; current freshness obligations are evaluated on every
+reuse request. Request- or process-local exact reuse does not require a
+retained artifact.
 
 A reuse decision is exact-request-local, non-portable, and non-authorizing. It
 does not authorize replay, mutation, publication, or institutional reliance.
@@ -386,6 +403,15 @@ does not authorize replay, mutation, publication, or institutional reliance.
 Cold/warm parity covers outcome, complete account, every terminal row,
 findings, residuals, coverage, assessments, check result, roots, ordering, and
 multiplicity—not merely the primary value.
+
+Population incrementality freshly enumerates the current universe, matches
+units only through intrinsic identity or an explicit checked crosswalk,
+accounts for reused/recomputed/new/withheld/unavailable current units and
+removed prior units, and always rebuilds the current aggregate account and
+root. Its reconstruction plan cannot decide legal precedence, history-plan
+membership, target binding, lineage, transition order, or admission. Exact
+closure, qualification, invalidation, and population laws are owned by the
+dependency-closure subowner linked above.
 
 ## 10. Phase chaining and one-way projections
 
@@ -496,6 +522,8 @@ This contract does not authorize:
   [LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md)
 - Process-local mutation admission:
   [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md)
+- Dependency closure, freshness, invalidation, and incremental reconstruction:
+  [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
 - Materialization proposition-specific computation/account:
   [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md)
 - Public and retained schema-plane rules:

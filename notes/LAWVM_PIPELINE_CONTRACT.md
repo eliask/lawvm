@@ -47,6 +47,11 @@ lifecycle is specified in [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
 deliberately does not require every account to flatten into the current
 `StageResult` fields.
 
+For any reused or incrementally reconstructed computation, the stage-owned
+dependency, freshness, qualification, invalidation, and population-accounting
+law is [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md). A lookup hit
+or intact retained artifact is never a substitute for that current account.
+
 The table is the coarse ten-waist pipeline view. The semantic spine refines the
 legal-state portion into compiled occurrence, plan, binding, admission,
 transition, state/lineage, timeline output/freeze, and materialization owners.

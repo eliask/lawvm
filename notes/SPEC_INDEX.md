@@ -53,7 +53,7 @@ the architecture, keep it explanatory.
   `ARCHITECTURE_LEAK_LEDGER.md`.
 - [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
   architecture**, authority: detailed proposition and phase-owner handoffs;
-  owner: LawVM semantic architecture; review base `4522c5705`; successor:
+  owner: LawVM semantic architecture; review base `415e48b71`; successor:
   none. It is the maintained synthesis for source use, compiled occurrence,
   planning, exact binding, admission, transition, closed legal state, lineage,
   legal absence, timeline output/freeze, materialization, checking, sealing,
@@ -63,6 +63,12 @@ the architecture, keep it explanatory.
   proposition-nominal outcomes/accounts/checks, computation references,
   assurance seals distinct from retained bytes, exact-context reuse, boundary
   storage, one-way compatibility projections, and family-by-family cutover
+- [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md) — current
+  normative dependency-closure and incremental-reconstruction subowner:
+  stage-owned closed requirements, semantic/freshness/artifact separation,
+  current closure accounts, contract qualification, exact checked reuse,
+  conservative invalidation, current/prior unit accounting, fresh aggregate
+  reconstruction, and non-authorizing incremental plans
 - [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md) —
   normative selected-state subowner: closed legal-PIT request and frozen
   history subject, total locus/candidate selection, immutable selected-state
