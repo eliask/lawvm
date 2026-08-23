@@ -1349,6 +1349,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "move_destination",
         "raw_text",
         "execution_authorization",
+        "snapshot_ownership",
         "target_version_dependency",
         "text_split",
         "parameter_update",

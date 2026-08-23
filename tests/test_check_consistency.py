@@ -20,7 +20,12 @@ from lawvm.core.ir import (
     ProvisionTimeline,
 )
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.timeline import compile_timelines, materialize_pit, select_active_version_ex
+from lawvm.core.timeline import (
+    compile_timelines,
+    compile_timelines_ex,
+    materialize_pit,
+    select_active_version_ex,
+)
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.observation_registry import FINDING_REGISTRY, finding_codes_by_role
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -455,7 +460,7 @@ def test_repeal_removes_section_from_pit_and_timeline() -> None:
         )
     ]
 
-    timelines = compile_timelines(
+    compiled = compile_timelines_ex(
         statute,
         ops,
         base_date="2000-01-01",
@@ -470,7 +475,13 @@ def test_repeal_removes_section_from_pit_and_timeline() -> None:
             ),
         ),
     )
-    pit = materialize_pit(timelines, "2025-01-01", base=statute)
+    timelines = compiled.timelines
+    pit = materialize_pit(
+        timelines,
+        "2025-01-01",
+        base=statute,
+        admission_context=compiled.absence_admission_context,
+    )
 
     # Section 2 should have a tombstone in the timeline
     tl = timelines[addr_s2]
