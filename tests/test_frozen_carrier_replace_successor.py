@@ -1012,6 +1012,33 @@ class TestCustomNewForbiddenShapeLiveness:
 
 
 class TestFrozenCarrierDispositionDebtRatchet:
+    def test_reviewed_debt_additions_carry_an_explicit_factory_reason(self) -> None:
+        """Newly banked debt is named and explains why replace cannot rebuild it."""
+        records, _summary, _register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        baseline = _load_debt_baseline()
+        raw_review = baseline.get("reviewed_debt_additions")
+        assert isinstance(raw_review, dict)
+        reviewed = cast(dict[str, object], raw_review)
+        assert set(reviewed) == {
+            "lawvm.core.legal_state_commit.carriers:LegalStateCommitBundle",
+            "lawvm.core.legal_state_commit.carriers:LegalStateTransitionAccount",
+            "lawvm.core.legal_state_commit.carriers:LegalStateTransitionBinding",
+            "lawvm.core.policy_bundle_check.__init__:PolicyBundle",
+        }
+        debt_keys = baseline.get("debt_keys")
+        assert isinstance(debt_keys, list)
+        for key, entry in reviewed.items():
+            assert key in by_key
+            assert key in debt_keys
+            assert by_key[key].disposition == "FACTORY_ONLY"
+            assert isinstance(entry, dict)
+            detail = cast(dict[str, object], entry)
+            assert detail["effective_disposition"] == "FACTORY_ONLY"
+            reason = detail["reason"]
+            assert isinstance(reason, str) and "init=True" in reason
+            assert "dataclasses.replace" in reason
+
     def test_debt_keys_only_shrink(self) -> None:
         """Current non-REPLACE_SAFE keys must be ⊆ baseline (paid-down shrink OK)."""
         records, _summary, _register = scan_with_register()

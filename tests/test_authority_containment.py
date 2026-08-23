@@ -796,15 +796,18 @@ def _execution_authorization_replay_offenders(
 
     Covers (S0-03 b) three grant shapes, with import/rebind alias resolution:
 
-      * ``ExecutionAuthorization(...)`` (or an alias) whose ``effect_execution_authorization`` is
-        not the literal ``False`` (a ``True`` literal, an op_id/status-derived
-        expression, or a missing/positional value);
+      * ``ExecutionAuthorization(...)`` (or an alias) whose retired
+        ``effect_execution_authorization`` keyword is present but not the literal
+        ``False`` (a ``True`` literal or an op_id/status-derived expression);
       * the ``execution_authorization_from_kernel_result(...)`` factory (or an alias)
         whose ``effect_execution_authorization_when_policy_satisfied`` is PRESENT and not the
         literal ``False`` (absent = the factory's ``False`` default, which is safe).
 
-    This is the data-flow bite for the S0-01 op_id -> replay-authority leak: only a
-    literal ``effect_execution_authorization=False`` (and the un-set factory default) passes.
+    This is the data-flow bite for the S0-01 op_id -> replay-authority leak: an
+    explicitly supplied retired flag must be the literal
+    ``effect_execution_authorization=False``. The canonical non-granting
+    carrier no longer exposes that retired boolean, so an omitted constructor
+    keyword and the un-set factory default are safe.
 
     ALIAS SCOPE (best-effort structural TRIPWIRE, P5-S0-03): alias discovery covers plain
     name rebinds, ANNOTATED rebinds, WALRUS rebinds, POSITIONAL and KEYWORD factory
@@ -823,7 +826,8 @@ def _execution_authorization_replay_offenders(
             continue
         callee = _callee_name(node.func)
         if callee in ctor_names:
-            if not _is_literal_false(_keyword_value(node, "effect_execution_authorization")):
+            effect_keyword = _keyword_value(node, "effect_execution_authorization")
+            if effect_keyword is not None and not _is_literal_false(effect_keyword):
                 offenders.append(f"{relpath}:{node.lineno}")
             continue
         if callee in factory_names:

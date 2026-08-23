@@ -3,8 +3,8 @@
   "banked_sites": [
     "src/lawvm/core/ir_helpers.py:139:cm_contextmanager_mechanical:structural_subtree_hash_cache_scope",
     "src/lawvm/core/named_swallow.py:282:cm_contextmanager_suppress_owned:named_swallow",
-    "src/lawvm/core/stage_artifact_store.py:347:cm_contextmanager_mechanical:_publication_lock",
-    "src/lawvm/substrate/transition_graph_jurisdictions.py:40:cm_contextmanager_mechanical:transition_graph_task_scope",
+    "src/lawvm/core/stage_artifact_store.py:361:cm_contextmanager_mechanical:_publication_lock",
+    "src/lawvm/substrate/transition_graph_jurisdictions.py:38:cm_contextmanager_mechanical:transition_graph_task_scope",
     "src/lawvm/substrate/worker_pool.py:96:cm_contextmanager_mechanical:managed_executor"
   ],
   "kind_counts": {
@@ -16,8 +16,8 @@
   "site_notes": {
     "src/lawvm/core/ir_helpers.py:139:cm_contextmanager_mechanical:structural_subtree_hash_cache_scope": "Mechanical @contextmanager resource/lifetime scope; must not suppress exceptions or change semantic state (PY-122 / PY-401).",
     "src/lawvm/core/named_swallow.py:282:cm_contextmanager_suppress_owned:named_swallow": "Owned suppress-via-@contextmanager (named_swallow): emits typed Finding; programming bugs re-raise; sole semantic-cone swallow CM.",
-    "src/lawvm/core/stage_artifact_store.py:347:cm_contextmanager_mechanical:_publication_lock": "Mechanical @contextmanager resource/lifetime scope; must not suppress exceptions or change semantic state (PY-122 / PY-401).",
-    "src/lawvm/substrate/transition_graph_jurisdictions.py:40:cm_contextmanager_mechanical:transition_graph_task_scope": "Mechanical @contextmanager resource/lifetime scope; must not suppress exceptions or change semantic state (PY-122 / PY-401).",
+    "src/lawvm/core/stage_artifact_store.py:361:cm_contextmanager_mechanical:_publication_lock": "Mechanical @contextmanager resource/lifetime scope; must not suppress exceptions or change semantic state (PY-122 / PY-401).",
+    "src/lawvm/substrate/transition_graph_jurisdictions.py:38:cm_contextmanager_mechanical:transition_graph_task_scope": "Mechanical @contextmanager resource/lifetime scope; must not suppress exceptions or change semantic state (PY-122 / PY-401).",
     "src/lawvm/substrate/worker_pool.py:96:cm_contextmanager_mechanical:managed_executor": "Mechanical @contextmanager resource/lifetime scope; must not suppress exceptions or change semantic state (PY-122 / PY-401)."
   }
 }

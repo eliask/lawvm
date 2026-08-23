@@ -3419,19 +3419,17 @@ def _resolve_op_execution_authorization(
     authority from an op's identity (``op_id``), status, confidence, or the mere
     fact a write landed. It returns a NEUTRAL authorization that is:
 
-      * ``effect_execution_authorization=False`` ALWAYS — no op carries replay authority until an
-        explicit promotion-boundary verifier (which does not exist yet) grants it;
-      * ``executable=True`` — the op may still be MATERIALIZED for a DRY-RUN replay
-        (so the tree replays for the dossier), but materialization is not authority;
+      * ``assessment_verdict=UNSATISFIED`` — no op carries replay authority;
+      * no portable permission-shaped boolean — the canonical carrier retired
+        ``executable`` and ``effect_execution_authorization``;
       * carries the outstanding ``required_proofs`` naming the ABSENT verifier, and a
         fixed identity-independent ``authorization_rule_id`` (NOT ``rop.op_id`` — that
         derivation was the exact op_id->replay-authority leak this severs).
 
-    An exact ``effect_execution_authorization=True`` carrier is the MINIMUM carrier shape a FUTURE
-    promotion boundary would have to present — but it is STILL BLOCKED today: the
-    consumer :func:`_gate_execution_authorization_at_op` has NO ACCEPTING BRANCH and
-    accepts NOTHING as replay authority (neither ``effect_execution_authorization=True`` nor a
-    non-empty ``authorization_rule_id``). So the strict gate ALWAYS emits
+    The consumer :func:`_gate_execution_authorization_at_op` has no accepting
+    branch and accepts no carrier as replay authority. A satisfied assessment
+    or non-empty ``authorization_rule_id`` would still not be a portable
+    permit. The strict gate therefore always emits
     ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` — every state-mutating op is unauthorized
     today, by construction, and remains so until an explicit promotion boundary is
     designed (verified behaviorally by the exact-true-carrier containment test).
