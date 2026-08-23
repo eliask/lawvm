@@ -1,4 +1,4 @@
-> **Status (2026-07-15):** Current. Normative map + descriptive inventory. Active entries
+> **Status (2026-08-23):** Current. Normative map + descriptive inventory. Active entries
 > below resolve in this tree. Names inherited from older internal indexes whose files are absent
 > are isolated in “Unavailable historical references” and carry no authority.
 
@@ -8,8 +8,9 @@ Status: current public/spec index for the v0.1 release line.
 Kind: normative map plus compact descriptive inventory.
 
 This file points to the documents that should be treated as current for the
-public v0.1 release line. Historical internal work queues and investigation
-packets are not part of the public source tree.
+public v0.1 release line. Historical internal work queues, investigation
+packets, and dated design evidence do not become current authority merely by
+remaining in the repository.
 
 ## Spec Kinds
 
@@ -42,7 +43,26 @@ the architecture, keep it explanatory.
 ## Normative Core
 
 - [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
-- [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md) — the checkable constitution of the pipeline: the central invariant + four sub-invariants (no silent drop/guess/authority-promotion/representation-regression), the 10 waists with canonical input/output/coverage/authority types, the six type-distinct planes, the no-reach-back rule + witness exception, closed conservation vocabularies, guard-liveness as a registry rule, the authority firewall in types, identity discipline, certificate as destination. Backlog measured against it: `ARCHITECTURE_LEAK_LEDGER.md`
+- [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md) — the canonical
+  pipeline vocabulary and coarse ten-waist constitution: no silent drop,
+  guess, authority promotion, or representation regression; six type-distinct
+  planes; total accounting; guard liveness; exact process-local admission; and
+  proposition-specific result/check/seal discipline. Certificates are concrete
+  products, not a universal result carrier. Backlog measured against it:
+  `ARCHITECTURE_LEAK_LEDGER.md`.
+- [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
+  architecture**, authority: detailed proposition and phase-owner handoffs;
+  owner: LawVM semantic architecture; review base `4fea8f8e2`; successor:
+  none. It is the maintained synthesis for source use, compiled occurrence,
+  planning, exact binding, admission, transition, closed legal state, lineage,
+  legal absence, timeline output/freeze, materialization, checking, sealing,
+  and outward claims. It does not claim the target is already implemented.
+- [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md) —
+  normative selected-state subowner: closed legal-PIT request and frozen
+  history subject, total locus/candidate selection, immutable selected-state
+  cut, snapshot relations, pure legal-state assembly,
+  completed/withheld/unavailable outcomes, independent checking, and the
+  publication firewall
 - [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md)
 - [LAWVM_PROOF_SURFACES.md](LAWVM_PROOF_SURFACES.md)
 - [REPLAY_INVARIANTS_AND_FAILURE_MODEL.md](REPLAY_INVARIANTS_AND_FAILURE_MODEL.md)
@@ -50,15 +70,20 @@ the architecture, keep it explanatory.
 - [SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md](SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md)
 - [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
 - [SEAM_SPEC_PROVISION_STATE.md](SEAM_SPEC_PROVISION_STATE.md)
-- [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md) — temporal-dossier certificate, hash hierarchy, residue honesty, checker v0 contract
+- [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md) — product-specific
+  temporal-dossier certificate, hash hierarchy, residue honesty, and checker v0
+  contract; it is not the universal semantic-spine carrier
 - CERTIFIED_TREE_TRANSITION_TRACE_V0.md — replayable transition grammar: base tree, content blobs, action semantics, state-root/checkpoint semantics
 - [APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md](APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md) — the semantic apply waist: ScopedTargetResolver/ResolverBinding, fallback rungs, WriteReceipt, ObservedWriteAudit, occupancy contract, transition-leaf production
 - [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md) —
   normative contract separating non-granting assessment, neutral account/validation/
   reconstruction, isolated dry-run/adjudication evidence, and exact-head process-local admission
-- [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md) — normative target for intrinsic
-  entity/incarnation/version identity, time-varying address assignments, lifecycle/lineage events,
-  contingent time, same-moment conflicts, PIT materialization, and schema crosswalks
+- [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md) — current
+  normative owner for relation-first established/imported/unresolved identity
+  subjects, horizon-limited base imports, open/closed lifecycle, semantic
+  version occurrences, stable address-assignment references and complete
+  occupancy, atomic checked lineage, separate current identity state and
+  history, selection-only PIT handoff, and total identity-scheme crosswalks
 - [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md) — normative target requiring
   every public schema to declare one plane, authority semantics, canonical roots, coverage,
   rebuild/import behavior, compatibility, sensitivity, and deterministic ownership; the
@@ -174,6 +199,20 @@ the architecture, keep it explanatory.
 - [EVIDENCE_INFERENCE_MODEL.md](EVIDENCE_INFERENCE_MODEL.md)
 
 ## Current Implementation Maps
+
+- [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md) — **current
+  descriptive implementation map**, authority: repository state only; owner:
+  LawVM semantic architecture; review base `4fea8f8e2`; successor: none. It is
+  the maintained owner-by-owner account of serving, direct-family,
+  observation, transitional, predecessor, and missing semantics. Update it in
+  the same change as a semantic cutover; unmerged lanes and historical design
+  notes do not change its status.
+
+The semantic spine and each proposition's normative owner control when an
+implementation plan or dated execution map uses an older identity, carrier,
+materialization, or authority shape. Such plans remain useful implementation
+evidence, but they neither override the maintained target nor establish that a
+target is serving.
 
 The six algebra-integration plans below form one coordinated program. Source
 history and canonical-operation/account closure are foundations; finite

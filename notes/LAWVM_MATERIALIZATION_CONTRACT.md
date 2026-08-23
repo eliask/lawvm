@@ -1,0 +1,488 @@
+> **Status (2026-08-23):** Current. Kind: Normative materialization
+> subowner. Authority: selected-state query, selection, cut, composition, and
+> publication-firewall contract under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
+> semantic architecture. Review base:
+> `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+
+# LawVM materialization contract
+
+## 0. Owned proposition and boundary
+
+Point-in-time materialization answers one closed question:
+
+> Given one exact serving-history subject, one exact legal-state query, and
+> one closed materialization policy, which already-owned legal-state facts
+> govern every relevant locus, and how do those facts compose into one complete
+> legal-state value or one exact non-positive result?
+
+Materialization is selection and composition. It may select committed version
+occurrences, assignments, legal absences, and base state; relate selected
+snapshots under a closed algebra; and assemble a legal-state value. It does not
+interpret source language, lower or execute operations, resolve targets, infer
+lineage, mint lifecycle or negative-space facts, repair topology, normalize
+legal content, consult an oracle, or project publication text while deciding
+the legal value.
+
+The forward-only path is:
+
+```text
+exact MaterializationSubject + closed MaterializationRequest
+  -> total locus and candidate selection
+  -> SelectedLegalStateCut
+  -> total SnapshotRelationSet
+  -> pure legal-state assembly
+  -> transition-local state validation
+  -> MaterializationCompleted | MaterializationWithheld |
+     MaterializationUnavailable
+  -> independent MaterializationCheckResult
+  -> optional CheckedMaterialization
+  -> optional publication/compatibility projection
+```
+
+Each arrow consumes only the typed owner immediately above it. Later stages
+may carry source, operation, migration, or rendered text as evidence, but may
+not re-derive selection or legal-state meaning from them.
+
+`compile_timelines_ex`, `ProvisionTimeline`, and `materialize_pit_ex` remain
+the serving history/PIT path until a separately qualified cutover. This
+contract grants no serving, persistence, public-schema, stable-identity, or
+legal-authority claim.
+
+## 1. Closed request
+
+`MaterializationRequest` binds exactly:
+
+```text
+MaterializationRequest
+  subject_ref
+  query: LegalPITQuery
+  policy: MaterializationPolicy
+  request_root
+```
+
+`LegalPITQuery` carries:
+
+- the exact work identifier;
+- one legal instant;
+- one closed query mode;
+- one branch context;
+- one closed applicability selection;
+- one legal-state profile;
+- one assembly profile; and
+- one query root or exact locus scope.
+
+Query mode, applicability, branch, state profile, and assembly profile are
+closed variants, not free strings, callbacks, or large argument lists. A bare
+`territory: str | None`, semantic `label_norm` callback, or independent
+`expires_as_of` string is not part of the target legal-PIT request.
+
+Legal PIT has one legal horizon. A comparison that intentionally uses another
+horizon is a separate `ComparisonSnapshotQuery` on the evidence/projection
+plane. It cannot alter which state the legal-PIT query selects.
+
+The request root commits the subject reference, query, policy, schemas, and
+profiles before selection. The selected result cannot define or silently
+narrow its own request.
+
+## 2. Exact materialization subject
+
+`MaterializationSubject` is one immutable, call-local, non-public input
+provided by exactly one serving-history owner. It binds:
+
+- work identity and serving-history profile;
+- the exact timeline map and root;
+- the complete history-input account;
+- the complete version index and root;
+- produced-version, final-occurrence, placement, and assignment joins;
+- one exact base `LegalStateValue` and root for complete-state queries;
+- version snapshot semantics;
+- committed legal topology;
+- checked identity-history and current/interval assignment facts;
+- explicit legal negative space and lifecycle outcomes;
+- complete candidate and locus populations;
+- selection and composition policy roots; and
+- the subject root.
+
+It contains no source bytes, raw operative formula, operation executor, target
+resolver, migration resolver, query-time absence-admission context, semantic
+callback, oracle, renderer, or output sink.
+
+A complete legal-state materialization requires an exact base value. A
+base-less request may produce an `AddressedFragmentDiagnostic`; it cannot
+produce a completed `unknown/unknown` statute or treat a fragment as a complete
+legal state.
+
+The current B-compatible subject profile may identify a locus by exact legal
+address plus exact `ProvisionTimeline` root while declaring
+`identity_status = NOT_COMPUTED`. This is an address-scoped transitional
+selection claim, not provision continuity. A later identity-bearing profile
+uses checked incarnation and assignment references and necessarily has new
+subject and result roots.
+
+## 3. Two total populations
+
+Selection closes two different populations. They are never merged into one
+implicit candidate universe.
+
+### 3.1 Materialization loci
+
+A locus is the unit for which the query owes exactly one outcome. Under an
+identity-bearing profile it is keyed by:
+
+```text
+(incarnation_ref, assignment_ref, legal_address, branch_ref)
+```
+
+Under the transitional B profile it is keyed by:
+
+```text
+(legal_address, exact_timeline_root, identity_status=NOT_COMPUTED)
+```
+
+The subject declares the complete relevant locus population before selection.
+No locus may appear only because a candidate happened to win.
+
+Each locus receives exactly one `LocusOutcome`:
+
+```text
+SelectedVersion
+ExplicitlyAbsent
+RetainBaseState
+NoStateAtQuery
+WithheldAmbiguous
+Unavailable
+```
+
+`RetainBaseState` is allowed only when the subject explicitly binds the base
+occupant and the frozen history says that no selected fact changes it.
+`ExplicitlyAbsent` selects an upstream negative-state fact for the locus.
+`NoStateAtQuery` records that complete lifecycle/assignment history proves no
+legal occupant at the instant. Both require upstream legal-state or history
+facts; neither is inferred from an empty candidate list.
+
+### 3.2 Candidate version occurrences
+
+Every candidate occurrence relevant to a declared locus receives exactly one
+`CandidateDisposition`:
+
+```text
+EligibleSelected
+InactiveBeforeQuery
+InactiveAfterExpiry
+ExcludedByBranch
+ExcludedByApplicability
+ExcludedByQueryMode
+SupersededByExplicitRelation
+WithheldConflict
+UnavailableFact
+```
+
+An occurrence is intrinsic to its frozen history/index subject. List order,
+dictionary order, source order, operation order, lexical address order, and
+query-local counters do not identify it or break a tie.
+
+Selection uses only upstream effective intervals, branch/applicability facts,
+assignment/history relations, and explicit precedence relations. An equal-rank
+or otherwise incompatible set without an explicit relation is
+`WithheldConflict`; it is never reselected or repaired later in the same
+materialization wave.
+
+## 4. Lifecycle and negative-space ownership
+
+Legal absence, nonexistence, background restoration, succession, expiry
+consequence, and assignment closure are history/state facts. Materialization
+selects them; it does not mint them.
+
+Consequently:
+
+- query-time operation-origin admission is not a target materialization step;
+- `TimelineAbsenceAdmissionContext` is a predecessor to an upstream
+  `HistoryNegativeSpacePopulation` or equivalent checked owner;
+- `content=None`, a tombstone, missing source, or missing candidate does not by
+  itself prove legal absence;
+- expiry arrives as an already-owned background restore, absence, successor,
+  or withheld outcome; and
+- changing the query instant does not mutate a history, identity-state, or
+  legal-state root.
+
+If the required lifecycle fact is missing or conflicting, the locus is
+withheld or unavailable. Over-retention remains safer than an invented repeal.
+
+## 5. Selected legal-state cut
+
+Selection emits a frozen `SelectedLegalStateCut`, not an output tree. It binds:
+
+- exact request, subject, query, and policy roots;
+- every selected version snapshot;
+- every selected legal absence;
+- every retained base locus;
+- every no-state locus;
+- every withheld and unavailable locus;
+- the snapshot-relation subject;
+- complete locus and candidate accounts; and
+- the cut root.
+
+Every relevant locus appears exactly once. Every relevant candidate appears
+exactly once in its candidate account.
+
+A cut is complete only when no relevant locus is withheld or unavailable and
+all required topology, snapshot-semantics, and base facts exist. An incomplete
+cut remains a diagnostic/evidence object. It cannot occupy the completed
+legal-state value slot, feed publication as a complete statute, or become clean
+because a projection omits the unresolved loci.
+
+## 6. Closed snapshot algebra
+
+The first supported snapshot family is `CompleteSubtreeSnapshot`. It commits
+one complete legal subtree at one committed locus. The architecture also names:
+
+- `SparseOverlaySnapshot`, deferred until sparse ownership has its own checked
+  algebra;
+- `ExplicitAbsenceSnapshot`, backed by upstream negative state; and
+- `LegalFacetSnapshot`, deferred until facet composition is explicit.
+
+Snapshot kinds are not inferred from node shape, private attrs, missing
+children, source wording, rendered text, or incumbent implementation behavior.
+
+For every relevant pair of selected snapshots, `SnapshotRelationSet` records
+exactly one relation:
+
+```text
+Disjoint
+DescendantOverlaysAncestor
+CompleteAncestorMasksDescendant
+ExplicitComposition
+ConflictWithheld
+```
+
+The relation owner uses only committed legal topology, snapshot ownership,
+exact coordinates, and explicit upstream relations. Address-label
+normalization, body/chapter promotion, content similarity, operation ids,
+source order, and traversal order cannot create a relation.
+
+An overlapping pair with no unique valid relation is `ConflictWithheld`.
+Relation ambiguity is not resolved by assembly order.
+
+## 7. Pure legal-state assembly
+
+Assembly consumes exactly:
+
+```text
+exact base LegalStateValue
+  + complete SelectedLegalStateCut
+  + total SnapshotRelationSet
+  -> candidate LegalStateValue
+```
+
+For the first family it installs complete snapshots, applies already-owned
+explicit absences where the profile permits them, retains declared base loci,
+and verifies that each selected fragment is consumed exactly once. It does not
+execute amendment operations or reconstruct how a snapshot was produced.
+
+Assembly uses a private one-shot workspace and closes a new immutable
+`LegalStateValue`. A transition-local state validator may reject the candidate
+before the producer returns it. That validator enforces construction
+invariants; it is not the independent assurance checker and its success is not
+a certificate.
+
+The legal-state root commits only legal content, topology, finite negative
+space, current identity/assignment state required by the selected profile, and
+their closed schemas. Query/account/checker/publication metadata, source or
+lineage history, coverage, and findings do not pollute that root.
+
+## 8. Result algebra
+
+The materialization producer returns one `MaterializationPropositionResult`.
+It binds the exact claim, one outcome value, the separate
+`MaterializationAccount` root, and the producer-result root. The outcome value
+is one of:
+
+```text
+MaterializationCompleted
+MaterializationWithheld
+MaterializationUnavailable
+```
+
+`MaterializationCompleted` carries one `MaterializedLegalState`, which binds
+the exact request root, complete cut root, closed `LegalStateValue`, legal-state
+root, and materialized-state root. It has no blocking locus, candidate,
+relation, or assembly residual.
+
+`MaterializationWithheld` carries a partial diagnostic cut if available and
+the complete ambiguity/conflict population. It carries no completed
+legal-state value.
+
+`MaterializationUnavailable` carries the unavailable prerequisites or
+unsupported family. It carries no completed legal-state value.
+
+Invalid Python object construction remains a programming error and may raise.
+An unsupported, absent, conflicting, or incomplete legal fact is a typed
+semantic result, not an exception used to hide the input.
+
+The producer result and its account do not embed an independent checker result
+or seal. This preserves the common assurance boundary:
+
+```text
+MaterializationPropositionResult
+  + MaterializationCheckResult
+  -> CheckedMaterialization
+```
+
+`CheckedMaterialization` is an assurance composition, not a new legal value or
+mutation capability.
+
+## 9. Materialization account and conservation
+
+`MaterializationAccount` commits the exact request/subject/profile roots, the
+declared populations, every disposition and outcome, the cut/relation/assembly
+roots or their non-positive terminals, findings, residuals, and
+proposition-specific coverage.
+
+Its arithmetic includes:
+
+```text
+locus_count
+  = selected_version_count
+  + explicit_absence_count
+  + retain_base_count
+  + no_state_count
+  + withheld_locus_count
+  + unavailable_locus_count
+
+candidate_count
+  = eligible_selected_count
+  + inactive_before_count
+  + inactive_after_expiry_count
+  + excluded_branch_count
+  + excluded_applicability_count
+  + excluded_query_mode_count
+  + superseded_count
+  + conflicting_count
+  + unavailable_candidate_count
+
+selected_fragment_count = assembled_fragment_count
+```
+
+The account additionally proves uniqueness, declared-population membership,
+relation totality for every relevant selected pair, and one-shot fragment
+consumption. Coverage describes this exact proposition and population. It is
+not a generic positive certificate and cannot turn a withheld result into a
+completed one.
+
+## 10. Independent checking
+
+`MaterializationCheckResult` consumes the frozen request, subject, producer
+result, and account. Under a fixed check profile it independently recomputes:
+
+1. request and subject roots;
+2. locus and candidate population equality;
+3. every candidate disposition and locus outcome;
+4. selected-cut membership and root;
+5. every required snapshot relation;
+6. assembly consumption and legal-state root;
+7. conservation equations; and
+8. the producer result root.
+
+The checker cannot rewrite the producer result or choose a replacement value.
+It has its own checker-result root and one typed outcome per required check.
+
+The independent checker does not import or call a source parser, lowering
+pipeline, planner, target/admission gate, operation mutator, timeline compiler,
+serving materializer, migration resolver, oracle, or renderer. A shared
+canonical codec/root primitive is acceptable; a shared semantic decision
+helper is not independent merely because it lives in Core.
+
+Poison tests make each forbidden dependency raise while the checker still
+checks a frozen valid case. Reordering, duplicate, missing, surplus, tie,
+wrong-root, and coherently rehashed tamper cases must fail.
+
+## 11. Publication and compatibility firewall
+
+`MaterializedLegalState` is the legal-state result. `IRStatute`, rendered text,
+viewer rows, metadata-rich API payloads, and editorial displays are
+publication or compatibility projections after that result exists.
+
+A projection may consume `CheckedMaterialization` when its public claim
+requires independent assurance. It may not:
+
+- repair or complete a withheld/unavailable result;
+- infer legal absence from omitted output;
+- normalize labels or content back into the legal-state root;
+- turn issue, coverage, branch, territory, or checker metadata into legal
+  content;
+- reselect versions from a timeline; or
+- present a diagnostic partial cut as a complete statute.
+
+Projection roots remain separate and re-derivable. Deleting and rebuilding a
+projection leaves request, cut, legal-state, producer-result, and checker roots
+unchanged.
+
+## 12. First qualifying family
+
+The first bounded production family is `BasePlusCompleteSubtreeProfile`:
+
+- one exact base legal state;
+- one default enacted branch;
+- one legal instant;
+- no territory/applicability dimension beyond the fixed profile;
+- permanent `CompleteSubtreeSnapshot` values only;
+- exact committed topology and snapshot ownership;
+- no migration or lineage ambiguity;
+- no sparse overlay, facet, explicit-absence, expiry, or contingency family;
+- no source/topology repair, semantic callback, or publication normalization;
+  and
+- no unresolved equal-rank or relation conflict.
+
+The profile either produces a complete legal state or a withheld/unavailable
+result. It has no degraded-complete mode.
+
+Qualification requires synthetic cases for disjoint and nested snapshots,
+parent/child mask and overlay relations, base retention, permutation,
+duplicate/missing/surplus candidates, equal-rank conflict, missing base,
+missing topology, unsupported snapshot kind, and every conservation equation.
+It also requires real production subjects, independent-checker poison tests,
+serving-output comparison as evidence, and unchanged serving behavior while
+the family is observation-only.
+
+## 13. Cutover and predecessor retirement
+
+A selected family cuts over only after:
+
+1. its exact serving consumer and subject provider are named;
+2. all current producers, arguments, roots, projections, caches, and consumers
+   are censused;
+3. the new owner runs observation-only on the real production seam;
+4. totality, deterministic roots, checker independence, and falsifiers pass;
+5. comparison against the incumbent is classified as agreement,
+   deterministic predecessor gap, unsupported new family, or explicit
+   non-equivalence;
+6. the maintained consumer switches to the completed/withheld/unavailable
+   algebra; and
+7. the predecessor semantic path is deleted for that family in the same
+   change.
+
+Compatibility wrappers remain only for named retained consumers and only as
+projections from the new result. Each has a deletion trigger. No old root is
+reinterpreted in place, and an identity-bearing profile requires an explicit
+crosswalk from any retained address-keyed subject.
+
+The current serving implementation and concrete gaps are recorded in
+[LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md), not in this
+normative target.
+
+## 14. Normative owner links
+
+- Overall proposition spine and assurance separation:
+  [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
+- Pipeline planes, waists, and authority firewall:
+  [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
+- Legal-state value boundary:
+  [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md#47-closed-legal-state-value)
+- Identity, assignment, and history facts:
+  [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
+- Legal absence and total accounting:
+  [DISCIPLINE_GATES.md](DISCIPLINE_GATES.md)
+- Projection-plane rules:
+  [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
+- Current implementation gap:
+  [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

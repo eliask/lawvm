@@ -1,0 +1,206 @@
+> **Status (2026-08-23):** Current. Kind: Descriptive implementation map.
+> Authority: repository state only; it does not override normative contracts.
+> Owner: LawVM semantic architecture. Review base:
+> `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+
+# LawVM semantic-spine implementation status
+
+This document records what the checked-out production tree implements relative
+to [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md). It is deliberately
+separate from the normative target so that file presence, an observation lane,
+or a passing local model cannot be mistaken for a serving cutover.
+
+The status is based on the named review commit, not on unmerged branches,
+worktree lanes, internal packets, or design notes.
+
+## 1. Status vocabulary
+
+| Status | Meaning |
+| --- | --- |
+| `SERVING` | The production consumer uses this owner for the stated proposition. |
+| `DIRECT_FAMILY` | One bounded production family uses the owner, without a general cutover claim. |
+| `OBSERVATION` | The type/account/check exists but cannot decide serving behavior or mutation. |
+| `TRANSITIONAL` | A serving or retained owner exists but still combines propositions or retains predecessor semantics. |
+| `PREDECESSOR` | The code performs semantics that the target assigns to a different owner. |
+| `MISSING` | No implementation owns the target proposition. |
+
+`SERVING` does not mean complete, independently checked, public, persistent, or
+qualified for another family. `OBSERVATION` does not mean replay-authorized.
+
+## 2. Serving boundary
+
+The production history and query path remains:
+
+```text
+compile_timelines_ex
+  -> ProvisionTimeline map + timeline result/accounts
+  -> materialize_pit_ex
+```
+
+There is no production cutover to a state-history-primary model, public stable
+provision identity, explicit legal negative space, closed materialization
+request/subject/cut/result algebra, proposition-result/seal framework, or
+proposition-bound canonical source-use owner.
+
+## 3. Owner matrix
+
+| Owner | Current status | Current production fact | Gap to the maintained contract |
+| --- | --- | --- | --- |
+| Source record/history/use | `TRANSITIONAL` | `lawvm.substrate.source` owns a four-object source spine; `lawvm.substrate.source_history` separately owns append-only source-account, policy, use, and currentness carriers. | The two lineages have not converged into one canonical proposition-bound source-use selection consumed immutably by compilation. Later parser/replay success must remain unable to select a source. |
+| Compiled operation occurrence | `TRANSITIONAL` | Core `CanonicalIntent` and Finland member-effect carriers own substantial typed action/payload facts. The selected Finland whole-section Replace route has a direct typed member/transition consumer. Other families retain compatibility carriers. | No single source-member-to-compiled-occurrence-or-terminal owner covers the full compiler population. Source target claim, occurrence identity, plan handoff, and total member terminals are not one canonical rail. |
+| Effective-time plan | `OBSERVATION` + `PREDECESSOR` | `core.timeline_plan` declares itself an observation; `compile_timelines` still owns live temporal selection, dependency, withholding, target-version checks, and execution order. | One pure, complete plan is not yet the sole input consumed by timeline execution. The observation must replace embedded planning rather than coexist indefinitely. |
+| Exact-prestate binding | `DIRECT_FAMILY` | Finland exact whole-section Replace captures immutable prestates and typed candidate/binding accounts. | The candidate population is the producer's plan-equivalent filtered set rather than an independently enumerable complete section population with stable duplicate occurrence coordinates and total exclusion rows. |
+| Process-local admission | `DIRECT_FAMILY` + `TRANSITIONAL` | Finland creates an exact-attempt admission account and the Core apply seam has exact-subject/state admission vocabulary. | The Finland producer retains an admitted boolean/account and performs a separate `replace_at` dry run. The target gate must be created and consumed inside the real transition immediately before the witnessed write, with no duplicate semantic executor. |
+| Structural transition | `DIRECT_FAMILY` | Finland whole-section Replace uses `replace_at_witnessed`, receipt, observed-write audit, mutation-boundary report, six structural terminals, a checker, and a direct source-order consumer. Covered selected-family targets are guarded against reconstructed `ResolvedOp` leakage. | Binding/admission remain underclosed, the transition value and its complete assurance result are not yet expressed by the common proposition contract, and lineage/negative-space state is not atomic with the structural result. No general-family claim follows. |
+| Closed legal-state value | `MISSING` | `IRNode` is immutable and tree mutation goes through Core primitives. | `IRNode.attrs` remains an open semantic bag. There is no profile-bound `LegalStateValue` that composes closed legal content/topology, finite negative space, and current identity state while excluding lineage history and source/publication/evidence topology. |
+| Provision identity and lineage | `OBSERVATION` + `PREDECESSOR` | `core.provision_identity` has observation carriers; `IdentityLedger` freezes migration events and truthfully emits identity-not-computed results. | There is no relation-first `EstablishedProvisionIdentity | ImportedIncarnationIdentity | ProvisionIdentityUnresolved` owner, horizon-limited imported subject, complete source-assignment/destination-occupancy binding, or closed `LegalIdentityStateValue`. Incarnation and assignment carriers still combine identity with lifecycle/interval facts; version identity includes authority support. `IdentityLedger` is an address-migration observation ledger, while timeline rekey/rebirth logic still reconstructs lineage at query/history time. |
+| Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | Permanent repeal is not a state-owned negative region. Query-time absence admission and tombstone/content sentinels remain semantic predecessors. Materialization's `ExplicitlyAbsent` and `NoStateAtQuery` locus outcomes are not yet backed by checked negative state. |
+| Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. | Only base, operation, and temporal-event producer classes are modeled; migration/contribution are declared empty. Private integer handles and their roots participate in output subjects and reconciliation. Producer sessions/terminals, zero-output closure, transformation effects, the mandatory closed five-partition value, and a checker independent of the mutable workspace are not the final contract. |
+| PIT selection and composition | `SERVING` + `PREDECESSOR` | `materialize_pit_ex` returns `MaterializationResult`, `IRStatute`, degradation metadata, tombstones, coverage, and substantial lineage/materialization evidence. | There is no closed `MaterializationRequest`/`MaterializationSubject`, total distinct locus and candidate populations, `SelectedLegalStateCut`, total snapshot-relation set, closed legal-state value, or completed/withheld/unavailable result algebra. Selection remains interleaved with content cleaning, sparse-ownership inference, migration/rekey choice, query-time absence admission, topology heuristics, and publication projection. |
+| Proposition result/check/seal/claim | `TRANSITIONAL` | `StageResult`, transition/certificate accounts, public certificate schema, promotion-chain carriers, and an assurance-case composition pilot all exist for bounded products. | There is no proven common `PropositionResult` contract with producer-run separation, fixed checker population, exact seal evaluation, and separate outward claim evaluation. `StageResult` still carries a broad generic evidence/findings/residuals/coverage/authority shape. A universal dossier is not the target. |
+
+## 4. Current direct-family transition
+
+The deepest cutover is the Finland exact whole-section Replace path:
+
+```text
+FinlandAmendmentMemberEffectPopulation
+  -> FinlandExactPrestateBinding
+  -> FinlandReplaceAttemptPopulation
+  -> FinlandStructuralReplaceTransitionPopulation
+  -> FinlandStructuralReplaceConsumerAccount
+```
+
+The production builder seals and checks the transition population before the
+direct consumer folds eligible outcomes. This is meaningful direct-family
+ownership. It does not prove the target binding population, fresh-admission
+boundary, intrinsic lineage, closed legal state, history output, or assurance
+contract.
+
+Relevant implementation centers:
+
+- `src/lawvm/finland/exact_prestate_binding.py`
+- `src/lawvm/finland/phase_local_admission.py`
+- `src/lawvm/finland/structural_replace_transition.py`
+- `src/lawvm/finland/structural_replace_transition_check.py`
+- `src/lawvm/finland/structural_replace_transition_consumer.py`
+- `src/lawvm/finland/structural_replace_transition_consumer_check.py`
+- `src/lawvm/finland/process_pipeline.py`
+
+## 5. Current timeline owner
+
+The serving timeline compiler constructs a private `TimelineMapWorkspace`,
+finishes it once, and finalizes the map with produced-version, reconciliation,
+legacy-index, and complete-index values. This is stronger than a bare map plus
+post-hoc report and must be preserved through replacement.
+
+It is still transitional for four concrete reasons:
+
+1. private occurrence handles are integers allocated by workspace order and
+   committed through handle roots;
+2. entry/value/producer relations are kept in parallel workspace structures
+   and reconciled later;
+3. producer types do not yet cover all five target producer partitions as
+   first-class nonempty possibilities;
+4. the complete account/check path is coupled to incumbent construction and
+   does not independently reconstruct the producer-to-final-map bijection.
+
+Relevant implementation centers:
+
+- `src/lawvm/core/timeline.py`
+- `src/lawvm/core/timeline_occurrence.py`
+- `src/lawvm/core/timeline_results.py`
+- `src/lawvm/core/timeline_invariants.py`
+- `src/lawvm/core/ir.py` (`ProvisionTimeline`)
+
+## 6. Current materialization predecessor
+
+The serving `materialize_pit_ex` signature accepts optional base, bare
+territory, semantic label-normalization callback, separate expiry horizon,
+migration events or lineage plan, query-time absence-admission context, and an
+optional version-index account. Those arguments expose exactly the semantic
+owners that the target
+[materialization contract](LAWVM_MATERIALIZATION_CONTRACT.md) closes upstream
+or separates into a different proposition.
+
+The implementation currently:
+
+- selects versions and constructs active address maps in the same serving
+  operation;
+- accepts a base-less path and retains `unknown/unknown` identity while
+  reporting a missing-base issue;
+- models selected/inactive/missing-scope/equal-rank states but not a total
+  candidate disposition and locus-outcome algebra;
+- folds migration/native-rebirth choices and same-wave address behavior during
+  query;
+- validates selected absence using operation/source/compile bindings at query
+  time;
+- infers sparse preservation and performs legal/public content cleaning and
+  base normalization;
+- applies body/supplement/topology promotion and temporary ancestor masking;
+  and
+- returns an `IRStatute` even for `degraded_missing_scope` or
+  `degraded_timeline_issues` rather than withholding the completed legal value.
+
+`MaterializationSelectionProjection`, `MaterializationCoverage`, tombstone and
+temporary-expiry accounts, and lineage decisions are valuable predecessor
+evidence. They do not yet establish the target request, subject, cut, relation,
+assembly, or independent-checker propositions. No observation-only target
+materializer or first-family cutover is present at the named review base.
+
+Relevant implementation centers:
+
+- `src/lawvm/core/timeline.py`
+- `src/lawvm/core/timeline_materialization.py`
+- `src/lawvm/core/timeline_results.py`
+- `src/lawvm/core/timeline_lineage.py`
+- `src/lawvm/core/temporary_expiry_presence.py`
+
+## 7. Current identity and absence predecessors
+
+`core.provision_identity` is deliberately non-authorizing, but its current
+carrier boundaries are not the target identity algebra:
+
+- entity/source-shaped observation identifiers are synthesized without the
+  target established/imported/unresolved relation outcome;
+- `ProvisionIncarnationId` carries `terminal_event_id` even though the digest
+  excludes it;
+- `ProvisionVersionId` includes `authority_regime` in semantic identity;
+- `AddressAssignmentId` includes `valid_to` in assignment identity;
+- `IdentityLedger.current_address` follows migration events but cannot prove
+  entity/incarnation continuity;
+- no binder closes the source assignment and complete destination occupancy
+  population for a one-to-one reassignment; and
+- `MaterializationLineagePlan`, prefix migration waves, native-rebirth
+  selection, and structural-renumber metadata remain address-rekey
+  predecessors rather than projections from a checked relation.
+
+Likewise, permanent repeal is represented through optional timeline content,
+tombstone/shell conventions, and a compile-owned absence-admission context.
+These are retained serving predecessors, not precedent for the target state,
+lineage, or materialization contracts.
+
+Relevant implementation centers:
+
+- `src/lawvm/core/provision_identity.py`
+- `src/lawvm/core/identity_ledger.py`
+- `src/lawvm/core/timeline_lineage.py`
+- `src/lawvm/core/timeline_materialization.py`
+- `src/lawvm/core/timeline_results.py`
+
+## 8. Maintenance rule
+
+Update this document in the same semantic change when any of the following
+occurs:
+
+- a production consumer switches to a new spine owner;
+- an observation becomes blocking or serving;
+- a predecessor semantic route is deleted or retained by explicit decision;
+- an identity/root/profile/schema changes;
+- the serving timeline or PIT owner changes;
+- a common proposition/check/seal contract is adopted;
+- a public or persistent contract is introduced.
+
+Every update must bump the review commit, name the exact proposition and
+family affected, and distinguish landed production code from unmerged or
+observation-only work. A test or file existing is not itself a status change.

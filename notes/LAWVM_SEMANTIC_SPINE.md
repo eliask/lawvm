@@ -1,0 +1,687 @@
+> **Status (2026-08-23):** Current. Kind: Normative architecture. Authority:
+> detailed proposition and phase-owner contract beneath `AGENTS.md` and
+> `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
+> base: `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+
+# LawVM semantic spine
+
+This document is the maintained specification of the semantic path from an
+exact source use to an exact legal-state answer. It owns the distinctions and
+handoffs between source selection, operation compilation, planning, binding,
+transition, state, lineage, history indexing, materialization, checking,
+sealing, and claims.
+
+It is a target contract, not a claim that every target type is implemented.
+The exact implementation gap is maintained separately in
+[LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md).
+
+If this document conflicts with `AGENTS.md`, `AGENTS.md` wins. The pipeline
+vocabulary in [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md) owns the
+definitions of plane, phase, waist, seam, projection, residual, and authority.
+Proposition-specific specifications linked below own their local invariants;
+this document owns which proposition belongs to which phase and forbids one
+owner from taking another owner's facts.
+
+## 1. Spine theorem
+
+The legal-state path is:
+
+```text
+exact source-use selection
+  -> source-compiled operation occurrence or typed terminal
+  -> effective-time plan membership or typed terminal
+  -> exact-prestate target and lineage binding or typed terminal
+  -> process-local admission for the exact attempt and current state
+  -> isolated legal-state and lineage transition
+  -> checked transition outcome and complete account
+  -> timeline producer terminal and zero-or-more output occurrences
+  -> frozen serving history/index and placement account
+  -> total point-in-time selection and assembly
+  -> exact legal-state value or typed frontier
+```
+
+The assurance path is orthogonal:
+
+```text
+frozen proposition result
+  -> exact checker questions
+  -> one outcome per required checker
+  -> seal evaluation
+  -> optional immutable sealed artifact
+  -> separately evaluated outward claim
+```
+
+No arrow may be bypassed by reaching back to a lossier representation. No
+object on the assurance path grants mutation authority. An execution attempt
+is admitted only by the phase-local gate bound to the exact operation subject,
+current state, profile, and transaction.
+
+## 2. Permanent distinctions
+
+The following are different semantic objects even when a current Python type
+or compatibility surface combines them:
+
+```text
+source record
+  != source manifestation
+  != acquired artifact
+  != extracted source unit
+  != source revision
+  != source-use selection
+
+source member occurrence
+  != compiled operation occurrence
+  != plan-bound attempt
+  != exact-prestate binding
+  != admission decision
+  != transition outcome
+
+source-declared target claim
+  != planning target envelope
+  != exact current-state candidate population
+  != selected bound target
+
+legal-state value
+  != legal history head
+  != timeline output occurrence
+  != timeline map coordinate
+  != materialized query result
+
+provision entity
+  != provision incarnation
+  != semantic version occurrence
+  != address assignment
+  != snapshot-local node occurrence
+  != final timeline output occurrence
+
+positive legal node
+  != negative legal region
+  != absence-version occurrence
+  != selected legal absence
+  != no version at the queried instant
+
+producer result
+  != producer run record
+  != checker result
+  != sealed artifact
+  != artifact encoding or retention record
+  != outward claim evaluation
+  != mutation admission
+```
+
+These distinctions are type boundaries. A root or identifier for one may join
+to another through a checked relation; it may not be reused as the other's
+identity.
+
+## 3. Common proposition contract
+
+There is a small common contract and no universal semantic dossier.
+
+### 3.1 Exact proposition
+
+Every semantic owner declares a proposition specification and one exact claim
+instance. The claim fixes the subject, scope, temporal and branch context,
+policy/profile, declared population, and required account laws. A change to
+any load-bearing element creates a different claim.
+
+Logical common shape:
+
+```text
+PropositionSpec
+  proposition family and version
+  exact input contract
+  exact output and unavailability variants
+  proposition-specific account type
+  identity, order, equality, and totality laws
+
+PropositionClaim
+  proposition spec reference
+  exact subject and scope
+  exact temporal/branch/profile context
+  declared population commitment
+  claim root
+```
+
+Confidence, producer implementation, runtime, checker status, seal status, and
+public wording do not enter claim identity.
+
+### 3.2 Producer result
+
+The common outcome is deliberately narrow:
+
+```text
+StageComputationOutcome[T, U]
+  = ProducedValue[T]
+  | ValueUnavailable[U]
+
+PropositionResult[T, A, U]
+  claim
+  outcome
+  proposition-specific account A
+  semantic result root
+```
+
+The account type is not a generic map. It owns the proposition's evidence,
+findings, residuals, coverage, and population laws in their exact types. A
+source-selection account and a transition account are not interchangeable.
+
+Operational provenance is separate:
+
+```text
+ProducerRunRecord
+  claim root
+  semantic result root
+  implementation and dependency roots
+  runtime/resource observations
+  producer-run root
+```
+
+Two runs can therefore have the same semantic result and different run roots.
+Exceptions, process crashes, checker failures, and telemetry are not semantic
+`ValueUnavailable` variants.
+
+### 3.3 Total accounting
+
+Each owner declares its denominator before it derives positive results. Every
+member receives exactly one terminal. The account includes all accepted,
+rejected, withheld, unresolved, unavailable, benign, and zero-output members.
+
+An account over only successful rows is incomplete even if every emitted row
+is valid. An empty population is an explicit typed population with a root, not
+an omitted field or an empty-string default.
+
+### 3.4 Checking, sealing, and claims
+
+The expected checker population is fixed before checker execution. Every
+required checker receives exactly one outcome:
+
+```text
+CheckPassed
+CheckContradicted
+CheckUnavailable
+CheckerInfrastructureFailure
+```
+
+A checker consumes the frozen producer result and cannot change it. A checker
+may claim independent semantic recomputation only when its dependency boundary
+excludes the producer's semantic implementation. Shared codecs, nominal types,
+hash primitives, and invariant specifications are allowed only when the check
+profile declares them.
+
+A seal binds one exact claim, semantic result, required checker population,
+checker outcomes, seal profile, and limitations. A seal does not imply public
+retention, currentness, completeness outside the claim, legal authority, or
+mutation permission.
+
+An outward claim is a separate proposition. Broad completeness or currentness
+claims require an independently owned expected universe or external anchor;
+the producer's own output population cannot prove its completeness.
+
+## 4. Phase-owner contracts
+
+### 4.1 Source-use owner
+
+The source owner answers:
+
+> Which exact immutable source occurrence or revision may be used for this
+> exact compiler use under this exact checkpoint, policy, and work binding?
+
+It distinguishes logical source, manifestation, acquired artifact, extracted
+unit, unit revision, designation/currentness observation, compiler-use
+declaration, and selected use. It owns a complete candidate account and one
+terminal for every declared source use.
+
+The source owner may use officiality, manifestation, availability,
+supersession, correction, and review facts. It may not select a source because
+parsing succeeds, replay matches an oracle, a preferred URL responds, or a
+later stage happens to need its bytes. Currentness is checkpoint-bound; it is
+never ambient `latest`.
+
+Once selected, the compiler input is immutable. A frontend may not silently
+open another source when the selected occurrence fails. It emits a typed
+unavailability or residual and preserves the failed use in the account.
+
+The substrate currently contains more than one source-model lineage. Their
+semantic convergence must replace duplicate ownership rather than add a third
+hierarchy.
+
+### 4.2 Compiled-operation occurrence owner
+
+The operation compiler answers:
+
+> What exact legal-language program did this exact selected source member
+> compile into?
+
+One source-member occurrence produces one deeply immutable compiled operation
+occurrence or one typed terminal. The occurrence owns:
+
+- the exact selected source-use and member occurrence references;
+- canonical action family and complete payload;
+- the source-declared target claim and affected work;
+- temporal, applicability, branch, and source-owned lineage claims;
+- compilation policy/profile and intrinsic occurrence identity;
+- the member's findings, residuals, and terminal.
+
+It does not own a live tree path, an exact current target, prestate occupancy,
+plan membership, admission, transition outcome, timeline row, or materialized
+state. An unspecified source scope remains unspecified; it cannot silently
+become a body-root or statute-wide target.
+
+The compiled occurrence is the only later semantic source for action, payload,
+and source target meaning. Later phases may carry source text as evidence but
+may not reconstruct a replacement operation from raw prose, compatibility
+`ResolvedOp` fields, or rendered text.
+
+### 4.3 Effective-time planner
+
+The planner answers:
+
+> Which compiled occurrences are attempted, at which legal instants and
+> branch/applicability contexts, with what dependency, grouping, conflict, and
+> withholding relations?
+
+The planner is pure. It consumes compiled occurrences and source-owned graph
+claims. It emits a complete plan account covering included, excluded,
+withheld, conflicting, unresolved, and unavailable members.
+
+It may commit conservative target, lineage, and write-region envelopes. An
+envelope bounds later candidate generation; it is not the exact live-state
+candidate population and selects no current target or identity.
+
+The planner does not read mutable legal state, bind targets, execute
+operations, mint provision identity, decide destination occupancy, or derive
+precedence from parser/list/dictionary order. Same-instant incompatible writes
+remain a conflict unless an explicit legal precedence relation proves an
+order.
+
+### 4.4 Exact-prestate binding
+
+The binder answers:
+
+> Within the plan's finite envelope and the exact immediate prestate, which
+> exact target and lineage subject are selected, or why can no unique subject
+> be selected?
+
+The binding subject includes the exact plan-bound attempt, state profile and
+root, branch/applicability context, target claim, and candidate-generation
+policy. The binder enumerates a complete candidate population before
+selection. Duplicate labels or equal content remain distinct occurrences by
+stable snapshot-local coordinates.
+
+The closed result distinguishes at least:
+
+```text
+Selected
+Absent
+Ambiguous
+Unavailable
+```
+
+Candidate exclusions remain in the account. Selection may not broaden search
+beyond the plan envelope, change action or payload, change the legal instant,
+add plan members, or infer identity from address, text, label, order, `eId`, or
+object identity.
+
+The independent binding checker enumerates the expected candidate population
+from the immutable prestate and proposition rules; it does not trust the
+producer's filtered candidate list.
+
+### 4.5 Process-local admission
+
+Admission answers only:
+
+> May this exact already-compiled and already-bound attempt mutate this exact
+> current state now, under this profile and transaction?
+
+Admission is evaluated immediately before the first write. It binds the exact
+operation occurrence, plan attempt, prestate root, binding root, required
+proof/check results, policy/profile, and isolated transaction. It is ephemeral
+and non-serializable. Any state-head change requires a fresh attempt.
+
+Admission is not `ExecutionAuthorization`, a dossier, a seal, a checker pass,
+a dry-run token, a receipt, or a capability. A retained admission account is
+evidence about the attempt, not reusable authority.
+
+### 4.6 Structural transition owner
+
+The transition owner answers:
+
+> What exact legal-state and lineage successor did the admitted attempt
+> construct, and did the observed write stay within its declared boundary?
+
+Prewrite validation, mutation, and postwrite validation are distinct. A
+private one-shot workspace holds candidates. The real witnessed tree primitive
+performs the structural write. Producer receipts describe the attempted
+write; an independent audit observes the before/after difference and checks
+the mutation boundary. A prewrite dry run is not a postwrite check.
+
+For the qualified exact whole-node structural family, the outer terminal set
+is:
+
+```text
+APPLIED
+NO_WRITE
+ADMISSION_ABSENT
+FAILED_BEFORE
+FAILED_AFTER_DURING_AUDIT
+UNAVAILABLE
+```
+
+Operation-specific reasons live in the account and do not create ad hoc outer
+terminals. A failed candidate never escapes. With immutable implementation,
+rollback means returning the exact prestates and never publishing the private
+candidates.
+
+When an operation changes lineage, topology, or negative space, all required
+state components are constructed and checked atomically. Legal content may not
+land first and be patched with lineage or absence afterward.
+
+The transition-local validator is part of this boundary: it may reject the
+private candidate before return, but it may not repair a failed candidate.
+The independent assurance checker runs later over the frozen result and
+account. It cannot rewrite the result, authorize mutation, or create a second
+transition-terminal hierarchy.
+
+### 4.7 Legal-state value owner
+
+The state owner answers:
+
+> What closed immutable legal-state value exists for this exact work, profile,
+> branch, and modeled horizon?
+
+The target value separates:
+
+```text
+legal content and legal topology
+finite state-owned negative space
+current identity, lifecycle, and address-assignment state under its profile
+```
+
+from:
+
+```text
+source topology and source bytes
+publication/display topology
+lineage-event and assignment-event history
+serving history and timeline indexes
+evidence, findings, oracle comparisons, and projections
+```
+
+`IRNode` remains the core tree primitive, but an open `attrs` bag is not a
+closed legal-state ontology. Each semantic attribute family migrates to a
+typed owner before it can enter a mature state-root profile. Old state roots
+retain their exact historical profiles and are never reinterpreted as if they
+committed negative space or lineage.
+
+All mutation goes through witnessed `tree_ops` over immutable `IRNode` values.
+Parsed source trees are acquisition inputs, never mutable legal state.
+
+### 4.8 Provision lineage owner
+
+The lineage owner answers:
+
+> Which established, base-imported, or unresolved identity subject does the
+> exact transition act upon; which lifecycle, version-occurrence,
+> address-assignment, occupancy, and lineage facts continue, close, or arise;
+> and what current identity state and history append accompany the legal-state
+> result?
+
+Identity follows a checked relation; an identifier does not establish the
+relation. A base checkpoint may import one horizon-limited incarnation without
+claiming its original entity or prehistory. The closed subject outcome is
+established identity, imported incarnation identity, or unresolved identity.
+Continuity is established by the checked transition. Lifecycle closure does
+not change identity. Address changes close and open assignments rather than
+rekey the incarnation. Evidence, authority, validation, checking, sealing, and
+publication do not rekey semantic versions.
+
+The initial shared lifecycle vocabulary is only open/closed. Temporary
+suspension, expiry, revival, split, merge, and similar constructions remain
+proposition-specific until two maintained frontends prove the same algebra.
+Current identity state contains current subjects, lifecycle, assignments,
+occupancy, and version references; lineage events and assignment/version
+history remain in a separate history owner.
+
+The complete algebra and migration rules are owned by
+[IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md). A source-compiled
+lineage claim remains distinct from exact-prestate lineage binding and the
+checked lineage result.
+
+The current serving timeline/index may join to checked lineage facts, but it
+does not mint provision identity. Late timeline rekeying, native-rebirth
+detection, and raw-versus-rekeyed selection are predecessor semantics to be
+deleted family by family once transition-owned lineage is qualified.
+
+### 4.9 Legal absence owner
+
+Permanent repeal is the first concrete negative-space family. It answers:
+
+> Did the admitted transition remove the exact active positive region and
+> create one exact state-owned permanent-repeal region, atomically and without
+> changing anything outside the declared footprint?
+
+A legal negative region is finite, immutable, rooted, and scoped. It is not
+`content=None`, a tombstone node, a publication shell, an `attrs` marker, a
+closed incarnation, or the mere absence of a modeled version.
+
+The checked transition removes the positive region and creates the negative
+region together. History indexing then produces an absence-version occurrence
+or a typed non-indexed terminal. Materialization selects `SelectedLegalAbsence`
+from that committed fact. `NoVersionAtInstant` remains a different outcome.
+
+Publication may render an omitted provision, repealed shell, notice, or range,
+but that is a projection with its own account. It cannot become the legal
+absence owner.
+
+### 4.10 Timeline output and freeze owner
+
+The serving timeline owner answers:
+
+> Which exact declared producers produced which final version occurrences,
+> including zero-output producers and value transformations, and how do those
+> occurrences biject to the frozen address-keyed serving map?
+
+The declared producer partitions are:
+
+```text
+base occurrences
+operation occurrences
+temporal-event occurrences
+migration occurrences
+committed contribution occurrences
+```
+
+Every producer receives exactly one terminal:
+
+```text
+ProducedEffects
+ZeroOutput
+Unavailable
+```
+
+A producer session is private, one-shot, and bound to one exact producer. It
+may create output keys and transform their values, then close once. It may not
+discover its producer by reverse-searching final rows or remain open at freeze.
+
+The following remain distinct:
+
+```text
+producer occurrence
+stable output key
+version value
+final output occurrence
+final map coordinate
+private workspace handle
+```
+
+Private handles and object identity are mechanical only and enter no semantic
+subject or root. Every `CreateVersion` and `TransformVersion` is recorded when
+it occurs. Freeze canonically orders the closed entry populations and
+co-produces the final `ProvisionTimeline` map and one placement receipt per
+final occurrence. A mandatory complete index commits producer partitions,
+terminals, effects, transformations, final occurrences, placements, issues,
+address population, and coverage.
+
+An independent checker proves the exact bijection between declared producers,
+producer terminals, created/transformed outputs, final occurrences, placement
+receipts, and final map entries. It does not use the workspace, mutable joins,
+or reverse inference from the map.
+
+`compile_timelines_ex` and `ProvisionTimeline` remain the serving history path
+until a separately qualified state-history owner replaces them. A future
+history shape must feed the same materialization subject and may not trigger
+operation re-execution.
+
+### 4.11 Point-in-time materialization owner
+
+Materialization answers:
+
+> For every relevant locus and candidate occurrence in one exact frozen
+> serving-history subject, which already-owned legal-state fact governs under
+> this closed query; and how do those facts compose into one complete legal
+> state or one exact withheld/unavailable result?
+
+The detailed normative subowner is
+[LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md). It
+closes an immutable `MaterializationSubject` and `MaterializationRequest`,
+assigns one disposition across each distinct locus and candidate population,
+emits a
+`SelectedLegalStateCut`, relates every relevant snapshot pair under a closed
+algebra, and assembles a legal-state value without executing operations or
+repairing history.
+
+Every candidate occurrence receives one terminal disposition. Every declared
+locus receives exactly one outcome:
+
+```text
+SelectedVersion
+ExplicitlyAbsent
+RetainBaseState
+NoStateAtQuery
+WithheldAmbiguous
+Unavailable
+```
+
+An empty candidate set is not inferred repeal, expiry, nonexistence, or safe
+omission. Legal absence, background restoration, succession, expiry
+consequence, and assignment closure require explicit upstream state/history
+facts.
+
+Precedence comes only from explicit typed upstream relations. Source order,
+operation sequence, list/dictionary order, lexical address order, and producer
+order are not implicit legal precedence.
+
+Selection and composition are separate accounts. Upstream version-content
+semantics distinguish complete-subtree, sparse-overlay, explicit-absence, and
+later facet values. Every overlapping selected pair has exactly one explicit
+snapshot relation. Composition consumes committed topology and content
+ownership; it does not infer sparse preservation from content shape or attrs,
+promote body/chapter addresses by label, normalize legal content, fold
+`MigrationEvent` chains, choose native versus rekeyed histories, or reconstruct
+lineage.
+
+The closed result is `MaterializationCompleted`,
+`MaterializationWithheld`, or `MaterializationUnavailable`. A partial selected
+cut may exist only as a diagnostic/evidence object inside a non-positive
+result; it cannot masquerade as a complete legal-state value. Query, account,
+coverage, checker, and publication metadata never pollute the legal-state root.
+The producer value/account, independent checker result, and optional checked
+composition remain distinct.
+
+### 4.12 Assurance and outward claims
+
+Any exact spine proposition may be checked and sealed under the common
+contract in §3. Examples include exact source use, compiled occurrence,
+effective plan, transition, state closure, lineage result, complete timeline
+index, and materialization derivation.
+
+There is no universal source/transition/repeal/materialization dossier. Each
+proposition retains its specific value and account; assurance relates their
+exact roots. An internal checker result should not be called a certificate
+unless it is covered by a certificate schema and checker contract. Public
+claims are separate, exact, and scoped.
+
+## 5. Root, identity, and equality law
+
+Every root states the proposition it commits. At minimum, owners distinguish:
+
+| Root or reference | Question answered |
+| --- | --- |
+| claim root | What exact question, subject, scope, and profile were asked? |
+| semantic value root | What exact value or unavailability was produced? |
+| account root | How was the declared population dispositioned? |
+| semantic result root | Was the same claim answered with the same value and account? |
+| producer-run root | Was it produced by the same implementation/runtime provenance? |
+| checker-result root | What exact relation did this checker establish? |
+| sealed-artifact root | What claim/result/checker population/profile was sealed? |
+| outward-claim root | What exact external statement was evaluated? |
+| legal-state root | What legal value is committed under this state profile? |
+| legal-identity-state root | What current identity subjects, lifecycle states, assignments, occupancy, and version heads exist? |
+| identity-history root | What checked lineage, lifecycle, assignment, and version-occurrence history exists? |
+| history/index root | What producer/output/placement population forms the serving history? |
+| selected-state-cut root | Which total locus/candidate outcomes and selected snapshots were frozen before assembly? |
+| snapshot-relation root | Which total overlap/composition relations govern the selected fragments? |
+| materialized-state root | Which exact request and cut produced this closed legal-state value? |
+| materialization-derivation root | How did one query select and assemble its result? |
+
+Default dataclass equality is representation equality only. Semantic code uses
+named comparisons such as same claim, same value, same account, same semantic
+result, same legal state, or same producer run.
+
+All semantic collections state their population, multiplicity, order law, tie
+handling, and root construction. Python insertion order is never a legal
+ordering rule.
+
+## 6. Promotion, compatibility, and cutover
+
+Frontend-local construction families remain local until two real frontends
+demonstrate the same proposition and failure algebra. Core promotion shares
+the proven shape, not one frontend's drafting ontology.
+
+Every semantic cutover is vertical:
+
+1. identify the exact proposition and selected family;
+2. census all current producers, consumers, roots, projections, and retained
+   artifacts;
+3. build the new owner observation-only against the real production seam;
+4. prove totality, parity where parity is meaningful, strict behavior, and
+   independent checks on synthetic and real witnesses;
+5. switch the maintained consumer to the new owner;
+6. delete the predecessor semantic route in the same change;
+7. retain only explicit compatibility projections with named consumers and
+   deletion gates.
+
+An identity/root/schema change requires a total old-to-new crosswalk before a
+retained consumer migrates. Old roots keep their original meaning. A new
+profile or schema may supersede them; it may not reinterpret them in place.
+
+Scaffolds, shadows, observers, and compatibility layers state their subject,
+non-authority, stop condition, parity/replacement trigger, and deletion trigger.
+Passing a scaffold test proves only the scaffold unless the test drives the
+real production owner and consumer seam.
+
+## 7. Serving commitments and nonclaims
+
+The serving history and PIT APIs remain `compile_timelines_ex`,
+`ProvisionTimeline`, and `materialize_pit_ex` until an explicit qualified
+cutover. This specification does not authorize a history-primary redesign,
+public stable provision identifiers, persistence schema, source-currentness
+policy, public completeness claim, or institutional/legal-authority claim.
+
+An implementation may land observation-only accounts without changing serving
+behavior. File or type presence does not establish qualification. A family is
+implemented only when its direct production consumer uses the qualified owner,
+the required checks run from that path, and the predecessor semantic route is
+deleted or explicitly retained outside the selected family.
+
+## 8. Normative owner links
+
+- Pipeline vocabulary and planes: [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
+- Mutation and accounting discipline: [DISCIPLINE_GATES.md](DISCIPLINE_GATES.md)
+- Apply binding and receipts: [APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md](APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md)
+- Process-local admission: [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md)
+- Identity and lineage: [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
+- Materialization: [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md)
+- Existing certificate product: [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md)
+- Public schema plane rules: [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
+- Current implementation gap: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

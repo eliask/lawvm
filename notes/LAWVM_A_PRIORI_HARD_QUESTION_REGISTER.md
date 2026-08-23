@@ -1,6 +1,6 @@
 # LawVM a-priori hard-question register
 
-> **Status (2026-07-15):** Current architecture decision record. This document resolves
+> **Status (2026-08-23):** Current architecture decision record. This document resolves
 > implementation-independent questions and classifies questions that cannot be resolved by
 > architecture alone. `AGENTS.md` remains the operating contract; if this register conflicts with
 > it, `AGENTS.md` wins.
@@ -50,7 +50,7 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-SRC-09 | How are multi-file instruments accounted? | A bundle manifest owns membership, order, roles, hashes, and missing/duplicate members. Directory iteration is not semantics. | DECIDED. |
 | G-SRC-10 | What does deterministic mean with caches? | Same pinned inputs, policy/profile fingerprints, and code revision produce equivalent dossiers. Caches may alter cost, never value or accounting. | PROOF WORK: cold/warm equivalence. |
 | G-SRC-11 | May external models be required? | No. OCR/LLM/morphology/registry providers are overlays outside the deterministic spine. The spine must emit honest residuals without them. | DECIDED. |
-| G-SRC-12 | When may external evidence promote? | Only through a typed execution-authorization proof that names subject, policy, inputs, and required proofs. Provider confidence alone is forbidden. | DECIDED; highest proof-work priority. |
+| G-SRC-12 | When may external evidence promote? | It may become a candidate claim only through typed, proposition-specific validation. Mutation still requires exact process-local admission for the already compiled and bound attempt/current state. Provider confidence or a retained permit is forbidden. | DECIDED; highest proof-work priority. |
 
 ## 2. Generalized decisions: surface syntax and parsing
 
@@ -77,12 +77,12 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-LOW-02 | Where is context admitted? | Extraction/elaboration owns payload and carried-context admission. Apply cannot smuggle a parent/container because one child was claimed. | DECIDED. |
 | G-LOW-03 | When is live-state inference allowed? | Only as a declared scope-confidence rung producing candidates and findings. Explicit source scope always outranks live-unique inference. | DECIDED. |
 | G-LOW-04 | Can action families be converted? | Not silently. A recovery conversion retains original intent, rule id, witness, and strict rejection behavior. | DECIDED. |
-| G-LOW-05 | What is a closed canonical op? | Action, exact typed target, payload/tombstone semantics, effective metadata, provenance, and execution-authorization subject are fixed. Any unresolved field blocks lowering. | DECIDED target; PROOF WORK in carriers. |
+| G-LOW-05 | What is a closed canonical op? | One source-member occurrence fixes action, typed source target claim, payload/tombstone semantics, temporal/applicability metadata, provenance, lineage claim, and its account. It contains no live target, admission, or portable mutation permit. A missing load-bearing source fact yields a typed member terminal rather than a guessed op. | DECIDED target; PROOF WORK in carriers. |
 | G-LOW-06 | Are frontend-local idioms core concepts? | No until at least two independent frontends prove the same semantic shape. Shared vocabulary is earned by convergent implementations, not naming similarity. | DECIDED. |
 | G-LOW-07 | How are groups lowered? | Group atomicity is explicit. If source semantics couple members, one rejected member rejects/blocks the group with per-member receipts. | DECIDED. |
 | G-LOW-08 | How are ranges lowered? | Preserve original typed range intent and expansion witness. Expansion cannot erase action family, omitted endpoints, exclusions, or ambiguity. | DECIDED. |
 | G-LOW-09 | Can an oracle guide lowering? | It may diagnose or adjudicate after source-grounded compilation. It cannot supply missing action, target, payload, or deletion authority. | DECIDED. |
-| G-LOW-10 | What is lowering success? | A closed op plus proof/evidence/residual accounting, not merely an op object. A bare operation without its promotion status is incomplete. | DECIDED. |
+| G-LOW-10 | What is lowering success? | One closed compiled occurrence or typed member terminal plus complete evidence/residual accounting. Admission and assurance status are later propositions and do not live inside the op. | DECIDED. |
 
 ## 4. Generalized decisions: targeting and replay
 
@@ -92,7 +92,7 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-APL-02 | What if several candidates remain? | Emit ambiguity unless a documented precedence proof distinguishes them. Python order cannot decide. | DECIDED. |
 | G-APL-03 | What if target occupancy conflicts with action? | Insert-occupied and replace-absent are typed failures/recoveries. Apply cannot swap action family to succeed. | DECIDED. |
 | G-APL-04 | What may one op mutate? | Only target, declared migration, declared recovery, or declared editorial-projection paths. Observed writes must be audited against that set. | DECIDED. |
-| G-APL-05 | What is replay authority? | A closed authorization bound to the exact candidate/op subject and proofs. `confidence`, `certified`, source officialness, or a landed write is not authority. | DECIDED; promotion-chain implementation remains open. |
+| G-APL-05 | What admits mutation? | A fresh, ephemeral process-local decision bound to the exact compiled occurrence, plan attempt, binding, current-state root, profile, and isolated transaction immediately before the write. `ExecutionAuthorization`, confidence, checking, sealing, source officialness, or a landed write is not a reusable permit. | DECIDED; broad implementation remains open. |
 | G-APL-06 | What does apply return? | State value plus accepted/rejected result, findings, observations, receipts, migrations, and residuals. Bare mutated state is forbidden. | DECIDED. |
 | G-APL-07 | How are unsupported ops handled? | Conserved rejection/failed-op receipts. No filter may return only kept items. | DECIDED. |
 | G-APL-08 | Are no-ops successful writes? | Only when the canonical semantics declare idempotence and emit a no-op receipt. Otherwise absence of mutation is failure/residual. | DECIDED. |
@@ -105,28 +105,28 @@ This is an accounting closure rule, not a claim that future source languages con
 
 | ID | Hard question | Decision and forbidden alternative | Disposition |
 |---|---|---|---|
-| G-TIME-01 | What is provision identity? | Intrinsic, source-grounded, and versioned. Tree position, ordinal, object identity, rendered text, and `expr#N` are forbidden durable identities. | DECIDED. |
-| G-TIME-02 | Is an address an identity? | No. Address is a time-varying locator. Moves/renumbers retain or split identity through typed lineage events. | DECIDED. |
-| G-TIME-03 | What happens when identity schemes change? | Emit a schema-versioned old-to-new crosswalk guarded by semantic-equivalence checks. Silent rekeying is forbidden. | DECIDED. |
-| G-TIME-04 | How are repeal and reinsertion modeled? | Tombstone/end one version; reinsert creates or explicitly reconnects lineage according to source proof. Same label does not imply same identity. | DECIDED. |
-| G-TIME-05 | How are moves and renumbers modeled? | Frontends emit migration events; core owns PIT effects, collision semantics, and materialization. | DECIDED. |
-| G-TIME-06 | What if commencement is contingent or unknown? | Represent the condition/frontier; do not guess a date. Materialization exposes conditional/competing state or blocks the claim. | DECIDED. |
-| G-TIME-07 | How are expiry and temporary provisions selected? | By typed temporal events and explicit as-of policy, not by current oracle presence. | PROOF WORK. |
+| G-TIME-01 | What is provision identity? | Relation-first and domain-bound. Every subject is established by a checked relation, imported as an exact horizon-limited incarnation with entity/prehistory uncomputed, or explicitly unresolved. Identifiers name that outcome; position, address, text, digest, ordinal, object identity, and `expr#N` do not establish it. | DECIDED. |
+| G-TIME-02 | Is an address an identity? | No. Address is a time-varying assignment. A checked transition closes/opens assignments and decides continuity using exact source binding and complete destination occupancy. | DECIDED. |
+| G-TIME-03 | What happens when identity schemes change? | Emit a schema-versioned total old-to-new crosswalk for the declared retained population, guarded by semantic-equivalence checks before consumer migration. Old identifiers retain their meaning; silent rekeying is forbidden. | DECIDED. |
+| G-TIME-04 | How are repeal and reinsertion modeled? | A qualified repeal closes positive state, incarnation, and active assignment while retaining history and recording distinct negative state. A later insertion establishes a new incarnation unless a checked construction proves a successor/revival relation. Same label/address proves nothing. | DECIDED. |
+| G-TIME-05 | How are moves and renumbers modeled? | A frontend emits a source-owned lineage claim; the exact atomic structural/identity transition owns continuity, assignment closure/opening, and collision outcome. `MigrationEvent` may only project a checked result for compatibility; materialization selects and never reconstructs lineage. | DECIDED. |
+| G-TIME-06 | What if commencement is contingent or unknown? | Represent the condition/frontier upstream; do not guess a date. Materialization selects a committed conditional branch only under a profile that owns it, otherwise it withholds or reports unavailable. | DECIDED. |
+| G-TIME-07 | How are expiry and temporary provisions selected? | History owns typed effective intervals, background/overlay relations, and the expiry consequence. Materialization selects those facts under one legal horizon; an independent comparison horizon is a separate evidence query, never a legal-PIT default. Current oracle presence grants nothing. | PROOF WORK. |
 | G-TIME-08 | How are same-date events ordered? | Legal precedence/sequence facts are typed. Incompatible events without proof remain competing histories. | DECIDED. |
 | G-TIME-09 | Can materialization hide active descendants? | No without an explicit semantic event/projection rule and accounting. Parent presentation cannot destroy child state. | DECIDED. |
-| G-TIME-10 | What is a PIT answer? | Materialized value plus selected branch/version, lineage, authority regime, findings, and residuals. Bare text is only a projection. | DECIDED. |
+| G-TIME-10 | What is a PIT answer? | For one closed request and frozen history subject: a total locus/candidate selection, immutable selected-state cut, total snapshot relations, and either a complete assembled legal-state value or a withheld/unavailable result, all with a complete derivation account. A partial cut is diagnostic only. Checker and publication results remain separate; bare text is a projection. | DECIDED. |
 
 ## 6. Generalized decisions: evidence, adjudication, and certificates
 
 | ID | Hard question | Decision and forbidden alternative | Disposition |
 |---|---|---|---|
 | G-EV-01 | Does evidence authorize because it accumulates? | No. Evidence is monotone accounting; authority changes only at an explicit proof boundary. | DECIDED. |
-| G-EV-02 | What must promotion bind? | Source-unit identities, candidate-set hash, exact action/target/payload materiality, policy id, proof ids, dry-run result, and authority regime. Op id alone is insufficient. | DECIDED target; highest PROOF WORK. |
-| G-EV-03 | Can a dry run authorize replay? | Not alone. It proves predicted transition behavior under pinned input; authorization separately decides whether that transition may execute. | DECIDED. |
+| G-EV-02 | What must promotion bind? | Each link binds the exact subject and state it claims: source use, candidate population, compiled occurrence, plan/binding, transition proof, and direct-consumer result. Evidence never self-promotes; mutation requires a fresh exact-state admission at its own phase. | DECIDED target; highest PROOF WORK. |
+| G-EV-03 | Can a dry run authorize replay? | No. It is evidence about predicted transition behavior under pinned inputs. Only the fresh process-local admission at the real write boundary can admit the exact attempt. | DECIDED. |
 | G-EV-04 | Can oracle agreement authorize replay? | No. It is an adjudication fact and regression surface; it may classify a result but cannot retroactively mint source meaning. | DECIDED. |
 | G-EV-05 | How is disagreement classified? | Deterministic compiler gap, manual-compilation frontier, oracle-suspect, source pathology, or comparison non-commensurability. Every row is owned. | DECIDED. |
 | G-EV-06 | What is an independent proof path? | Disjoint enough in source, parser/engine lineage, and failure modes for the stated claim. Two outputs sharing the decisive representation are not independent. | DECIDED; independence is claim-relative. |
-| G-EV-07 | What does a certificate prove? | Only its declared claim set under pinned inputs/profile/checker schema. It never proves the law beyond the dossier. | DECIDED. |
+| G-EV-07 | What does a certificate prove? | Only its product-specific declared claim set under pinned inputs, result/account roots, profile, checker population, and limitations. There is no universal dossier, and a certificate never proves law beyond its claim or grants mutation. | DECIDED. |
 | G-EV-08 | Must the checker be independent? | Yes: small deterministic transition checker, no frontend parser, no rendered/oracle reach-back, mutated-certificate rejection. | DECIDED; PROOF WORK. |
 | G-EV-09 | How are retractions/corrections handled? | Append typed supersession/retraction events; never erase the earlier evidence row. Downstream claims re-evaluate dependency status. | DECIDED. |
 | G-EV-10 | What is strict mode? | A policy that blocks named uncertainty/recovery/authority gaps while preserving their receipts. It is not “raise on every warning.” | DECIDED. |
@@ -137,8 +137,8 @@ This is an accounting closure rule, not a claim that future source languages con
 
 | ID | Hard question | Decision and forbidden alternative | Disposition |
 |---|---|---|---|
-| G-PROJ-01 | Is a projection a source of truth? | No. It is reproducible from a committed dossier. Importing viewer/parquet/SQLite rows as legal state is forbidden. | DECIDED. |
-| G-PROJ-02 | What must a projection declare? | Schema id/version, source dossier/root, selection/profile, coverage, authority regime, and omitted/residual counts. | PROOF WORK. |
+| G-PROJ-01 | Is a projection a source of truth? | No. It is reproducible from the exact committed proposition result/account or product-specific sealed artifact it names. Importing viewer/parquet/SQLite rows as legal state is forbidden. | DECIDED. |
+| G-PROJ-02 | What must a projection declare? | Schema id/version, exact source result/account or sealed-artifact root, selection/profile, coverage, authority semantics, and omitted/residual counts. | PROOF WORK. |
 | G-PROJ-03 | May projection cleanup change state? | No. Editorial rendering rules are typed and affect presentation only unless separately authorized as legal-state operations. | DECIDED. |
 | G-PROJ-04 | What is an overlay? | External/enrichment assertion linked to canonical identities, default `effect_execution_authorization=false`, replaceable without changing deterministic output. | DECIDED. |
 | G-PROJ-05 | Can an overlay be copied into core state? | Only through explicit promotion with proof; field copying or truthy flags are forbidden. | DECIDED. |

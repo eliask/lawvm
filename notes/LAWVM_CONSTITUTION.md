@@ -1,4 +1,7 @@
-> **Status (2026-06-22):** Current, one stale ref. Kind: Normative (high-level model; defers term definitions to LAWVM_PIPELINE_CONTRACT). Drift: §3 cites `core/payload_surface.py` for `ElaboratedGroup`, but it now lives in `finland/elaborated_group.py`. `PhaseResult` (current carrier) vs the contract's target `StageResult` is the intended current-vs-target distinction, not drift. No PEG3/§1.13 refs.
+> **Status (2026-08-23):** Current. Kind: Normative high-level model.
+> Authority: constitutional scope and hard boundaries. Detailed vocabulary is
+> owned by `LAWVM_PIPELINE_CONTRACT.md`; detailed phase/proposition ownership is
+> owned by `LAWVM_SEMANTIC_SPINE.md`. No PEG3/§1.13 refs.
 
 # LawVM Constitution
 
@@ -65,7 +68,10 @@ ParseWitnesses
   -> EvidenceBundle
 ```
 
-Every state/value stage emits proof/accounting artifacts via `PhaseResult` or an equivalent typed result.
+Every state/value stage emits proof/accounting artifacts through its current
+typed result carrier. The maintained target is a proposition-specific value or
+typed unavailability plus its exact account, followed by a separate check;
+there is no universal result dossier.
 The two planes are interleaved, not sequential.
 
 ---
@@ -129,30 +135,46 @@ Current implementation center: `src/lawvm/finland/ops.py`, `src/lawvm/core/canon
 Not a public waist but a first-class typed product.
 It is the output of live-dependent meaning recovery and the input to canonical execution lowering.
 
-Current implementation center: `src/lawvm/core/payload_surface.py` (`ElaboratedGroup`)
+Current implementation center: `src/lawvm/finland/elaborated_group.py`
+(`ElaboratedGroup`), consuming Core payload-surface primitives.
 
 ---
 
 ## 4. Semantic authority
 
-### The semantic center is the canonical effect layer
+### The semantic center is the typed legal-state spine
 
 The semantic authority is not the replay tree and not the rendered PIT text.
 Those are derived views.
 
-The semantic center is the typed effect layer:
+The semantic center is the forward-only chain from a compiled occurrence,
+through exact planning/binding/admission and a checked transition, into frozen
+legal-state, identity/history, and selection facts. The typed effect layer is
+the program at the front of that chain:
 - **structural effects**: replace / insert / repeal / relabel / move,
 - **text effects**: explicit text-patch operations,
-- **lifecycle effects**: commence / expire / suspend / revive / applicability.
+- **temporal/applicability claims**: commence / expire / suspend / revive /
+  applicability, each only where its owning construction family is qualified.
 
 Today these are still represented through several adjacent types (`LegalOperation`, `CanonicalIntent`, effect intents, `ResolvedOp`).
 The constitutional direction is that they converge toward one canonical, witnessed effect bundle.
 
 ### Runtime views are projections, not independent authorities
 
-- timelines / temporal graphs are a derived semantic projection,
-- PIT materialization is a query on that temporal projection,
+- timelines / temporal graphs are derived serving history/index products,
+- PIT materialization closes one exact request and frozen history subject,
+  totally selects already-owned version/assignment/negative-space facts into
+  an immutable cut, and purely composes a legal-state value or withholds it,
 - Finlex-style editorial displays are presentation projections.
+
+Materialization does not infer moves, reconstruct lineage from migration-event
+chains, repair targets, rescan source text, or choose between raw and rekeyed
+histories. Those facts must already be owned upstream or remain unavailable.
+Incomplete selection may produce a diagnostic cut, but never a degraded value
+in the completed legal-state slot. Rendering and `IRStatute` compatibility
+projection happen only after legal-state selection and assembly. The detailed
+subowner is
+[LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md).
 
 No lower layer may silently reinterpret or overwrite the meaning already established above it.
 
@@ -246,10 +268,11 @@ PIT is not a property of source order. It is a query over temporal state.
 A temporary amendment does not permanently replace the background branch.
 It creates a **temporary governing overlay** over the non-temporary background state.
 
-At PIT date D:
-1. compute the best non-temporary background state,
-2. apply any temporary overlay active at D,
-3. if neither exists, the slot is ABSENT.
+The history owner commits the background/overlay relation and the expiry
+consequence as typed facts. At PIT date D, materialization selects those facts
+and composes them under its declared snapshot algebra. If neither exists, the
+slot is absent only when explicit lifecycle/negative-space history proves that
+outcome; an empty candidate set alone proves nothing.
 
 This is a semantic rule even where current code still approximates it through flat version lists.
 

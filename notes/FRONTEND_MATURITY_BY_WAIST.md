@@ -1,6 +1,6 @@
 # Frontend maturity by typed waist
 
-> **Status (2026-07-29):** Current conservative implementation account. Descriptive, not an
+> **Status (2026-08-23):** Current conservative implementation account. Descriptive, not an
 > authority grant. A higher cell never overrides source-policy, residual, strict-mode, or
 > certificate requirements.
 
@@ -20,7 +20,9 @@ Cell vocabulary:
 - **REPLAY** — a bounded production family mutates IR through the declared apply
   lane with receipts; admission conformance is reported separately and may
   remain a controlling limitation;
-- **PIT** — replay feeds point-in-time timeline/materialization with real witnesses;
+- **PIT** — replay feeds the serving point-in-time timeline/materialization path
+  with real witnesses; this does not imply the target closed
+  request/cut/assembly/checker contract or a clean completed result;
 
 These levels are not a universal linear ladder for source/projection/overlay waists. In those cells,
 the label means the nearest analogous production closure. The notes column is controlling.
@@ -145,8 +147,10 @@ pretend to be a complete jurisdiction.
 
 The next three waists are:
 
-1. neutral transition account + validation/reconstruction + dossier/admission composition;
-2. intrinsic identity/address-assignment temporal algebra;
+1. proposition-specific transition result/account, transition-local validation,
+   independent checking, and exact process-local admission;
+2. relation-first established/imported/unresolved identity plus checked
+   address-assignment and occupancy algebra;
 3. full source→transition checker plus public schema plane registry.
 
 Frontend promotion should consume those stable waists rather than growing local replacements.

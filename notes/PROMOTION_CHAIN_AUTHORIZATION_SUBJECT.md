@@ -5,6 +5,10 @@
 > `ExecutionAuthorization` is non-granting assessment/reporting evidence.
 > `LegacyExecutionPermitV1` is permanently non-authorizing compatibility
 > evidence. No current serialized object is a mutation capability.
+> This specification owns promotion evidence and exact process-local
+> admission for that proposition. Its `PromotionDossier` is not the universal
+> phase-result, account, checker-result, or seal carrier; those distinctions
+> are owned by `LAWVM_SEMANTIC_SPINE.md`.
 
 ## 1. The authority question
 
@@ -229,7 +233,9 @@ Missing links make the composition incomplete; they are not replaced with
 defaults.
 
 The dossier is evidence submitted to admission. It is not a permit and cannot
-be consumed as a capability.
+be consumed as a capability. It is also not a generic stage envelope or a
+sealed artifact: its fields support this promotion claim only, and independent
+checking and any seal remain separate objects.
 
 ### 3.11 `ExecutionAdmission`
 
@@ -302,8 +308,11 @@ erases the prior fact.
   the exact before-head sequence it consumes.
 - Same-moment incompatible operations remain ambiguous until an explicit
   precedence/adjudication rule resolves them.
-- Moves, renumbers, same-label rebirths, and destination collisions emit
-  migration/lineage evidence and are verified through PIT materialization.
+- Moves, renumbers, and destination collisions emit typed lineage evidence and
+  are decided by the exact checked transition over source assignment and
+  complete destination occupancy. PIT materialization only selects from the
+  resulting assignment/history facts. A same-label rebirth proves no
+  continuity by itself.
 - Repeal and authorized no-op lanes are distinct; zero writes alone never
   proves a valid no-op.
 - Branch and temporal selections are part of the subject. A proof for `actual`
@@ -378,7 +387,8 @@ The production path is incomplete until tests establish:
 - actual receipt/observed-write mismatch prevents process-local installation
   and any later publication claim;
 - an atomic-group member cannot execute outside its group subject;
-- migration and same-label rebirth preserve lineage/PIT identity;
+- a checked lineage relation preserves identity across a qualified migration;
+  a same-label rebirth without that relation does not;
 - authorized no-op is distinguished from absence of writes;
 - projection, overlay, confidence, assessment, legacy permit, and post-write
   outcome flags cannot authorize;

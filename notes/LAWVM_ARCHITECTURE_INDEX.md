@@ -1,4 +1,8 @@
-> **Status (2026-06-22):** Current. Explanatory/navigational crosswalk (defers term definitions to LAWVM_PIPELINE_CONTRACT §11). All cited contract sections (§2/§3/§11) and impl-center code paths verified present; no stale §1.13/PEG3 refs.
+> **Status (2026-08-23):** Current. Kind: Explanatory/navigational
+> crosswalk. Authority: navigation only; term definitions belong to
+> `LAWVM_PIPELINE_CONTRACT.md` and detailed proposition ownership belongs to
+> `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
+> `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
 
 # LawVM Architecture Index
 
@@ -10,6 +14,20 @@ For the full current spec map, start with [SPEC_INDEX.md](SPEC_INDEX.md).
 
 LawVM is a compiler from hostile legal delta sources to a proof-carrying
 temporal legal-state machine.
+
+The maintained detailed owner map is
+[LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md). Its separate
+[implementation status](LAWVM_SEMANTIC_SPINE_STATUS.md) prevents target
+architecture from being confused with what the current serving path has
+already cut over. The relation-first identity/lineage subowner is
+[IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md): it distinguishes
+established, horizon-limited imported, and unresolved identity and keeps
+current identity state separate from lineage history.
+The selected-state materialization subowner is
+[LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md): it
+closes the exact query and serving-history subject, separates total selection
+from snapshot relations and pure assembly, withholds incomplete legal values,
+and keeps publication projection outside the legal-state result.
 
 ## Terminology reconciliation (crosswalk)
 
@@ -35,7 +53,7 @@ Two constitutional planes (the values-vs-accounts split) **refine into** six ope
 | **state/value** *(historical: semantic)* | source, surface, legal-state |
 | **proof/accounting** *(historical: epistemic)* | evidence, projection, overlay |
 
-The semantic→source/surface/legal-state split exists so that re-deriving meaning from a lossier representation after a typed owner exists is a type error (no representation regression). projection and overlay are first-class because each carries its own invariant (a projection must be re-derivable from a committed dossier; an external provider may help LawVM see more but never become the reason it claims to know — the determinism firewall). The central invariant governs exactly the crossings *into* the legal-state plane.
+The semantic→source/surface/legal-state split exists so that re-deriving meaning from a lossier representation after a typed owner exists is a type error (no representation regression). projection and overlay are first-class because each carries its own invariant (a projection must be re-derivable from a committed proposition result/account or product-specific dossier; an external provider may help LawVM see more but never become the reason it claims to know — the determinism firewall). The central invariant governs exactly the crossings *into* the legal-state plane.
 
 ### Waist crosswalk: 5 replay-core ↔ 10 full-pipeline
 
@@ -81,7 +99,8 @@ canonical set: the **semantic** plane splits into **source / surface / legal-sta
 exists is a type error — no representation regression); the **epistemic** plane
 is **evidence/proof**; and **projection** and **overlay/enrichment** are promoted
 to first-class planes because each carries its own invariant (a projection must be
-re-derivable from a committed dossier; an external provider may help LawVM see more
+re-derivable from a committed proposition result/account or product-specific
+dossier; an external provider may help LawVM see more
 but never become the reason it claims to know — the determinism firewall). The
 central invariant — evidence/overlay never silently becomes legal-state authority —
 governs exactly the crossings between the epistemic/overlay planes and the
@@ -93,7 +112,8 @@ The canonical waist enumeration is the ten-row table in
 [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md) §2 (source_identity, token_structure,
 surface_syntax, surface_families, canonical_op, apply_receipt,
 timeline_materialization, certificate, projection, overlay), each with a canonical
-input type, output type, coverage certificate, and authority status. The coarse
+input proposition, value-or-unavailability output, proposition-specific account
+and coverage laws, and authority semantics. The coarse
 historical waists below remain a useful reading lens and map onto that table:
 
 - **Clause surface** (-> surface_syntax / surface_families): typed representation
@@ -103,7 +123,9 @@ historical waists below remain a useful reading lens and map onto that table:
 - **Canonical execution** (-> canonical_op / apply_receipt): typed operation/effect
   contract consumed by replay.
 - **Temporal graph/timeline** (-> timeline_materialization): executable state over
-  time, including PIT materialization.
+  time, including history freeze and selection-only PIT materialization. The
+  detailed materialization boundary is
+  [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md).
 - **Authority/branch axis** (the authority *surface* carried across waists, not a
   waist itself): enacted law remains the default materialization context;
   draft/proposal/consultation claims live on explicit branches.
@@ -128,6 +150,11 @@ parse/elaborate/lower/apply/temporal phases consume typed source units,
 payload IR, witnesses, and temporal/johto surfaces.
 
 ## Current Implementation Centers
+
+The exact owner-by-owner maturity account is
+[LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md). The paths
+below are navigation centers, not claims that the target contracts are fully
+implemented.
 
 - `src/lawvm/core/ir.py` — legal addresses, IR nodes, operations, timelines.
 - `src/lawvm/core/clause_ast.py` — shared clause-surface structures.
@@ -188,15 +215,18 @@ explicit in release docs.
 1. [../README.md](../README.md)
 2. [../RELEASE_V0_1.md](../RELEASE_V0_1.md)
 3. [SPEC_INDEX.md](SPEC_INDEX.md)
-4. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
-5. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
-6. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
-7. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
-8. LEGAL_SURFACE_GRAPH.md
-9. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
+4. [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
+5. [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
+6. [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
+7. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
+8. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
+9. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
+10. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
+11. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
 
 ## Historical Material
 
-Pre-v0.1 plans, dated audits, old work queues, and exploratory design memos are
-not part of the public v0.1 source tree. Treat this index and
-[SPEC_INDEX.md](SPEC_INDEX.md) as the current architecture contract.
+Pre-v0.1 plans, dated audits, old work queues, historical mechanism drafts, and
+exploratory design memos are evidence, not current architecture authority.
+Treat [SPEC_INDEX.md](SPEC_INDEX.md), the pipeline contract, the semantic spine,
+and their registered proposition-specific owners as the current contract.
