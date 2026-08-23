@@ -53,28 +53,37 @@ law is [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md). A lookup hit
 or intact retained artifact is never a substitute for that current account.
 
 The table is the coarse ten-waist pipeline view. The semantic spine refines the
-source-to-legal handoff into source-compilation plan, exact base origin,
+source-to-legal handoff into candidate-neutral compiler-source requirements,
+checkpointed candidate selection, exact selected-source reads,
+source-compilation plan, exact base origin,
 source-unit compilation, whole-work program, effective-time plan, binding,
 admission, transition, state/lineage, timeline output/freeze, and
 materialization owners.
 
 | Waist | Canonical input type | Canonical output type | Coverage cert | Authority |
 |---|---|---|---|---|
-| source_identity | source-use claim + immutable source observations/revisions (TODAY: separate substrate source/source-history lineages and legacy sid/bytes paths coexist) | exact SourceUseSelection or typed unavailability + SourceUseAccount | exact declared source-use population | source/evidence only, non-executable |
+| source_identity | exact compilation claim + candidate-neutral compiler-source requirements + checkpointed source-account revisions/universe (TODAY: separate substrate source/source-history/source-use lineages and legacy sid/bytes paths coexist) | immutable selected compiler-source set and exact selected-source reads, or typed frontier, with complete requirement/candidate/group/read accounts | every required use and group, every admitted candidate, and every selected-source read has exactly one terminal | source/evidence only, non-executable; parsing, replay, oracle agreement, and read failure cannot select or substitute a source |
 | token_structure | SourceWitness/SourceUnit (TODAY: bare `str` / `lxml._Element`) | ONE TokenTape (TODAY: 4 rival token types + IRNode) | TokenPartitionCertificate | source_witness, non-replay |
 | surface_syntax | (SurfaceGraphSubject, source_units, body) + TokenTape | SourceSyntaxGraph → LegalSurfaceGraph | SyntaxCoverage (4-class union partition) | surface_only=True (firewalled, RAISES) |
 | surface_families | SourceSurfaceBundle (TODAY public entry is `bytes`+`str`) | LegalSurfaceGraph (closed NODE/EDGE_KINDS) | TokenPartitionCertificate + certify_graph_coverage | surface_only=True (firewalled) |
-| canonical_op | exact selected source-use population + resolved typed base/amendment source clauses/members | frontend source-compilation plan + checked enactment-genesis/imported-snapshot base origin + nominal amendment/standalone source-unit outcomes/accounts + checked whole-work compiled program containing CompiledOperationOccurrences or typed member terminals (TODAY: compatibility base trees/ops, source-order replay state, and broad side-stream carriers remain outside one canonical program rail) | exact base source/compartment/occurrence populations plus selected amendment source-unit, formula/member, and program-output populations with total crosswalks | source/surface-derived program; source gap is not legal absence, source order is not legal order, and no value is mutation authority |
+| canonical_op | immutable selected compiler-source set + exact selected-source reads + resolved typed base/amendment source clauses/members | frontend source-compilation plan + checked enactment-genesis/imported-snapshot base origin + nominal amendment/standalone source-unit outcomes/accounts + checked whole-work compiled program containing CompiledOperationOccurrences or typed member terminals (TODAY: compatibility base trees/ops, source-order replay state, and broad side-stream carriers remain outside one canonical program rail) | exact selected-read, base source/compartment/occurrence, amendment source-unit, formula/member, and program-output populations with total crosswalks | source/surface-derived program; source gap is not legal absence, source order is not legal order, and no value is mutation authority |
 | apply_receipt | plan-bound attempt + exact prestate + exact binding + phase-local admission (TODAY: most families still enter through compatibility `ResolvedOp`/apply requests) | CheckedTransitionOutcome + WriteReceipt + ObservedWriteAudit + transition account | complete attempt terminals + MutationBoundaryProof | admission exists only for the exact in-process attempt; no portable capability (TODAY: the exact fresh-admission path is bounded to a Finland direct family and retains transitional dry-run/account state) |
-| timeline_materialization | checked/base/event producer populations, then exact frozen history subject + closed legal-PIT request | frozen timeline/index account, then total selected-state cut + completed/withheld/unavailable materialization result + derivation account (TODAY: the serving materializer still combines selection with rekey, absence admission, sparse-content inference, topology recovery, and publication projection) | producer/output/placement bijection + one disposition per candidate occurrence + one outcome per relevant locus + total snapshot-relation/assembly accounting | legal-state plane; no source/operation reach-back; incomplete cuts never occupy the completed legal-value slot |
+| timeline_materialization | checked positive and negative/base/event producer populations, then exact frozen history subject + closed legal-PIT request | frozen timeline/index account, then total selected-state cut + completed/withheld/unavailable materialization result + derivation account (TODAY: the serving materializer still combines selection with rekey, query-time absence admission, sparse-content inference, topology recovery, and publication projection) | producer/output/placement bijection + one disposition per positive/negative candidate occurrence + one outcome per relevant locus + total snapshot-relation/assembly accounting | legal-state plane; checked negative occurrences come from transition-owned state, never null-content inference; no source/operation reach-back; incomplete cuts never occupy the completed legal-value slot |
 | certificate | exact nominal proposition computation + fixed CheckProfile + checker outcomes (TODAY: the concrete certificate builder consumes compatibility stage and identity surfaces) | SealEvaluation + optional assurance seal + separately justified retained artifact; certificate schemas are product-specific | one outcome per required checker + proposition-specific coverage | checking/sealing/retention/reuse are non-authorizing; outward claim and mutation admission are separate |
 | projection | LegalSurfaceGraph / SourceSyntaxGraph | rows + projection_root + projection_coverage + verifier_status (TODAY: `dict[str,Any]` rows) | UnionOwnershipResult (standalone, not attached) | surface_only; truthy author-set authority fields are rejected |
 | overlay | ProvenanceAssertion / FetchedSource / surface `str` | AuthorizationResult / ExecutionAuthorization (non-granting projection) / MorphCandidate / RegistryResult | per-item status (no waist aggregate) | non-granting, composer-derived evidence only |
 
-The detailed canonical-op aggregation boundary is
+The detailed compiler-source-selection boundary is
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
+The canonical-op aggregation boundary is
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
 Its exact base-source/genesis/import subowner is
 [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
+The legal-negative-state subowner is
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md):
+the first product is a frontend-local address-locus consequence for one exact
+permanent-repeal family; identity closure and shared Core promotion remain
+separately gated.
 Source selection, base origin, compiler order, legal effective-time planning,
 and exact-prestate binding remain five different propositions; no compatibility
 orchestrator may collapse their identities or authority.

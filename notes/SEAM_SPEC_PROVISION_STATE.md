@@ -52,7 +52,7 @@ The `status` field is the primary control signal.
 | status | meaning |
 |---|---|
 | `selected` | A version was resolved AND selected at `as_of`. Full `version`, `text`, `hashes`, `resolved_address` present. |
-| `absent` | Address resolved, but no version is active at `as_of`. |
+| `absent` | Compatibility result: the serving timeline resolves the address but supplies no active version at `as_of`. It is not yet a public claim backed uniformly by the target checked legal-negative-state owner. |
 | `ambiguous_missing_scope` | Address resolved, active candidates differ along a scope dimension (e.g. `territory`) not supplied in the query. `selection.required_dimensions` lists what is missing. |
 | `address_not_found` | No exact and no unique-suffix address match. **Safe failure.** |
 | `ambiguous_address` | Address matched ≥2 timelines by suffix; `address_candidates` lists them. Never a silent pick. |
@@ -79,7 +79,7 @@ either live text or expiry when the stated bound cannot be proven.
 | `enacted` | Enactment date; gates `query_type=in_force` (§5). May be empty. |
 | `expires` | Exclusive expiry bound; empty means no modeled expiry. Inactive ON the expiry date (§5). |
 | `variant_kind` | `temporary` (overlay rail) or `permanent` (background rail). Overlay wins when both are active. |
-| `content_state` | `live` (content present) or `tombstone` (content is `None`, i.e. repealed-to-placeholder). |
+| `content_state` | `live` (content present) or `tombstone` (the serving compatibility version has `content=None`). `tombstone` is a wire/projection state, not by itself proof of legal absence or incarnation closure. |
 | `applicability` | List of `{dimension, includes:[...]}` predicates (e.g. territory scoping). |
 
 ### 2.3 Other fields

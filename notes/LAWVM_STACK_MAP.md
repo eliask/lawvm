@@ -101,8 +101,16 @@ mutations. Positional labels ("1","2","3") assigned in `xml_to_ir_node`.
 The archived design memos describe an ideal 3-waist architecture: clause
 surface AST -> payload surface IR -> canonical ops.
 
-The maintained canonical-op aggregation target is now the exact selected
-source population -> source-compilation plan -> nominal source-unit
+Immediately upstream, compiler inputs are selected by candidate-neutral
+requirements -> an exact checkpointed candidate universe -> total candidate
+and requirement/group outcomes -> an immutable selected set -> exact reads,
+as specified by
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
+This is not the post-hoc source-use projection in the current compatibility
+path, and read or parse failure cannot trigger reselection.
+
+The maintained canonical-op aggregation target is then the exact selected
+source set and reads -> source-compilation plan -> nominal source-unit
 computations -> checked frontend-local whole-work program boundary in
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
 That refinement does not claim the serving compatibility path has cut over.
@@ -110,6 +118,12 @@ Its base input is the separate checked genesis/import proposition in
 [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md), not a bare
 source-normalized `base_ir`; current `StatuteContext`/`ReplayPlan` base seeding
 remains a predecessor.
+
+The current null-content/absence-admission/tombstone lane is likewise a
+predecessor. Its target is transition-created address-locus negative state,
+incumbent-history projection, and selection-only PIT as specified by
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md).
+That programme has not cut over a serving family or selected its real witness.
 
 Current reality: the grafter conflates elaboration, payload normalization,
 and some apply-time inference. The three waists exist conceptually but are

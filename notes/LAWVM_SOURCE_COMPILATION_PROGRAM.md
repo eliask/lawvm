@@ -4,18 +4,19 @@
 > contextual dependency evacuation, and the handoff to effective-time planning
 > under `LAWVM_SEMANTIC_SPINE.md`.
 > Owner: LawVM semantic architecture. Review base:
-> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # LawVM source-compilation plan and whole-work program
 
 ## 0. Owned boundary
 
-One exact selected source-use population compiles into one checked,
-plan-ready, immutable whole-work program without mutating canonical legal
-state:
+One checked selected compiler-source set and its exact selected-source reads
+compile into one checked, plan-ready, immutable whole-work program without
+mutating canonical legal state:
 
 ```text
-exact source-use selection
+checked selected compiler-source set
+  -> exact selected-source reads
   -> source-compilation plan
   -> checked base-origin computation
   -> one proposition-specific computation per amendment/standalone source unit
@@ -27,8 +28,11 @@ exact source-use selection
   -> exact-prestate binding and transition
 ```
 
-This is the missing semantic owner between source selection and legal history
-planning. It is not a generic compiler facade. Each frontend owns its source
+Compiler-source selection is owned upstream by
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
+This document owns the next semantic boundary before legal-history planning;
+it neither chooses sources nor retries selection. It is not a generic compiler
+facade. Each frontend owns its source
 language, source-plan proposition, source-unit computations, whole-work
 program, and account until at least two maintained frontends prove the same
 shape.
@@ -45,7 +49,8 @@ whole-system `compile_work` facade.
 ## 1. Permanent distinctions
 
 ```text
-source-use selection
+compiler-source requirement and selection
+  != selected-source read
   != source-compilation plan
 
 source-compilation plan
@@ -162,7 +167,8 @@ A frontend plan request binds:
 
 ```text
 exact work reference
-exact source-use selection reference
+exact selected compiler-source-set reference
+exact selected-source-read population root
 selected source-input population root
 base-source role
 amendment and standalone source populations
@@ -175,9 +181,11 @@ request root
 It contains no replay state, mutable/current tree, timeline, PIT query, oracle
 result, mutation callback, output sink, or storage location.
 
-The plan subject freezes the exact selected source-input population before any
-positive compilation output is derived. It cannot mean “the sources that
-loaded” or “the records that produced operations.”
+The plan subject freezes the exact upstream-selected source-input and read
+populations before any positive compilation output is derived. It cannot mean
+“the sources that loaded” or “the records that produced operations.” A missing
+or malformed selected read is a typed source frontier; the planner cannot
+substitute a candidate or reopen selection.
 
 ### 3.2 Declared population
 
@@ -374,8 +382,8 @@ no positive program value.
 
 Unavailable means the exact subject cannot be truthfully constructed: a
 required selected input or base value is unavailable, the selected population
-cannot be enumerated, the source-use account is absent, or a resource bound is
-reached before population closure.
+cannot be enumerated, the selected-set/read account is absent, or a resource
+bound is reached before population closure.
 
 ## 6. Complete source-compilation account
 
@@ -383,7 +391,7 @@ The nominal account binds:
 
 ```text
 exact claim and producer
-source-use selection and source-plan references
+selected compiler-source-set, selected-read, and source-plan references
 checked base-origin computation and account reference
 selected source-input population
 one checked base-origin computation row
@@ -535,7 +543,7 @@ crosswalks. It does not acquire semantic compilation or planning authority.
 
 Four distinct trust cuts are required.
 
-The source-plan checker independently verifies selection correspondence,
+The source-plan checker independently verifies selected-set/read correspondence,
 complete source-input denominator, every unit disposition, source dependency
 edges/order, absence of legal-state/effective-time semantics, roots, and counts.
 It does not parse source meaning.
@@ -737,8 +745,8 @@ This contract does not authorize:
 
 - Overall phase-owner spine:
   [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
-- Exact source-use selection:
-  [LAWVM_SEMANTIC_SPINE.md §4.1](LAWVM_SEMANTIC_SPINE.md#41-source-use-owner)
+- Compiler-source requirements, selection, and exact reads:
+  [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - Exact base origin and initial history:
   [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
 - Common computation and checking lifecycle:

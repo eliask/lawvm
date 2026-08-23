@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Normative Finland phase-boundary
 > target. Authority: Finland source parsing, elaboration, source compilation,
 > and the handoff to shared legal-state owners. Owner: Finland frontend. Review
-> base: `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> base: `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # Finland Frontend / Elaboration Architecture
 
@@ -18,6 +18,7 @@ Companion specs:
 - [FINLAND_CLAUSE_AST_SPEC.md](FINLAND_CLAUSE_AST_SPEC.md)
 - FINLAND_ELABORATION_RULES.md
 - [FINLAND_PAYLOAD_IR_SPEC.md](FINLAND_PAYLOAD_IR_SPEC.md)
+- [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - [SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md](SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md)
 
@@ -71,6 +72,14 @@ Examples of that bad shape:
   already erased it
 
 ## 2. Layered Architecture
+
+Before surface parsing, the Finland compiler-source owner defines
+candidate-neutral requirements, closes an exact checkpointed candidate
+universe, selects one immutable source set, and reads only those exact
+revisions. Parser or replay success cannot select a source, and a selected-read
+or parse failure cannot trigger fallback. This upstream boundary is specified
+in
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
 
 The intended Finland pipeline has six layers:
 
@@ -187,7 +196,8 @@ This phase is allowed to be heuristic, but only under constraints:
 
 Input:
 
-- exact selected base-source uses, source roles, and top-level compartments
+- exact selected base-source uses and reads, source-function assessments, and
+  top-level compartments
 - elaborated typed amendment intents
 
 Output:

@@ -82,6 +82,12 @@ Meaning:
 This catches the class of bugs where replay/timeline is right but product
 rendering corrupts the result.
 
+A placeholder contradiction check proves structural/projection consistency
+only. A placeholder, tombstone, or null-content row does not establish legal
+absence. That proposition belongs to the checked transition and negative-state
+history described in
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md).
+
 ## 3. Apply Mutation Event
 
 Replay helpers should emit explicit mutation events while they still know why a

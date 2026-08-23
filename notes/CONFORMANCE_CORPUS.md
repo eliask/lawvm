@@ -13,10 +13,21 @@ Purpose:
 This file is not a full corpus inventory.
 It is the beginning of a normative exemplar set.
 
+Existing repeal, placeholder, tombstone, and temporary-expiry fixtures prove
+only the mechanics or compatibility proposition they directly exercise. They
+do not prove transition-owned legal negative state. The first serving
+negative-state family requires one synthetic exact permanent-repeal witness,
+one census-selected real maintained witness, explicit event/account/checker
+assertions, rollback and no-write negatives, positive/negative collision and
+expiry negatives, and materialization selection with predecessor inference
+deleted. No real witness is named before the census qualifies it.
+
 Related docs:
 
 - [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md)
 - [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
+- [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
+- [LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md)
 - [REPLAY_INVARIANTS_AND_FAILURE_MODEL.md](REPLAY_INVARIANTS_AND_FAILURE_MODEL.md)
 
 ## 1. Intended Structure
@@ -83,6 +94,25 @@ Examples:
   - primary tier
   - claim kinds
   - source pathology codes
+
+### 1.3 Compiler-source-selection conformance
+
+A Finland source-selection exemplar also fixes the exact compilation claim,
+candidate-neutral requirement set, source-account checkpoint, admitted
+candidate universe, candidate dispositions, per-requirement/group outcomes,
+selected-set root, and selected-read outcome. It must include negative cases
+where:
+
+- two equally eligible candidates remain ambiguous;
+- selected bytes are missing and an unselected candidate is available;
+- the selected source fails parsing while another candidate parses;
+- a comparison source parses but does not satisfy the compiler requirement;
+- currentness cannot be established without an external universe anchor; and
+- Finnish and Swedish expression requirements cannot be silently swapped.
+
+No negative may yield fallback or reselection. Initial real witnesses are
+`2026/87 -> 2023/127` and `2026/100 -> 2024/716`; their amendment sections are
+downstream compilation facts and therefore do not enter requirement identity.
 
 ## 2. Finland Exemplars
 

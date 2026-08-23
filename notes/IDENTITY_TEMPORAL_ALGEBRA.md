@@ -716,13 +716,20 @@ legal-state, identity-state, or history root.
 
 ## 18. Repeal, reinsertion, and later families
 
-A qualified permanent-repeal proposition closes the positive legal existence,
-incarnation, and active address assignment while retaining their historical
-records and recording the appropriate negative legal region. Those are
-distinct facts.
+The first qualified permanent-repeal product records checked address-locus
+negative state without claiming provision identity. An identity-qualified
+permanent repeal later closes the exact incarnation and active address
+assignment while retaining their historical records. Address vacancy,
+incarnation closure, and assignment termination are distinct facts; the first
+does not prove the other two.
 
-A later insertion at the same address proves no continuity. It establishes a
-new incarnation only through a checked construction rule. Same-entity
+The complete negative-state qualification and cutover programme is
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md).
+
+A later insertion at the same address closes an address-vacancy interval only
+through a checked new assignment and proves no continuity. It establishes a
+new incarnation only through a checked construction rule. The old incarnation
+does not reopen. Same-entity
 succession, revival, split, merge, suspension, temporary expiry, cross-branch
 movement, and partial-container movement each require their own source claim,
 closed relation algebra, validator, and checker before any shared promotion.

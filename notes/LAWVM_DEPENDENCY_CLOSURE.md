@@ -3,7 +3,7 @@
 > present-time freshness, checked reuse, invalidation, and current-population
 > reconstruction under `LAWVM_COMPUTATION_LIFECYCLE.md`. Owner: LawVM semantic
 > architecture. Review base:
-> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
+> `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # LawVM dependency closure and incremental reconstruction
 
@@ -104,7 +104,8 @@ Semantic dependencies answer:
 
 > Which exact inputs make this the computation that was requested?
 
-Examples include exact source-use roots, a declared member-population root,
+Examples include exact compiler-source requirement/selected-set/read roots, a
+declared member-population root,
 policy/profile bindings, predecessor computation roots, an exact legal-state
 subject, and a proposition-specific rule-set root. They participate in claim
 identity and exact prior/current comparison.
@@ -124,10 +125,13 @@ A freshness obligation names its current query, owner, expected response
 algebra, and evidence root. It is not a cached `fresh: bool`, an old live-head
 string, or a promise that the provider probably has not changed.
 
-Examples include re-enumerating a provider's current manifestations, resolving
-the current revision selected by policy, confirming an external registry
-state, and re-establishing the current member universe whose completeness makes
-absence or uniqueness meaningful.
+Examples include re-enumerating a provider's current manifestations, comparing
+a historical selected compiler-source set with a new exact checkpoint and
+universe anchor, confirming an external registry state, and re-establishing the
+current member universe whose completeness makes absence or uniqueness
+meaningful. Source-set currentness may invalidate reuse or require a new
+selection computation for a new claim; it never rewrites the historical
+selected set or substitutes a source inside compilation.
 
 Historical validity is monotone evidence about what was computed then.
 Current eligibility is a new result evaluated for this request. A failed or

@@ -3,7 +3,7 @@
 > check, assurance seal, retained-artifact, reuse, and summary-projection
 > boundaries under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic
 > architecture. Review base:
-> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # LawVM proposition-computation lifecycle
 
@@ -63,6 +63,11 @@ SourceReadComputation
   outcome: SourceReadOutcome
   account: SourceReadAccount
 
+FinlandCompilerSourceSelectionComputation
+  header: StageComputationHeader
+  outcome: FinlandCompilerSourceSelectionOutcome
+  account: FinlandCompilerSourceSelectionAccount
+
 MaterializationComputation
   header: StageComputationHeader
   outcome: MaterializationOutcome
@@ -74,6 +79,11 @@ class, account class, claim/account relation, producer/account relation, and
 outcome/account relation. Cross-proposition result/account substitution is
 constructor-invalid without runtime generic introspection, reflection, or a
 dynamic pairing registry.
+
+The compiler-source-selection example is nominal because its requirement,
+candidate, group, selected-set, and frontier laws differ from source read and
+materialization. Its detailed owner is
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
 
 `PropositionResult` and `StageComputation` may remain useful specification
 terms. They are not target universal runtime containers.

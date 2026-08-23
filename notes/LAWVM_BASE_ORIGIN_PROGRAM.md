@@ -2,7 +2,7 @@
 > Authority: exact base-source closure, source-to-legal elaboration, enactment
 > genesis, imported legal-state snapshots, and the initial-history handoff
 > under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review
-> base: `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> base: `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # LawVM base origin and initial history
 
@@ -12,7 +12,8 @@ LawVM begins legal history from one checked and explicitly qualified base
 origin, not from whichever tree a compatibility context happened to build:
 
 ```text
-exact selected base source uses
+candidate-neutral base-source requirements
+  -> checked selected base-source uses and exact reads
   -> exact base-source set and compartment account
   -> source syntax and source-only normalization
   -> total source-to-legal elaboration
@@ -25,10 +26,14 @@ exact selected base source uses
   -> incumbent history adapter during migration
 ```
 
-This document owns the base-origin proposition between exact source-use
-selection and the whole-work source-compilation program. It does not redefine
-source selection, legal-state equality, identity, effective-time planning,
-timeline construction, or materialization. Those owners are linked in §16.
+This document owns the base-origin proposition between exact compiler-source
+selection and the whole-work source-compilation program. Compiler-source
+requirements, candidate selection, and exact reads are owned upstream by
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
+This owner consumes only their checked selected uses and read results; it does
+not redefine source selection, legal-state equality, identity, effective-time
+planning, timeline construction, or materialization. Those owners are linked
+in §16.
 
 The first implementation remains Finland-local. Core promotion waits for a
 second maintained frontend with a materially different base-source regime and
@@ -132,9 +137,9 @@ encode them as a flag bag around one ambiguous `base_ir`.
 
 ### 3.1 Inputs and source roles
 
-The base-source-set computation consumes only exact source-use references
-already selected by the source-use owner. It cannot reopen an archive, URL,
-path, database row, or fallback expression.
+The base-source-set computation consumes only exact selected-use and read
+references already checked by the compiler-source-selection owner. It cannot
+reopen an archive, URL, path, database row, or fallback expression.
 
 A Finland source set closes a local population of roles such as:
 
@@ -634,7 +639,8 @@ history change, state-history-primary cutover, provision-identity claim, or
 portable authority. The current timeline/history compiler and PIT materializer
 remain serving.
 
-- Exact source use: [LAWVM_SEMANTIC_SPINE.md §4.1](LAWVM_SEMANTIC_SPINE.md#41-source-use-owner)
+- Compiler-source requirements, selection, and exact reads:
+  [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - Whole-work source compilation: [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - Legal-state value: [LAWVM_SEMANTIC_SPINE.md §4.7](LAWVM_SEMANTIC_SPINE.md#47-legal-state-value-owner)
 - Identity and imported-incarnation law: [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)

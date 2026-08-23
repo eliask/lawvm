@@ -2,7 +2,7 @@
 > crosswalk. Authority: navigation only; term definitions belong to
 > `LAWVM_PIPELINE_CONTRACT.md` and detailed proposition ownership belongs to
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # LawVM Architecture Index
 
@@ -28,6 +28,12 @@ The selected-state materialization subowner is
 closes the exact query and serving-history subject, separates total selection
 from snapshot relations and pure assembly, withholds incomplete legal values,
 and keeps publication projection outside the legal-state result.
+Its legal-negative-state input is detailed by
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md):
+exact permanent repeal first creates address-locus negative state at the
+transition, the incumbent timeline projects the checked occurrence, and PIT
+selects it without reading null content, tombstones, source, or operations back
+into legal meaning. Incarnation closure waits for lineage qualification.
 The source-compilation subowner is
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md): one
 exact selected source population becomes a complete source plan,
@@ -164,6 +170,13 @@ pipeline, two views.
 
 The target direction is that replay applies typed contracts and does not
 rediscover legal meaning from raw source text.
+
+Immediately upstream of source compilation, candidate-neutral compiler-source
+requirements, a complete checkpointed candidate universe, total candidate and
+requirement outcomes, an immutable selected set, and exact no-fallback reads
+form one detailed `source_identity` subowner. Parsing, replay, oracle agreement,
+and read failure cannot participate in selection. See
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
 
 For Finland, the next hard source boundary is
 [FINLAND_XML_INGEST_ONLY_SOURCE_MODEL.md](FINLAND_XML_INGEST_ONLY_SOURCE_MODEL.md):

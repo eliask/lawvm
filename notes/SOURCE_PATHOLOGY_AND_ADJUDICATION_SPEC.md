@@ -16,6 +16,7 @@ Related docs:
 - FINLAND_ELABORATION_RULES.md
 - [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md)
 - [CONFORMANCE_CORPUS.md](CONFORMANCE_CORPUS.md)
+- [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - [REPLAY_INVARIANTS_AND_FAILURE_MODEL.md](REPLAY_INVARIANTS_AND_FAILURE_MODEL.md)
 
 ## 1. Core Rule
@@ -62,6 +63,20 @@ Examples:
 
 Pathologies are about the source.
 Adjudications are about the compiler's reasoning surface.
+
+### 2.3 Compiler-source-selection frontier
+
+An absent, unavailable, superseded, ambiguous, contradicted, or incompletely
+enumerated compiler-source candidate is owned before parsing by the exact
+selection computation. It is not repaired as a parser fallback and is not
+proved fit by replay or oracle agreement. Once a revision is selected, read or
+parse failure becomes a typed downstream frontier and cannot reopen selection.
+
+Source pathology discovered while reading or parsing the selected revision may
+explain the failure, but it does not authorize a substitute. Historical
+selection and present currentness remain separate propositions. The exact
+owner and terminal/account laws are specified in
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
 
 ## 3. Observation And Claim Layers
 
@@ -340,7 +355,10 @@ Required response:
 The exact base-origin owner is
 [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). The incumbent
 chapter-seed repair remains a serving compatibility predecessor, not precedent
-for base semantics.
+for base semantics. The separate positive proof required for legal absence is
+owned by
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md);
+source omission cannot substitute for its checked transition consequence.
 
 ### 8.2 Container membership mismatch
 

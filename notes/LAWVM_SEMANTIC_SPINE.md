@@ -1,13 +1,13 @@
 > **Status (2026-08-23):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> base: `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # LawVM semantic spine
 
 This document is the maintained specification of the semantic path from an
-exact source use to an exact legal-state answer. It owns the distinctions and
-handoffs between source selection, base origin, operation compilation,
+exact compiler-source requirement to an exact legal-state answer. It owns the
+distinctions and handoffs between source selection, base origin, operation compilation,
 planning, binding, transition, state, lineage, history indexing,
 materialization, checking, sealing, and claims.
 
@@ -27,7 +27,10 @@ owner from taking another owner's facts.
 The legal-state path is:
 
 ```text
-exact source-use selection
+candidate-neutral compiler-source requirements
+  -> complete checkpointed candidate universe
+  -> immutable selected compiler-source set or typed frontier
+  -> exact selected-source reads or typed frontier
   -> complete source-compilation plan or typed terminal
   -> proposition-specific source-unit computations and member terminals
   -> checked whole-work compiled program or typed frontier
@@ -72,7 +75,10 @@ source record
   != acquired artifact
   != extracted source unit
   != source revision
-  != source-use selection
+  != compiler-source requirement
+  != source-use candidate
+  != selected compiler-source use
+  != selected-source read
 
 source member occurrence
   != compiled operation occurrence
@@ -288,17 +294,22 @@ the producer's own output population cannot prove its completeness.
 
 ## 4. Phase-owner contracts
 
-### 4.1 Source-use owner
+### 4.1 Compiler-source-selection owner
 
 The source owner answers:
 
-> Which exact immutable source occurrence or revision may be used for this
-> exact compiler use under this exact checkpoint, policy, and work binding?
+> Which exact immutable source revisions satisfy every candidate-neutral
+> compiler-input requirement for this exact compilation claim, checkpoint,
+> policy, and work binding?
 
+The detailed subowner is
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
 It distinguishes logical source, manifestation, acquired artifact, extracted
-unit, unit revision, designation/currentness observation, compiler-use
-declaration, and selected use. It owns a complete candidate account and one
-terminal for every declared source use.
+unit, unit revision, source legal function, compiler requirement, candidate,
+selected use, selected-source read, and currentness. It owns a complete
+checkpointed candidate universe, one disposition per candidate, one outcome
+per required use and requirement group, and an immutable selected set or typed
+frontier.
 
 The source owner may use officiality, manifestation, availability,
 supersession, correction, and review facts. It may not select a source because
@@ -307,8 +318,11 @@ later stage happens to need its bytes. Currentness is checkpoint-bound; it is
 never ambient `latest`.
 
 Once selected, the compiler input is immutable. A frontend may not silently
-open another source when the selected occurrence fails. It emits a typed
-unavailability or residual and preserves the failed use in the account.
+open another source or rerun selection when the selected occurrence cannot be
+read or parsed. It emits a typed unavailability or residual and preserves the
+failed use in the account. Historical selection and currentness are separate
+propositions; a currentness result may invalidate reuse but cannot rewrite the
+historical set.
 
 The substrate currently contains more than one source-model lineage. Their
 semantic convergence must replace duplicate ownership rather than add a third
@@ -316,8 +330,10 @@ hierarchy.
 
 ### 4.2 Source-compilation program and occurrence owners
 
-Source compilation contains four distinct propositions: one complete plan
-over the selected source-use population, one exact base-origin computation,
+Source compilation consumes the immutable selected set and exact selected
+reads from §4.1; it never selects or substitutes sources. It contains four
+distinct propositions: one complete plan over the selected source-use
+population, one exact base-origin computation,
 one nominal computation per amendment/standalone source unit, and one
 whole-work program assembly. The plan/unit/program subowner is
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md);
@@ -593,20 +609,33 @@ deleted family by family once transition-owned lineage is qualified.
 
 ### 4.9 Legal absence owner
 
+The detailed subowner is
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md).
 Permanent repeal is the first concrete negative-space family. It answers:
 
 > Did the admitted transition remove the exact active positive region and
 > create one exact state-owned permanent-repeal region, atomically and without
 > changing anything outside the declared footprint?
 
-A legal negative region is finite, immutable, rooted, and scoped. It is not
-`content=None`, a tombstone node, a publication shell, an `attrs` marker, a
-closed incarnation, or the mere absence of a modeled version.
+A legal negative region is finite, immutable, rooted, and scoped. Address-locus
+vacancy and incarnation closure are independent facts: the first implementable
+product claims only exact address-locus negative state, while closure waits for
+the lineage owner to prove entity, incarnation, and assignment relations. A
+later same-address assignment closes the vacancy interval without reviving the
+old incarnation.
 
-The checked transition removes the positive region and creates the negative
-region together. History indexing then produces an absence-version occurrence
-or a typed non-indexed terminal. Materialization selects `SelectedLegalAbsence`
-from that committed fact. `NoVersionAtInstant` remains a different outcome.
+Negative state is not `content=None`, a tombstone node, a publication shell,
+an `attrs` marker, a closed incarnation, or the mere absence of a modeled
+version. No positive-map complement establishes legal absence.
+
+The checked transition removes the positive occupant and creates the immutable
+negative-region opening event and complete account atomically. Failed
+candidates roll back both structural and negative effects. History indexing
+then produces a checked negative occurrence or a typed non-indexed terminal;
+`content=None` may project that occurrence for compatibility but cannot be
+read back as its owner. Materialization selects `SelectedLegalAbsence` from
+the frozen occurrence without source, operation, compile, or migration
+reach-back. `NoVersionAtInstant` remains a different outcome.
 
 Publication may render an omitted provision, repealed shell, notice, or range,
 but that is a projection with its own account. It cannot become the legal
@@ -734,9 +763,9 @@ optional checked composition remain distinct.
 ### 4.12 Assurance and outward claims
 
 Any exact spine proposition may be checked and sealed under the common
-contract in §3. Examples include exact source use, compiled occurrence,
-effective plan, transition, state closure, lineage result, complete timeline
-index, and materialization derivation.
+contract in §3. Examples include exact compiler-source selection, selected-
+source read, compiled occurrence, effective plan, transition, state closure,
+lineage result, complete timeline index, and materialization derivation.
 
 There is no universal source/transition/repeal/materialization dossier. Each
 proposition retains its specific outcome and account; assurance relates their
@@ -759,6 +788,10 @@ Every root states the proposition it commits. At minimum, owners distinguish:
 | assurance-seal root | What claim/computation/checker population/profile was sealed? |
 | retained-artifact root | Which exact encoded bytes and consumer lifecycle were retained? |
 | outward-claim root | What exact external statement was evaluated? |
+| compiler-source-requirement-set root | Which candidate-neutral compiler-input uses were required? |
+| compiler-source-candidate-universe root | Which source revisions were admitted for total evaluation at the exact checkpoint? |
+| selected-compiler-source-set root | Which exact revision satisfied each required use and group relation? |
+| selected-source-read root | What happened when the exact selected revision and byte commitment were read? |
 | legal-state root | What legal value is committed under this state profile? |
 | legal-identity-state root | What current identity subjects, lifecycle states, assignments, occupancy, and version heads exist? |
 | identity-history root | What checked lineage, lifecycle, assignment, and version-occurrence history exists? |
@@ -830,6 +863,7 @@ deleted or explicitly retained outside the selected family.
 - Public schema plane rules: [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
 - Computation/check/seal/retention/reuse lifecycle: [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
 - Dependency closure/freshness/incremental reconstruction: [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
+- Compiler-source requirements, selection, and exact reads: [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - Source-compilation plan/unit/program boundary: [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - Base origin and initial-history boundary: [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
 - Current implementation gap: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

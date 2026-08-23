@@ -163,6 +163,12 @@ occupant and the frozen history says that no selected fact changes it.
 legal occupant at the instant. Both require upstream legal-state or history
 facts; neither is inferred from an empty candidate list.
 
+The negative-state fact is an exact checked history occurrence produced from a
+transition-owned opening event as specified by
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md).
+An address-locus occurrence does not imply incarnation closure; an
+identity-bearing absence requires the separately qualified lineage relation.
+
 ### 3.2 Candidate version occurrences
 
 Every candidate occurrence relevant to a declared locus receives exactly one
@@ -203,6 +209,9 @@ Consequently:
   `HistoryNegativeSpacePopulation` or equivalent checked owner;
 - `content=None`, a tombstone, missing source, or missing candidate does not by
   itself prove legal absence;
+- for a migrated family, `content=None` is only the one-way compatibility
+  projection of a checked negative occurrence and is never parsed back into
+  negative state;
 - expiry arrives as an already-owned background restore, absence, successor,
   or withheld outcome; and
 - changing the query instant does not mutate a history, identity-state, or

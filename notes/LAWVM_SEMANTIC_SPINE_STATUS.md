@@ -1,17 +1,17 @@
 > **Status (2026-08-23):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
-> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # LawVM semantic-spine implementation status
 
 This document records what the checked-out production tree implements relative
 to [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md). It is deliberately
-separate from the normative target so that file presence, an observation lane,
-or a passing local model cannot be mistaken for a serving cutover.
+separate from the normative target so that file presence, an observation-only
+owner, or a passing local model cannot be mistaken for a serving cutover.
 
 The status is based on the named review commit, not on unmerged branches,
-worktree lanes, internal packets, or design notes.
+worktrees, internal planning records, or design notes.
 
 ## 1. Status vocabulary
 
@@ -40,15 +40,16 @@ compile_timelines_ex
 There is no production cutover to a state-history-primary model, public stable
 provision identity, explicit legal negative space, closed materialization
 request/subject/cut/result algebra, proposition-computation/check/seal
-lifecycle, qualified dependency closure or incremental reconstruction, or
-proposition-bound canonical source-use owner and checked whole-work compiled
-program.
+lifecycle, qualified dependency closure or incremental reconstruction,
+candidate-neutral compiler-source requirements, a checkpointed complete
+candidate universe, an immutable selected set with exact no-fallback reads,
+or a checked whole-work compiled program.
 
 ## 3. Owner matrix
 
 | Owner | Current status | Current production fact | Gap to the maintained contract |
 | --- | --- | --- | --- |
-| Source record/history/use | `TRANSITIONAL` | `lawvm.substrate.source` owns a four-object source spine; `lawvm.substrate.source_history` separately owns append-only source-account, policy, use, and currentness carriers. | The two lineages have not converged into one canonical proposition-bound source-use selection consumed immutably by compilation. Later parser/replay success must remain unable to select a source. |
+| Compiler-source requirements/selection/read | `TRANSITIONAL` + `PREDECESSOR` + `MISSING` | `lawvm.substrate.source` owns a four-object source spine and mixed `SourceRole`; `lawvm.substrate.source_history` owns append-only account, policy, selection, availability, and currentness; `lawvm.substrate.source_use` starts from candidate-specific declarations and carries duplicated assessments into plan-bound occurrences/accounts; Finland acquisition receives bytes after source choice and reconstructs source-use projections post hoc. | No candidate-neutral requirement set, checkpointed complete candidate universe, total candidate/requirement/group account, immutable compiler-source set, exact selected-read computation, or no-fallback maintained consumer exists. `SourceSelectionResult` still mixes selection, availability, comparison, and currentness. Parser/replay/oracle success and selected-read failure must remain unable to select or substitute a source. |
 | Source-compilation plan/unit/program | `DIRECT_FAMILY` + `TRANSITIONAL` + `PREDECESSOR` | Finland's physical-formula/member-effect population owns intrinsic members and closed Replace values/terminals for one selected family. `FiSourceCompilationProduct` binds production-ordered per-amendment `StageResult[list[ResolvedOp]]` records. `ReplayPlan`, `replay_xml`, and `process_muutoslaki` jointly perform the broader source-order compile/apply/product flow. | No complete selected source-input plan, nominal source-unit computation/account/check, whole-work program outcome/account/check, or direct maintained `HistoryPlan` consumer exists. Live `state`/`base_ir` still enter frontend normalization; program facts remain split across `PhaseResult`/`ReplayProducts`; the selected direct transition is interleaved with compatibility compilation. |
 | Base origin and initial history | `PREDECESSOR` | `StatuteContext` parses and normalizes selected base XML into `base_ir`; `ReplayPlan` wraps it directly as `initial_state`; the compatibility fold may replace thin XML from a PDF spine, attach supplements, and insert later-amendment chapter bodies before ordinary replay. `TimelineBaseSeedAccount` enumerates the resulting base projection. | No exact base-source-set/compartment account, total source-to-legal crosswalk, enactment-genesis or imported-snapshot computation, checked base origin, or planner-owned base-history algebra exists. Source gaps can still be bridged by later amendment content in the compatibility state, and optional/base-less materialization remains. |
 | Compiled operation occurrence | `TRANSITIONAL` | Core `CanonicalIntent` and Finland member-effect carriers own substantial typed action/payload facts. The selected Finland whole-section Replace route has a direct typed member/transition consumer. Other families retain compatibility carriers. | No single source-member-to-compiled-occurrence-or-terminal owner covers the full compiler population. Source target claim, occurrence identity, plan handoff, and total member terminals are not one canonical rail. |
@@ -58,13 +59,43 @@ program.
 | Structural transition | `DIRECT_FAMILY` | Finland whole-section Replace uses `replace_at_witnessed`, receipt, observed-write audit, mutation-boundary report, six structural terminals, a checker, and a direct source-order consumer. Covered selected-family targets are guarded against reconstructed `ResolvedOp` leakage. | Binding/admission remain underclosed, the transition value and its complete assurance result are not yet expressed by the common proposition contract, and lineage/negative-space state is not atomic with the structural result. No general-family claim follows. |
 | Closed legal-state value | `MISSING` | `IRNode` is immutable and tree mutation goes through Core primitives. | `IRNode.attrs` remains an open semantic bag. There is no profile-bound `LegalStateValue` that composes closed legal content/topology, finite negative space, and current identity state while excluding lineage history and source/publication/evidence topology. |
 | Provision identity and lineage | `OBSERVATION` + `PREDECESSOR` | `core.provision_identity` has observation carriers; `IdentityLedger` freezes migration events and truthfully emits identity-not-computed results. | There is no relation-first `EstablishedProvisionIdentity | ImportedIncarnationIdentity | ProvisionIdentityUnresolved` owner, horizon-limited imported subject, complete source-assignment/destination-occupancy binding, or closed `LegalIdentityStateValue`. Incarnation and assignment carriers still combine identity with lifecycle/interval facts; version identity includes authority support. `IdentityLedger` is an address-migration observation ledger, while timeline rekey/rebirth logic still reconstructs lineage at query/history time. |
-| Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | Permanent repeal is not a state-owned negative region. Query-time absence admission and tombstone/content sentinels remain semantic predecessors. Materialization's `ExplicitlyAbsent` and `NoStateAtQuery` locus outcomes are not yet backed by checked negative state. |
+| Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | The target is the address-locus-first programme in `LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md`, but no qualified producer/history/consumer cutover exists. Permanent repeal is not yet a state-owned negative region. Query-time admission and tombstone/content sentinels remain predecessors; `ExplicitlyAbsent` and `NoStateAtQuery` are not yet backed uniformly by checked negative state. |
 | Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. | Only base, operation, and temporal-event producer classes are modeled; migration/contribution are declared empty. Private integer handles and their roots participate in output subjects and reconciliation. Producer sessions/terminals, zero-output closure, transformation effects, the mandatory closed five-partition value, and a checker independent of the mutable workspace are not the final contract. |
 | PIT selection and composition | `SERVING` + `PREDECESSOR` | `materialize_pit_ex` returns `MaterializationResult`, `IRStatute`, degradation metadata, tombstones, coverage, and substantial lineage/materialization evidence. | There is no closed `MaterializationRequest`/`MaterializationSubject`, total distinct locus and candidate populations, `SelectedLegalStateCut`, total snapshot-relation set, closed legal-state value, or completed/withheld/unavailable result algebra. Selection remains interleaved with content cleaning, sparse-ownership inference, migration/rekey choice, query-time absence admission, topology heuristics, and publication projection. |
 | Computation lifecycle/check/seal/retention/reuse | `TRANSITIONAL` + `PREDECESSOR` | `StageResult`, `PhaseResult`, transition/certificate accounts, public certificate schema, promotion-chain carriers, and a bounded assurance composition pilot exist. Artifact-store and reuse-admission scaffolds are implemented in Core and exercised by tests. | There is no landed common claim/producer/computation-reference lifecycle with proposition-nominal outcomes, accounts, checks, and checked wrappers. `StageResult` remains a broad generic compatibility carrier; `PhaseResult.merge` retains later-output-wins plus accumulated semantic side streams. Current artifact identity combines semantic and retention concerns, storage IO lives in Core, and no non-test source consumer of the store/reuse scaffold was found at the review base. A universal dossier is not the target. |
 | Dependency closure/freshness/incremental reconstruction | `OBSERVATION` + `PREDECESSOR` | `StageDependencySchema` rejects missing, unknown, or duplicate declared string roles; `StageReuseAdmission` compares stored-artifact dependency roots with supplied live-head roots. Finland cited scope has one detached five-role schema used by tests/qualification surfaces. | Declared role-map completeness is not a qualified dependency theorem. There is no production owner for a complete current closure account, freshness obligations, exact checked reuse decisions, current/prior unit correspondence, removed-unit accounting, or fresh aggregate reconstruction. The store-coupled scaffold and live-head equality cannot claim semantic reuse; no serving or persistent cutover follows. |
 
-### 3.1 Finland source-compilation predecessor boundary
+### 3.1 Finland compiler-source-selection predecessor boundary
+
+The maintained target is
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
+Current production supplies useful source identity, account, designation,
+availability, correction, and review facts, but it does not close the selection
+proposition:
+
+- `SourceRole` combines source legal function with compiler, comparison,
+  display, and evidence uses;
+- `SourceUseDeclaration` starts from a named candidate rather than a
+  candidate-neutral compiler requirement;
+- `SourceUseAssessment` facts are duplicated into plan-bound occurrences and
+  `SourceUsePlanAccount` rather than joining one total candidate account;
+- `SourceSelectionResult` combines selection, availability, comparison status,
+  and currentness;
+- Finland corpus/archive lookup and `ReplayPlan.amendment_records` choose
+  amendment inputs before `ProcessAcquisitionContext.acquire` reconstructs
+  source-use evidence around the already chosen bytes; and
+- no exact selected-source reader prevents fallback or reselection after a
+  selected revision is unavailable or fails to parse.
+
+The first safe vertical is Finland-local: define an amendment-instruction
+requirement for `2026/87 -> 2023/127`, replicate it on `2026/100 -> 2024/716`,
+select against an exact pinned checkpoint/universe, and feed one exact read to
+the real amendment source-unit compiler. The selected-family chooser,
+fallback, and post-hoc source-fitness owner are deleted in that cutover. This
+does not change serving timelines or PIT, and Core promotion waits for a
+materially different second frontend.
+
+### 3.2 Finland source-compilation predecessor boundary
 
 The maintained target is
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
@@ -90,7 +121,7 @@ No type or file named like source compilation changes serving ownership. A
 cutover requires a real selected-family consumer plus predecessor deletion;
 the incumbent timeline/history compiler and PIT materializer remain serving.
 
-### 3.2 Finland base-origin predecessor boundary
+### 3.3 Finland base-origin predecessor boundary
 
 The maintained target is
 [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md). Current
@@ -120,7 +151,7 @@ semantic owner in the same wave. `1990/1295` is the required negative source-
 frontier witness: its later chapter material cannot be retrojected into the
 original base state.
 
-### 3.3 Dependency/reuse scaffold boundary
+### 3.4 Dependency/reuse scaffold boundary
 
 The current dependency and reuse classes preserve useful fail-closed mechanics:
 canonical role ordering, missing/unknown-role rejection, exact root comparison,
@@ -264,6 +295,16 @@ Likewise, permanent repeal is represented through optional timeline content,
 tombstone/shell conventions, and a compile-owned absence-admission context.
 These are retained serving predecessors, not precedent for the target state,
 lineage, or materialization contracts.
+
+The maintained target is
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md):
+first census the real repeal/absence/null-content/tombstone/expiry paths, then
+qualify one frontend-local exact permanent-repeal address consequence in
+observation, produce it atomically with the transition, project it into the
+incumbent timeline, and cut materialization over with predecessor deletion.
+No real qualifying witness has been selected at this review base. Identity
+closure and rebirth semantics remain withheld until exact lineage and
+assignment ownership exists; Core promotion waits for a second frontend.
 
 Relevant implementation centers:
 

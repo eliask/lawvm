@@ -253,7 +253,8 @@ amendment inserts into an empty predecessor.
 
 Transition owns:
 - exact slot mutation,
-- tombstones / placeholders,
+- atomic legal-negative consequences when a qualified action family owns
+  them, plus structural placeholders for compatibility where still required,
 - insertion order and family ordering,
 - write receipts and mutation-boundary proof,
 - structural invariants.
@@ -309,8 +310,10 @@ This is a semantic rule even where current code still approximates it through fl
 
 ### Expired temporary insertions return to prior occupancy
 
-For a temporary insertion with no background occupant, expiry returns the slot to ABSENT.
-It does not create a permanent tombstone merely because an editorial display may retain history.
+For a temporary insertion with no background occupant, expiry selects a
+previously established negative region, `NoStateAtQuery`, or unavailable
+background according to the closed history. It does not create permanent
+negative state merely because an editorial display may retain a tombstone.
 
 ### Extension provenance must be preserved
 
@@ -342,16 +345,20 @@ Range folding is rendering. Identity is structural.
 
 ### Occupancy model
 
-Every addressable slot has an occupancy class:
-- **absent** — never existed or not yet created,
-- **substantive** — live content,
-- **tombstone** — repealed but still addressable,
-- **scaffold** — temporary placeholder for ordering or structure.
+Every declared query locus has one checked disposition: positively occupied,
+explicitly negative, unavailable, or contradicted in the exact context. A
+missing positive-map entry does not create the negative disposition.
 
-Replace targets substantive slots.
-Insert creates or fills slots according to contract.
-Repeal converts substantive to tombstone where addressability is preserved.
-Reenactment fills tombstones.
+Legacy occupancy and projection surfaces may still describe **substantive**,
+**tombstone**, and **scaffold** slots. `tombstone` means a retained
+compatibility/publication representation, not the legal-negative-state owner.
+Replace targets a checked positive occupant. Insert establishes a checked
+assignment under its contract. Qualified repeal atomically removes that
+occupant and creates an exact negative consequence; a later checked assignment
+may close the address vacancy without reviving a closed incarnation.
+
+The detailed owner is
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md).
 
 ### Small kernels, big generators
 

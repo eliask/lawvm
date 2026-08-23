@@ -53,13 +53,20 @@ the architecture, keep it explanatory.
   `ARCHITECTURE_LEAK_LEDGER.md`.
 - [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
   architecture**, authority: detailed proposition and phase-owner handoffs;
-  owner: LawVM semantic architecture; review base `b2f9d3e2a`; successor:
-  none. It is the maintained synthesis for source use, base origin,
+  owner: LawVM semantic architecture; review base `286ef1794`; successor:
+  none. It is the maintained synthesis for candidate-neutral compiler-source
+  requirements and selection, exact source reads, base origin,
   source-compilation plan/unit/program, compiled occurrence, planning, exact
   binding, admission,
   transition, closed legal state, lineage, legal absence, timeline
   output/freeze, materialization, checking, sealing, and outward claims. It
   does not claim the target is already implemented.
+- [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md) —
+  current normative compiler-source-selection subowner: candidate-neutral
+  requirements, exact checkpoint and candidate-universe closure, total
+  candidate/requirement/group dispositions, immutable selected source sets,
+  exact no-fallback reads, currentness separation, Finland-first cutover, and
+  predecessor deletion
 - [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md) —
   current normative source-compilation subowner: complete selected-source plan,
   proposition-specific source-unit computations, formula/member/output
@@ -72,6 +79,13 @@ the architecture, keep it explanatory.
   enactment-genesis and imported-snapshot computations, checked base origin,
   planner-owned initial-history handoff, independent checks, and Finland
   predecessor/cutover discipline
+- [LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md) —
+  current normative legal-negative-state subowner: address vacancy and
+  incarnation closure remain distinct; the first frontend-local exact
+  permanent-repeal family atomically produces checked address-locus negative
+  state, projects it into the incumbent history, and cuts PIT over without
+  null-content/tombstone/source/operation reach-back; identity strengthening
+  and Core promotion remain gated
 - [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md) — current
   normative computation-lifecycle subowner: exact claim and producer identity,
   proposition-nominal outcomes/accounts/checks, computation references,
@@ -99,8 +113,9 @@ the architecture, keep it explanatory.
 - [SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md](SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md)
 - [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md) —
   normative portable/parameterized/frontend-local split; source-language plans,
-  source-unit computations, and whole-work programs stay frontend-local until
-  a second maintained frontend proves a shared proposition
+  source-unit computations, whole-work programs, and the first exact
+  permanent-repeal negative consequence stay frontend-local until a second
+  maintained frontend proves a shared proposition
 - [SEAM_SPEC_PROVISION_STATE.md](SEAM_SPEC_PROVISION_STATE.md)
 - [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md) — product-specific
   temporal-dossier certificate, hash hierarchy, residue honesty, and checker v0

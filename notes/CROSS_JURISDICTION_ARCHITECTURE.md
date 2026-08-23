@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Normative. Authority: portable,
 > parameterized, and frontend-local ownership split. Owner: LawVM semantic
 > architecture. Review base:
-> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> `286ef17940b665587373336771363d0e96210977`. Successor: none.
 
 # Cross-Jurisdiction Architecture
 
@@ -37,7 +37,8 @@ It owns:
 - canonical op vocabulary
 - replay execution semantics
 - timeline/version semantics
-- materialization and placeholder semantics
+- serving timeline/materialization semantics once their positive and negative
+  occurrence shapes are proven shared
 - structural invariants
 - generic replay/product observations
 - generic evidence bundle shape
@@ -70,14 +71,34 @@ It owns:
 - source-pathology production
 - oracle/topology/source audit producers
 - lowering from elaborated meaning to canonical ops
+- candidate-neutral compiler-source requirements, candidate enumeration and
+  qualification policy, selected-set assembly, and exact selected-source reads
+  until a second maintained frontend proves a shared shape
 - exact base-source roles and compartments, source-to-legal elaboration,
   enactment-genesis/imported-snapshot computation, and base-origin accounting
   until a second maintained frontend proves a shared shape
 - source-compilation planning, proposition-specific source-unit computations,
   and frontend-local whole-work program assembly until a second maintained
   frontend proves a shared shape
+- exact permanent-repeal negative consequences, address-vacancy event
+  lifecycle, and their checkers until a second maintained frontend proves the
+  same topology and identity relations
 
 ## 2. Portable Contracts
+
+Compiler-source selection remains frontend-local at first. Its requirement
+vocabulary, source-function assessments, universe qualification, and
+cross-language/source relations are specified for the Finland vertical in
+[LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
+Core promotion waits for a materially different frontend; no shared source-use
+ontology is inferred from Finland alone.
+
+Legal negative state likewise begins frontend-local. The first product is the
+exact address-locus consequence defined by
+[LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md),
+not a shared tombstone abstraction. Core promotion waits for a second real
+frontend and a proven common topology/identity relation; incumbent timeline
+and materialization primitives remain shared consumers of qualified inputs.
 
 The portable kernel should only accept checked whole-work programs plus their
 exact accounts at the effective-time planning handoff. The frontend-local
