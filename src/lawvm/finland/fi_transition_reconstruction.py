@@ -542,6 +542,7 @@ _LEGAL_OPERATION_KEYS = frozenset(
         "raw_text",
         "scope_confidence",
         "sequence",
+        "snapshot_ownership",
         "source",
         "target",
         "target_version_dependency",
@@ -1413,6 +1414,11 @@ def _decode_legal_operation(value: object) -> LegalOperation:
             mapping["raw_text"],
             "legal_operation.raw_text",
             required=False,
+        ),
+        snapshot_ownership=_string(
+            mapping["snapshot_ownership"],
+            "legal_operation.snapshot_ownership",
+            required=True,
         ),
     )
     if canonical_json_bytes(fi_composite_operation_projection(operation).selected_projection) != (

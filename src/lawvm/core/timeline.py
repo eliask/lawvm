@@ -186,7 +186,6 @@ from lawvm.core.timeline_temporal_events import (
     TemporalOperationSelectionInput,
     TemporalOperationSelectionRow,
     TemporalStandaloneEvent,
-    apply_standalone_temporal_event as _apply_standalone_temporal_event,
     build_temporal_event_selection_account,
     temporal_overrides_for_op as _temporal_overrides_for_op,
 )
@@ -1379,7 +1378,37 @@ def compile_timelines(
     emit_warnings = False
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace()
-    timelines = map_workspace.mutable_timelines()
+
+    def _has_timeline(address: LegalAddress) -> bool:
+        return map_workspace.contains_address(address)
+
+    def _get_timeline(address: LegalAddress) -> ProvisionTimeline | None:
+        return map_workspace.get_timeline(address)
+
+    def _ensure_empty_timeline(address: LegalAddress) -> None:
+        map_workspace.install_empty_timeline(address)
+
+    def _operation_bind_roots(
+        *,
+        occurrence_coordinate: int,
+    ) -> tuple[str, str, str]:
+        bind_root = semantic_hash(
+            {
+                "input_account_root": map_workspace._legacy_input_account_root,
+                "occurrence_coordinate": occurrence_coordinate,
+                "population_kind": TimelineInputPopulationKind.OPERATION_ROW.value,
+            }
+        )
+        return bind_root, bind_root, bind_root
+
+    def _operation_production_roots(
+        *,
+        occurrence_coordinate: int,
+        address: LegalAddress,
+        version: ProvisionVersion,
+    ) -> tuple[str, str, str]:
+        del address, version
+        return _operation_bind_roots(occurrence_coordinate=occurrence_coordinate)
 
     def _provisional_operation_candidate_root(
         *,
@@ -1407,7 +1436,7 @@ def compile_timelines(
         occurrence_coordinate: int,
         output_role: TimelineProducedVersionOutputRole,
     ) -> None:
-        candidate_root = _provisional_operation_candidate_root(
+        candidate_root, operation_root, execution_root = _operation_production_roots(
             occurrence_coordinate=occurrence_coordinate,
             address=address,
             version=version,
@@ -1418,6 +1447,8 @@ def compile_timelines(
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
                 candidate_occurrence_root=candidate_root,
+                operation_occurrence_root=operation_root,
+                execution_terminal_receipt_root=execution_root,
             )
         elif output_role is TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT:
             map_workspace.land_payload_descendant(
@@ -1425,6 +1456,8 @@ def compile_timelines(
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
                 candidate_occurrence_root=candidate_root,
+                operation_occurrence_root=operation_root,
+                execution_terminal_receipt_root=execution_root,
             )
         elif output_role is TimelineProducedVersionOutputRole.RENUMBER_SOURCE:
             map_workspace.land_renumber_source(
@@ -1432,6 +1465,8 @@ def compile_timelines(
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
                 candidate_occurrence_root=candidate_root,
+                operation_occurrence_root=operation_root,
+                execution_terminal_receipt_root=execution_root,
             )
         elif output_role is TimelineProducedVersionOutputRole.RENUMBER_DESTINATION:
             map_workspace.land_renumber_destination(
@@ -1439,6 +1474,8 @@ def compile_timelines(
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
                 candidate_occurrence_root=candidate_root,
+                operation_occurrence_root=operation_root,
+                execution_terminal_receipt_root=execution_root,
             )
         elif output_role is TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT:
             map_workspace.land_ancestor_derived_descendant(
@@ -1446,6 +1483,8 @@ def compile_timelines(
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
                 candidate_occurrence_root=candidate_root,
+                operation_occurrence_root=operation_root,
+                execution_terminal_receipt_root=execution_root,
             )
         else:
             raise ValueError(f"unsupported produced-version output role: {output_role}")
@@ -1455,21 +1494,16 @@ def compile_timelines(
         *,
         event_occurrence_coordinate: int | None = None,
     ) -> None:
-        before = {
-            address: dc_replace(timeline, versions=tuple(timeline.versions))
-            for address, timeline in timelines.items()
-        }
-        _apply_standalone_temporal_event(
-            event,
-            timelines,
-            target_statute=base.statute_id,
-            issue_sink=issue_sink,
-            emit_warnings=emit_warnings,
-            record_issue=_record_timeline_issue,
-            latest_eligible_version_without_scope=_latest_eligible_version_without_scope,
-            latest_substantive_version_at_or_before=_latest_substantive_version_at_or_before,
-        )
         if event_occurrence_coordinate is None:
+            map_workspace.apply_legacy_temporal_event_without_produced_rows(
+                event,
+                target_statute=base.statute_id,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=_record_timeline_issue,
+                latest_eligible_version_without_scope=_latest_eligible_version_without_scope,
+                latest_substantive_version_at_or_before=_latest_substantive_version_at_or_before,
+            )
             return
         event_ref = TimelineInputOccurrenceRef(
             input_account_root=map_workspace._legacy_input_account_root,
@@ -1484,8 +1518,14 @@ def compile_timelines(
                 "coordinate": event_occurrence_coordinate,
             }
         )
-        map_workspace.account_temporal_event_mutations(
-            before=before,
+        map_workspace.apply_standalone_temporal_event_to_map(
+            event,
+            target_statute=base.statute_id,
+            issue_sink=issue_sink,
+            emit_warnings=emit_warnings,
+            record_issue=_record_timeline_issue,
+            latest_eligible_version_without_scope=_latest_eligible_version_without_scope,
+            latest_substantive_version_at_or_before=_latest_substantive_version_at_or_before,
             event_occurrence_ref=event_ref,
             event_occurrence_root=event_root,
         )
@@ -1524,7 +1564,7 @@ def compile_timelines(
         return (
             operation.action is StructuralAction.INSERT
             and operation.payload is not None
-            and _norm_addr(operation.target) not in timelines
+            and _norm_addr(operation.target) not in map_workspace.read_timelines()
         )
 
     def _dependency_region_contains(
@@ -1660,7 +1700,7 @@ def compile_timelines(
             matches,
             subject="timeline.legacy_address_match",
         )
-        if legacy_target not in timelines:
+        if not _has_timeline(legacy_target):
             return None
         return legacy_target
     title_address = _norm_addr(statute_title_address())
@@ -1715,11 +1755,14 @@ def compile_timelines(
             address_cache[effective] = selected
         return selected
 
+    def _owned_timeline_map() -> dict[LegalAddress, ProvisionTimeline]:
+        return dict(map_workspace.iter_timeline_items())
+
     def _bind_named_target(named: LegalAddress):
         """Bind a named source target to an owned timeline key."""
         return bind_timeline_named_source_target(
             named,
-            owned_addresses=timelines,
+            owned_addresses=_owned_timeline_map(),
             normalize=_norm_addr,
             schedule_root_alias=_schedule_root_alias_target(_norm_addr(named)),
         )
@@ -1826,7 +1869,7 @@ def compile_timelines(
                     content_hash=irnode_content_hash(child),
                     replay_origin=child_replay_origin,
                 )
-                child_timeline = timelines.get(child_address)
+                child_timeline = _get_timeline(child_address)
                 if child_timeline is None:
                     _install_timeline_version(
                         child_address,
@@ -1842,7 +1885,7 @@ def compile_timelines(
                     and version.content_hash == child_version.content_hash
                     for version in child_timeline.versions
                 ):
-                    timelines[child_address] = _write_timeline_version(
+                    _write_timeline_version(
                         child_timeline,
                         child_version,
                         producer_occurrence_coordinate=producer_occurrence_coordinate,
@@ -1995,7 +2038,7 @@ def compile_timelines(
         parent = target.parent()
         while parent is not None:
             parent_address = parent
-            parent_timeline = timelines.get(parent_address)
+            parent_timeline = _get_timeline(parent_address)
             if parent_timeline is None:
                 parent = parent_address.parent()
                 continue
@@ -2058,7 +2101,7 @@ def compile_timelines(
             normalized_source = _norm_addr(event.from_address)
             if normalized_source == normalized_target:
                 continue
-            source_timeline = timelines.get(normalized_source)
+            source_timeline = _get_timeline(normalized_source)
             if source_timeline is None:
                 continue
             source_active = _select_active_cached(source_timeline, effective).version
@@ -2152,7 +2195,7 @@ def compile_timelines(
         replaces the 1458/2019 fee schedule that is valid through that same
         day; inheriting there would kill the new schedule one day later.
         """
-        tl = timelines.get(target)
+        tl = _get_timeline(target)
         if tl is not None:
             prev_active = _select_active_cached(tl, effective).version
             if prev_active is not None:
@@ -2170,7 +2213,7 @@ def compile_timelines(
 
         current = target.parent()
         while current is not None:
-            tl = timelines.get(current)
+            tl = _get_timeline(current)
             if tl is not None:
                 prev_active = _select_active_cached(tl, effective).version
                 # Ancestor branch: a child written under a temporary ANCESTOR
@@ -2458,6 +2501,36 @@ def compile_timelines(
             occurrence=row,
         )
         return ops_occurrence_indexes[reference.occurrence_coordinate]
+
+    for selection_row in temporal_selection_account.operation_rows:
+        occurrence_coordinate = _ops_occurrence_index_for(selection_row)
+        candidate_root, operation_root, execution_root = _operation_bind_roots(
+            occurrence_coordinate=occurrence_coordinate,
+        )
+        map_workspace.bind_operation_production(
+            occurrence_coordinate=occurrence_coordinate,
+            candidate_occurrence_root=candidate_root,
+            operation_occurrence_root=operation_root,
+            execution_terminal_receipt_root=execution_root,
+        )
+    for event_coordinate, _event in enumerate(temporal_selection_account.unique_events):
+        event_ref = TimelineInputOccurrenceRef(
+            input_account_root=map_workspace._legacy_input_account_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=event_coordinate,
+        )
+        event_root = semantic_hash(
+            {
+                "event_id": _event.event_id,
+                "kind": _event.kind,
+                "effective": _event.effective,
+                "coordinate": event_coordinate,
+            }
+        )
+        map_workspace.begin_temporal_event_production(
+            event_occurrence_ref=event_ref,
+            event_occurrence_root=event_root,
+        )
     has_executable_temporal_events = bool(
         temporal_selection_account.unique_events
     )
@@ -2594,7 +2667,9 @@ def compile_timelines(
             occurrence_coordinate=producer_occurrence_coordinate,
             output_role=output_role,
         )
-        return timelines[timeline.address]
+        updated = map_workspace.get_timeline(timeline.address)
+        assert updated is not None
+        return updated
 
     def _install_timeline_version(
         address: LegalAddress,
@@ -2956,8 +3031,7 @@ def compile_timelines(
                             or (
                                 cited_operation.action
                                 is StructuralAction.INSERT
-                                and _norm_addr(cited_operation.target)
-                                not in timelines
+                                and not _has_timeline(_norm_addr(cited_operation.target))
                             )
                         )
                         and cited_operation.payload is not None
@@ -3536,7 +3610,7 @@ def compile_timelines(
         raise RuntimeError("timeline binding-work account must not bind, seed, or authorize")
     target_binding_account = bind_timeline_binding_work_account(
         binding_work_account,
-        owned_addresses=timelines,
+        owned_addresses=_owned_timeline_map(),
         normalize=_norm_addr,
         schedule_root_alias_for=lambda addr: _schedule_root_alias_target(
             _norm_addr(addr)
@@ -3552,7 +3626,7 @@ def compile_timelines(
         )
     version_seed_account = seed_timeline_target_binding_account(
         target_binding_account,
-        versions_by_address=timelines,
+        versions_by_address=_owned_timeline_map(),
     )
     if (
         not version_seed_account.seeds_versions
@@ -3777,7 +3851,7 @@ def compile_timelines(
                 if producer_commitment is not None
                 else dependency_target
             )
-            dependency_timeline = timelines.get(producer_address)
+            dependency_timeline = _get_timeline(producer_address)
             same_effective_versions = (
                 tuple(
                     version
@@ -3978,7 +4052,7 @@ def compile_timelines(
                             if timeline.versions
                             else None
                         )
-                        for address, timeline in timelines.items()
+                        for address, timeline in map_workspace.iter_timeline_items()
                     }
                 source_snapshot = renumber_wave_source_snapshots[wave_key]
                 normalized_steps = tuple(
@@ -4000,7 +4074,7 @@ def compile_timelines(
                     if (
                         source_active is None
                         or source_active.content is None
-                        or source_address not in timelines
+                        or not _has_timeline(source_address)
                     ):
                         _record_timeline_issue(
                             issue_sink,
@@ -4022,7 +4096,7 @@ def compile_timelines(
                             "compile_timelines atomic range migration requires active source content"
                         )
                     destination_active = source_snapshot.get(destination_address)
-                    current_destination_timeline = timelines.get(destination_address)
+                    current_destination_timeline = _get_timeline(destination_address)
                     current_destination_active = (
                         _select_active_cached(
                             current_destination_timeline,
@@ -4107,8 +4181,13 @@ def compile_timelines(
                             resolved_effective=effective,
                         ),
                     )
-                    timelines[source_address] = _write_timeline_version(
-                        timelines[source_address],
+                    source_timeline = _get_timeline(source_address)
+                    if source_timeline is None:
+                        raise RuntimeError(
+                            "range migration source timeline missing after validation"
+                        )
+                    _write_timeline_version(
+                        source_timeline,
                         source_vacate_version,
                         producer_occurrence_coordinate=_ops_occurrence_index_for(
                             selection_row
@@ -4168,12 +4247,12 @@ def compile_timelines(
                             resolved_effective=effective,
                         ),
                     )
-                    destination_timeline = timelines.get(destination_address)
+                    destination_timeline = _get_timeline(destination_address)
                     if destination_timeline is None:
-                        destination_timeline = ProvisionTimeline(
-                            address=destination_address
-                        )
-                    timelines[destination_address] = _write_timeline_version(
+                        _ensure_empty_timeline(destination_address)
+                        destination_timeline = _get_timeline(destination_address)
+                    assert destination_timeline is not None
+                    _write_timeline_version(
                         destination_timeline,
                         destination_version,
                         producer_occurrence_coordinate=_ops_occurrence_index_for(
@@ -4255,7 +4334,7 @@ def compile_timelines(
             if wave_key not in renumber_wave_source_snapshots:
                 renumber_wave_source_snapshots[wave_key] = {
                     address: (_select_active_cached(timeline, effective).version if timeline.versions else None)
-                    for address, timeline in timelines.items()
+                    for address, timeline in map_workspace.iter_timeline_items()
                 }
             source_active = renumber_wave_source_snapshots[wave_key].get(target)
             if source_active is None or source_active.content is None:
@@ -4407,9 +4486,9 @@ def compile_timelines(
                     emit_warnings=emit_warnings,
                 )
                 continue
-            if destination not in timelines:
-                timelines[destination] = ProvisionTimeline(address=destination)
-            if target not in timelines:
+            if not _has_timeline(destination):
+                _ensure_empty_timeline(destination)
+            if not _has_timeline(target):
                 if source_active is not None and source_active.content is not None:
                     bound_content = _retarget_root_node(
                         source_active.content,
@@ -4430,7 +4509,7 @@ def compile_timelines(
                         output_role=TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
                     )
                 else:
-                    timelines[target] = ProvisionTimeline(address=target)
+                    _ensure_empty_timeline(target)
             migrated_expires = temporal_overrides.expires if temporal_overrides.matched else source_active.expires
             migrated_applicability = (
                 list(temporal_overrides.applicability)
@@ -4537,8 +4616,13 @@ def compile_timelines(
                     resolved_effective=effective,
                 ),
             )
-            timelines[destination] = _write_timeline_version(
-                timelines[destination],
+            destination_timeline = _get_timeline(destination)
+            if destination_timeline is None:
+                _ensure_empty_timeline(destination)
+                destination_timeline = _get_timeline(destination)
+            assert destination_timeline is not None
+            _write_timeline_version(
+                destination_timeline,
                 destination_version,
                 producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
                 output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
@@ -4581,8 +4665,13 @@ def compile_timelines(
                     resolved_effective=effective,
                 ),
             )
-            timelines[target] = _write_timeline_version(
-                timelines[target],
+            target_timeline = _get_timeline(target)
+            if target_timeline is None:
+                _ensure_empty_timeline(target)
+                target_timeline = _get_timeline(target)
+            assert target_timeline is not None
+            _write_timeline_version(
+                target_timeline,
                 target_vacate_version,
                 producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
                 output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
@@ -4629,10 +4718,13 @@ def compile_timelines(
                 )
             continue
         executed_delta = execution.deltas[0]
-        if target not in timelines:
-            timelines[target] = ProvisionTimeline(address=target)
-        timelines[target] = _write_timeline_version(
-            timelines[target],
+        if not _has_timeline(target):
+            _ensure_empty_timeline(target)
+        target_timeline = _get_timeline(target)
+        if target_timeline is None:
+            raise RuntimeError("target timeline missing after install")
+        _write_timeline_version(
+            target_timeline,
             executed_delta.version,
             producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
             output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,

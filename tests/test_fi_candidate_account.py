@@ -5426,13 +5426,14 @@ def test_real_production_path_closes_the_bounded_compiler_population() -> None:
         ("legal_operation", "target_version_dependency"),
         ("legal_operation", "text_split"),
         ("legal_operation", "parameter_update"),
+        ("legal_operation", "snapshot_ownership"),
     )
     assert crosswalk.rule_id == FI_DRAFT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
     assert FI_DRAFT_V3_CANDIDATE_ID == (
         "sha256:e49c9eca3d6000218403345c1f1a5ff2f006da19fcaf0d76c01f1a52c4731d33"
     )
     assert FI_DRAFT_V4_CANDIDATE_ID == (
-        "sha256:fb9cecd3fd3db95be1bd51ea2e6c7ca2bca2e0ab759a110d95ffc8b26a692d14"
+        "sha256:f8f18973b75d3c8ea719e040d6bdffcf8fbd8a7c5449273b6ea5a3860d5fbeb2"
     )
 
 

@@ -522,6 +522,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
         "move_destination": closed_address_projection(operation.move_destination),
         "raw_text": operation.raw_text,
         "execution_authorization": execution_authorization,
+        "snapshot_ownership": operation.snapshot_ownership,
         "target_version_dependency": target_version_dependency,
         # Keep every LegalOperation field in the closed projection, including
         # the optional typed structural split program.  ``None`` is deliberate:

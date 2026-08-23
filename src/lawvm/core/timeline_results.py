@@ -2439,6 +2439,11 @@ class TimelineCompilationResult:
                     "TimelineCompilationResult.join_populations must contain "
                     "an exact TimelineProducedVersionJoinPopulations or None"
                 )
+        if self.complete_version_index_account is not None and self.join_populations is None:
+            raise ValueError(
+                "TimelineCompilationResult.join_populations is required when "
+                "complete_version_index_account is populated"
+            )
 
     def to_wire_artifact(
         self,

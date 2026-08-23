@@ -98,6 +98,11 @@ def _synthetic_produced_ledger_for_map(
                 }
             )
             producer = BaseVersionProducer(
+                input_occurrence_ref=TimelineInputOccurrenceRef(
+                    input_account_root=root,
+                    population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                    occurrence_coordinate=handle,
+                ),
                 base_occurrence_root=root,
                 terminal_receipt_root=root,
                 seed_kind=(
@@ -111,9 +116,11 @@ def _synthetic_produced_ledger_for_map(
                 if address.special is not None
                 else TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
             )
-            subject = TimelineProducedVersionOutputSubject.for_occurrence_handle(
-                address,
-                handle,
+            subject = TimelineProducedVersionOutputSubject.closed_for_producer(
+                output_role=output_role,
+                address=address,
+                handle=handle,
+                producer=producer,
             )
             row_identity = _compute_row_identity(
                 producer=producer,

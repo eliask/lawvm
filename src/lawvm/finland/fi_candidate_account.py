@@ -105,7 +105,14 @@ FI_DRAFT_V3_CANDIDATE_ID = (
     "sha256:e49c9eca3d6000218403345c1f1a5ff2f006da19fcaf0d76c01f1a52c4731d33"
 )
 FI_DRAFT_V4_CANDIDATE_ID = (
-    "sha256:fb9cecd3fd3db95be1bd51ea2e6c7ca2bca2e0ab759a110d95ffc8b26a692d14"
+    "sha256:f8f18973b75d3c8ea719e040d6bdffcf8fbd8a7c5449273b6ea5a3860d5fbeb2"
+)
+
+_CANDIDATE_ID_V3_TO_V4_CHANGED_PATHS: tuple[tuple[str, ...], ...] = (
+    ("legal_operation", "target_version_dependency"),
+    ("legal_operation", "text_split"),
+    ("legal_operation", "parameter_update"),
+    ("legal_operation", "snapshot_ownership"),
 )
 
 _ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v5"
@@ -220,11 +227,7 @@ class FiCandidateIdentityV3ToV4Crosswalk:
     current_domain: str = _CANDIDATE_ID_DOMAIN
     prior_schema: str = "v3"
     current_schema: str = "v4"
-    changed_paths: tuple[tuple[str, ...], ...] = (
-        ("legal_operation", "target_version_dependency"),
-        ("legal_operation", "text_split"),
-        ("legal_operation", "parameter_update"),
-    )
+    changed_paths: tuple[tuple[str, ...], ...] = _CANDIDATE_ID_V3_TO_V4_CHANGED_PATHS
     rule_id: str = FI_DRAFT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
     crosswalk_root: str = field(init=False)
 
@@ -240,12 +243,7 @@ class FiCandidateIdentityV3ToV4Crosswalk:
             or self.current_domain != _CANDIDATE_ID_DOMAIN
             or self.prior_schema != "v3"
             or self.current_schema != "v4"
-            or self.changed_paths
-            != (
-                ("legal_operation", "target_version_dependency"),
-                ("legal_operation", "text_split"),
-                ("legal_operation", "parameter_update"),
-            )
+            or self.changed_paths != _CANDIDATE_ID_V3_TO_V4_CHANGED_PATHS
             or self.rule_id
             != FI_DRAFT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
         ):
@@ -262,12 +260,7 @@ class FiCandidateIdentityV3ToV4Crosswalk:
             or self.current_domain != _CANDIDATE_ID_DOMAIN
             or self.prior_schema != "v3"
             or self.current_schema != "v4"
-            or self.changed_paths
-            != (
-                ("legal_operation", "target_version_dependency"),
-                ("legal_operation", "text_split"),
-                ("legal_operation", "parameter_update"),
-            )
+            or self.changed_paths != _CANDIDATE_ID_V3_TO_V4_CHANGED_PATHS
             or self.rule_id
             != FI_DRAFT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
         ):
@@ -289,7 +282,7 @@ class FiCandidateIdentityV3ToV4Crosswalk:
                     "the current closed LegalOperation projection equals the "
                     "legacy projection after restoring exactly three absent keys "
                     "as target_version_dependency=null, text_split=null, and "
-                    "parameter_update=null"
+                    "parameter_update=null and the named snapshot_ownership lane"
                 ),
                 "authorizes_mutation": False,
             },
@@ -1894,7 +1887,7 @@ def _derive_candidate_record(
 def _candidate_identity_v3_to_v4(
     current_body: dict[str, JsonValue],
 ) -> tuple[str, FiCandidateIdentityV3ToV4Crosswalk]:
-    """Prove and bind the three-field v3→v4 projection delta from one live preimage."""
+    """Prove and bind the v3→v4 closed-operation projection delta from one live preimage."""
 
     legal_operation = current_body.get("legal_operation")
     if type(legal_operation) is not dict:
@@ -1916,16 +1909,25 @@ def _candidate_identity_v3_to_v4(
             "v3→v4 identity migration applies only to exact null "
             "target_version_dependency, text_split, and parameter_update"
         )
+    if "snapshot_ownership" not in legal_operation_dict:
+        raise FiCandidateAccountError(
+            "v3→v4 identity migration requires snapshot_ownership in the "
+            "closed LegalOperation projection"
+        )
+    snapshot_ownership = legal_operation_dict["snapshot_ownership"]
+    legacy_absent_fields = required_null_fields + ("snapshot_ownership",)
     legacy_operation = dict(legal_operation_dict)
     removed = tuple(
-        legacy_operation.pop(field_name) for field_name in required_null_fields
+        legacy_operation.pop(field_name) for field_name in legacy_absent_fields
     )
     if (
-        any(item is not None for item in removed)
-        or len(legal_operation_dict) != len(legacy_operation) + len(required_null_fields)
+        any(item is not None for item in removed[: len(required_null_fields)])
+        or len(legal_operation_dict)
+        != len(legacy_operation) + len(legacy_absent_fields)
     ):
         raise FiCandidateAccountError(
-            "candidate identity migration must remove exactly three null fields"
+            "candidate identity migration must remove exactly three null fields "
+            "and snapshot_ownership"
         )
     legacy_body = dict(current_body)
     legacy_body["legal_operation"] = legacy_operation
@@ -1933,6 +1935,7 @@ def _candidate_identity_v3_to_v4(
     reconstructed_operation = dict(legacy_operation)
     for field_name in required_null_fields:
         reconstructed_operation[field_name] = None
+    reconstructed_operation["snapshot_ownership"] = snapshot_ownership
     reconstructed_body["legal_operation"] = reconstructed_operation
     if canonical_json_bytes(reconstructed_body) != canonical_json_bytes(current_body):
         raise FiCandidateAccountError(
