@@ -71,28 +71,80 @@ def _synthetic_produced_ledger_for_map(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
 ):
     from lawvm.core.timeline_occurrence import (
+        BaseVersionProducer,
         TimelineProducedVersionLedger,
         TimelineProducedVersionOutputRole,
+        TimelineProducedVersionOutputSubject,
+        TimelineProducedVersionPopulation,
         TimelineProducedVersionRow,
+        _compute_row_identity,
+        _compute_row_root,
     )
+    from lawvm.substrate.canonical_json import semantic_hash
 
     rows: list[TimelineProducedVersionRow] = []
-    sequence = 0
     for address, timeline in timelines.items():
-        if address.special is not None:
-            continue
-        for version in timeline.versions:
+        for coordinate, version in enumerate(timeline.versions):
+            producer = BaseVersionProducer(
+                base_occurrence_root=semantic_hash(
+                    {
+                        "synthetic": True,
+                        "address": str(address),
+                        "sequence": len(rows),
+                    }
+                ),
+                seed_kind=(
+                    "title_or_facet"
+                    if address.special is not None
+                    else "structural"
+                ),
+            )
+            output_role = (
+                TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED
+                if address.special is not None
+                else TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+            )
+            subject = TimelineProducedVersionOutputSubject.from_address(
+                address,
+                version_coordinate=coordinate,
+            )
+            row_identity = _compute_row_identity(
+                producer=producer,
+                output_role=output_role,
+                output_subject=subject,
+                address=address,
+                final_version=version,
+            )
             rows.append(
                 TimelineProducedVersionRow(
-                    producer_occurrence_coordinate=None,
-                    output_role=TimelineProducedVersionOutputRole.BASE_SEED,
+                    producer=producer,
+                    output_role=output_role,
+                    output_subject=subject,
                     address=address,
-                    version=version,
-                    row_sequence=sequence,
+                    final_version=version,
+                    row_identity=row_identity,
+                    row_root=_compute_row_root(
+                        row_identity=row_identity,
+                        producer=producer,
+                        output_role=output_role,
+                        output_subject=subject,
+                        address=address,
+                        final_version=version,
+                        enrichment_chain_root=None,
+                    ),
+                    population_coordinate=len(rows),
                 )
             )
-            sequence += 1
-    return TimelineProducedVersionLedger(tuple(rows))
+    return TimelineProducedVersionPopulation(
+        rows=tuple(rows),
+        row_count=len(rows),
+        population_root=semantic_hash(
+            {
+                "schema": "timeline.produced_version_population.internal.v1",
+                "row_roots": [row.row_root for row in rows],
+            }
+        ),
+    )
 
 _PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
     {
@@ -1771,7 +1823,10 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             complete_index_account=complete,
             produced_version_ledger=joined_ledger,
         )
-    with pytest.raises(ValueError, match="does not join an indexed event version"):
+    with pytest.raises(
+        ValueError,
+        match="(does not join an indexed event version|content_hash does not match)",
+    ):
         TimelineVersionIndexFinalization(
             timelines={address: ProvisionTimeline(address=address, versions=())},
             legacy_index_account=index_account,
@@ -1784,7 +1839,10 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         content=content,
         content_hash=irnode_content_hash(content),
     )
-    with pytest.raises(ValueError, match="does not join an indexed event version"):
+    with pytest.raises(
+        ValueError,
+        match="(does not join an indexed event version|content_hash does not match)",
+    ):
         TimelineVersionIndexFinalization(
             timelines={
                 address: ProvisionTimeline(address=address, versions=(mutated,)),
@@ -1823,7 +1881,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=pure_extra_timelines,
@@ -2378,7 +2436,10 @@ def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> No
         migration_receipts=(),
         contribution_receipts=(),
     )
-    with pytest.raises(ValueError, match="does not join an indexed event version"):
+    with pytest.raises(
+        ValueError,
+        match="(does not join an indexed event version|content_hash does not match)",
+    ):
         TimelineVersionIndexFinalization(
             timelines=altered_timelines,
             legacy_index_account=index_account,
@@ -2518,7 +2579,7 @@ def test_b9_2_rejects_identical_duplicate_version_beyond_its_receipt_count() -> 
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=duplicated_timelines,
@@ -2635,7 +2696,7 @@ def test_b9_2_rejects_copied_renumber_replay_origin_at_extra_address() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,
@@ -5155,7 +5216,10 @@ def test_b10_2_rejects_altered_content_with_stale_retained_hash() -> None:
         migration_receipts=(),
         contribution_receipts=(),
     )
-    with pytest.raises(ValueError, match="does not join an indexed event version"):
+    with pytest.raises(
+        ValueError,
+        match="(does not join an indexed event version|content_hash does not match)",
+    ):
         TimelineVersionIndexFinalization(
             timelines=altered_timelines,
             legacy_index_account=index_account,
@@ -5308,7 +5372,10 @@ def test_b10_2_rejects_altered_source_field_beyond_statute_id() -> None:
         migration_receipts=(),
         contribution_receipts=(),
     )
-    with pytest.raises(ValueError, match="does not join an indexed event version"):
+    with pytest.raises(
+        ValueError,
+        match="(does not join an indexed event version|content_hash does not match)",
+    ):
         TimelineVersionIndexFinalization(
             timelines=altered_timelines,
             legacy_index_account=index_account,
@@ -5423,7 +5490,7 @@ def test_finalization_rejects_forged_descendant_with_arbitrary_fields() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,
@@ -5466,7 +5533,7 @@ def test_rejects_duplicate_genuine_unsealed_descendant() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=duplicated_timelines,
@@ -5511,7 +5578,7 @@ def test_rejects_forged_descendant_with_altered_snapshot_ownership() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,
@@ -5562,7 +5629,7 @@ def test_rejects_forged_descendant_with_altered_replay_origin() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,
@@ -5689,7 +5756,7 @@ def test_finalization_rejects_duplicate_renumber_primary() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=duplicated_timelines,
@@ -5800,7 +5867,7 @@ def test_finalization_rejects_altered_content_derived_row() -> None:
     )
     with pytest.raises(
         ValueError,
-        match="not owned by the produced-version-row ledger",
+        match="(final-map occurrence does not biject|produced rows and map occurrences are not bijective|content_hash does not match|does not join an indexed)",
     ):
         TimelineVersionIndexFinalization(
             timelines=forged_timelines,

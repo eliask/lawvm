@@ -118,9 +118,8 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionSeedDisposition,
     TimelineCompleteVersionIndexAccount,
     TimelineProducedVersionOutputRole,
-    TimelineProducedVersionRowBuilder,
+    TimelineMapWorkspace,
     TimelineProducedVersionLedger,
-    _version_write_identity_key,
     finalize_timeline_version_index,
     assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
@@ -1378,17 +1377,9 @@ def compile_timelines(
     """
     emit_warnings = False
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
-    timelines: Timelines = {}
-    produced_version_row_builder = TimelineProducedVersionRowBuilder()
-
-    def _timeline_version_write_identities(
-        timeline_map: Timelines,
-    ) -> set[tuple[object, ...]]:
-        identities: set[tuple[object, ...]] = set()
-        for address, timeline in timeline_map.items():
-            for version in timeline.versions:
-                identities.add(_version_write_identity_key(address, version))
-        return identities
+    map_workspace = TimelineMapWorkspace()
+    timelines = map_workspace.timelines
+    produced_version_row_builder = map_workspace
 
     def _record_produced_version_row(
         *,
@@ -1397,8 +1388,6 @@ def compile_timelines(
         address: LegalAddress,
         version: ProvisionVersion,
     ) -> None:
-        if address.special is not None:
-            return
         produced_version_row_builder.record(
             producer_occurrence_coordinate=producer_occurrence_coordinate,
             output_role=output_role,
@@ -1408,8 +1397,13 @@ def compile_timelines(
 
     def _apply_standalone_temporal_event_with_produced_rows(
         event: TemporalEvent,
+        *,
+        event_occurrence_coordinate: int | None = None,
     ) -> None:
-        before_identities = _timeline_version_write_identities(timelines)
+        before = {
+            address: dc_replace(timeline, versions=tuple(timeline.versions))
+            for address, timeline in timelines.items()
+        }
         _apply_standalone_temporal_event(
             event,
             timelines,
@@ -1420,18 +1414,26 @@ def compile_timelines(
             latest_eligible_version_without_scope=_latest_eligible_version_without_scope,
             latest_substantive_version_at_or_before=_latest_substantive_version_at_or_before,
         )
-        for address, timeline in timelines.items():
-            for version in timeline.versions:
-                identity = _version_write_identity_key(address, version)
-                if identity in before_identities:
-                    continue
-                _record_produced_version_row(
-                    producer_occurrence_coordinate=None,
-                    output_role=TimelineProducedVersionOutputRole.STANDALONE_TEMPORAL,
-                    address=address,
-                    version=version,
-                )
-                before_identities.add(identity)
+        if event_occurrence_coordinate is None:
+            return
+        event_ref = TimelineInputOccurrenceRef(
+            input_account_root=map_workspace._legacy_input_account_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=event_occurrence_coordinate,
+        )
+        event_root = semantic_hash(
+            {
+                "event_id": event.event_id,
+                "kind": event.kind,
+                "effective": event.effective,
+                "coordinate": event_occurrence_coordinate,
+            }
+        )
+        map_workspace.account_temporal_event_mutations(
+            before=before,
+            event_occurrence_ref=event_ref,
+            event_occurrence_root=event_root,
+        )
 
     # Step 1: seed from base statute
     effective_base = (
@@ -2379,6 +2381,9 @@ def compile_timelines(
             "complete-history-input account (B6-1)"
         )
     bound_complete_history_input_account = rebuilt_complete_history_input_account
+    map_workspace._legacy_input_account_root = (
+        bound_complete_history_input_account.legacy_input_account.account_root
+    )
     if plan_input_account_root.startswith("sha256:"):
         occurrence_account_root = plan_input_account_root
     else:
@@ -3541,6 +3546,14 @@ def compile_timelines(
         tuple[str, str, str],
         dict[LegalAddress, ProvisionVersion | None],
     ] = {}
+    def _temporal_event_occurrence_coordinate(event: TemporalEvent) -> int:
+        for coordinate, candidate in enumerate(temporal_events):
+            if candidate is event:
+                return coordinate
+        raise ValueError(
+            "standalone temporal event is not an exact member of temporal_events"
+        )
+
     standalone_index = 0
     for selection_row in selected_iteration:
         op = selection_row.operation
@@ -3551,7 +3564,10 @@ def compile_timelines(
             <= op_date
         ):
             event = execution_selection.standalone_events[standalone_index].event
-            _apply_standalone_temporal_event_with_produced_rows(event)
+            _apply_standalone_temporal_event_with_produced_rows(
+                event,
+                event_occurrence_coordinate=_temporal_event_occurrence_coordinate(event),
+            )
             active_selection_cache.clear()
             standalone_index += 1
         if op.target.special is not None and not is_statute_title_address(op.target):
@@ -4605,7 +4621,10 @@ def compile_timelines(
 
     while standalone_index < len(execution_selection.standalone_events):
         event = execution_selection.standalone_events[standalone_index].event
-        _apply_standalone_temporal_event_with_produced_rows(event)
+        _apply_standalone_temporal_event_with_produced_rows(
+            event,
+            event_occurrence_coordinate=_temporal_event_occurrence_coordinate(event),
+        )
         standalone_index += 1
 
     version_execution_account = assemble_timeline_version_execution_account(
@@ -4632,8 +4651,9 @@ def compile_timelines(
         timeline: ProvisionTimeline = tl
         timelines[tl_address] = reseal_provision_timeline_chronological_order(timeline)
 
+    finish_bundle = map_workspace.finish()
     version_index_finalization = finalize_timeline_version_index(
-        timelines=timelines,
+        timelines=dict(finish_bundle.timelines),
         execution_account=version_execution_account,
         complete_history_input_account=bound_complete_history_input_account,
         base=base,
@@ -4664,9 +4684,8 @@ def compile_timelines(
         contribution_population=TimelineHistoryEmptyDeclaredPopulation(
             kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
         ),
-        produced_version_ledger=produced_version_row_builder.freeze_to_final_map(
-            timelines
-        ),
+        produced_version_ledger=finish_bundle.produced_version_population,
+        join_populations=finish_bundle.join_populations,
     )
     version_index_account = version_index_finalization.legacy_index_account
     if (

@@ -431,3 +431,64 @@ def test_numeric_schedule_seed_matches_prefixed_replay_root() -> None:
         and violation.address_path.endswith("schedule:22/paragraph:1")
         for violation in violations
     )
+
+
+def test_duplicate_top_level_supplements_produce_and_reconcile() -> None:
+    """Duplicate supplement families receive ordinals and full produced-row coverage."""
+
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import _build_reconciliation_receipts
+
+    statute = IRStatute(
+        statute_id="test/duplicate-supplements/1",
+        title="Duplicate supplements",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="A",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.P1GROUP,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.PARAGRAPH,
+                                label="1",
+                                text="first supplement",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="A",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.P1GROUP,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.PARAGRAPH,
+                                label="1",
+                                text="second supplement",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    compiled = compile_timelines_ex(statute, [], include_plan=False)
+    assert compiled.produced_version_ledger is not None
+    schedule_rows = [
+        row
+        for row in compiled.produced_version_ledger.rows
+        if row.address.path == (("schedule", "A"),)
+    ]
+    assert len(schedule_rows) == 2
+    ordinals = {row.address.ordinals for row in schedule_rows}
+    assert ordinals == {((0, 1),), ((0, 2),)}
+    _build_reconciliation_receipts(
+        compiled.timelines,
+        compiled.produced_version_ledger,
+    )
