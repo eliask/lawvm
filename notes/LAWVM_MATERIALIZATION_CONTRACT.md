@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Kind: Normative materialization
+> **Status (2026-08-24):** Current. Kind: Normative materialization
 > subowner. Authority: selected-state query, selection, cut, composition, and
 > publication-firewall contract under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
 > semantic architecture. Review base:
@@ -47,6 +47,11 @@ not re-derive selection or legal-state meaning from them.
 the serving history/PIT path until a separately qualified cutover. This
 contract grants no serving, persistence, public-schema, stable-identity, or
 legal-authority claim.
+
+The target converges family by family inside `materialize_pit_ex`. It does not
+create an indefinitely parallel `materialize_v2`, facade, or second serving
+PIT rail. A qualified family replaces and deletes its predecessor semantic
+branch while the serving function name and unmigrated profiles remain.
 
 ## 1. Closed request
 
@@ -122,6 +127,16 @@ selection claim, not provision continuity. A later identity-bearing profile
 uses checked incarnation and assignment references and necessarily has new
 subject and computation roots.
 
+For the first bounded family, the sole subject provider is the final
+`TimelineCompilationResult`, after its serving timeline map and complete
+version-index account are frozen. A preview compilation, raw timeline mapping,
+cache entry without its issues/accounts, post-return splice, or reconstruction
+from `ReplayProducts` fields cannot supply the subject. If the final result
+lacks the checked base-origin, base-state, topology, or snapshot-ownership
+facts required for a completed profile, subject observation may still account
+the available populations, but the materialization outcome is unavailable;
+the compatibility base is never relabelled as checked.
+
 ## 3. Two total populations
 
 Selection closes two different populations. They are never merged into one
@@ -144,6 +159,13 @@ Under the transitional B profile it is keyed by:
 
 The subject declares the complete relevant locus population before selection.
 No locus may appear only because a candidate happened to win.
+
+For `BasePlusCompleteSubtreeProfile`, that finite denominator is exactly one
+base-root locus plus one timeline locus for every independently selectable,
+address-keyed `ProvisionTimeline` in the frozen subject. A legal child carried
+inside a complete-subtree snapshot is snapshot content, not automatically a
+separate selection locus. It becomes a separate locus only when the frozen
+history/index owns an independently selectable timeline for it.
 
 Each locus receives exactly one `LocusOutcome`:
 
@@ -189,6 +211,13 @@ UnavailableFact
 An occurrence is intrinsic to its frozen history/index subject. List order,
 dictionary order, source order, operation order, lexical address order, and
 query-local counters do not identify it or break a tie.
+
+The first-profile candidate population is the complete final version-
+occurrence population owned by the final timeline/index result, joined to its
+exact timeline, effective interval, snapshot ownership, topology coordinate,
+and explicit version-selection relation. Materialization neither reconstructs
+candidate identity from `ProvisionTimeline` tuple position nor invents
+query-local precedence from `operation_sequence`.
 
 Selection uses only upstream effective intervals, branch/applicability facts,
 assignment/history relations, and explicit precedence relations. An equal-rank
@@ -256,8 +285,9 @@ one complete legal subtree at one committed locus. The architecture also names:
 Snapshot kinds are not inferred from node shape, private attrs, missing
 children, source wording, rendered text, or incumbent implementation behavior.
 
-For every relevant pair of selected snapshots, `SnapshotRelationSet` records
-exactly one relation:
+`SnapshotRelationSet` closes the relation proposition for every relevant pair
+of selected snapshots. Every equal-locus or topology-overlapping pair records
+exactly one explicit relation:
 
 ```text
 Disjoint
@@ -274,6 +304,13 @@ source order, and traversal order cannot create a relation.
 
 An overlapping pair with no unique valid relation is `ConflictWithheld`.
 Relation ambiguity is not resolved by assembly order.
+
+Cross-component disjointness may be proved by a committed topology-interval or
+prefix partition rather than by materializing one `Disjoint` row for every
+pair. The relation account commits the complete selected-snapshot population,
+the overlap-component partition, every within-component pair relation, the
+cross-component disjointness proof, counts, and root. This preserves semantic
+totality without making quadratic storage part of the public contract.
 
 ## 7. Pure legal-state assembly
 
@@ -296,6 +333,13 @@ Assembly uses a private one-shot workspace and closes a new immutable
 before the producer returns it. That validator enforces construction
 invariants; it is not the independent assurance checker and its success is not
 a certificate.
+
+If selected content or the checked base would need cleaning, label
+normalization, topology promotion, sparse-tail recovery, or another repair to
+become a valid legal-state value, the first profile is unavailable. The
+missing transformation belongs to base origin, legal-state closure,
+transition/history output, topology, or publication projection; assembly does
+not imitate incumbent repair behavior for parity.
 
 The legal-state root commits only legal content, topology, finite negative
 space, current identity/assignment state required by the selected profile, and
@@ -374,7 +418,13 @@ candidate_count
   + conflicting_count
   + unavailable_candidate_count
 
-selected_fragment_count = assembled_fragment_count
+selected_snapshot_count
+  = assembled_snapshot_count
+  + relation_withheld_snapshot_count
+
+completed result:
+  relation_withheld_snapshot_count = 0
+  selected_snapshot_count = assembled_snapshot_count
 ```
 
 The account additionally proves uniqueness, declared-population membership,
@@ -451,6 +501,20 @@ The first bounded production family is `BasePlusCompleteSubtreeProfile`:
 The profile either produces a complete legal state or a withheld/unavailable
 result. It has no degraded-complete mode.
 
+Its only positive locus outcomes are `SelectedVersion` and
+`RetainBaseState`. `ExplicitlyAbsent` and `NoStateAtQuery` are constructor-
+ineligible until the legal-negative-state and lifecycle/assignment owners
+qualify those facts for a later profile. A missing checked base yields
+`MaterializationUnavailable`, never a partial statute in the completed slot.
+
+Its sole subject provider is the final `TimelineCompilationResult`. Its first
+semantic consumer is the qualified profile branch inside the existing
+`materialize_pit_ex`; the first production caller is the final Finland replay-
+product materialization call. The preferred real qualification candidates are
+`2026/87 -> 2023/127` sections 3 and 4, with `2026/100 -> 2024/716` section 1
+as replication. They are witnesses for complete detached subtree selection,
+not hard-coded eligibility rules.
+
 Qualification requires synthetic cases for disjoint and nested snapshots,
 parent/child mask and overlay relations, base retention, permutation,
 duplicate/missing/surplus candidates, equal-rank conflict, missing base,
@@ -460,6 +524,24 @@ serving-output comparison as evidence, and unchanged serving behavior while
 the family is observation-only.
 
 ## 13. Cutover and predecessor retirement
+
+Implementation proceeds in dependency order:
+
+1. Census every current materialization argument, helper, semantic read,
+   mutation, issue, result field, projection, cache dependency, and consumer;
+   classify the exact first-profile eligibility boundary.
+2. Build the closed request, final-result-backed subject, locus population,
+   candidate population, and independent subject check in observation only.
+3. Shadow total candidate/locus selection and the selected cut without tree
+   assembly or serving change.
+4. After an exact checked base/state exists, shadow complete-subtree relations
+   and pure assembly, treating incumbent output only as comparison evidence.
+5. Add the nominal completed/withheld/unavailable computation, complete
+   account, and independent checker with forbidden-dependency poison tests.
+6. Route only the qualified profile through that owner inside
+   `materialize_pit_ex` and delete the old profile-specific selection, cleanup,
+   topology, masking, callback, and degraded-complete semantics in the same
+   reviewed change.
 
 A selected family cuts over only after:
 

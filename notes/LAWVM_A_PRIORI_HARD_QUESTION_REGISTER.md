@@ -1,6 +1,6 @@
 # LawVM a-priori hard-question register
 
-> **Status (2026-08-23):** Current architecture decision record. This document resolves
+> **Status (2026-08-24):** Current architecture decision record. This document resolves
 > implementation-independent questions and classifies questions that cannot be resolved by
 > architecture alone. `AGENTS.md` remains the operating contract; if this register conflicts with
 > it, `AGENTS.md` wins.
@@ -117,7 +117,7 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-TIME-07 | How are expiry and temporary provisions selected? | History owns typed effective intervals, background/overlay relations, and the expiry consequence. Materialization selects those facts under one legal horizon; an independent comparison horizon is a separate evidence query, never a legal-PIT default. Current oracle presence grants nothing. | PROOF WORK. |
 | G-TIME-08 | How are same-date events ordered? | Legal precedence/sequence facts are typed. Incompatible events without proof remain competing histories. | DECIDED. |
 | G-TIME-09 | Can materialization hide active descendants? | No without an explicit semantic event/projection rule and accounting. Parent presentation cannot destroy child state. | DECIDED. |
-| G-TIME-10 | What is a PIT answer? | For one closed request and frozen history subject: a total locus/candidate selection, immutable selected-state cut, total snapshot relations, and either a complete assembled legal-state value or a withheld/unavailable result, all with a complete derivation account. A partial cut is diagnostic only. Checker and publication results remain separate; bare text is a projection. | DECIDED. |
+| G-TIME-10 | What is a PIT answer? | For one closed request and final-result-backed frozen history subject: a total locus/candidate selection, immutable selected-state cut, total snapshot relations, and either a complete assembled legal-state value or a withheld/unavailable result, all with a complete derivation account. The first profile counts one base-root locus plus independently selectable timelines and admits complete-subtree snapshots only. A partial cut is diagnostic only. Checker and publication results remain separate; bare text is a projection. | DECIDED target; first-profile census and observation-only subject work open. |
 
 ## 6. Generalized decisions: evidence, adjudication, and certificates
 

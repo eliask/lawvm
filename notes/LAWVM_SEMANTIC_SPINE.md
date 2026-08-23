@@ -725,6 +725,15 @@ emits a
 algebra, and assembles a legal-state value without executing operations or
 repairing history.
 
+For the first complete-subtree profile, the sole subject provider is the final
+timeline compilation result. The locus denominator is one base-root locus plus
+one locus per independently selectable timeline; nested snapshot content is
+not automatically another selection proposition. Overlapping snapshot pairs
+receive explicit relations, while a committed topology partition may prove
+cross-component disjointness without quadratic rows. The qualified branch
+converges in place inside `materialize_pit_ex`; no second serving materializer
+is introduced.
+
 Every candidate occurrence receives one terminal disposition. Every declared
 locus receives exactly one outcome:
 

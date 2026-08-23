@@ -101,9 +101,9 @@ the architecture, keep it explanatory.
 - [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md) —
   normative selected-state subowner: closed legal-PIT request and frozen
   history subject, total locus/candidate selection, immutable selected-state
-  cut, snapshot relations, pure legal-state assembly,
-  completed/withheld/unavailable outcomes, independent checking, and the
-  publication firewall
+  cut, overlap-partitioned snapshot relations, pure legal-state assembly,
+  completed/withheld/unavailable outcomes, independent checking, in-place
+  serving-family convergence, and the publication firewall
 - [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md) — normative
   operation/effect-model subowner: compiled occurrences close source-derived
   action, payload, target, and temporal claims but do not themselves authorize
