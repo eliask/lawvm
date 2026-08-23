@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING, Literal, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
-    from lawvm.core.timeline_occurrence import TimelineProducedVersionLedger
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducedVersionJoinPopulations,
+        TimelineProducedVersionLedger,
+    )
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
@@ -2292,6 +2295,7 @@ class TimelineCompilationResult:
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
     complete_version_index_account: TimelineCompleteVersionIndexAccount | None = None
     produced_version_ledger: "TimelineProducedVersionLedger | None" = None
+    join_populations: "TimelineProducedVersionJoinPopulations | None" = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
@@ -2426,6 +2430,14 @@ class TimelineCompilationResult:
                 raise TypeError(
                     "TimelineCompilationResult.produced_version_ledger must "
                     "contain an exact TimelineProducedVersionLedger or None"
+                )
+        if self.join_populations is not None:
+            from lawvm.core.timeline_occurrence import TimelineProducedVersionJoinPopulations
+
+            if type(self.join_populations) is not TimelineProducedVersionJoinPopulations:
+                raise TypeError(
+                    "TimelineCompilationResult.join_populations must contain "
+                    "an exact TimelineProducedVersionJoinPopulations or None"
                 )
 
     def to_wire_artifact(

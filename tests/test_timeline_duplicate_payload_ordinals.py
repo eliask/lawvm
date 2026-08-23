@@ -437,7 +437,6 @@ def test_duplicate_top_level_supplements_produce_and_reconcile() -> None:
     """Duplicate supplement families receive ordinals and full produced-row coverage."""
 
     from lawvm.core.timeline import compile_timelines_ex
-    from lawvm.core.timeline_occurrence import _build_reconciliation_receipts
 
     statute = IRStatute(
         statute_id="test/duplicate-supplements/1",
@@ -488,7 +487,9 @@ def test_duplicate_top_level_supplements_produce_and_reconcile() -> None:
     assert len(schedule_rows) == 2
     ordinals = {row.address.ordinals for row in schedule_rows}
     assert ordinals == {((0, 1),), ((0, 2),)}
-    _build_reconciliation_receipts(
-        compiled.timelines,
-        compiled.produced_version_ledger,
+    assert (
+        compiled.complete_version_index_account is not None
+        and compiled.complete_version_index_account.reconciliation_receipt_population_root.startswith(
+            "sha256:"
+        )
     )

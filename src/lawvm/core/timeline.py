@@ -32,7 +32,6 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     build_legal_operation_without_scope_confidence,
-    reseal_provision_timeline_chronological_order,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -119,6 +118,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineCompleteVersionIndexAccount,
     TimelineProducedVersionOutputRole,
     TimelineMapWorkspace,
+    TimelineProducedVersionJoinPopulations,
     TimelineProducedVersionLedger,
     finalize_timeline_version_index,
     assemble_timeline_version_execution_account,
@@ -1286,6 +1286,7 @@ def compile_timelines(
         list[TimelineCompleteVersionIndexAccount] | None
     ) = None,
     produced_version_ledger_out: list[TimelineProducedVersionLedger] | None = None,
+    join_populations_out: list[TimelineProducedVersionJoinPopulations] | None = None,
     complete_history_input_root: str = "",
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
     label_normalization_policy_id: str | None = None,
@@ -1378,22 +1379,76 @@ def compile_timelines(
     emit_warnings = False
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace()
-    timelines = map_workspace.timelines
-    produced_version_row_builder = map_workspace
+    timelines = map_workspace.mutable_timelines()
 
-    def _record_produced_version_row(
+    def _provisional_operation_candidate_root(
         *,
-        producer_occurrence_coordinate: int | None,
-        output_role: TimelineProducedVersionOutputRole,
+        occurrence_coordinate: int,
         address: LegalAddress,
         version: ProvisionVersion,
+    ) -> str:
+        from lawvm.core.promotion_chain_carriers.execution_subject import (
+            closed_address_projection,
+        )
+
+        return semantic_hash(
+            {
+                "input_account_root": map_workspace._legacy_input_account_root,
+                "occurrence_coordinate": occurrence_coordinate,
+                "address": closed_address_projection(address),
+                "content_hash": version.content_hash,
+            }
+        )
+
+    def _land_produced_version(
+        *,
+        address: LegalAddress,
+        version: ProvisionVersion,
+        occurrence_coordinate: int,
+        output_role: TimelineProducedVersionOutputRole,
     ) -> None:
-        produced_version_row_builder.record(
-            producer_occurrence_coordinate=producer_occurrence_coordinate,
-            output_role=output_role,
+        candidate_root = _provisional_operation_candidate_root(
+            occurrence_coordinate=occurrence_coordinate,
             address=address,
             version=version,
         )
+        if output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY:
+            map_workspace.land_operation_primary(
+                address=address,
+                version=version,
+                occurrence_coordinate=occurrence_coordinate,
+                candidate_occurrence_root=candidate_root,
+            )
+        elif output_role is TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT:
+            map_workspace.land_payload_descendant(
+                address=address,
+                version=version,
+                occurrence_coordinate=occurrence_coordinate,
+                candidate_occurrence_root=candidate_root,
+            )
+        elif output_role is TimelineProducedVersionOutputRole.RENUMBER_SOURCE:
+            map_workspace.land_renumber_source(
+                address=address,
+                version=version,
+                occurrence_coordinate=occurrence_coordinate,
+                candidate_occurrence_root=candidate_root,
+            )
+        elif output_role is TimelineProducedVersionOutputRole.RENUMBER_DESTINATION:
+            map_workspace.land_renumber_destination(
+                address=address,
+                version=version,
+                occurrence_coordinate=occurrence_coordinate,
+                candidate_occurrence_root=candidate_root,
+            )
+        elif output_role is TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT:
+            map_workspace.land_ancestor_derived_descendant(
+                address=address,
+                version=version,
+                occurrence_coordinate=occurrence_coordinate,
+                candidate_occurrence_root=candidate_root,
+            )
+        else:
+            raise ValueError(f"unsupported produced-version output role: {output_role}")
 
     def _apply_standalone_temporal_event_with_produced_rows(
         event: TemporalEvent,
@@ -1494,15 +1549,16 @@ def compile_timelines(
             content=node,
             content_hash=irnode_content_hash(node),
         )
-        _record_produced_version_row(
-            producer_occurrence_coordinate=None,
-            output_role=TimelineProducedVersionOutputRole.BASE_SEED,
+        base_root = semantic_hash(
+            {
+                "address": _timeline_input_address_projection(address),
+                "content_root": initial_version.content_hash,
+            }
+        )
+        map_workspace.seed_base_structural_version(
             address=address,
             version=initial_version,
-        )
-        timelines[address] = ProvisionTimeline(
-            address=address,
-            versions=(initial_version,),
+            base_occurrence_root=base_root,
         )
 
     # The legacy timeline waist seeded supplement nodes with rootless
@@ -1619,15 +1675,18 @@ def compile_timelines(
         content=title_node,
         content_hash=irnode_content_hash(title_node),
     )
-    _record_produced_version_row(
-        producer_occurrence_coordinate=None,
-        output_role=TimelineProducedVersionOutputRole.STATUTE_TITLE_SEED,
+    title_root = semantic_hash(
+        {
+            "address": _timeline_input_address_projection(title_address),
+            "content_root": title_version.content_hash,
+            "facet": "statute_title",
+        }
+    )
+    map_workspace.seed_base_title_or_facet_version(
         address=title_address,
         version=title_version,
-    )
-    timelines[title_address] = ProvisionTimeline(
-        address=title_address,
-        versions=(title_version,),
+        base_occurrence_root=title_root,
+        terminal_receipt_root=title_root,
     )
 
     # Exact-address lookup only: callers must provide the canonical source
@@ -2513,20 +2572,6 @@ def compile_timelines(
             accepted_operation_root=accepted_operation_root,
         )
 
-    def _append_version(
-        timeline: ProvisionTimeline,
-        version: ProvisionVersion,
-    ) -> ProvisionTimeline:
-        active_selection_cache.pop(timeline.address, None)
-        new_timeline = dc_replace(timeline, versions=(*timeline.versions, version))
-        if version.expires and version.effective == version.expires:
-            _record_empty_same_day_interval(
-                address=timeline.address,
-                source_statute=version.source.statute_id if version.source and version.source.statute_id else "",
-                effective=version.effective,
-            )
-        return new_timeline
-
     def _write_timeline_version(
         timeline: ProvisionTimeline,
         version: ProvisionVersion,
@@ -2534,13 +2579,22 @@ def compile_timelines(
         producer_occurrence_coordinate: int | None,
         output_role: TimelineProducedVersionOutputRole,
     ) -> ProvisionTimeline:
-        _record_produced_version_row(
-            producer_occurrence_coordinate=producer_occurrence_coordinate,
-            output_role=output_role,
+        if producer_occurrence_coordinate is None:
+            raise ValueError("timeline writes require a producer occurrence coordinate")
+        active_selection_cache.pop(timeline.address, None)
+        if version.expires and version.effective == version.expires:
+            _record_empty_same_day_interval(
+                address=timeline.address,
+                source_statute=version.source.statute_id if version.source and version.source.statute_id else "",
+                effective=version.effective,
+            )
+        _land_produced_version(
             address=timeline.address,
             version=version,
+            occurrence_coordinate=producer_occurrence_coordinate,
+            output_role=output_role,
         )
-        return _append_version(timeline, version)
+        return timelines[timeline.address]
 
     def _install_timeline_version(
         address: LegalAddress,
@@ -2549,13 +2603,14 @@ def compile_timelines(
         producer_occurrence_coordinate: int | None,
         output_role: TimelineProducedVersionOutputRole,
     ) -> None:
-        _record_produced_version_row(
-            producer_occurrence_coordinate=producer_occurrence_coordinate,
-            output_role=output_role,
+        if producer_occurrence_coordinate is None:
+            raise ValueError("timeline writes require a producer occurrence coordinate")
+        _land_produced_version(
             address=address,
             version=version,
+            occurrence_coordinate=producer_occurrence_coordinate,
+            output_role=output_role,
         )
-        timelines[address] = ProvisionTimeline(address=address, versions=(version,))
 
     standalone_events = temporal_selection_account.standalone_events
     rows_by_effective: dict[str, list[TemporalOperationSelectionRow]] = {}
@@ -4058,7 +4113,7 @@ def compile_timelines(
                         producer_occurrence_coordinate=_ops_occurrence_index_for(
                             selection_row
                         ),
-                        output_role=TimelineProducedVersionOutputRole.RENUMBER_VACATE,
+                        output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
                     )
 
                 for (
@@ -4124,7 +4179,7 @@ def compile_timelines(
                         producer_occurrence_coordinate=_ops_occurrence_index_for(
                             selection_row
                         ),
-                        output_role=TimelineProducedVersionOutputRole.RENUMBER_LANDED,
+                        output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
                     )
                     requested_paths, requested_roots, blocked_paths = (
                         _requested_payload_paths(op, destination_address)
@@ -4372,7 +4427,7 @@ def compile_timelines(
                         producer_occurrence_coordinate=_ops_occurrence_index_for(
                             selection_row
                         ),
-                        output_role=TimelineProducedVersionOutputRole.DERIVED_ACTIVE_ANCESTOR,
+                        output_role=TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
                     )
                 else:
                     timelines[target] = ProvisionTimeline(address=target)
@@ -4486,7 +4541,7 @@ def compile_timelines(
                 timelines[destination],
                 destination_version,
                 producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-                output_role=TimelineProducedVersionOutputRole.RENUMBER_LANDED,
+                output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
             )
             requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
                 op,
@@ -4530,7 +4585,7 @@ def compile_timelines(
                 timelines[target],
                 target_vacate_version,
                 producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-                output_role=TimelineProducedVersionOutputRole.RENUMBER_VACATE,
+                output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
             )
             continue
 
@@ -4580,7 +4635,7 @@ def compile_timelines(
             timelines[target],
             executed_delta.version,
             producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-            output_role=TimelineProducedVersionOutputRole.INDEXED_OPERATION_DELTA,
+            output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
         )
         executed_version = executed_delta.version
         if execution.descendant_policy is TimelineVersionDescendantPolicy.ALL:
@@ -4647,10 +4702,7 @@ def compile_timelines(
     # Step 3: sort each timeline chronologically through the named B+
     # chronological-order successor owner (PY-124 §D; Packet A V2 A-31/A-32)
     # rather than a caller-visible raw dataclasses.replace.
-    for tl_address, tl in list(timelines.items()):
-        timeline: ProvisionTimeline = tl
-        timelines[tl_address] = reseal_provision_timeline_chronological_order(timeline)
-
+    map_workspace.reseal_all_chronological_orders()
     finish_bundle = map_workspace.finish()
     version_index_finalization = finalize_timeline_version_index(
         timelines=dict(finish_bundle.timelines),
@@ -4734,6 +4786,9 @@ def compile_timelines(
         produced_version_ledger_out.append(
             version_index_finalization.produced_version_ledger
         )
+    if join_populations_out is not None:
+        assert version_index_finalization.join_populations is not None
+        join_populations_out.append(version_index_finalization.join_populations)
 
     if plan_out is not None:
         plan_out.append(prewrite_plan)
@@ -4872,9 +4927,11 @@ def compile_timelines_ex(
         TimelineCompleteVersionIndexAccount
     ] = []
     compiled_produced_version_ledgers: list[TimelineProducedVersionLedger] = []
+    compiled_join_populations: list[TimelineProducedVersionJoinPopulations] = []
     if complete_version_index_account_out is None:
         complete_version_index_account_out = compiled_complete_version_index_accounts
     produced_version_ledger_out = compiled_produced_version_ledgers
+    join_populations_out = compiled_join_populations
     timelines = compile_timelines(
         base,
         ops,
@@ -4898,6 +4955,7 @@ def compile_timelines_ex(
         accepted_operations_out=accepted_operations_out,
         complete_version_index_account_out=complete_version_index_account_out,
         produced_version_ledger_out=produced_version_ledger_out,
+        join_populations_out=join_populations_out,
         complete_history_input_root=complete_history_input_account.account_root,
         complete_history_input_account=complete_history_input_account,
         label_normalization_policy_id=label_normalization_policy_id,
@@ -5026,6 +5084,11 @@ def compile_timelines_ex(
         if compiled_produced_version_ledgers
         else None
     )
+    join_populations = (
+        compiled_join_populations[-1]
+        if compiled_join_populations
+        else None
+    )
     return TimelineCompilationResult(
         timelines=timelines,
         issues=tuple(issues),
@@ -5038,6 +5101,7 @@ def compile_timelines_ex(
         complete_history_input_account=complete_history_input_account,
         complete_version_index_account=complete_version_index_account,
         produced_version_ledger=produced_version_ledger,
+        join_populations=join_populations,
     )
 
 

@@ -72,26 +72,34 @@ def _synthetic_produced_ledger_for_map(
 ):
     from lawvm.core.timeline_occurrence import (
         BaseVersionProducer,
+        TimelineProducedVersionJoinPopulations,
         TimelineProducedVersionOutputRole,
         TimelineProducedVersionOutputSubject,
         TimelineProducedVersionPopulation,
         TimelineProducedVersionRow,
+        _MapVersionSlot,
+        _build_reconciliation_receipts,
         _compute_row_identity,
         _compute_row_root,
     )
     from lawvm.substrate.canonical_json import semantic_hash
 
     rows: list[TimelineProducedVersionRow] = []
+    slots: dict[LegalAddress, list[_MapVersionSlot]] = {}
+    handle = 0
     for address, timeline in timelines.items():
-        for coordinate, version in enumerate(timeline.versions):
+        address_slots: list[_MapVersionSlot] = []
+        for version in timeline.versions:
+            root = semantic_hash(
+                {
+                    "synthetic": True,
+                    "address": str(address),
+                    "sequence": handle,
+                }
+            )
             producer = BaseVersionProducer(
-                base_occurrence_root=semantic_hash(
-                    {
-                        "synthetic": True,
-                        "address": str(address),
-                        "sequence": len(rows),
-                    }
-                ),
+                base_occurrence_root=root,
+                terminal_receipt_root=root,
                 seed_kind=(
                     "title_or_facet"
                     if address.special is not None
@@ -103,9 +111,9 @@ def _synthetic_produced_ledger_for_map(
                 if address.special is not None
                 else TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
             )
-            subject = TimelineProducedVersionOutputSubject.from_address(
+            subject = TimelineProducedVersionOutputSubject.for_occurrence_handle(
                 address,
-                version_coordinate=coordinate,
+                handle,
             )
             row_identity = _compute_row_identity(
                 producer=producer,
@@ -134,7 +142,10 @@ def _synthetic_produced_ledger_for_map(
                     population_coordinate=len(rows),
                 )
             )
-    return TimelineProducedVersionPopulation(
+            address_slots.append(_MapVersionSlot(handle=handle, version=version))
+            handle += 1
+        slots[address] = address_slots
+    population = TimelineProducedVersionPopulation(
         rows=tuple(rows),
         row_count=len(rows),
         population_root=semantic_hash(
@@ -144,6 +155,38 @@ def _synthetic_produced_ledger_for_map(
             }
         ),
     )
+    reconciliation = _build_reconciliation_receipts(slots, population)
+    joins = TimelineProducedVersionJoinPopulations(
+        production_joins=(),
+        production_join_population_root=semantic_hash(
+            {
+                "schema": "timeline.version_production_join.internal.v1.population",
+                "join_roots": [],
+            }
+        ),
+        enrichment_joins=(),
+        enrichment_join_population_root=semantic_hash(
+            {
+                "schema": "timeline.version_enrichment_join.internal.v1.population",
+                "join_roots": [],
+            }
+        ),
+        reconciliation_receipts=reconciliation,
+        reconciliation_receipt_population_root=semantic_hash(
+            {
+                "schema": "timeline.version_reconciliation_receipt.internal.v1.population",
+                "receipt_roots": [receipt.receipt_root for receipt in reconciliation],
+            }
+        ),
+    )
+    return population, joins
+
+
+def _require_join_populations(compiled: object):
+    join_populations = getattr(compiled, "join_populations", None)
+    if join_populations is not None:
+        return join_populations
+    raise AssertionError("compile result must carry join populations")
 
 _PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
     {
@@ -252,6 +295,7 @@ def _packet_b_carrier_samples() -> tuple[object, ...]:
         legacy_index_account=compiled.version_index_account,
         complete_index_account=complete,
         produced_version_ledger=_require_produced_version_ledger(compiled),
+        join_populations=_require_join_populations(compiled),
     )
     return (
         TimelineHistoryOrderPolicy(),
@@ -1368,6 +1412,7 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     other = compile_timelines_ex(
         IRStatute(
@@ -1388,6 +1433,7 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     # Production path: syntactically valid but mismatched root is rejected.
     wrong_root = "sha256:" + ("ab" * 32)
@@ -1408,6 +1454,7 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
         migration_population=empty_migration,
         contribution_population=empty_contribution,
         produced_version_ledger=_require_produced_version_ledger(compiled),
+        join_populations=_require_join_populations(compiled),
     )
     assert (
         finalization.complete_index_account.complete_history_input_root
@@ -1526,6 +1573,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     with pytest.raises(ValueError, match="event population row_count"):
         finalize_timeline_version_index(
@@ -1541,6 +1589,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     # Direct construction with a mismatched timeline map is rejected.
     good = finalize_timeline_version_index(
@@ -1552,6 +1601,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
         migration_population=empty_migration,
         contribution_population=empty_contribution,
         produced_version_ledger=_require_produced_version_ledger(compiled),
+        join_populations=_require_join_populations(compiled),
     )
     from lawvm.core.timeline_occurrence import TimelineVersionIndexFinalization
 
@@ -1561,6 +1611,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             legacy_index_account=good.legacy_index_account,
             complete_index_account=good.complete_index_account,
             produced_version_ledger=_require_produced_version_ledger(good),
+            join_populations=_require_join_populations(good),
         )
 
 
@@ -1691,6 +1742,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     assert len(good_base.occurrence_roots) >= 2
     reordered_base = TimelineHistoryBaseOccurrencePopulation.build(
@@ -1708,6 +1760,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
 
     # Indexed event-item map joins: missing / mutated / wrong-with-extra address.
@@ -1808,12 +1861,13 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         migration_receipts=(),
         contribution_receipts=(),
     )
-    joined_ledger = _synthetic_produced_ledger_for_map(joined)
+    joined_ledger, joined_joins = _synthetic_produced_ledger_for_map(joined)
     TimelineVersionIndexFinalization(
         timelines=joined,
         legacy_index_account=index_account,
         complete_index_account=complete,
         produced_version_ledger=joined_ledger,
+        join_populations=joined_joins,
     )
     with pytest.raises(ValueError, match="missing an indexed event address"):
         TimelineVersionIndexFinalization(
@@ -1821,6 +1875,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             legacy_index_account=index_account,
             complete_index_account=complete,
             produced_version_ledger=joined_ledger,
+            join_populations=joined_joins,
         )
     with pytest.raises(
         ValueError,
@@ -1831,6 +1886,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             legacy_index_account=index_account,
             complete_index_account=complete,
             produced_version_ledger=joined_ledger,
+            join_populations=joined_joins,
         )
     mutated = ProvisionVersion(
         effective="1999-01-01",
@@ -1850,6 +1906,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             legacy_index_account=index_account,
             complete_index_account=complete,
             produced_version_ledger=joined_ledger,
+            join_populations=joined_joins,
         )
 
     # `B8-2`: pure-extra-map -- every required indexed entry is correct, but
@@ -1888,7 +1945,10 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             complete_index_account=complete_with_extra,
             produced_version_ledger=_synthetic_produced_ledger_for_map(
                 {address: ProvisionTimeline(address=address, versions=(version,))}
-            ),
+            )[0],
+            join_populations=_synthetic_produced_ledger_for_map(
+                {address: ProvisionTimeline(address=address, versions=(version,))}
+            )[1],
         )
 
 
@@ -2005,6 +2065,7 @@ def test_b8_1_rejects_reordered_two_distinct_events() -> None:
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     assert (
         compiled.complete_version_index_account.complete_index_root == sealed_root
@@ -2141,6 +2202,7 @@ def test_b9_1_rejects_plan_event_drifted_from_its_coordinate() -> None:
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     assert (
         compiled.complete_version_index_account.complete_index_root == sealed_root
@@ -2297,6 +2359,7 @@ def test_b9_1_rejects_reordered_plan_event_rows() -> None:
             migration_population=empty_migration,
             contribution_population=empty_contribution,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
     assert (
         compiled.complete_version_index_account.complete_index_root == sealed_root
@@ -2443,7 +2506,8 @@ def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> No
             timelines=altered_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_alteration,
-            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines),
+            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines)[0],
+            join_populations=_synthetic_produced_ledger_for_map(altered_timelines)[1],
         )
 
 
@@ -2586,7 +2650,10 @@ def test_b9_2_rejects_identical_duplicate_version_beyond_its_receipt_count() -> 
             complete_index_account=complete_with_duplicate,
             produced_version_ledger=_synthetic_produced_ledger_for_map(
                 {address: ProvisionTimeline(address=address, versions=(version,))}
-            ),
+            )[0],
+            join_populations=_synthetic_produced_ledger_for_map(
+                {address: ProvisionTimeline(address=address, versions=(version,))}
+            )[1],
         )
 
 
@@ -2702,6 +2769,7 @@ def test_b9_2_rejects_copied_renumber_replay_origin_at_extra_address() -> None:
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
 
 
@@ -5223,7 +5291,8 @@ def test_b10_2_rejects_altered_content_with_stale_retained_hash() -> None:
             timelines=altered_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_alteration,
-            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines),
+            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines)[0],
+            join_populations=_synthetic_produced_ledger_for_map(altered_timelines)[1],
         )
 
 
@@ -5379,7 +5448,8 @@ def test_b10_2_rejects_altered_source_field_beyond_statute_id() -> None:
             timelines=altered_timelines,
             legacy_index_account=index_account,
             complete_index_account=complete_with_alteration,
-            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines),
+            produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines)[0],
+            join_populations=_synthetic_produced_ledger_for_map(altered_timelines)[1],
         )
 
 
@@ -5496,6 +5566,7 @@ def test_finalization_rejects_forged_descendant_with_arbitrary_fields() -> None:
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
 
 
@@ -5539,6 +5610,7 @@ def test_rejects_duplicate_genuine_unsealed_descendant() -> None:
             legacy_index_account=legacy_index_account,
             complete_index_account=duplicated_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
 
 
@@ -5584,6 +5656,7 @@ def test_rejects_forged_descendant_with_altered_snapshot_ownership() -> None:
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
 
 
@@ -5635,6 +5708,7 @@ def test_rejects_forged_descendant_with_altered_replay_origin() -> None:
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
 
 
@@ -5672,6 +5746,7 @@ def test_preserves_genuine_descendant_acceptance() -> None:
         legacy_index_account=legacy_index_account,
         complete_index_account=genuine_complete,
         produced_version_ledger=_require_produced_version_ledger(compiled),
+        join_populations=_require_join_populations(compiled),
     )
 
 
@@ -5762,6 +5837,7 @@ def test_finalization_rejects_duplicate_renumber_primary() -> None:
             legacy_index_account=legacy_index_account,
             complete_index_account=duplicated_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
 
 
@@ -5873,4 +5949,5 @@ def test_finalization_rejects_altered_content_derived_row() -> None:
             legacy_index_account=legacy_index_account,
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
+            join_populations=_require_join_populations(compiled),
         )
