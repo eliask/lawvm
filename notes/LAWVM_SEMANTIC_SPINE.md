@@ -600,6 +600,24 @@ Current identity state contains current subjects, lifecycle, assignments,
 occupancy, and version references; lineage events and assignment/version
 history remain in a separate history owner.
 
+The first executable identity vertical is deliberately serial: an exact-locus
+imported bootstrap starts from the checked imported snapshot and legal-state
+value; a same-slot exact whole-node `Replace` then proves subject/assignment
+continuity while advancing one semantic version; only after that does a
+one-to-one reassignment become the first lineage-changing family. Semantic
+event identity derives from the intrinsic attempt and exact subject/context,
+while its plan-bound coordinate remains execution provenance. Imported base
+versions and assignments have nominal imported variants and never fabricate a
+genesis event or original assignment opening.
+
+Identity history is an ordered assignment/event algebra, not a timeless
+address graph. An ordered, non-overlapping `A -> B -> A` return may be valid
+through distinct assignment occurrences; event-dependency cycles,
+same-context occupancy conflicts, invalid close/open relations, and
+overlapping assignments remain failures. The incumbent global address-cycle
+guard is predecessor safety for its chain resolver, not the target identity
+invariant.
+
 The complete algebra and migration rules are owned by
 [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md). A source-compiled
 lineage claim remains distinct from exact-prestate lineage binding and the

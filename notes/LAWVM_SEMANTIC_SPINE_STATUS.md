@@ -58,7 +58,7 @@ or a checked whole-work compiled program.
 | Process-local admission | `DIRECT_FAMILY` + `TRANSITIONAL` | Finland creates an exact-attempt admission account and the Core apply seam has exact-subject/state admission vocabulary. | The Finland producer retains an admitted boolean/account and performs a separate `replace_at` dry run. The target gate must be created and consumed inside the real transition immediately before the witnessed write, with no duplicate semantic executor. |
 | Structural transition | `DIRECT_FAMILY` | Finland whole-section Replace uses `replace_at_witnessed`, receipt, observed-write audit, mutation-boundary report, six structural terminals, a checker, and a direct source-order consumer. Covered selected-family targets are guarded against reconstructed `ResolvedOp` leakage. | Binding/admission remain underclosed, the transition value and its complete assurance result are not yet expressed by the common proposition contract, and lineage/negative-space state is not atomic with the structural result. No general-family claim follows. |
 | Closed legal-state value | `MISSING` | `IRNode` is immutable and tree mutation goes through Core primitives. | `IRNode.attrs` remains an open semantic bag. There is no profile-bound `LegalStateValue` that composes closed legal content/topology, finite negative space, and current identity state while excluding lineage history and source/publication/evidence topology. |
-| Provision identity and lineage | `OBSERVATION` + `PREDECESSOR` | `core.provision_identity` has observation carriers; `IdentityLedger` freezes migration events and truthfully emits identity-not-computed results. | There is no relation-first `EstablishedProvisionIdentity | ImportedIncarnationIdentity | ProvisionIdentityUnresolved` owner, horizon-limited imported subject, complete source-assignment/destination-occupancy binding, or closed `LegalIdentityStateValue`. Incarnation and assignment carriers still combine identity with lifecycle/interval facts; version identity includes authority support. `IdentityLedger` is an address-migration observation ledger, while timeline rekey/rebirth logic still reconstructs lineage at query/history time. |
+| Provision identity and lineage | `OBSERVATION` + `PREDECESSOR` | `core.provision_identity` has observation carriers; `IdentityLedger` freezes migration events and truthfully emits identity-not-computed results. The Finland exact whole-node Replace path supplies the first real structural transition consumer but carries no identity consequence. | There is no relation-first `EstablishedProvisionIdentity | ImportedIncarnationIdentity | ProvisionIdentityUnresolved` owner, exact-locus imported bootstrap, nominal imported assignment/base-version occurrence, same-slot continuity consequence, complete source-assignment/destination-occupancy binding, or closed scoped `LegalIdentityStateValue`/history. Incarnation and assignment carriers still combine identity with lifecycle/interval facts; version identity includes authority support. `IdentityLedger` is an address-migration observation ledger, while timeless address-cycle checks and timeline rekey/rebirth logic still reconstruct lineage at query/history time. |
 | Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | The target is the address-locus-first programme in `LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md`, but no qualified producer/history/consumer cutover exists. Permanent repeal is not yet a state-owned negative region. Query-time admission and tombstone/content sentinels remain predecessors; `ExplicitlyAbsent` and `NoStateAtQuery` are not yet backed uniformly by checked negative state. |
 | Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. | Only base, operation, and temporal-event producer classes are modeled; migration/contribution are declared empty. Private integer handles and their roots participate in output subjects and reconciliation. Producer sessions/terminals, zero-output closure, transformation effects, the mandatory closed five-partition value, and a checker independent of the mutable workspace are not the final contract. |
 | PIT selection and composition | `SERVING` + `PREDECESSOR` | `materialize_pit_ex` returns `MaterializationResult`, `IRStatute`, degradation metadata, tombstones, coverage, and substantial lineage/materialization evidence. The final Finland caller supplies lineage-adjusted timeline mappings plus loose base/query/callback/admission inputs rather than a subject built from the final `TimelineCompilationResult`. | There is no closed `MaterializationRequest`/`MaterializationSubject`, exact base-root-plus-timeline locus denominator, complete final-index candidate population, `SelectedLegalStateCut`, overlap-partitioned snapshot-relation set, closed legal-state value, or completed/withheld/unavailable result algebra. Selection remains interleaved with content cleaning, sparse-ownership inference, migration/rekey choice, query-time absence admission, topology heuristics, and publication projection. |
@@ -307,6 +307,24 @@ carrier boundaries are not the target identity algebra:
   selection, and structural-renumber metadata remain address-rekey
   predecessors rather than projections from a checked relation.
 
+The first safe executable work is therefore a current-head consumer census,
+then an observation-only Finland imported bootstrap for `2023/127` sections 3
+and 4 with `2024/716` section 1 as replication, followed by a same-slot
+identity-continuity shadow over their existing `2026/87` and `2026/100` exact
+Replace transitions. Those statutes are qualification candidates, not
+eligibility rules. Atomic selected-Replace cutover requires the legal and
+identity successor candidates to share one private transition workspace and
+deletes duplicate selected-locus identity scaffolds in the same wave. A real
+one-to-one reassignment witness and nearby negative shape must be selected by
+the census before reassignment work starts. Serving timeline placement and PIT
+materialization remain unchanged.
+
+The current address-cycle rule prevents nontermination in the timeless
+`MigrationEvent` chain resolver. It is not evidence that an ordered,
+non-overlapping return to a previously held address is an identity-history
+cycle; the target uses distinct assignment occurrences and interval/occupancy
+checks.
+
 Likewise, permanent repeal is represented through optional timeline content,
 tombstone/shell conventions, and a compile-owned absence-admission context.
 These are retained serving predecessors, not precedent for the target state,
@@ -329,6 +347,8 @@ Relevant implementation centers:
 - `src/lawvm/core/timeline_lineage.py`
 - `src/lawvm/core/timeline_materialization.py`
 - `src/lawvm/core/timeline_results.py`
+- `src/lawvm/estonia/snapshot_identity.py` (non-authorizing observation
+  predecessor; it does not qualify the Finland relation-first vertical)
 
 ## 8. Current computation-lifecycle predecessors
 

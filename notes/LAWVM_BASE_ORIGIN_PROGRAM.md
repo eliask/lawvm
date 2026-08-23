@@ -442,9 +442,14 @@ lineage owner establishes the relation. The first profile may truthfully state
 that provision entity, incarnation continuity, and address-assignment
 continuity are not represented.
 
-A mature bootstrap publishes checked legal state, checked identity state, and
-their exact bootstrap account atomically. It never derives identity from
-address, label, `eId`, tree path, source order, object identity, or node hash.
+At the composed base/identity boundary, a mature bootstrap publishes checked
+legal state, checked scoped identity state, and their exact accounts without
+letting either producer absorb the other. The first imported-identity profile
+consumes the checked imported snapshot and legal-state value, enumerates an
+exact declared locus set, and gives every locus one terminal. It never derives
+identity from address, label, `eId`, tree path, source order, object identity,
+or node hash; loci outside that set receive no identity assertion from the
+scoped computation.
 
 ## 9. Planner-owned initial history
 
@@ -649,8 +654,11 @@ Implementation proceeds by semantic dependency:
 5. After the maintained effective-time planner and incumbent timeline adapter
    are ready, make both consume the same exact `BaseHistoryOrigin`; prove
    single-wave parity before any serving change.
-6. Add one real imported-snapshot witness, then close attachments/compartments,
-   partial/abridged bases, and identity bootstrap.
+6. Add one real imported-snapshot witness, then close attachments/compartments
+   and partial/abridged bases. Hand the checked imported snapshot and legal
+   state to the identity owner for an observation-only exact-locus bootstrap;
+   base origin does not mint the imported subjects, assignments, occupancy, or
+   base version occurrences.
 7. Delete remaining mixed base ownership only after consumer zero. Compare a
    materially different second frontend before any Core promotion.
 

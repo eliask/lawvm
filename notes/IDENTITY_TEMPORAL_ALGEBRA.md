@@ -1,8 +1,8 @@
-> **Status (2026-08-23):** Current. Kind: Normative target architecture.
+> **Status (2026-08-24):** Current. Kind: Normative target architecture.
 > Authority: provision identity subjects, incarnations, lifecycle, semantic
 > version occurrences, address assignments, and checked lineage. Owner: LawVM
 > legal-state/lineage boundary. Review base:
-> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> `bcd1f3975888c0cdddfaeda14e0f485378169b86`. Successor: none.
 
 # Relation-first identity, lineage, and temporal-state algebra
 
@@ -103,15 +103,26 @@ An exact relation may join these objects. No object borrows another object's
 identifier merely because the current implementation stores or renders them
 together.
 
-## 3. Exact proposition and owner
+## 3. Exact propositions and owners
 
-The first qualified proposition is deliberately narrow:
+The first executable vertical is three serial propositions with separate
+owners:
 
-> At one exact transition over one frozen prestate, a frontend-local,
-> one-to-one address-reassignment claim may preserve one already established
-> or imported incarnation when the source assignment and complete destination
-> occupancy are known and the structural and identity effects validate
-> atomically.
+1. at one checked imported horizon, bootstrap horizon-limited imported
+   incarnations, assignments, occupancy, and base version occurrences for one
+   exact declared locus set, without claiming original entities or prehistory;
+2. for one exact same-slot whole-node `Replace`, preserve one imported or
+   established subject and its active assignment while advancing exactly one
+   semantic version occurrence; and
+3. for one frontend-local one-to-one address-reassignment claim, preserve one
+   imported or established incarnation while closing its exact source
+   assignment and opening one proved-vacant destination assignment atomically.
+
+The third proposition remains the first **lineage-changing** family. The first
+two precede it because they prove that identity starts from a checked legal
+state, survives a real legal-value change, and remains distinct from version,
+lifecycle, and address assignment before destination occupancy and movement
+are introduced.
 
 The frontend owns acquisition, parsing, the source-language claim, payload
 normalization, and local qualification evidence. The transition owner binds
@@ -120,7 +131,7 @@ phase-local admission step. The identity transition validator owns the
 relation laws. The independent checker consumes the frozen result and account
 without acquiring mutation authority. Materialization owns selection only.
 
-The initial family does not include split, merge, revival, temporary
+The initial vertical does not include split, merge, revival, temporary
 suspension, partial descendant inference, or generic movement inferred from a
 tree diff. Those remain proposition-specific work.
 
@@ -196,6 +207,7 @@ incarnation_ref = H(
 ImportedIncarnationIdentity
   domain reference
   imported incarnation reference
+  checked imported-snapshot reference
   exact base-state root
   base profile
   base local legal-node reference
@@ -217,6 +229,7 @@ Logical recipe:
 ```text
 imported_incarnation_ref = H(
   identity_domain,
+  checked_imported_snapshot_ref,
   exact_base_state_root,
   base_profile,
   base_local_legal_node_ref,
@@ -294,7 +307,7 @@ lifecycle, address, content, authority assessment, checker result, seal, and
 publication state. A closing event cannot mint a replacement identity for the
 existence it closes.
 
-## 8. Event semantic identity precedes outcome identity
+## 8. Event semantic identity precedes outcome and plan identity
 
 An event needs a stable semantic reference before its outcome records can cite
 it. The event reference therefore derives from exact inputs rather than from
@@ -303,21 +316,26 @@ the outcome it will produce:
 ```text
 event_semantic_ref = H(
   identity_domain,
-  plan_bound_lineage_attempt_ref,
-  source_lineage_claim_root,
+  intrinsic_attempt_semantic_ref,
+  compiled_occurrence_ref,
+  source_continuity_or_lineage_claim_root,
   identity_subject_root,
-  source_assignment_ref,
-  destination_address,
+  active_assignment_ref,
   legal_instant,
-  branch,
-  lineage_policy_root,
+  branch_and_applicability_context,
+  identity_event_family,
+  identity_event_policy_root,
 )
 ```
 
-The transition outcome may cite `event_semantic_ref`; the event recipe cannot
-cite the outcome or any identifier produced from the outcome. This avoids an
-identity cycle. Output order, terminal status, checker result, and publication
-do not enter the event reference.
+The exact `plan_bound_attempt_ref` and wave/member coordinate are carried as
+execution context, not event identity. An unrelated plan change therefore
+does not rekey the semantic event, while a changed intrinsic attempt or
+declared semantic dependency does. The transition outcome may cite
+`event_semantic_ref`; the event recipe cannot cite the outcome or any
+identifier produced from it. This avoids an identity cycle. Output order,
+terminal status, checker result, and publication do not enter the event
+reference.
 
 ## 9. Initial lifecycle algebra
 
@@ -344,39 +362,71 @@ object. A closed incarnation does not silently reopen.
 
 ## 10. Semantic version occurrence
 
-A semantic version occurrence records one legal event's value for one identity
-subject:
+A semantic version occurrence is nominally either an imported base occurrence
+or a transition-produced occurrence:
 
 ```text
-ProvisionVersionOccurrence
+SemanticVersionOccurrence
+  = ImportedSnapshotVersionOccurrence
+  | TransitionProducedVersionOccurrence
+
+ImportedSnapshotVersionOccurrence
+  version occurrence reference
+  identity subject reference
+  checked imported-snapshot reference
+  imported horizon
+  branch
+  version role
+  legal-subtree value root
+  producing legal-state root
+  occurrence root
+
+TransitionProducedVersionOccurrence
   version occurrence reference
   identity subject reference
   event semantic reference
   legal instant
   branch
   version role
-  legal-state or subtree root
+  legal-subtree value root
+  producing legal-state root
   occurrence root
 ```
 
-Logical reference recipe:
+An imported occurrence has no fabricated genesis event:
 
 ```text
-version_occurrence_ref = H(
+imported_version_occurrence_ref = H(
+  identity_domain,
+  identity_subject_ref,
+  checked_imported_snapshot_ref,
+  imported_horizon,
+  branch,
+  version_role,
+  legal_subtree_value_root,
+)
+```
+
+A transition-produced occurrence uses the intrinsic event:
+
+```text
+transition_version_occurrence_ref = H(
   identity_domain,
   identity_subject_ref,
   event_semantic_ref,
   legal_instant,
   branch,
   version_role,
-  legal_state_or_subtree_root,
+  legal_subtree_value_root,
 )
 ```
 
-Including the legal root makes the occurrence commit to the value it names.
-The pre-outcome event reference avoids a circular recipe. Recorded time,
-authority regime, admission result, checker result, seal, and publication
-remain on distinct planes and do not enter version identity.
+Including the subtree root makes the occurrence commit to the value it names
+without rekeying it for an unrelated change elsewhere in the whole legal
+state. The producing whole-state root remains in the occurrence record and
+account. The pre-outcome event reference avoids a circular recipe. Recorded
+time, authority regime, admission result, checker result, seal, and
+publication remain on distinct planes and do not enter version identity.
 
 A semantic version occurrence is not a final timeline output occurrence.
 Serving may join the two through an exact checked relation but cannot derive
@@ -384,11 +434,29 @@ semantic identity from a map coordinate or output ordinal.
 
 ## 11. Address assignment and complete occupancy
 
-An address assignment is a relation opened by one checked event. Its reference
-excludes how or when the assignment later closes:
+An address assignment is nominally imported-open or transition-opened. An
+imported assignment says only that LawVM models it as active from the checked
+horizon forward; it does not invent the original legal opening event or
+pre-horizon interval. Every assignment reference excludes how or when it later
+closes:
 
 ```text
 OpenAddressAssignment
+  = ImportedOpenAddressAssignment
+  | TransitionOpenedAddressAssignment
+
+ImportedOpenAddressAssignment
+  assignment reference
+  identity subject reference
+  legal address
+  branch/applicability domain
+  modeled from horizon
+  imported-assignment relation reference
+  prehistory = NOT_COMPUTED
+  assignment policy reference
+  opened root
+
+TransitionOpenedAddressAssignment
   assignment reference
   identity subject reference
   legal address
@@ -403,7 +471,7 @@ assignment_ref = H(
   identity_subject_ref,
   legal_address,
   branch/applicability domain,
-  opening_event_semantic_ref,
+  opening_occasion_ref,
   assignment_policy_ref,
 )
 ```
@@ -437,6 +505,25 @@ A positive reassignment requires the exact source assignment and a
 profile-permitted destination result. The first family requires
 `DestinationVacant`; every occupied result is a typed collision with no
 mutation. A missing lookup is not vacancy.
+
+### 11.1 Address reuse and cycle law
+
+A timeless `from_address -> to_address` cycle is not a universal identity
+failure. This can be coherent when its assignment occurrences are ordered and
+non-overlapping:
+
+```text
+t1: subject X holds assignment A1
+t2: A1 closes; assignment B1 opens
+t3: B1 closes; a new assignment A2 opens
+```
+
+The target invariants are acyclic event dependencies, legally well-founded
+event order, exact close-to-open relations, non-conflicting assignment
+intervals, and at most one positive occupant for one address slot in one exact
+context. The old global address-transition DAG check remains a safety
+property of the timeless chain resolver only. It must not reject an ordered
+`A -> B -> A` history after assignment-history selection becomes canonical.
 
 ## 12. Frontend claim, plan, and exact binding
 
@@ -478,15 +565,48 @@ Binding cannot mint identity, broaden the plan envelope, infer continuity from
 a migration graph, or replace an unresolved source subject with a
 destination-address match.
 
-## 13. First checked transition family
+## 13. First checked transition families
 
-The initial family qualifies exactly one one-to-one address reassignment that
-preserves one known established or imported incarnation. Its source language
-may describe a move, renumber, relabel, or equivalent jurisdiction-local
-construction, but the shared semantic proposition remains the exact
-reassignment relation.
+### 13.1 Same-slot whole-node Replace continuity
 
-The family requires:
+The first identity-bearing transition consumes the existing Finland exact
+whole-node `Replace` family. It asks whether the bound occupant continues as
+the same imported or established subject while its legal value changes at the
+same active assignment.
+
+Positive admission requires one exact open subject/assignment/occupancy
+binding, an exact same-slot whole-node `Replace`, a complete legal-node
+payload, exact legal instant and branch/applicability context, and no move,
+relabel, renumber, repeal, or rebirth claim. Address, label, `eId`, equal text,
+or operation identity alone never proves continuity.
+
+An applied transition produces:
+
+```text
+SameIncarnationVersionAdvanced
+  event semantic reference
+  unchanged identity subject and lifecycle
+  unchanged assignment and occupancy
+  before and after semantic version occurrences
+  before and after identity-state roots
+  exact identity-history append
+  consequence root
+```
+
+It changes only the legal subtree value, current version reference, and
+identity history. `NO_WRITE` produces no version occurrence and no identity
+change. Every non-applied terminal returns the exact identity state and
+history prestates.
+
+### 13.2 One-to-one address reassignment
+
+The first lineage-changing family qualifies exactly one one-to-one address
+reassignment that preserves one known established or imported incarnation.
+Its source language may describe a move, renumber, relabel, or equivalent
+jurisdiction-local construction, but the shared semantic proposition remains
+the exact reassignment relation.
+
+The reassignment family requires:
 
 1. one exact source identity subject and open source assignment;
 2. one exact destination address and complete destination occupancy;
@@ -520,21 +640,24 @@ AddressReassignmentDelta
   delta root
 ```
 
-The existing structural terminal carries one closed lineage consequence:
+The existing structural terminal carries one closed identity consequence:
 
 ```text
-LineageConsequence
-  = AddressReassignmentApplied
+IdentityConsequence
+  = SameIncarnationVersionAdvanced
+  | AddressReassignmentApplied
   | NoLineageChange
   | ContinuityUnresolved
   | AddressCollision
   | LineageInputUnavailable
 ```
 
-An applied selected-family transition has exactly one
-`AddressReassignmentApplied`. A no-write has `NoLineageChange`. A failed,
+An applied same-slot profile has exactly one
+`SameIncarnationVersionAdvanced`; an applied reassignment profile has exactly
+one `AddressReassignmentApplied`. A no-write has `NoLineageChange`. A failed,
 unavailable, unbound, or unadmitted attempt changes no identity state. A
-postwrite validation failure exports no opened or closed assignment.
+postwrite validation failure exports no new version occurrence or opened or
+closed assignment.
 
 ## 14. Current identity state and lineage history
 
@@ -543,6 +666,7 @@ Current legal identity state is a compact immutable value:
 ```text
 LegalIdentityStateValue
   identity domain
+  exact declared coverage scope
   current identity-subject population
   current lifecycle population
   current address-assignment population
@@ -557,6 +681,8 @@ separately retains:
 
 ```text
 LegalIdentityHistory
+  imported-bootstrap relation population
+  establishment relation population
   lineage event population
   assignment open/close events
   checked relation population
@@ -565,7 +691,9 @@ LegalIdentityHistory
   history root
 ```
 
-The current value may reference historical records needed to explain its
+The first executable profile is scoped: loci outside its exact declared set
+are not asserted as computed, unresolved, or absent by this computation. The
+current value may reference historical records needed to explain its
 state. It does not duplicate them into a mega-state object. The legal-state
 transition result and its account state exactly which current and historical
 roots changed.
@@ -575,6 +703,7 @@ Logical current-state root:
 ```text
 identity_state_root = H(
   identity_domain_root,
+  exact_coverage_scope_root,
   canonical_current_subject_population,
   canonical_current_lifecycle_population,
   canonical_current_assignment_population,
@@ -591,7 +720,33 @@ identity-state root. Old legal-state roots retain their old meaning.
 
 ## 15. Producer result and account
 
-The producer returns the canonical value plus a complete account:
+The imported bootstrap returns scoped current state/history plus a complete
+per-locus account:
+
+```text
+ImportedIdentityBootstrapResult
+  scoped identity-state value
+  scoped identity-history value
+  imported-bootstrap account
+
+declared bootstrap loci
+  = imported-incarnation-bound
+  + no-positive-base-occupant
+  + ambiguous-base-occupant
+  + occupancy-unavailable
+  + identity-contradicted
+  + unsupported-shape
+
+for each positive imported locus:
+  imported subjects = 1
+  open assignments = 1
+  current occupants = 1
+  base version occurrences = 1
+  entity identities = 0
+  prehistory claims = 0
+```
+
+Each transition producer returns the canonical value plus a complete account:
 
 ```text
 LegalIdentityTransitionResult
@@ -618,18 +773,25 @@ evidence plane and cannot disappear because a current value was produced.
 Its conservation laws include:
 
 ```text
-declared lineage attempts
-  = applied reassignments
+declared identity-bearing attempts
+  = applied same-slot version advances
+  + applied reassignments
   + no-lineage-change terminals
   + collisions
   + continuity-unresolved terminals
   + transition-not-applied terminals
   + unavailable terminals
 
+for each applied same-slot Replace:
+  preserved incarnation count = 1
+  retained assignment count = 1
+  new semantic version count = 1
+
 for each applied one-to-one reassignment:
   closed assignment count = 1
   opened assignment count = 1
   preserved incarnation count = 1
+  new semantic version count = 1
 
 every assignment before:
   retained unchanged | closed by the exact event
@@ -649,6 +811,16 @@ The independent checker is a later assurance producer. It consumes the frozen
 claim, plan occurrence, prestates, result, and account. It cannot invoke the
 source parser, planner, producer target resolver, transition mutator, timeline
 rekeyer, materializer, or oracle. It cannot repair or authorize the result.
+
+The bootstrap checker independently recomputes exact base-origin/state/scope
+membership, imported-subject, imported-assignment and imported-version
+recipes, current state/history roots, and the no-entity/no-prehistory
+conservation law. The same-slot checker additionally proves that the subject,
+lifecycle, assignment, and occupancy are unchanged; the legal diff is exactly
+one same-slot `Replace`; `APPLIED` creates exactly one new version occurrence;
+and `NO_WRITE` or any non-applied terminal creates none. The reassignment
+checker then adds complete destination occupancy, exact assignment close/open,
+complete moved population, and outside-footprint invariance.
 
 It verifies at least:
 
@@ -766,11 +938,21 @@ pass. No public or persistent identity scheme is created by this target.
 
 ## 20. Qualification witnesses
 
-The first family is not qualified without production-path tests for at least:
+The first Finland bootstrap/continuity candidates are `2023/127` sections 3
+and 4 with `2026/87` as their sequential exact-Replace stream, replicated by
+`2024/716` section 1 with `2026/100`. They are qualification candidates, never
+hard-coded eligibility rules. A current-head census must still select one real
+one-to-one reassignment witness and a nearby negative source shape before that
+family is implemented.
 
+The vertical is not qualified without production-path tests for at least:
+
+- imported-base continuity over the exact scoped loci with no entity,
+  original-opening, or prehistory claim;
+- applied same-slot Replace advancing exactly one semantic version, with
+  no-write and failed attempts advancing none;
 - a positive leaf reassignment and a complete enumerated-container
-  reassignment;
-- imported-base continuity that makes no entity/prehistory claim;
+  reassignment from the current-head census;
 - occupied destination, multiple destination occupants, and unavailable
   occupancy, all with no mutation;
 - missing, stale, ambiguous, or wrong-subject source assignments;
@@ -778,12 +960,36 @@ The first family is not qualified without production-path tests for at least:
 - same-label or same-content destination candidates that do not prove
   continuity;
 - repeal/reinsertion at the same address creating no implicit continuation;
+- ordered, non-overlapping `A -> B -> A` assignment reuse remaining
+  representable, while a same-instant unordered conflict is withheld;
 - structural success paired with identity failure and identity success paired
   with structural failure, neither leaking a candidate;
 - an altered producer result/account rejected by the independent checker; and
 - one real-corpus witness plus a nearby negative source-language shape.
 
 ## 21. Promotion, cutover, and nonclaims
+
+Implementation order is fixed:
+
+1. census every current identity, lifecycle, assignment, migration, rekey,
+   native-rebirth, timeline, materialization, cache, codec, and projection
+   consumer—including cross-frontend observation lanes such as Estonia's
+   non-authorizing snapshot-identity producer—and select the real reassignment
+   witness;
+2. land the Finland scoped imported bootstrap and independent checker in
+   observation only;
+3. shadow same-slot continuity from the frozen exact-Replace results;
+4. place legal and identity candidate construction in one private transition
+   workspace, cut the selected Replace profile over atomically, and delete its
+   duplicate identity-not-computed/address-derived/version scaffold;
+5. attach checked internal timeline joins without changing placement or
+   public bytes; and
+6. only then shadow and qualify one-to-one reassignment, project
+   `MigrationEvent` one way, switch its maintained consumer, and delete that
+   family's address-chain/rekey/materialization predecessor semantics.
+
+The serving `compile_timelines_ex`/`ProvisionTimeline` history and
+`materialize_pit_ex` PIT owner remain unchanged throughout these first steps.
 
 The first implementation remains frontend-local. A shared Core primitive
 requires a second real maintained frontend with the same identity proposition,

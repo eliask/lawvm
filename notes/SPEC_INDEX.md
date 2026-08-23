@@ -128,10 +128,12 @@ the architecture, keep it explanatory.
   reconstruction, isolated dry-run/adjudication evidence, and exact-head process-local admission
 - [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md) — current
   normative owner for relation-first established/imported/unresolved identity
-  subjects, horizon-limited base imports, open/closed lifecycle, semantic
-  version occurrences, stable address-assignment references and complete
-  occupancy, atomic checked lineage, separate current identity state and
-  history, selection-only PIT handoff, and total identity-scheme crosswalks
+  subjects, exact-locus horizon-limited base bootstrap, nominal imported and
+  transition-produced version/assignment occurrences, same-slot Replace
+  continuity, stable address-assignment references and complete occupancy,
+  atomic checked reassignment, ordered assignment-history rather than timeless
+  address-DAG identity, separate current identity state and history,
+  selection-only PIT handoff, and total identity-scheme crosswalks
 - [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md) — normative target requiring
   every public schema to declare one plane, authority semantics, canonical roots, coverage,
   rebuild/import behavior, compatibility, sensitivity, and deterministic ownership; the

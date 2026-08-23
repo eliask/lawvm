@@ -22,7 +22,10 @@ architecture from being confused with what the current serving path has
 already cut over. The relation-first identity/lineage subowner is
 [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md): it distinguishes
 established, horizon-limited imported, and unresolved identity and keeps
-current identity state separate from lineage history.
+current identity state separate from lineage history. Its first executable
+sequence is exact-locus imported bootstrap, same-slot Replace continuity, and
+then one-to-one reassignment; address history is expressed by ordered
+assignment occurrences rather than timeless address-chain identity.
 The selected-state materialization subowner is
 [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md): it
 closes the exact query and serving-history subject, separates total selection
