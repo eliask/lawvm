@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
-> `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+> `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
 
 # LawVM semantic-spine implementation status
 
@@ -39,7 +39,8 @@ compile_timelines_ex
 
 There is no production cutover to a state-history-primary model, public stable
 provision identity, explicit legal negative space, closed materialization
-request/subject/cut/result algebra, proposition-result/seal framework, or
+request/subject/cut/result algebra, proposition-computation/check/seal
+lifecycle, or
 proposition-bound canonical source-use owner.
 
 ## 3. Owner matrix
@@ -57,7 +58,7 @@ proposition-bound canonical source-use owner.
 | Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | Permanent repeal is not a state-owned negative region. Query-time absence admission and tombstone/content sentinels remain semantic predecessors. Materialization's `ExplicitlyAbsent` and `NoStateAtQuery` locus outcomes are not yet backed by checked negative state. |
 | Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. | Only base, operation, and temporal-event producer classes are modeled; migration/contribution are declared empty. Private integer handles and their roots participate in output subjects and reconciliation. Producer sessions/terminals, zero-output closure, transformation effects, the mandatory closed five-partition value, and a checker independent of the mutable workspace are not the final contract. |
 | PIT selection and composition | `SERVING` + `PREDECESSOR` | `materialize_pit_ex` returns `MaterializationResult`, `IRStatute`, degradation metadata, tombstones, coverage, and substantial lineage/materialization evidence. | There is no closed `MaterializationRequest`/`MaterializationSubject`, total distinct locus and candidate populations, `SelectedLegalStateCut`, total snapshot-relation set, closed legal-state value, or completed/withheld/unavailable result algebra. Selection remains interleaved with content cleaning, sparse-ownership inference, migration/rekey choice, query-time absence admission, topology heuristics, and publication projection. |
-| Proposition result/check/seal/claim | `TRANSITIONAL` | `StageResult`, transition/certificate accounts, public certificate schema, promotion-chain carriers, and an assurance-case composition pilot all exist for bounded products. | There is no proven common `PropositionResult` contract with producer-run separation, fixed checker population, exact seal evaluation, and separate outward claim evaluation. `StageResult` still carries a broad generic evidence/findings/residuals/coverage/authority shape. A universal dossier is not the target. |
+| Computation lifecycle/check/seal/retention/reuse | `TRANSITIONAL` + `PREDECESSOR` | `StageResult`, `PhaseResult`, transition/certificate accounts, public certificate schema, promotion-chain carriers, and a bounded assurance composition pilot exist. Artifact-store and reuse-admission scaffolds are implemented in Core and exercised by tests. | There is no landed common claim/producer/computation-reference lifecycle with proposition-nominal outcomes, accounts, checks, and checked wrappers. `StageResult` remains a broad generic compatibility carrier; `PhaseResult.merge` retains later-output-wins plus accumulated semantic side streams. Current artifact identity combines semantic and retention concerns, storage IO lives in Core, and no non-test source consumer of the store/reuse scaffold was found at the review base. A universal dossier is not the target. |
 
 ## 4. Current direct-family transition
 
@@ -188,7 +189,39 @@ Relevant implementation centers:
 - `src/lawvm/core/timeline_materialization.py`
 - `src/lawvm/core/timeline_results.py`
 
-## 8. Maintenance rule
+## 8. Current computation-lifecycle predecessors
+
+The implementation census at the review base found widespread live use of
+`StageResult`, `CoverageCertificate`, and compatibility authority projections.
+Those uses prevent a mass replacement and do not prove that the generic shape
+is the exact account algebra for any proposition. Several call sites also use
+optional stage values; unavailability has not converged on closed nominal
+outcomes.
+
+`PhaseResult` still combines a primary output with findings, temporal events,
+migrations, source effects, effect relations, and lifecycle events. Its merge
+law makes the later output win and accumulates the side streams. That is a
+useful predecessor, not the target relation between two proposition-specific
+computations.
+
+`core.stage_artifact_store` currently owns filesystem paths, locking, temporary
+files, atomic replacement, JSON/base64 encoding, and a six-plane artifact
+shape. Its artifact identity combines implementation, semantic input,
+evidence, policy, profile, and dependencies. `core.stage_reuse_admission`
+contains valuable exact-root and dependency comparison mechanics, but source
+inspection found no non-test production consumer of either scaffold at this
+review base. Before adoption, the retained-consumer census must establish a
+real lifecycle; otherwise useful tests are banked and the scaffold is moved to
+a boundary or deleted. File existence and outer digest agreement never become
+a semantic cache hit.
+
+The target disposition is specified by
+[LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md). It calls for a
+family-by-family vertical cutover with one-way compatibility projections, not a
+parallel generic result hierarchy or a cache consumer invented to justify the
+abstraction.
+
+## 9. Maintenance rule
 
 Update this document in the same semantic change when any of the following
 occurs:
@@ -198,7 +231,7 @@ occurs:
 - a predecessor semantic route is deleted or retained by explicit decision;
 - an identity/root/profile/schema changes;
 - the serving timeline or PIT owner changes;
-- a common proposition/check/seal contract is adopted;
+- a common claim/producer/check/seal/retention/reuse lifecycle is adopted;
 - a public or persistent contract is introduced.
 
 Every update must bump the review commit, name the exact proposition and

@@ -69,9 +69,9 @@ ParseWitnesses
 ```
 
 Every state/value stage emits proof/accounting artifacts through its current
-typed result carrier. The maintained target is a proposition-specific value or
-typed unavailability plus its exact account, followed by a separate check;
-there is no universal result dossier.
+typed result carrier. The maintained target is a proposition-nominal closed
+outcome plus its exact account, under a separate exact claim and producer,
+followed by a separate nominal check; there is no universal result dossier.
 The two planes are interleaved, not sequential.
 
 ---

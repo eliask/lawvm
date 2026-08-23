@@ -617,12 +617,13 @@ a current-head certification.
 | 22 | Are benchmark and evidence artifacts fresh and reproducible? | **Open operational discipline.** Every headline needs code revision, source snapshot, selection horizon, authority regime, and saved comparison. | Current integrated run plus per-jurisdiction saved manifests; no unversioned “latest” claims. |
 | 23 | Can OCR/vision close scanned-source claims automatically? | **Not as authority by itself.** OCR/vision is an overlay proposal source. Shared-pixel or shared-model agreement is not independent documentary truth; ambiguous scans terminate in `HUMAN_REQUIRED`. | Disjoint-source or calibrated external audit evidence; otherwise typed unreadable/ambiguous verdict and no replay. |
 | 24 | Which maintenance work has highest leverage? | **Boundary ratchets and dead-code reachability.** Stale architecture ledgers and born-dead semantic modules create false confidence. Keep module-role, naming, shard ownership, and documentation-language ratchets monotone. | Canonical affected CI; dead/test-only sets shrink; docs claims are mechanically linked to executable witnesses. |
+| 25 | What computation lifecycle is genuinely shared across propositions? | **Shared mechanics, nominal semantics.** Exact claim, producer, computation reference, independent check, assurance seal, retention, and reuse obey one law. Outcomes, accounts, terminals, evidence/residual species, coverage, assessments, checks, and checked wrappers remain proposition-specific. `StageResult` and `PhaseResult` are transitional/predecessor carriers, not evidence for a universal result bag. Retained bytes need a real consumer and separate identity; storage belongs to a boundary; reuse never admits mutation. | Read-only constructor/consumer/optional-value/merge/store/reuse census; one real family with nominal outcome/account/check; root and poison tests; production reachability; one-way compatibility projection; predecessor deletion; whole-account cold/warm parity only when a real retained consumer exists. |
 
 ## Execution batches
 
 The safe batching boundary is dependency-based, not “all hard questions in one semantic patch”:
 
-1. **Authority batch:** ranks 1, 8, 9, 12, 13, 21. This establishes the proof and conservation
+1. **Authority batch:** ranks 1, 8, 9, 12, 13, 21, 25. This establishes the proof and conservation
    substrate other work may rely on.
 2. **Finland evidence batch:** ranks 2–7, 14, 15, 22, 23. The overlay and official-source consumer
    are closed; corpus scaling, independent grammar coverage, statute acquisition, and human audit

@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+> base: `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
 
 # LawVM semantic spine
 
@@ -43,11 +43,14 @@ exact source-use selection
 The assurance path is orthogonal:
 
 ```text
-frozen proposition result
+exact claim + exact producer
+  -> proposition-specific outcome + complete account
   -> exact checker questions
   -> one outcome per required checker
   -> seal evaluation
-  -> optional immutable sealed artifact
+  -> optional assurance seal
+  -> optional retained artifact under a named consumer lifecycle
+  -> optional exact-context reuse
   -> separately evaluated outward claim
 ```
 
@@ -100,11 +103,12 @@ positive legal node
   != selected legal absence
   != no version at the queried instant
 
-producer result
-  != producer run record
+proposition computation
+  != producer identity
+  != operational run/telemetry record
   != checker result
-  != sealed artifact
-  != artifact encoding or retention record
+  != assurance seal
+  != retained artifact or encoding/retention record
   != outward claim evaluation
   != mutation admission
 ```
@@ -113,16 +117,18 @@ These distinctions are type boundaries. A root or identifier for one may join
 to another through a checked relation; it may not be reused as the other's
 identity.
 
-## 3. Common proposition contract
+## 3. Common computation lifecycle
 
-There is a small common contract and no universal semantic dossier.
+There is one common claim/producer/check/seal/reuse law and no universal
+semantic result dossier or runtime base class. The detailed subowner is
+[LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md).
 
 ### 3.1 Exact proposition
 
 Every semantic owner declares a proposition specification and one exact claim
-instance. The claim fixes the subject, scope, temporal and branch context,
-policy/profile, declared population, and required account laws. A change to
-any load-bearing element creates a different claim.
+instance. The claim fixes the subject, declared input population, explicit
+policy/profile binding or explicit absence, and closed unique dependency-role
+bindings. A change to any load-bearing element creates a different claim.
 
 Logical common shape:
 
@@ -134,51 +140,72 @@ PropositionSpec
   proposition-specific account type
   identity, order, equality, and totality laws
 
-PropositionClaim
-  proposition spec reference
-  exact subject and scope
-  exact temporal/branch/profile context
-  declared population commitment
+StageClaimIdentity
+  proposition spec reference and claim-recipe id
+  exact subject root
+  input-population root
+  explicit policy/profile bindings
+  closed dependency-role bindings
   claim root
 ```
 
-Confidence, producer implementation, runtime, checker status, seal status, and
+Confidence, producer implementation/runtime, checker status, seal status,
+artifact/codec identity, cache state, mutation admission, telemetry, and
 public wording do not enter claim identity.
 
-### 3.2 Producer result
+### 3.2 Producer and nominal computation
 
-The common outcome is deliberately narrow:
+Producer footing is separate from the semantic question:
 
 ```text
-StageComputationOutcome[T, U]
-  = ProducedValue[T]
-  | ValueUnavailable[U]
-
-PropositionResult[T, A, U]
-  claim
-  outcome
-  proposition-specific account A
-  semantic result root
+StageProducerRecord
+  producer id
+  implementation and execution-profile roots
+  closed implementation-dependency bindings
+  producer root
 ```
 
-The account type is not a generic map. It owns the proposition's evidence,
-findings, residuals, coverage, and population laws in their exact types. A
-source-selection account and a transition account are not interchangeable.
+Operational telemetry is a separate run record and does not enter producer
+identity. Two producers may answer the same claim; the same producer may answer
+different claims.
 
-Operational provenance is separate:
+Every stage then owns a nominal computation, closed outcome algebra, and exact
+account:
 
 ```text
-ProducerRunRecord
+MaterializationComputation
+  header: StageComputationHeader(claim, producer)
+  outcome: MaterializationOutcome
+  account: MaterializationAccount
+
+SourceReadComputation
+  header: StageComputationHeader(claim, producer)
+  outcome: SourceReadOutcome
+  account: SourceReadAccount
+```
+
+There is no global `T | None`, universal produced/unavailable enum, or runtime
+`PropositionResult[T, A, U]` container. Each proposition defines its adverse
+outcomes and prevents cross-proposition outcome/account substitution by nominal
+construction. The account owns the proposition's exact evidence, findings,
+residuals, coverage, assessments, and population laws.
+
+After construction, an external reference commits the distinct roots without
+creating a self-commitment cycle:
+
+```text
+StageComputationRef
   claim root
-  semantic result root
-  implementation and dependency roots
-  runtime/resource observations
-  producer-run root
+  producer root
+  outcome root
+  account root
+  computation root
 ```
 
-Two runs can therefore have the same semantic result and different run roots.
-Exceptions, process crashes, checker failures, and telemetry are not semantic
-`ValueUnavailable` variants.
+The computation reference contains no checker result, artifact commitment,
+cache status, outward claim, or mutation admission. Programming defects remain
+exceptions; valid adverse domain states are proposition-specific outcomes or
+account terminals.
 
 ### 3.3 Total accounting
 
@@ -190,7 +217,7 @@ An account over only successful rows is incomplete even if every emitted row
 is valid. An empty population is an explicit typed population with a root, not
 an omitted field or an empty-string default.
 
-### 3.4 Checking, sealing, and claims
+### 3.4 Checking, sealing, retention, reuse, and claims
 
 The expected checker population is fixed before checker execution. Every
 required checker receives exactly one outcome:
@@ -199,19 +226,32 @@ required checker receives exactly one outcome:
 CheckPassed
 CheckContradicted
 CheckUnavailable
-CheckerInfrastructureFailure
 ```
 
-A checker consumes the frozen producer result and cannot change it. A checker
+A checker infrastructure failure is an operational failure outside the
+semantic check result. It blocks a passing seal but cannot be converted to a
+pass or erase the frozen computation. A checker consumes that computation and
+cannot change it. A checker
 may claim independent semantic recomputation only when its dependency boundary
 excludes the producer's semantic implementation. Shared codecs, nominal types,
 hash primitives, and invariant specifications are allowed only when the check
-profile declares them.
+profile declares them. Each proposition owns a nominal check result and checked
+wrapper, so a check for one proposition cannot be attached to another.
 
-A seal binds one exact claim, semantic result, required checker population,
-checker outcomes, seal profile, and limitations. A seal does not imply public
-retention, currentness, completeness outside the claim, legal authority, or
-mutation permission.
+A seal binds one exact claim and computation, required checker population,
+checker outcomes, seal profile, and limitations. Assurance sealing and retained
+bytes are different lifecycle objects: an artifact additionally binds a named
+codec, exact payload digest/length, retention policy, and real consumer. Neither
+implies public retention, currentness, completeness outside the claim, legal
+authority, or mutation permission.
+
+Reuse reconstructs the nominal computation and check through a strict decoder,
+then matches the current claim, producer, dependencies, checker lifecycle, and
+retention lifecycle. It returns the exact outcome and complete account. A cache
+hit never grants replay or mutation admission, and cold/warm parity covers the
+whole computation and account rather than only the primary value. Storage IO,
+locking, and atomic publication belong to a boundary profile, not semantic
+Core.
 
 An outward claim is a separate proposition. Broad completeness or currentness
 claims require an independently owned expected universe or external anchor;
@@ -585,8 +625,8 @@ The closed result is `MaterializationCompleted`,
 cut may exist only as a diagnostic/evidence object inside a non-positive
 result; it cannot masquerade as a complete legal-state value. Query, account,
 coverage, checker, and publication metadata never pollute the legal-state root.
-The producer value/account, independent checker result, and optional checked
-composition remain distinct.
+The producer's nominal outcome/account, independent checker result, and
+optional checked composition remain distinct.
 
 ### 4.12 Assurance and outward claims
 
@@ -596,7 +636,7 @@ effective plan, transition, state closure, lineage result, complete timeline
 index, and materialization derivation.
 
 There is no universal source/transition/repeal/materialization dossier. Each
-proposition retains its specific value and account; assurance relates their
+proposition retains its specific outcome and account; assurance relates their
 exact roots. An internal checker result should not be called a certificate
 unless it is covered by a certificate schema and checker contract. Public
 claims are separate, exact, and scoped.
@@ -608,12 +648,13 @@ Every root states the proposition it commits. At minimum, owners distinguish:
 | Root or reference | Question answered |
 | --- | --- |
 | claim root | What exact question, subject, scope, and profile were asked? |
-| semantic value root | What exact value or unavailability was produced? |
+| outcome root | What exact proposition-specific outcome was produced? |
 | account root | How was the declared population dispositioned? |
-| semantic result root | Was the same claim answered with the same value and account? |
-| producer-run root | Was it produced by the same implementation/runtime provenance? |
+| producer root | Which declared implementation and execution footing produced it? |
+| computation root | Was the same claim answered by the same producer with the same outcome and account? |
 | checker-result root | What exact relation did this checker establish? |
-| sealed-artifact root | What claim/result/checker population/profile was sealed? |
+| assurance-seal root | What claim/computation/checker population/profile was sealed? |
+| retained-artifact root | Which exact encoded bytes and consumer lifecycle were retained? |
 | outward-claim root | What exact external statement was evaluated? |
 | legal-state root | What legal value is committed under this state profile? |
 | legal-identity-state root | What current identity subjects, lifecycle states, assignments, occupancy, and version heads exist? |
@@ -625,8 +666,8 @@ Every root states the proposition it commits. At minimum, owners distinguish:
 | materialization-derivation root | How did one query select and assemble its result? |
 
 Default dataclass equality is representation equality only. Semantic code uses
-named comparisons such as same claim, same value, same account, same semantic
-result, same legal state, or same producer run.
+named comparisons such as same claim, same outcome, same account, same
+producer, same computation, or same legal state.
 
 All semantic collections state their population, multiplicity, order law, tie
 handling, and root construction. Python insertion order is never a legal
@@ -684,4 +725,5 @@ deleted or explicitly retained outside the selected family.
 - Materialization: [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md)
 - Existing certificate product: [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md)
 - Public schema plane rules: [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
+- Computation/check/seal/retention/reuse lifecycle: [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
 - Current implementation gap: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

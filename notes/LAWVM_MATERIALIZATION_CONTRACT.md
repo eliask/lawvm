@@ -2,7 +2,7 @@
 > subowner. Authority: selected-state query, selection, cut, composition, and
 > publication-firewall contract under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
 > semantic architecture. Review base:
-> `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+> `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
 
 # LawVM materialization contract
 
@@ -35,7 +35,7 @@ exact MaterializationSubject + closed MaterializationRequest
   -> MaterializationCompleted | MaterializationWithheld |
      MaterializationUnavailable
   -> independent MaterializationCheckResult
-  -> optional CheckedMaterialization
+  -> optional CheckedMaterializationComputation
   -> optional publication/compatibility projection
 ```
 
@@ -117,7 +117,7 @@ address plus exact `ProvisionTimeline` root while declaring
 `identity_status = NOT_COMPUTED`. This is an address-scoped transitional
 selection claim, not provision continuity. A later identity-bearing profile
 uses checked incarnation and assignment references and necessarily has new
-subject and result roots.
+subject and computation roots.
 
 ## 3. Two total populations
 
@@ -292,10 +292,12 @@ lineage history, coverage, and findings do not pollute that root.
 
 ## 8. Result algebra
 
-The materialization producer returns one `MaterializationPropositionResult`.
-It binds the exact claim, one outcome value, the separate
-`MaterializationAccount` root, and the producer-result root. The outcome value
-is one of:
+The materialization producer returns one nominal
+`MaterializationComputation`. Its `StageComputationHeader` binds the exact
+claim and producer; its separate `MaterializationOutcome` and
+`MaterializationAccount` bind their own roots. An external computation
+reference commits those four roots without creating a self-commitment cycle.
+The outcome is one of:
 
 ```text
 MaterializationCompleted
@@ -317,19 +319,19 @@ unsupported family. It carries no completed legal-state value.
 
 Invalid Python object construction remains a programming error and may raise.
 An unsupported, absent, conflicting, or incomplete legal fact is a typed
-semantic result, not an exception used to hide the input.
+semantic outcome, not an exception used to hide the input.
 
-The producer result and its account do not embed an independent checker result
-or seal. This preserves the common assurance boundary:
+The nominal computation and its account do not embed an independent checker
+result or seal. This preserves the common assurance boundary:
 
 ```text
-MaterializationPropositionResult
+MaterializationComputation
   + MaterializationCheckResult
-  -> CheckedMaterialization
+  -> CheckedMaterializationComputation
 ```
 
-`CheckedMaterialization` is an assurance composition, not a new legal value or
-mutation capability.
+`CheckedMaterializationComputation` is an assurance composition, not a new
+legal value, retained artifact, or mutation capability.
 
 ## 9. Materialization account and conservation
 
@@ -371,8 +373,9 @@ completed one.
 
 ## 10. Independent checking
 
-`MaterializationCheckResult` consumes the frozen request, subject, producer
-result, and account. Under a fixed check profile it independently recomputes:
+`MaterializationCheckResult` consumes the frozen request, subject, nominal
+computation, and account. Under a fixed check profile it independently
+recomputes:
 
 1. request and subject roots;
 2. locus and candidate population equality;
@@ -381,9 +384,9 @@ result, and account. Under a fixed check profile it independently recomputes:
 5. every required snapshot relation;
 6. assembly consumption and legal-state root;
 7. conservation equations; and
-8. the producer result root.
+8. the computation root.
 
-The checker cannot rewrite the producer result or choose a replacement value.
+The checker cannot rewrite the computation or choose a replacement value.
 It has its own checker-result root and one typed outcome per required check.
 
 The independent checker does not import or call a source parser, lowering
@@ -402,7 +405,7 @@ wrong-root, and coherently rehashed tamper cases must fail.
 viewer rows, metadata-rich API payloads, and editorial displays are
 publication or compatibility projections after that result exists.
 
-A projection may consume `CheckedMaterialization` when its public claim
+A projection may consume `CheckedMaterializationComputation` when its public claim
 requires independent assurance. It may not:
 
 - repair or complete a withheld/unavailable result;
@@ -414,7 +417,7 @@ requires independent assurance. It may not:
 - present a diagnostic partial cut as a complete statute.
 
 Projection roots remain separate and re-derivable. Deleting and rebuilding a
-projection leaves request, cut, legal-state, producer-result, and checker roots
+projection leaves request, cut, legal-state, computation, and checker roots
 unchanged.
 
 ## 12. First qualifying family
@@ -474,6 +477,8 @@ normative target.
 
 - Overall proposition spine and assurance separation:
   [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
+- Common claim/producer/check/seal/retention/reuse lifecycle:
+  [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
 - Pipeline planes, waists, and authority firewall:
   [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
 - Legal-state value boundary:

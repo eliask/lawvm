@@ -10,7 +10,7 @@
 
 ## 0. Doctrine (one page)
 
-LawVM is a deterministic, proof-carrying compiler for legal text-state. It transforms official source bundles into typed temporal text-state through a sequence of narrow **waists**. Each waist has a canonical input proposition, a canonical value-or-unavailability output, a proposition-specific account, source/provenance witnesses, typed residuals, coverage, and an authority surface. These facts need not share one universal result carrier.
+LawVM is a deterministic, proof-carrying compiler for legal text-state. It transforms official source bundles into typed temporal text-state through a sequence of narrow **waists**. Each waist has a canonical input proposition, a nominal closed outcome, and a proposition-specific complete account. Source/provenance witnesses, typed residuals, coverage, and assessments live in the exact account types that own them. These facts do not share one universal result carrier or authority surface.
 
 Stages are **forward-only**: a later stage MAY cite earlier/lower representations as evidence, but MAY NOT re-derive semantic authority from a lossier representation after a typed owner exists.
 
@@ -19,7 +19,7 @@ Every transform is **total in the accounting sense**: input material is accepted
 The six planes (source, surface, legal-state, evidence, projection, overlay — enumerated in §3) are **type-distinct**. Authority is not a plane but a firewall surface carried across them (§7). Evidence and overlays do not authorize replay. Crossing into legal-state mutation requires typed validation plus exact-subject, exact-state phase-local admission.
 
 All public outputs are **projections from exact checked or explicitly
-uncheckable proposition results and their retained accounts**. A certificate or
+uncheckable proposition computations and their retained accounts**. A certificate or
 dossier is one possible product, not the universal spine. Clean claims are
 forbidden when scoped blocking residue exists. The checker contract — not the
 generator's confidence — is the public trust boundary.
@@ -39,12 +39,13 @@ This splits into four sub-invariants. A violation of any is a defect, ranked by 
 
 ## 2. The waist list (canonical input/output types)
 
-Each waist MUST expose one exact proposition result: a produced value or typed
-unavailability plus the proposition-specific account that owns evidence,
-residuals, findings, coverage, and its non-authority/authority semantics. The
-minimal common result/check/seal contract is specified in
-[LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) §3. It deliberately does not
-require every account to flatten into the current `StageResult` fields.
+Each waist MUST expose one exact proposition computation: a nominal closed
+outcome plus the proposition-specific account that owns evidence, residuals,
+findings, coverage, and assessments. The common claim/producer/check/seal/reuse
+lifecycle is specified in [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
+§3 and [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md). It
+deliberately does not require every account to flatten into the current
+`StageResult` fields.
 
 The table is the coarse ten-waist pipeline view. The semantic spine refines the
 legal-state portion into compiled occurrence, plan, binding, admission,
@@ -59,7 +60,7 @@ transition, state/lineage, timeline output/freeze, and materialization owners.
 | canonical_op | resolved typed surface clause/member | CompiledOperationOccurrence or typed member terminal + occurrence account (TODAY: compatibility ops and broad residual carriers remain outside one canonical occurrence rail) | exact source-member population | source/surface-derived claim; not mutation authority |
 | apply_receipt | plan-bound attempt + exact prestate + exact binding + phase-local admission (TODAY: most families still enter through compatibility `ResolvedOp`/apply requests) | CheckedTransitionOutcome + WriteReceipt + ObservedWriteAudit + transition account | complete attempt terminals + MutationBoundaryProof | admission exists only for the exact in-process attempt; no portable capability (TODAY: the exact fresh-admission path is bounded to a Finland direct family and retains transitional dry-run/account state) |
 | timeline_materialization | checked/base/event producer populations, then exact frozen history subject + closed legal-PIT request | frozen timeline/index account, then total selected-state cut + completed/withheld/unavailable materialization result + derivation account (TODAY: the serving materializer still combines selection with rekey, absence admission, sparse-content inference, topology recovery, and publication projection) | producer/output/placement bijection + one disposition per candidate occurrence + one outcome per relevant locus + total snapshot-relation/assembly accounting | legal-state plane; no source/operation reach-back; incomplete cuts never occupy the completed legal-value slot |
-| certificate | exact PropositionResult + fixed CheckProfile + checker outcomes (TODAY: the concrete certificate builder consumes compatibility stage and identity surfaces) | SealEvaluation + optional sealed artifact; certificate schemas are product-specific | one outcome per required checker + proposition-specific coverage | checking/sealing is non-authorizing; outward claim is separate |
+| certificate | exact nominal proposition computation + fixed CheckProfile + checker outcomes (TODAY: the concrete certificate builder consumes compatibility stage and identity surfaces) | SealEvaluation + optional assurance seal + separately justified retained artifact; certificate schemas are product-specific | one outcome per required checker + proposition-specific coverage | checking/sealing/retention/reuse are non-authorizing; outward claim and mutation admission are separate |
 | projection | LegalSurfaceGraph / SourceSyntaxGraph | rows + projection_root + projection_coverage + verifier_status (TODAY: `dict[str,Any]` rows) | UnionOwnershipResult (standalone, not attached) | surface_only; truthy author-set authority fields are rejected |
 | overlay | ProvenanceAssertion / FetchedSource / surface `str` | AuthorizationResult / ExecutionAuthorization (non-granting projection) / MorphCandidate / RegistryResult | per-item status (no waist aggregate) | non-granting, composer-derived evidence only |
 
@@ -69,7 +70,7 @@ transition, state/lineage, timeline output/freeze, and materialization owners.
 - **B. Surface/syntax plane** — *Surface facts are not replay authority.* Owns tokens, structure, references, definitions, temporal/modal/condition surfaces, surface residuals.
 - **C. Legal-state plane** — *Only an exact compiled-and-bound attempt admitted at the process-local gate may mutate legal state.* Owns canonical ops, bindings, temporal events, replay fold, timelines, materialized text-state.
 - **D. Evidence/proof plane** — *Evidence explains authority; it does not become authority by existing.* Owns witnesses, findings, proofs, frontiers, residual ledgers, candidate sets, mutation-boundary proofs, pathologies.
-- **E. Projection plane** — *Projection is not the source of truth; it must be derivable from a committed proposition result/account or product-specific dossier.* Owns seam/dump/viewer/parquet/SQLite/packet rows.
+- **E. Projection plane** — *Projection is not the source of truth; it must be derivable from a committed proposition computation/account or product-specific dossier.* Owns seam/dump/viewer/parquet/SQLite/packet rows.
 - **F. Overlay/enrichment plane** — *Providers may help LawVM see more; they may not become the reason LawVM claims to know.* Owns external assertions, LLM proposals, morphology, human review, manual claims, registry enrichments.
 
 ## 4. The no-representation-regression rule (with the witness exception)
@@ -148,10 +149,11 @@ unavailability, account root, declared population, residuals, and coverage,
 that is a smell. Those facts remain proposition-specific; they are not forced
 through a universal dossier.
 
-Independent checkers consume frozen proposition results and emit one typed
-outcome per required checker. A seal binds the exact claim, result, checker
-population, checker outcomes, profile, and limitations. An outward claim is
-evaluated separately. None authorizes legal-state mutation.
+Independent checkers consume frozen proposition computations and emit one
+typed semantic outcome per required checker. A seal binds the exact claim,
+computation, checker population, checker outcomes, profile, and limitations. A
+retained artifact is a separate optional lifecycle object, and an outward claim
+is evaluated separately. None authorizes legal-state mutation.
 
 `lawvm.certificate.v0` remains a concrete temporal-dossier product with its
 eight named roots and checker contract. It is not the architectural container
@@ -164,7 +166,8 @@ materialized state.
 
 No "everything must be pure" absolutism; no universal `Thing`, `StageResult`,
 or dossier that erases proposition-specific account laws; no collapse of
-producer result, checker result, sealed artifact, outward claim, and admission;
+proposition computation, checker result, assurance seal, retained artifact,
+outward claim, and admission;
 no mass regex rewrite; no forcing forest-as-producer where a lens is canonical
 (prefer ONE canonical producer per family, shared parser by construction); no
 external providers inside the deterministic core; no benchmark-overlap-as-

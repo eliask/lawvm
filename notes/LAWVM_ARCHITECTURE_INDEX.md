@@ -2,7 +2,7 @@
 > crosswalk. Authority: navigation only; term definitions belong to
 > `LAWVM_PIPELINE_CONTRACT.md` and detailed proposition ownership belongs to
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `4fea8f8e274e2b5802bd020205ce9f26a5cec4b7`. Successor: none.
+> `4522c5705d05a959365cbf5d4d796836c8ccc68a`. Successor: none.
 
 # LawVM Architecture Index
 
@@ -28,6 +28,11 @@ The selected-state materialization subowner is
 closes the exact query and serving-history subject, separates total selection
 from snapshot relations and pure assembly, withholds incomplete legal values,
 and keeps publication projection outside the legal-state result.
+The common proposition-computation lifecycle is
+[LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md): common claim,
+producer, computation-reference, check, seal, retention, and reuse laws pair
+with proposition-nominal outcomes/accounts rather than one universal runtime
+result bag.
 
 ## Terminology reconciliation (crosswalk)
 
@@ -53,7 +58,7 @@ Two constitutional planes (the values-vs-accounts split) **refine into** six ope
 | **state/value** *(historical: semantic)* | source, surface, legal-state |
 | **proof/accounting** *(historical: epistemic)* | evidence, projection, overlay |
 
-The semantic→source/surface/legal-state split exists so that re-deriving meaning from a lossier representation after a typed owner exists is a type error (no representation regression). projection and overlay are first-class because each carries its own invariant (a projection must be re-derivable from a committed proposition result/account or product-specific dossier; an external provider may help LawVM see more but never become the reason it claims to know — the determinism firewall). The central invariant governs exactly the crossings *into* the legal-state plane.
+The semantic→source/surface/legal-state split exists so that re-deriving meaning from a lossier representation after a typed owner exists is a type error (no representation regression). projection and overlay are first-class because each carries its own invariant (a projection must be re-derivable from a committed proposition computation/account or product-specific dossier; an external provider may help LawVM see more but never become the reason it claims to know — the determinism firewall). The central invariant governs exactly the crossings *into* the legal-state plane.
 
 ### Waist crosswalk: 5 replay-core ↔ 10 full-pipeline
 
@@ -99,7 +104,7 @@ canonical set: the **semantic** plane splits into **source / surface / legal-sta
 exists is a type error — no representation regression); the **epistemic** plane
 is **evidence/proof**; and **projection** and **overlay/enrichment** are promoted
 to first-class planes because each carries its own invariant (a projection must be
-re-derivable from a committed proposition result/account or product-specific
+re-derivable from a committed proposition computation/account or product-specific
 dossier; an external provider may help LawVM see more
 but never become the reason it claims to know — the determinism firewall). The
 central invariant — evidence/overlay never silently becomes legal-state authority —
@@ -112,7 +117,7 @@ The canonical waist enumeration is the ten-row table in
 [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md) §2 (source_identity, token_structure,
 surface_syntax, surface_families, canonical_op, apply_receipt,
 timeline_materialization, certificate, projection, overlay), each with a canonical
-input proposition, value-or-unavailability output, proposition-specific account
+input proposition, nominal closed outcome, proposition-specific account
 and coverage laws, and authority semantics. The coarse
 historical waists below remain a useful reading lens and map onto that table:
 
@@ -217,12 +222,13 @@ explicit in release docs.
 3. [SPEC_INDEX.md](SPEC_INDEX.md)
 4. [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
 5. [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
-6. [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
-7. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
-8. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
-9. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
-10. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
-11. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
+6. [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
+7. [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
+8. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
+9. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
+10. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
+11. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
+12. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
 
 ## Historical Material
 

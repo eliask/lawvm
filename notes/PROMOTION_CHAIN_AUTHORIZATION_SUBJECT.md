@@ -8,7 +8,8 @@
 > This specification owns promotion evidence and exact process-local
 > admission for that proposition. Its `PromotionDossier` is not the universal
 > phase-result, account, checker-result, or seal carrier; those distinctions
-> are owned by `LAWVM_SEMANTIC_SPINE.md`.
+> are owned by `LAWVM_SEMANTIC_SPINE.md` and its detailed
+> `LAWVM_COMPUTATION_LIFECYCLE.md` subowner.
 
 ## 1. The authority question
 

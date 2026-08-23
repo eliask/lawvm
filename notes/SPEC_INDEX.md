@@ -47,16 +47,22 @@ the architecture, keep it explanatory.
   pipeline vocabulary and coarse ten-waist constitution: no silent drop,
   guess, authority promotion, or representation regression; six type-distinct
   planes; total accounting; guard liveness; exact process-local admission; and
-  proposition-specific result/check/seal discipline. Certificates are concrete
-  products, not a universal result carrier. Backlog measured against it:
+  proposition-specific computation/account/check discipline under one common
+  lifecycle. Certificates are concrete products, not a universal result
+  carrier. Backlog measured against it:
   `ARCHITECTURE_LEAK_LEDGER.md`.
 - [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
   architecture**, authority: detailed proposition and phase-owner handoffs;
-  owner: LawVM semantic architecture; review base `4fea8f8e2`; successor:
+  owner: LawVM semantic architecture; review base `4522c5705`; successor:
   none. It is the maintained synthesis for source use, compiled occurrence,
   planning, exact binding, admission, transition, closed legal state, lineage,
   legal absence, timeline output/freeze, materialization, checking, sealing,
   and outward claims. It does not claim the target is already implemented.
+- [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md) — current
+  normative computation-lifecycle subowner: exact claim and producer identity,
+  proposition-nominal outcomes/accounts/checks, computation references,
+  assurance seals distinct from retained bytes, exact-context reuse, boundary
+  storage, one-way compatibility projections, and family-by-family cutover
 - [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md) —
   normative selected-state subowner: closed legal-PIT request and frozen
   history subject, total locus/candidate selection, immutable selected-state

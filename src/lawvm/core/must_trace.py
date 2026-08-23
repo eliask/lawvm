@@ -270,24 +270,23 @@ class MustTraceLedger:
 _C = "notes/LAWVM_PIPELINE_CONTRACT.md"
 _S = "notes/SEAM_SPEC_PROVISION_STATE.md"
 
-# §2 — every waist exposes one exact proposition result. The common outcome is
-# intentionally narrow; proposition-specific accounts need not flatten into
-# StageResult fields. The complete cross-waist cutover is not yet enforced.
-_MUST_WAIST_PROPOSITION_RESULT = MustClause(
+# §2 — every waist exposes one exact proposition computation. Outcomes and
+# accounts remain proposition-specific and need not flatten into StageResult
+# fields. The complete cross-waist cutover is not yet enforced.
+_MUST_WAIST_PROPOSITION_COMPUTATION = MustClause(
     must_id="PIPE-MUST-01",
     spec_source=_C,
     excerpt=(
-        "Each waist MUST expose one exact proposition result: a produced value or "
-        "typed unavailability plus the proposition-specific account that owns "
-        "evidence, residuals, findings, coverage, and its non-authority/authority "
-        "semantics."
+        "Each waist MUST expose one exact proposition computation: a nominal closed "
+        "outcome plus the proposition-specific account that owns evidence, residuals, "
+        "findings, coverage, and assessments."
     ),
     mapping_kind="deferred_with_owner",
     target_ref=(
         "owner=LawVM semantic architecture / proposition-specific phase owners; "
         "reason=current StageResult and product-specific carriers preserve typed "
-        "seams, but no live gate enforces exact value-or-unavailability plus the "
-        "proposition-specific total account at every waist"
+        "seams, but no live gate enforces a nominal closed outcome plus the "
+        "proposition-specific complete account at every waist"
     ),
 )
 
@@ -1078,7 +1077,7 @@ _TRACE_MUST_CLAUSES: tuple[MustClause, ...] = (
 #: less the single waived RFC-2119 notation sentence). The ``V1_*`` name is
 #: retained for back-compatibility; :data:`MUST_CLAUSES` is the current set.
 MUST_CLAUSES: tuple[MustClause, ...] = (
-    _MUST_WAIST_PROPOSITION_RESULT,
+    _MUST_WAIST_PROPOSITION_COMPUTATION,
     _MUST_ACCOUNTING_PARTITION,
     _MUST_UNOWNED_VIOLATION_ZERO,
     _MUST_BLOCKING_CODE_DRILLED,

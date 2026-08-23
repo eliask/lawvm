@@ -132,13 +132,15 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-EV-10 | What is strict mode? | A policy that blocks named uncertainty/recovery/authority gaps while preserving their receipts. It is not “raise on every warning.” | DECIDED. |
 | G-EV-11 | What does human review contribute? | A typed external adjudication with identity, protocol, blinded inputs where needed, verdict, and dependency. It is not infallible authority. | DECIDED. |
 | G-EV-12 | What does an LLM contribute? | Candidate claims and structured analysis only; deterministic validators decide admissibility. Model self-confidence has no execution semantics. | DECIDED. |
+| G-EV-13 | Is there one common computation result type? | No. One shared lifecycle owns exact claim, producer, computation reference, independent check, assurance seal, optional retention, and reuse law. Each proposition owns nominal closed outcomes, a complete account, a nominal check, and a checked wrapper; a universal runtime result bag or dynamic pairing registry is forbidden. | DECIDED; family cutovers remain open. |
+| G-EV-14 | When may a checked computation be retained or reused? | Only for a named maintained consumer under a separate retained-artifact identity, strict codec/lifecycle, exact current claim/producer/dependency/check match, and whole-account cold/warm parity. Storage IO belongs to a boundary; reuse never grants mutation or publication admission. If no real consumer exists, bank evidence and delete the scaffold rather than inventing demand. | DECIDED target; retained-consumer census open. |
 
 ## 7. Generalized decisions: projection, overlay, and public surfaces
 
 | ID | Hard question | Decision and forbidden alternative | Disposition |
 |---|---|---|---|
-| G-PROJ-01 | Is a projection a source of truth? | No. It is reproducible from the exact committed proposition result/account or product-specific sealed artifact it names. Importing viewer/parquet/SQLite rows as legal state is forbidden. | DECIDED. |
-| G-PROJ-02 | What must a projection declare? | Schema id/version, exact source result/account or sealed-artifact root, selection/profile, coverage, authority semantics, and omitted/residual counts. | PROOF WORK. |
+| G-PROJ-01 | Is a projection a source of truth? | No. It is reproducible from the exact committed proposition computation/account or product-specific sealed/retained artifact it names. Importing viewer/parquet/SQLite rows as legal state is forbidden. | DECIDED. |
+| G-PROJ-02 | What must a projection declare? | Schema id/version, exact source computation/account or sealed/retained-artifact root, selection/profile, coverage, authority semantics, and omitted/residual counts. | PROOF WORK. |
 | G-PROJ-03 | May projection cleanup change state? | No. Editorial rendering rules are typed and affect presentation only unless separately authorized as legal-state operations. | DECIDED. |
 | G-PROJ-04 | What is an overlay? | External/enrichment assertion linked to canonical identities, default `effect_execution_authorization=false`, replaceable without changing deterministic output. | DECIDED. |
 | G-PROJ-05 | Can an overlay be copied into core state? | Only through explicit promotion with proof; field copying or truthy flags are forbidden. | DECIDED. |
