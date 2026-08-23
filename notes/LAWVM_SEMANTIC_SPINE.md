@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
+> base: `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # LawVM semantic spine
 
@@ -28,7 +28,9 @@ The legal-state path is:
 
 ```text
 exact source-use selection
-  -> source-compiled operation occurrence or typed terminal
+  -> complete source-compilation plan or typed terminal
+  -> proposition-specific source-unit computations and member terminals
+  -> checked whole-work compiled program or typed frontier
   -> effective-time plan membership or typed terminal
   -> exact-prestate target and lineage binding or typed terminal
   -> process-local admission for the exact attempt and current state
@@ -74,6 +76,7 @@ source record
 
 source member occurrence
   != compiled operation occurrence
+  != whole-work compiled program member relation
   != plan-bound attempt
   != exact-prestate binding
   != admission decision
@@ -112,6 +115,18 @@ proposition computation
   != retained artifact or encoding/retention record
   != outward claim evaluation
   != mutation admission
+
+source-compilation plan
+  != effective-time HistoryPlan
+
+compiler-relevant source order
+  != intrinsic source/member identity
+  != legal effective-time order
+
+whole-work compiled program
+  != source-order working tree
+  != transition result
+  != legal history or materialized state
 ```
 
 These distinctions are type boundaries. A root or identifier for one may join
@@ -290,7 +305,30 @@ The substrate currently contains more than one source-model lineage. Their
 semantic convergence must replace duplicate ownership rather than add a third
 hierarchy.
 
-### 4.2 Compiled-operation occurrence owner
+### 4.2 Source-compilation program and occurrence owners
+
+Source compilation contains three distinct propositions: one complete plan
+over the selected source-use population, one nominal computation per source
+unit, and one whole-work program assembly. Their detailed subowner is
+[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
+
+#### 4.2.1 Source-compilation plan
+
+The source-compilation planner answers:
+
+> Which selected source units are compiled, under which source dependency and
+> compiler-order relations, with what disposition for every unit?
+
+It freezes the complete selected base/amendment/standalone source-input
+population and a partial dependency order. It contains no replay state,
+mutable/current tree, target occupancy, legal effective-time order, oracle
+selection, mutation callback, timeline, PIT query, or output sink.
+
+Source compilation order is not legal history order. Directory, acquisition,
+record-list, dictionary, or worker-completion order is never semantic unless a
+named source relation owns the edge.
+
+#### 4.2.2 Source-unit compilation and compiled occurrence
 
 The operation compiler answers:
 
@@ -316,6 +354,31 @@ The compiled occurrence is the only later semantic source for action, payload,
 and source target meaning. Later phases may carry source text as evidence but
 may not reconstruct a replacement operation from raw prose, compatibility
 `ResolvedOp` fields, or rendered text.
+
+Each source-unit computation also owns its physical formula/source-member
+population, one terminal per member, standalone temporal/applicability and
+source-lineage claims, contextual-binding requirements, and a
+multiplicity-preserving source-to-output crosswalk. Base and standalone
+instrument computations remain nominal rather than entering a universal unit
+result union.
+
+#### 4.2.3 Whole-work program assembly
+
+The assembler freezes one frontend-local, plan-ready program containing the
+checked base input reference, complete compiled-operation/event/claim
+populations, contextual-binding requirements, source relations, and exact
+source-to-program crosswalk. Its complete account conserves every selected
+source unit, source member, and program output.
+
+The program contains no live state, bound target, occupancy result, admission,
+receipt, transition outcome, timeline/PIT value, oracle agreement, cache, or
+artifact identity. A withheld/unavailable source-unit frontier cannot be
+projected as a smaller clean program.
+
+The whole-work program plus exact account reference is the sole target input
+to effective-time planning. The first implementation stays frontend-local;
+Core promotion waits for a second maintained frontend proving the same
+proposition.
 
 ### 4.3 Effective-time planner
 
@@ -732,4 +795,5 @@ deleted or explicitly retained outside the selected family.
 - Public schema plane rules: [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
 - Computation/check/seal/retention/reuse lifecycle: [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
 - Dependency closure/freshness/incremental reconstruction: [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
+- Source-compilation plan/unit/program boundary: [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - Current implementation gap: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

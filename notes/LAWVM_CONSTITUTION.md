@@ -1,7 +1,9 @@
 > **Status (2026-08-23):** Current. Kind: Normative high-level model.
 > Authority: constitutional scope and hard boundaries. Detailed vocabulary is
 > owned by `LAWVM_PIPELINE_CONTRACT.md`; detailed phase/proposition ownership is
-> owned by `LAWVM_SEMANTIC_SPINE.md`. No PEG3/§1.13 refs.
+> owned by `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture.
+> Review base: `bf66f0a370632487c7d72de6b1bc6eef932b76e4`.
+> Successor: none.
 
 # LawVM Constitution
 
@@ -50,8 +52,14 @@ SourceBundle
   -> ClauseSurface
   -> PayloadSurface
   -> ElaboratedIntent
-  -> CanonicalEffects / CanonicalExecution
-  -> Timeline (the temporal graph, informally)
+  -> SourceCompilationPlan
+  -> source-unit CanonicalEffects / typed terminals
+  -> checked whole-work CompiledProgram
+  -> effective-time HistoryPlan
+  -> exact-prestate Binding
+  -> phase-local Admission
+  -> CheckedTransition
+  -> frozen history / Timeline
   -> PIT Materialization
 ```
 
@@ -97,10 +105,12 @@ Current implementation center: `src/lawvm/core/clause_ast.py`
 
 ### Waist 2: Payload surface
 
-The amendment body after source-local normalization, before live-state elaboration.
+The amendment body after source-local normalization, before source-owned typed
+elaboration and source-unit compilation.
 
 Everything above PayloadSurface is pure amendment-artifact analysis.
-Everything below requires a live replay snapshot.
+Source elaboration below it remains source/surface-owned and state-free until
+the exact-prestate binding proposition.
 
 Source-local above the waist includes:
 - XML-to-IR conversion,
@@ -109,31 +119,39 @@ Source-local above the waist includes:
 - omission marker preservation,
 - source-shape normalization.
 
-Live-dependent below the waist includes:
-- sparse omission alignment,
-- slot ownership,
-- row matching,
-- container shadowing,
-- broad-to-narrow semantic recovery.
+After this waist, source-owned alignment, slot ownership, row matching,
+container classification, and broad-to-narrow recovery may proceed only from
+exact immutable source/surface dependencies. Exact target existence and
+occupancy become binding requirements; graph-changing state context withholds
+the unit or enters one bounded non-mutating pre-plan refinement.
 
 Current implementation center: `src/lawvm/core/payload_surface.py`
 
-### Waist 3: Canonical execution
+### Waist 3: Checked source program to admitted transition
 
-The replay/runtime execution contract.
+The historical canonical-execution waist refines into whole-work program,
+effective-time plan, exact-prestate binding, phase-local admission, and checked
+transition owners.
 
 The stable fact is not the exact class name. The stable fact is this boundary:
-**apply consumes typed canonical execution artifacts, not amendment XML, not PEG fields, and not ad hoc live-state rediscovery.**
+**transition consumes only an exact plan-bound, exactly bound,
+process-locally admitted attempt—not amendment XML, parser fields, a bare
+compiled occurrence, or ad hoc live-state rediscovery.**
 
-Today this boundary is carried mainly by `ResolvedOp` plus typed intent/effect fields.
-Longer term it should converge toward a canonical effect bundle whose execution projection is derived rather than hand-assembled.
+Today most families still cross this region through compatibility
+`ResolvedOp`/typed intent/effect carriers, while one Finland family has a
+direct checked transition. The maintained target is a checked frontend-local
+whole-work program followed by the separate legal-state propositions above,
+not one universal effect/result bundle.
 
 Current implementation center: `src/lawvm/finland/ops.py`, `src/lawvm/core/canonical_intent.py`, effect-intent lowering.
 
 ### Internal bridge: Elaborated intent
 
 Not a public waist but a first-class typed product.
-It is the output of live-dependent meaning recovery and the input to canonical execution lowering.
+It is the output of source-owned meaning recovery and an input to nominal
+source-unit compilation. State-specific target facts become contextual binding
+requirements rather than ambient elaboration inputs.
 
 Current implementation center: `src/lawvm/finland/elaborated_group.py`
 (`ElaboratedGroup`), consuming Core payload-surface primitives.
@@ -156,8 +174,11 @@ the program at the front of that chain:
 - **temporal/applicability claims**: commence / expire / suspend / revive /
   applicability, each only where its owning construction family is qualified.
 
-Today these are still represented through several adjacent types (`LegalOperation`, `CanonicalIntent`, effect intents, `ResolvedOp`).
-The constitutional direction is that they converge toward one canonical, witnessed effect bundle.
+Today these are still represented through several adjacent types
+(`LegalOperation`, `CanonicalIntent`, effect intents, `ResolvedOp`). The
+constitutional direction is that frontend-nominal source-unit computations
+assemble one checked whole-work program/account, while downstream owners remain
+type-distinct.
 
 ### Runtime views are projections, not independent authorities
 
@@ -200,38 +221,35 @@ Editorial display must never contaminate legal PIT semantics.
 
 ## 5. Phase ownership rules
 
-### Elaboration is snapshot-pure
+### Source compilation is state-free
 
-Elaboration is the only phase that reads live replay state.
-It must read from **typed snapshots**, not raw ambient master state.
+Elaboration and source compilation consume exact immutable source/surface
+dependencies, not live replay state or a broad context bag. Every incumbent
+state/context read receives one disposition:
 
-The main snapshot families are:
-- `TargetContext`
-- `PayloadElaborationContext`
-- `ReplayLookups`
+| Disposition | Owner |
+|---|---|
+| immutable source/surface fact | exact proposition-specific compilation dependency |
+| target existence, uniqueness, or occupancy | contextual requirement resolved by exact-prestate binding |
+| context that could change action, payload, scope, or graph | withheld outcome or one bounded checked pre-plan refinement |
+| oracle, rendering, product, or legacy convenience | diagnostic/projection or deletion |
 
-**Arbitrary depth inside a bounded snapshot is fine. Arbitrary breadth over the live master is not.**
+No disposition lets source compilation mutate canonical state or treat a
+source-order working tree as legal history.
 
-Four dependency classes for elaboration helpers:
+### Transition applies; it does not reinterpret
 
-| Class | Allowed input | Example |
-|-------|---------------|---------|
-| 1. Amendment-only | ClauseSurface, PayloadSurface | source-shape folds |
-| 2. Local live subtree | `ctx.live_node` traversal | omission resolution |
-| 3. Replay topology | `ctx.lookups` | membership, uniqueness |
-| 4. Ambient master | **FORBIDDEN** below elaboration boundary | -- |
-
-### Replay applies; it does not reinterpret
-
-Replay owns:
+Transition owns:
 - exact slot mutation,
 - tombstones / placeholders,
 - insertion order and family ordering,
-- timeline intervals,
-- PIT materialization,
+- write receipts and mutation-boundary proof,
 - structural invariants.
 
-Replay does **not** own:
+The separate history/timeline owner freezes legal versions and intervals; the
+materialization owner selects and assembles one exact legal-PIT result.
+
+Transition does **not** own:
 - clause recovery,
 - target guessing,
 - omission meaning recovery,
@@ -239,11 +257,12 @@ Replay does **not** own:
 - broad-to-narrow reinterpretation,
 - or semantic rediscovery from weak legacy fields.
 
-### Stage boundary = result boundary
+### Stage boundary = nominal computation boundary
 
-Major stages return typed outputs plus explicit signals.
-Helpers stay boring.
-Stages are explicit.
+Major propositions return their own closed outcome plus complete account under
+an exact claim/producer, followed by a separate nominal check. Helpers stay
+boring; `StageResult` and `PhaseResult` remain compatibility carriers, not the
+target universal result type.
 
 Current implementation center: `src/lawvm/core/phase_result.py`
 
@@ -408,7 +427,8 @@ The conformance corpus should pin at least:
 - clause surface,
 - payload surface,
 - elaboration,
-- canonical execution artifacts,
+- source-compilation plan, source-unit outcomes, and whole-work program,
+- effective-time plan, exact binding, admission, and checked transition,
 - temporal behavior,
 - replay/materialization,
 - evidence behavior.
@@ -425,8 +445,9 @@ Typical boundary classes:
 - clause surface boundary,
 - payload surface boundary,
 - elaboration boundary,
-- canonical execution boundary,
-- replay boundary,
+- source-unit/program boundary,
+- planning/binding/admission boundary,
+- transition boundary,
 - timeline boundary,
 - materialization boundary,
 - evidence boundary.
@@ -492,11 +513,14 @@ Where current implementation and target architecture differ, that difference sho
 
 1. LawVM is a compiler for hostile legal deltas, not a best-effort parser.
 2. LawVM computes the legal text-state layer, not the full normative layer.
-3. Clause surface, payload surface, and canonical execution are hard waists.
+3. Clause surface, payload surface, checked source-compilation program, and
+   exact admitted transition are hard waists.
 4. The semantic center is the canonical effect layer; replay trees and displays are derived views.
 5. Quirks materialization and strict verdict are orthogonal outputs.
-6. Elaboration is snapshot-pure and the only live-dependent semantic recovery phase.
-7. Replay applies; it does not reinterpret.
+6. Source compilation does not read mutable legal state; exact-state target
+   facts belong to binding, while graph-changing context is withheld or enters
+   one bounded non-mutating pre-plan refinement.
+7. Transition applies; it does not reinterpret.
 8. Temporary effects are overlays; expired temporary inserts return to prior occupancy.
 9. Exact slot identity governs replay occupancy and addressability.
 10. Every phase emits facts; facts feed evidence.

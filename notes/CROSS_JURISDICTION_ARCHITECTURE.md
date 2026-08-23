@@ -1,4 +1,7 @@
-> **Status (2026-06-22):** Current. Kind: Normative. Three-zone split + portable-contract rules accurate; cited code (payload_normalize.py, core/comparison_normalization.py, NZ `nz_replay_canonical_effects_not_implemented`) verified live; UK/NZ divergence (§6) consistent with code.
+> **Status (2026-08-23):** Current. Kind: Normative. Authority: portable,
+> parameterized, and frontend-local ownership split. Owner: LawVM semantic
+> architecture. Review base:
+> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # Cross-Jurisdiction Architecture
 
@@ -67,20 +70,31 @@ It owns:
 - source-pathology production
 - oracle/topology/source audit producers
 - lowering from elaborated meaning to canonical ops
+- source-compilation planning, proposition-specific source-unit computations,
+  and frontend-local whole-work program assembly until a second maintained
+  frontend proves a shared shape
 
 ## 2. Portable Contracts
 
-The portable kernel should only accept semantically closed canonical replay
-programs.
+The portable kernel should only accept checked whole-work programs plus their
+exact accounts at the effective-time planning handoff. The frontend-local
+source-compilation boundary is specified in
+[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
+This does not define one portable program type: an exact frontend adapter owns
+the handoff until a second maintained frontend proves a shared proposition.
 
-Each canonical op must already determine:
+Each compiled operation occurrence must already determine:
 
 - action
-- exact target address
+- a closed source target claim and finite contextual-binding envelope
 - target family
 - payload or tombstone semantics
-- effective/expiry metadata
+- source temporal/applicability claims where the source determines them
 - provenance/adjudication tags for non-literal recovery
+
+`HistoryPlan` determines legal effective-time membership and precedence. The
+exact-prestate binder determines the current target within the finite envelope.
+Neither proposition may change the compiled action, payload, or source scope.
 
 It must not still carry unresolved meaning like:
 
@@ -104,11 +118,12 @@ The portable shape is:
 - source reconstruction claims for scan/PDF/OCR-to-XML work
 - semantic compilation claims for hard amendment interpretation
 - deterministic validation of those claims
-- canonical operations or typed findings as the only replay input
+- validated program occurrences or typed findings as the only inputs to
+  planning/binding/admission
 
-The kernel must still receive closed canonical operations. A manual or LLM
-claim that has not validated to closed operations remains evidence, not legal
-state.
+The kernel must still receive a checked program with closed source-derived
+operation claims. A manual or LLM claim that has not validated into that
+program remains evidence, not legal state.
 
 Replay and benchmark surfaces must distinguish deterministic source-only
 replay from replay using validated manual claims or reconstructed source. A
@@ -148,8 +163,9 @@ The best near-term use of this split is:
 
 - keep Finland-specific sparse subsection, row-table, and source-pathology
   logic local
-- keep canonical op semantics, timeline semantics, and replay invariants
-  portable
+- keep canonical op vocabulary, effective-time planning shapes, timeline
+  semantics, and replay invariants portable only where more than one frontend
+  proves the same proposition
 - introduce more typed interfaces between those layers instead of letting
   local heuristics leak into shared execution
 

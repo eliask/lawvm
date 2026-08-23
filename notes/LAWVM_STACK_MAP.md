@@ -1,4 +1,11 @@
-> **Status (2026-06-22):** Largely-current, some stale refs. Descriptive (living orientation map). Already self-flags §1/§4 as pre-johtolause-refactor (correct: peg3.py + grafter.py are gone). Additional uncaught drift: §5 cites dead COMPILER_WARNING_AND_INVARIANT_FRONTIER.md (now COMPILER_OBSERVATION_STREAM.md); §6 tree says 'uk/' but the frontend package is 'uk_legislation/'. Tracked source-system support surfaces now live under `jurisdictions/<code>/`; this map describes code packages separately from those assets.
+> **Status (2026-08-23):** Largely-current, some stale refs. Descriptive
+> (living orientation map). Already self-flags §1/§4 as pre-johtolause-refactor
+> (correct: peg3.py + grafter.py are gone). Additional uncaught drift: §5 cites
+> dead COMPILER_WARNING_AND_INVARIANT_FRONTIER.md (now
+> COMPILER_OBSERVATION_STREAM.md); §6 tree says 'uk/' but the frontend package
+> is 'uk_legislation/'. Tracked source-system support surfaces now live under
+> `jurisdictions/<code>/`; this map describes code packages separately from
+> those assets.
 
 # LawVM Stack Map
 
@@ -94,6 +101,12 @@ mutations. Positional labels ("1","2","3") assigned in `xml_to_ir_node`.
 The archived design memos describe an ideal 3-waist architecture: clause
 surface AST -> payload surface IR -> canonical ops.
 
+The maintained canonical-op aggregation target is now the exact selected
+source population -> source-compilation plan -> nominal source-unit
+computations -> checked frontend-local whole-work program boundary in
+[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
+That refinement does not claim the serving compatibility path has cut over.
+
 Current reality: the grafter conflates elaboration, payload normalization,
 and some apply-time inference. The three waists exist conceptually but are
 not yet clean code boundaries. Specifically:
@@ -102,7 +115,7 @@ not yet clean code boundaries. Specifically:
 |-------|--------|---------|
 | Clause surface | 5-node AST (RefAmend etc.) | ParsedOp (flat dataclass) |
 | Payload surface | PayloadSurface IR | xml_to_ir_node → IRNode directly |
-| Canonical ops | Typed CanonicalOp | LegalOperation (close but lacks PathologyIntent) |
+| Canonical ops | Checked frontend-local program containing typed operation/effect occurrences or source-member terminals | LegalOperation plus compatibility source-order products and side streams |
 
 The gap is real but narrowing. Each family-fix iteration should move toward
 the target boundaries without requiring a rewrite.

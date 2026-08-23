@@ -3,7 +3,7 @@
 > check, assurance seal, retained-artifact, reuse, and summary-projection
 > boundaries under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic
 > architecture. Review base:
-> `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
+> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # LawVM proposition-computation lifecycle
 
@@ -428,6 +428,13 @@ migration events, source effects, relations, and lifecycle events accumulate is
 not a target semantic relation. Those streams belong in the proposition-
 specific compiled-program or domain value and account that owns them.
 
+Source compilation specializes this law into three checked relations:
+source-compilation plan, proposition-specific source-unit computations, and
+whole-work program assembly. Their values/accounts are joined by exact
+references; a broad `PhaseResult.merge`, operation-list aggregate, or replay
+product cannot substitute for the nominal whole-work program. Detailed owner:
+[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
+
 Report and compatibility consumers receive explicit one-way functions such as:
 
 ```text
@@ -524,6 +531,8 @@ This contract does not authorize:
   [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md)
 - Dependency closure, freshness, invalidation, and incremental reconstruction:
   [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
+- Source-compilation plan, source-unit, and whole-work program lifecycle:
+  [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - Materialization proposition-specific computation/account:
   [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md)
 - Public and retained schema-plane rules:

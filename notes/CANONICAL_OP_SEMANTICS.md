@@ -1,4 +1,9 @@
-> **Status (2026-06-22):** Current. Kind: Normative (canonical owner of the op/effect type model: LegalOperation / CanonicalIntent / EffectIntent). Defers vocabulary to LAWVM_PIPELINE_CONTRACT; the two typed occupancy exceptions cross-ref APPLY_RESOLUTION_AND_RECEIPT_CONTRACT §6 (verified). No stale paths or PEG3/§1.13 refs.
+> **Status (2026-08-23):** Current. Kind: Normative operation/effect-model
+> subowner. Authority: action, payload, source-target-claim, and
+> source-temporal-claim semantics for `LegalOperation`, `CanonicalIntent`, and
+> `EffectIntent`.
+> Owner: LawVM semantic architecture. Review base:
+> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # Canonical Op Semantics
 
@@ -18,12 +23,18 @@ questions.
 This document is the **canonical owner of the op/effect type model**. Vocabulary
 otherwise follows `LAWVM_PIPELINE_CONTRACT.md`; the contract names where this
 type model sits in the waist chain (it is the `canonical_op` waist, CONTRACT §2,
-on the legal-state plane). The four-way distinction is real and intentional:
+on the source-to-legal-state handoff). Whole-work aggregation is owned by
+[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md),
+and planning, exact binding, admission, and transition are separate downstream
+propositions under [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md). The
+four-way distinction is real and intentional:
 
-- **LegalOperation** — a structural canonical op (the executable contract apply
-  consumes; replace / insert / repeal / text_replace / …).
-- **CanonicalIntent** — structural intent (the typed pre-execution form of a
-  structural operation, before it is bound to an execution contract).
+- **LegalOperation** — the current structural canonical-op carrier consumed by
+  compatibility apply after downstream planning/binding/admission; replace /
+  insert / repeal / text_replace / …
+- **CanonicalIntent** — structural intent (the typed pre-transition form of a
+  structural operation, before the exact attempt is planned, bound, and
+  admitted).
 - **EffectIntent** — a non-structural temporal/conditional effect (commence /
   expire / suspend / revive / applicability), which is not a tree mutation.
 - **op / operation** — used as the umbrella term for the above; prefer the
@@ -39,8 +50,9 @@ Related design docs:
 
 Canonical ops are the boundary between:
 
-- frontend and elaboration
-- replay execution
+- frontend source compilation; and
+- effective-time planning, exact-prestate binding, phase-local admission, and
+  transition.
 
 By the time an operation is canonical, replay should not still be inferring:
 
@@ -50,7 +62,10 @@ By the time an operation is canonical, replay should not still be inferring:
 - broad-to-narrow rewrite intent
 - whether a sparse payload belongs to subsection 1 or subsection 2
 
-Canonical ops are therefore an execution contract, not a free-form hint.
+Canonical ops are therefore closed typed source-derived operation claims, not
+free-form hints. A compiled occurrence alone is not replay authority. Only the
+exact plan-bound, exactly bound, process-locally admitted attempt may enter
+transition.
 
 ## 2. Canonical Op Model
 
@@ -62,12 +77,11 @@ At minimum, a canonical op must determine:
   - `repeal`
   - `text_replace`
   - future families like renumber/move only when semantics are explicit
-- target address
+- source target claim
   - chapter / section / subsection / paragraph / special target
-- effective source metadata
-  - enacted
-  - effective
-  - optional expiry
+  - a finite contextual-binding envelope where exact state is still required
+- source temporal/applicability claims
+  - enacted/effective/expiry surfaces where the source determines them
   - source statute id
 - payload
   - explicit IR subtree for `replace` and `insert`
@@ -75,7 +89,11 @@ At minimum, a canonical op must determine:
   - typed replacement payload for `text_replace`
 
 Frontend-only ambiguity must not leak past this boundary as raw text markers or
-late string matching.
+late string matching. Unresolved source meaning becomes a typed source-member
+terminal. `HistoryPlan` alone resolves legal effective-time membership and
+precedence; the exact-prestate binder alone resolves current target candidates.
+Current compatibility fields that look like final addresses or dates do not by
+themselves prove either proposition.
 
 ## 3. Action Semantics
 
@@ -325,8 +343,9 @@ depending on jurisdiction and materialization policy.
 
 ## 7. Replay Invariants
 
-Replay is allowed to execute canonical ops.
-Replay is not allowed to silently reinterpret them into unrelated meaning.
+Replay is allowed to execute only exact planned, bound, and phase-locally
+admitted canonical-op attempts. It is not allowed to silently reinterpret them
+into unrelated meaning.
 
 Detailed rollout and failure categories live in
 [REPLAY_INVARIANTS_AND_FAILURE_MODEL.md](REPLAY_INVARIANTS_AND_FAILURE_MODEL.md).
@@ -447,4 +466,4 @@ The next living specs that should refine this one are:
 - `FINLAND_CLAUSE_AST_SPEC.md`
 
 This document should stay short enough that implementers can actually use it
-as an execution contract rather than a narrative essay.
+as the operation/effect-model contract rather than a narrative essay.

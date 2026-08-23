@@ -79,15 +79,18 @@ This part should become as grammatical and typed as possible.
 
 This part is not just syntax. It is source-shape preservation.
 
-### C. Elaboration difficulty
+### C. Elaboration, binding, and bounded-refinement difficulty
 
-- live-state-dependent omission expansion
+- source-owned omission expansion plus explicit exact-state binding
 - row-table reconciliation
 - broad-target to narrow-target rewrites
 - subsection/item recovery when source coordinates are incomplete
 - temporary-law and commencement interactions
 
-This is the genuinely hard compiler layer.
+This is the genuinely hard compiler boundary. Live state does not become an
+ambient source-compiler input: exact target predicates move to binding, and a
+graph-changing dependency withholds compilation or enters one bounded,
+non-mutating pre-plan refinement.
 
 ### D. Replay difficulty
 

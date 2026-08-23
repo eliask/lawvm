@@ -3,7 +3,7 @@
 > present-time freshness, checked reuse, invalidation, and current-population
 > reconstruction under `LAWVM_COMPUTATION_LIFECYCLE.md`. Owner: LawVM semantic
 > architecture. Review base:
-> `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
+> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # LawVM dependency closure and incremental reconstruction
 
@@ -88,6 +88,9 @@ incremental reconstruction plan
 
 computation dependency graph
   != legal dependency or precedence graph
+
+source-compilation dependency graph
+  != effective-time HistoryPlan dependency/precedence graph
 ```
 
 No identifier, boolean, or status string crosses one of these boundaries by
@@ -528,6 +531,8 @@ This contract does not authorize:
   [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
 - Effective-time planning boundary:
   [LAWVM_SEMANTIC_SPINE.md §4.3](LAWVM_SEMANTIC_SPINE.md#43-effective-time-planner)
+- Source-compilation dependency and whole-work program boundary:
+  [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - Process-local mutation admission:
   [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md)
 - Materialization proposition and serving cutover:

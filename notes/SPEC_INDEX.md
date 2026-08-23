@@ -53,11 +53,18 @@ the architecture, keep it explanatory.
   `ARCHITECTURE_LEAK_LEDGER.md`.
 - [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
   architecture**, authority: detailed proposition and phase-owner handoffs;
-  owner: LawVM semantic architecture; review base `415e48b71`; successor:
-  none. It is the maintained synthesis for source use, compiled occurrence,
-  planning, exact binding, admission, transition, closed legal state, lineage,
-  legal absence, timeline output/freeze, materialization, checking, sealing,
-  and outward claims. It does not claim the target is already implemented.
+  owner: LawVM semantic architecture; review base `bf66f0a37`; successor:
+  none. It is the maintained synthesis for source use, source-compilation
+  plan/unit/program, compiled occurrence, planning, exact binding, admission,
+  transition, closed legal state, lineage, legal absence, timeline
+  output/freeze, materialization, checking, sealing, and outward claims. It
+  does not claim the target is already implemented.
+- [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md) —
+  current normative source-compilation subowner: complete selected-source plan,
+  proposition-specific source-unit computations, formula/member/output
+  conservation, immutable frontend-local whole-work program and account,
+  contextual state-read evacuation, independent checks, and the handoff to
+  effective-time planning without source-order legal mutation
 - [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md) — current
   normative computation-lifecycle subowner: exact claim and producer identity,
   proposition-nominal outcomes/accounts/checks, computation references,
@@ -75,12 +82,18 @@ the architecture, keep it explanatory.
   cut, snapshot relations, pure legal-state assembly,
   completed/withheld/unavailable outcomes, independent checking, and the
   publication firewall
-- [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md)
+- [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md) — normative
+  operation/effect-model subowner: compiled occurrences close source-derived
+  action, payload, target, and temporal claims but do not themselves authorize
+  transition
 - [LAWVM_PROOF_SURFACES.md](LAWVM_PROOF_SURFACES.md)
 - [REPLAY_INVARIANTS_AND_FAILURE_MODEL.md](REPLAY_INVARIANTS_AND_FAILURE_MODEL.md)
 - [CONFORMANCE_CORPUS.md](CONFORMANCE_CORPUS.md)
 - [SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md](SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md)
-- [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
+- [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md) —
+  normative portable/parameterized/frontend-local split; source-language plans,
+  source-unit computations, and whole-work programs stay frontend-local until
+  a second maintained frontend proves a shared proposition
 - [SEAM_SPEC_PROVISION_STATE.md](SEAM_SPEC_PROVISION_STATE.md)
 - [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md) — product-specific
   temporal-dossier certificate, hash hierarchy, residue honesty, and checker v0
@@ -130,11 +143,16 @@ the architecture, keep it explanatory.
 
 ## Finland Reference Frontend
 
-- [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
+- [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md) —
+  normative Finland source/surface elaboration and compilation handoff:
+  state-free source compilation, explicit contextual binding requirements, and
+  separate planning/binding/admission/transition owners
 - [FINLAND_CLAUSE_AST_SPEC.md](FINLAND_CLAUSE_AST_SPEC.md)
 - [FINLAND_PAYLOAD_IR_SPEC.md](FINLAND_PAYLOAD_IR_SPEC.md)
 - [FINLAND_XML_INGEST_ONLY_SOURCE_MODEL.md](FINLAND_XML_INGEST_ONLY_SOURCE_MODEL.md)
-- [FINLAND_ELABORATED_GROUP_SPEC.md](FINLAND_ELABORATED_GROUP_SPEC.md)
+- [FINLAND_ELABORATED_GROUP_SPEC.md](FINLAND_ELABORATED_GROUP_SPEC.md) —
+  normative group-local source/payload ownership before nominal source-unit
+  compilation
 - [FINLAND_SPARSE_SUBSECTION_SLOT_SPEC.md](FINLAND_SPARSE_SUBSECTION_SLOT_SPEC.md)
 - [FI_AMENDMENT_DRAFTING_GRAMMAR.md](FI_AMENDMENT_DRAFTING_GRAMMAR.md) — best-practice johtolause drafting guide derived from the per-rule register tiers (32 canonical / 7 accepted / 22 discouraged / 5 archaic)
 

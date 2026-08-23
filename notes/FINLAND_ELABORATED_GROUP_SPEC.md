@@ -1,4 +1,7 @@
-> **Status (2026-06-22):** Current (intentionally partial). Kind: Living spec / Normative (elaboration→apply contract). `slot_assignment` consumers updated to the typed apply dispatch (`apply.py`/`apply_typed_dispatch.py`/`apply_subsection_ops.py`/`apply_structure_ops.py`) + `compile_group_lowering.py` (the removed `grafter.py`/`inspect_amendment.py` refs are gone). `ElaboratedGroup`/`build_elaborated_group` and the slot carriers verified present.
+> **Status (2026-08-23):** Current (intentionally partial). Kind: Living
+> normative Finland elaboration contract. Authority: group-local source/payload
+> ownership before source-unit compilation. Owner: Finland frontend. Review
+> base: `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # Finland Elaborated Group Spec
 
@@ -18,10 +21,13 @@ Related docs:
 - [FINLAND_PAYLOAD_IR_SPEC.md](FINLAND_PAYLOAD_IR_SPEC.md)
 - FINLAND_ELABORATION_RULES.md
 - [CANONICAL_OP_SEMANTICS.md](CANONICAL_OP_SEMANTICS.md)
+- [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 
 ## 1. Core Rule
 
-Replay/apply should consume an already elaborated group product.
+Source-unit compilation should consume an already elaborated group product.
+The current compatibility apply path may still consume its projection while
+the predecessor path remains serving.
 
 It should not have to rediscover:
 
@@ -38,7 +44,7 @@ An elaborated Finland group should carry at least:
   - normalized target label
   - optional chapter scope
 - prepared payload root
-- canonical group ops
+- canonical source-derived group occurrences or member terminals
 - elaborated slot bindings
 - source pathologies
 - adjudications / reasoning observations
@@ -97,16 +103,21 @@ That is preferable to silently losing those facts before evidence sees them.
 
 ## 6. Relationship To Canonical Ops
 
-Canonical ops remain the replay execution contract.
+Canonical compiled occurrences remain the closed source-derived operation
+claims. They enter the frontend-local whole-work program; they are not replay
+authority by themselves.
 
 The elaborated group is the final frontend/elaboration product that justifies
-those ops.
+those source-derived claims.
 
 So:
 
-- canonical ops answer "what should replay do?"
+- canonical occurrences answer "what action, payload, and source target/time
+  claim did this source member compile?"
 - elaborated groups answer "why are these the correct ops for this source
-  payload and live target state?"
+  payload?"
+- `HistoryPlan`, exact-prestate binding, and phase-local admission answer when,
+  where, and whether an exact attempt may enter transition.
 
 ## 7. Near-Term Migration Target
 

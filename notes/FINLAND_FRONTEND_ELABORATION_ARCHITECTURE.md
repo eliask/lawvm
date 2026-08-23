@@ -1,4 +1,7 @@
-> **Status (2026-06-22):** Current. Kind: Normative (phase-boundary target architecture; current-code ownership deferred to LAWVM_ARCHITECTURE_INDEX.md). Five-layer model coherent with AGENTS.md invariants; no code-path citations to drift. No findings.
+> **Status (2026-08-23):** Current. Kind: Normative Finland phase-boundary
+> target. Authority: Finland source parsing, elaboration, source compilation,
+> and the handoff to shared legal-state owners. Owner: Finland frontend. Review
+> base: `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # Finland Frontend / Elaboration Architecture
 
@@ -14,14 +17,19 @@ Companion specs:
 - [FINLAND_CLAUSE_AST_SPEC.md](FINLAND_CLAUSE_AST_SPEC.md)
 - FINLAND_ELABORATION_RULES.md
 - [FINLAND_PAYLOAD_IR_SPEC.md](FINLAND_PAYLOAD_IR_SPEC.md)
+- [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - [SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md](SOURCE_PATHOLOGY_AND_ADJUDICATION_SPEC.md)
 
 The short version is:
 
 - do as much as possible with a principled deterministic syntax frontend
 - preserve source payload shape honestly
-- perform live-state-dependent recovery in an explicit typed elaboration phase
-- keep replay execution constrained, generic, and heavily invariant-checked
+- keep typed elaboration source/surface-owned and state-free
+- emit exact-state binding requirements or withhold graph-changing ambiguity
+- compile checked source-unit outcomes into one frontend-local whole-work
+  program
+- plan legal time, bind exact prestate, admit the exact attempt, and keep
+  transition constrained and heavily invariant-checked
 
 This is the target architecture.
 
@@ -43,6 +51,11 @@ frequently split legal meaning across three places:
 That means a pure grammar is not enough, but it does **not** follow that the
 right answer is ad hoc replay-time string surgery.
 
+The live target contributes exact binding facts, not ambient authority to
+recompile source meaning. If state context would change the compilation graph,
+the unit is withheld or enters the bounded refinement boundary described
+below.
+
 The architectural mistake to avoid is:
 
 - losing clause structure early
@@ -58,13 +71,14 @@ Examples of that bad shape:
 
 ## 2. Layered Architecture
 
-The intended Finland pipeline has five layers:
+The intended Finland pipeline has six layers:
 
 1. Surface Syntax Frontend
 2. Payload Shape Extraction
 3. Typed Elaboration
-4. Canonical Operation Compilation
-5. Replay Execution + Invariants
+4. Source-Unit Compilation + Whole-Work Program Assembly
+5. Effective-Time Planning + Exact-State Binding + Admission
+6. Transition + Invariants
 
 Each layer has a distinct contract.
 
@@ -135,13 +149,19 @@ Input:
 
 - clause AST
 - payload IR
-- live target tree
+- exact immutable source/surface context dependencies
 
 Output:
 
-- elaborated typed amendment intents, ready to compile into canonical ops
+- elaborated typed amendment intents, ready for source-unit compilation
+- contextual binding requirements, or a typed withheld/refinement-required
+  outcome where source meaning cannot close
 
-This is the only phase where live-state-dependent recovery belongs.
+This phase does not read mutable legal state. Source-owned structure closes
+here; exact target existence/occupancy becomes a binding requirement, while
+context that could change action, payload ownership, scope, or compilation
+dependencies withholds the unit or enters one separately checked bounded
+pre-plan refinement.
 
 Examples:
 
@@ -151,7 +171,8 @@ Examples:
 - section/item/subsection remapping
 - inflectional row-name matching
 - implicit target completion from conjunction structure
-- broad target -> narrow row/item rewrite when payload and live tree justify it
+- broad target -> narrow row/item rewrite only when source/payload ownership
+  justifies it
 
 This phase is allowed to be heuristic, but only under constraints:
 
@@ -161,7 +182,7 @@ This phase is allowed to be heuristic, but only under constraints:
 - heuristics must emit adjudications / hints / proof evidence
 - heuristics must not silently collapse into replay execution
 
-### 2.4 Canonical Operation Compilation
+### 2.4 Source-Unit Compilation + Whole-Work Program Assembly
 
 Input:
 
@@ -169,29 +190,46 @@ Input:
 
 Output:
 
-- canonical `AmendmentOp` / `LegalOperation`
+- compiled operation/effect occurrences or typed source-member terminals
+- one nominal source-unit outcome/account
+- one checked frontend-local whole-work program/account after all selected
+  source units are assembled
 
 By this point, replay should not still be discovering basic clause structure.
 The frontend/elaboration boundary should already have resolved:
 
-- what is being targeted
+- the closed source target claim and any finite contextual-binding envelope
 - what action is happening
 - whether the target is section / subsection / item / row-like item
-- whether there is a justified broad-to-narrow rewrite
+- whether source/payload ownership justifies a broad-to-narrow rewrite
 
-### 2.5 Replay Execution + Invariants
+It has not resolved legal effective-time order, current target occupancy, or
+mutation admission. Source compilation order is not legal history order.
+
+### 2.5 Effective-Time Planning + Exact-State Binding + Admission
+
+`HistoryPlan` resolves legal effective instants, branch/applicability
+membership, precedence, conflicts, and withholding over the checked program.
+The binder then resolves each plan member against its exact immediate prestate
+and finite contextual requirement. Phase-local admission decides only whether
+that exact plan-bound, exactly bound attempt may enter transition.
+
+None of these phases may change the compiled action, payload, source scope, or
+source membership.
+
+### 2.6 Transition + Invariants
 
 Input:
 
-- canonical ops
-- authoritative live tree
+- exact plan-bound, bound, process-locally admitted attempts
+- exact immediate prestate
 
 Output:
 
-- new live tree
-- explicit adjudications / invariant failures / lints
+- checked poststate and write receipts
+- explicit adjudications, invariant failures, and lints
 
-Replay execution should be the most boring layer.
+Transition should be the most boring layer.
 
 It should:
 
@@ -200,7 +238,7 @@ It should:
 - reject impossible transformations
 - surface suspicious outcomes
 
-Replay execution should **not** be a fallback parser.
+Transition should **not** be a fallback parser or binder.
 
 ## 3. What Grammar Can and Cannot Do
 
@@ -226,10 +264,13 @@ Grammar cannot fully determine meaning when:
 - the payload is sparse
 - the amendment body omits coordinates
 - the publication shape loses table structure or wrappers
-- the statute relies on live numbering / live rows to recover meaning
-- a body fragment could map to multiple live targets without state inspection
+- the statute's exact current numbering/rows determine which finite candidate
+  is present
+- a closed source target claim could bind to multiple live candidates
 
-So “just build a bigger grammar” is not the right answer.
+So “just build a bigger grammar” is not the right answer. These facts become
+typed binding requirements; if state context would instead change the source
+compilation graph, the unit is withheld or enters bounded pre-plan refinement.
 
 ## 4. Why Typed Elaboration Is Necessary
 
@@ -237,11 +278,13 @@ Finland contains genuine underdetermination. Examples:
 
 - a broad `1 §` target with a table body that only changes one or two rows
 - a repeal+replace mixed clause where only one payload body is present
-- omission markers whose meaning depends on the current live section
+- omission markers whose source-owned expansion is incomplete without a
+  declared contextual predicate
 - row names appearing in inflected form while live row anchors are nominative
 
-This is not a failure of grammar. It is a sign that the system needs an
-explicit elaboration phase between syntax and replay.
+This is not a failure of grammar. It is a sign that the system needs explicit
+source elaboration, typed binding requirements, and bounded withholding or
+pre-plan refinement rather than ambient state reads inside compilation.
 
 The elaboration phase owns:
 
@@ -269,9 +312,10 @@ They are the safety net behind it.
 
 So the universal architecture is:
 
-- jurisdiction-specific frontend + elaboration
-- shared canonical ops
-- shared replay constraints and lints
+- jurisdiction-specific frontend, elaboration, source-unit computations, and
+  whole-work program until a second frontend proves a shared program shape
+- shared canonical op/effect vocabulary where already proven
+- shared planning/binding/transition constraints and lints
 
 ## 6. Design Principles
 
@@ -298,8 +342,9 @@ The requirement is:
 ### 6.3 Frontload Structure, Delay Underdetermined Meaning
 
 The frontend should parse everything that is structurally parseable.
-The elaboration layer should resolve what is only meaningful against live state.
-Replay should execute, not interpret.
+The elaboration layer should resolve source/surface meaning. Exact-state facts
+belong to binding; graph-changing context is withheld or bounded before
+planning. Transition should apply, not interpret.
 
 ### 6.4 Make Every Recovery Auditable
 
@@ -307,7 +352,7 @@ Every recovery step should be capable of surfacing:
 
 - what was inferred
 - why it was inferred
-- what source/live evidence justified it
+- what source/context evidence justified it
 
 That supports both strict mode and proof/evidence tooling.
 
@@ -332,7 +377,8 @@ Near-term implementation work should follow this order:
 
 The first item should make Finland's non-replay frontier inspectable in the
 same style as UK: rows that need human/LLM/editorial interpretation must remain
-non-executable until a validator emits canonical operations and provenance.
+non-executable until typed validation emits closed program occurrences and
+their source crosswalk.
 
 ## 8. Finland Non-Executable Frontier
 
@@ -342,14 +388,15 @@ but it should be explicit.
 
 The rule is:
 
-- if the source/payload/live-state evidence does not justify one canonical
-  operation, the compiler should emit a typed frontier row, not a best-effort
-  replay operation
+- if source/payload/context evidence does not justify one closed compiled
+  occurrence or typed member terminal, the compiler should emit a typed
+  frontier row, not a best-effort replay operation
 - frontier rows must carry `executable=false` and `effect_execution_authorization=false`
-  until a validator turns a manual or LLM compilation claim into canonical ops
+  until typed validation admits an exact manual or LLM compilation claim into
+  a source-unit computation; neither field grants replay authority
 - the row must name the owning phase: source acquisition, payload extraction,
-  typed elaboration, canonical compilation, replay, oracle comparison, or
-  editorial adjudication
+  typed elaboration, source-unit compilation, binding, transition, oracle
+  comparison, or editorial adjudication
 
 Candidate Finland frontier families:
 
@@ -367,8 +414,8 @@ Candidate Finland frontier families:
   before a later amendment targets the absent region
 - recodification, relabel, or section-identity drift where the executable
   source chain does not prove the migration path
-- duplicate or ambiguous live targets where a target phrase could map to more
-  than one live carrier
+- duplicate or ambiguous live targets where a closed source claim binds to
+  more than one candidate (a binding terminal, not source recompilation)
 - temporary, expiry, commencement, or transitional overlays where the operative
   point-in-time state cannot be proved from the current timeline
 - editorial/oracle artifacts such as inline repeal stubs, synthetic eId
@@ -436,7 +483,7 @@ Examples:
 
 The target architecture is **not**:
 
-- one giant grammar that solves Finland without live state
+- one giant grammar that pretends exact-state binding is source syntax
 - pushing more semantic recovery into generic replay
 - hiding malformed source behind “best effort” silent normalization
 - replacing explicit typed heuristics with opaque model guesses
@@ -448,7 +495,10 @@ The optimal principled shape is:
 - grammar for structure
 - payload extraction for honest source shape
 - typed elaboration for underdetermined meaning
-- canonical ops for replay input
+- canonical occurrences and typed terminals for the checked frontend-local
+  whole-work program
+- effective-time planning, exact-prestate binding, and phase-local admission
+  before transition
 - strict replay with invariants and warnings
 
 That is the target architecture.

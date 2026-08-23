@@ -1,7 +1,7 @@
 > **Status (2026-08-23):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
-> `415e48b7134e40131e2433e48c2aa658abd83d9c`. Successor: none.
+> `bf66f0a370632487c7d72de6b1bc6eef932b76e4`. Successor: none.
 
 # LawVM semantic-spine implementation status
 
@@ -41,13 +41,15 @@ There is no production cutover to a state-history-primary model, public stable
 provision identity, explicit legal negative space, closed materialization
 request/subject/cut/result algebra, proposition-computation/check/seal
 lifecycle, qualified dependency closure or incremental reconstruction, or
-proposition-bound canonical source-use owner.
+proposition-bound canonical source-use owner and checked whole-work compiled
+program.
 
 ## 3. Owner matrix
 
 | Owner | Current status | Current production fact | Gap to the maintained contract |
 | --- | --- | --- | --- |
 | Source record/history/use | `TRANSITIONAL` | `lawvm.substrate.source` owns a four-object source spine; `lawvm.substrate.source_history` separately owns append-only source-account, policy, use, and currentness carriers. | The two lineages have not converged into one canonical proposition-bound source-use selection consumed immutably by compilation. Later parser/replay success must remain unable to select a source. |
+| Source-compilation plan/unit/program | `DIRECT_FAMILY` + `TRANSITIONAL` + `PREDECESSOR` | Finland's physical-formula/member-effect population owns intrinsic members and closed Replace values/terminals for one selected family. `FiSourceCompilationProduct` binds production-ordered per-amendment `StageResult[list[ResolvedOp]]` records. `ReplayPlan`, `replay_xml`, and `process_muutoslaki` jointly perform the broader source-order compile/apply/product flow. | No complete selected source-input plan, nominal source-unit computation/account/check, whole-work program outcome/account/check, or direct maintained `HistoryPlan` consumer exists. Live `state`/`base_ir` still enter frontend normalization; program facts remain split across `PhaseResult`/`ReplayProducts`; the selected direct transition is interleaved with compatibility compilation. |
 | Compiled operation occurrence | `TRANSITIONAL` | Core `CanonicalIntent` and Finland member-effect carriers own substantial typed action/payload facts. The selected Finland whole-section Replace route has a direct typed member/transition consumer. Other families retain compatibility carriers. | No single source-member-to-compiled-occurrence-or-terminal owner covers the full compiler population. Source target claim, occurrence identity, plan handoff, and total member terminals are not one canonical rail. |
 | Effective-time plan | `OBSERVATION` + `PREDECESSOR` | `core.timeline_plan` declares itself an observation; `compile_timelines` still owns live temporal selection, dependency, withholding, target-version checks, and execution order. | One pure, complete plan is not yet the sole input consumed by timeline execution. The observation must replace embedded planning rather than coexist indefinitely. |
 | Exact-prestate binding | `DIRECT_FAMILY` | Finland exact whole-section Replace captures immutable prestates and typed candidate/binding accounts. | The candidate population is the producer's plan-equivalent filtered set rather than an independently enumerable complete section population with stable duplicate occurrence coordinates and total exclusion rows. |
@@ -61,7 +63,33 @@ proposition-bound canonical source-use owner.
 | Computation lifecycle/check/seal/retention/reuse | `TRANSITIONAL` + `PREDECESSOR` | `StageResult`, `PhaseResult`, transition/certificate accounts, public certificate schema, promotion-chain carriers, and a bounded assurance composition pilot exist. Artifact-store and reuse-admission scaffolds are implemented in Core and exercised by tests. | There is no landed common claim/producer/computation-reference lifecycle with proposition-nominal outcomes, accounts, checks, and checked wrappers. `StageResult` remains a broad generic compatibility carrier; `PhaseResult.merge` retains later-output-wins plus accumulated semantic side streams. Current artifact identity combines semantic and retention concerns, storage IO lives in Core, and no non-test source consumer of the store/reuse scaffold was found at the review base. A universal dossier is not the target. |
 | Dependency closure/freshness/incremental reconstruction | `OBSERVATION` + `PREDECESSOR` | `StageDependencySchema` rejects missing, unknown, or duplicate declared string roles; `StageReuseAdmission` compares stored-artifact dependency roots with supplied live-head roots. Finland cited scope has one detached five-role schema used by tests/qualification surfaces. | Declared role-map completeness is not a qualified dependency theorem. There is no production owner for a complete current closure account, freshness obligations, exact checked reuse decisions, current/prior unit correspondence, removed-unit accounting, or fresh aggregate reconstruction. The store-coupled scaffold and live-head equality cannot claim semantic reuse; no serving or persistent cutover follows. |
 
-### 3.1 Dependency/reuse scaffold boundary
+### 3.1 Finland source-compilation predecessor boundary
+
+The maintained target is
+[LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
+Current production provides several useful ingredients without closing that
+proposition:
+
+- `ReplayPlan` combines source/replay selection with `StatuteContext`,
+  `initial_state`, mutable-shaped amendment records, oracle context, and
+  expression projections;
+- `replay_xml` remains the broad compatibility orchestrator from source
+  acquisition through source-order fold, timeline/PIT assembly, evidence, and
+  terminal projections;
+- `ProcessFrontendNormalizationContext` supplies live `state` and `base_ir` to
+  source normalization/compilation, with no complete owner-disposition census;
+- the whole-section Replace member-effect population is a total direct-family
+  source/member carrier, but not a nominal source-unit computation/check;
+- `FiSourceCompilationProduct` binds ordered compatibility stages rather than
+  a complete selected source-input population, plan, or program crosswalk; and
+- temporal, migration, source-effect, relation, and lifecycle facts remain
+  loose compatibility streams rather than one checked program value/account.
+
+No type or file named like source compilation changes serving ownership. A
+cutover requires a real selected-family consumer plus predecessor deletion;
+the incumbent timeline/history compiler and PIT materializer remain serving.
+
+### 3.2 Dependency/reuse scaffold boundary
 
 The current dependency and reuse classes preserve useful fail-closed mechanics:
 canonical role ordering, missing/unknown-role rejection, exact root comparison,
@@ -262,6 +290,8 @@ occurs:
 - a common claim/producer/check/seal/retention/reuse lifecycle is adopted;
 - a dependency contract, freshness owner, or incremental-reconstruction path
   is qualified or begins serving;
+- a source-compilation plan/unit/program owner or consumer is qualified or
+  begins serving;
 - a public or persistent contract is introduced.
 
 Every update must bump the review commit, name the exact proposition and

@@ -83,6 +83,7 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-LOW-08 | How are ranges lowered? | Preserve original typed range intent and expansion witness. Expansion cannot erase action family, omitted endpoints, exclusions, or ambiguity. | DECIDED. |
 | G-LOW-09 | Can an oracle guide lowering? | It may diagnose or adjudicate after source-grounded compilation. It cannot supply missing action, target, payload, or deletion authority. | DECIDED. |
 | G-LOW-10 | What is lowering success? | One closed compiled occurrence or typed member terminal plus complete evidence/residual accounting. Admission and assurance status are later propositions and do not live inside the op. | DECIDED. |
+| G-LOW-11 | What owns whole-work frontend compilation? | One frontend-local source-compilation plan over the exact selected source population, proposition-specific source-unit computations with total member/output crosswalks, and one immutable checked whole-work program/account. Compiler-relevant source order is not legal effective-time order; live state becomes explicit source context, an exact-binding requirement, bounded pre-plan refinement, or a typed blocked/projection/deletion disposition. A source-order replay tree, universal context bag, or generic compiler facade is forbidden. | DECIDED target; first vertical/census open. |
 
 ## 4. Generalized decisions: targeting and replay
 
