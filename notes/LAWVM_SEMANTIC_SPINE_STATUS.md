@@ -49,7 +49,7 @@ or a checked whole-work compiled program.
 
 | Owner | Current status | Current production fact | Gap to the maintained contract |
 | --- | --- | --- | --- |
-| Compiler-source requirements/selection/read | `TRANSITIONAL` + `PREDECESSOR` + `MISSING` | `lawvm.substrate.source` owns a four-object source spine and mixed `SourceRole`; `lawvm.substrate.source_history` owns append-only account, policy, selection, availability, and currentness; `lawvm.substrate.source_use` starts from candidate-specific declarations and carries duplicated assessments into plan-bound occurrences/accounts; Finland acquisition receives bytes after source choice and reconstructs source-use projections post hoc. | No candidate-neutral requirement set, checkpointed complete candidate universe, total candidate/requirement/group account, immutable compiler-source set, exact selected-read computation, or no-fallback maintained consumer exists. `SourceSelectionResult` still mixes selection, availability, comparison, and currentness. Parser/replay/oracle success and selected-read failure must remain unable to select or substitute a source. |
+| Compiler-source requirements/selection/read | `TRANSITIONAL` + `PREDECESSOR` + `MISSING` | `lawvm.substrate.source` owns a four-object source spine and mixed `SourceRole`; `lawvm.substrate.source_history` owns append-only account, policy, selection, availability, and currentness; `lawvm.substrate.source_use` starts from candidate-specific declarations and carries duplicated assessments into plan-bound occurrences/accounts; Finland acquisition receives raw bytes after source choice, applies corrections/parsing, and reconstructs source-use projections post hoc. | No candidate-neutral requirement set, checkpointed complete candidate universe, total candidate/requirement/group account, universe/selection/read-binding/compiler-input checker cuts, immutable compiler-source set, exact selected-read value/account, nominal compiler input, or no-fallback maintained consumer exists. `SourceSelectionResult` and policy still mix selection, byte availability, comparison, and currentness. The reader/consumer is not structurally prevented from seeing acquisition context. Parser/replay/oracle success and selected-read failure must remain unable to select or substitute a source; physical failover is limited to the same exact selected revision and digest. |
 | Source-compilation plan/unit/program | `DIRECT_FAMILY` + `TRANSITIONAL` + `PREDECESSOR` | Finland's physical-formula/member-effect population owns intrinsic members and closed Replace values/terminals for one selected family. `FiSourceCompilationProduct` binds production-ordered per-amendment `StageResult[list[ResolvedOp]]` records. `ReplayPlan`, `replay_xml`, and `process_muutoslaki` jointly perform the broader source-order compile/apply/product flow. | No complete selected source-input plan, nominal source-unit computation/account/check, whole-work program outcome/account/check, or direct maintained `HistoryPlan` consumer exists. Live `state`/`base_ir` still enter frontend normalization; program facts remain split across `PhaseResult`/`ReplayProducts`; the selected direct transition is interleaved with compatibility compilation. |
 | Base origin and initial history | `PREDECESSOR` | `StatuteContext` parses and normalizes selected base XML into `base_ir`; `ReplayPlan` wraps it directly as `initial_state`; the compatibility fold may replace thin XML from a PDF spine, attach supplements, and insert later-amendment chapter bodies before ordinary replay. `TimelineBaseSeedAccount` enumerates the resulting base projection. | No exact base-source-set/compartment account, total source-to-legal crosswalk, enactment-genesis or imported-snapshot computation, checked base origin, or planner-owned base-history algebra exists. Source gaps can still be bridged by later amendment content in the compatibility state, and optional/base-less materialization remains. |
 | Compiled operation occurrence | `TRANSITIONAL` | Core `CanonicalIntent` and Finland member-effect carriers own substantial typed action/payload facts. The selected Finland whole-section Replace route has a direct typed member/transition consumer. Other families retain compatibility carriers. | No single source-member-to-compiled-occurrence-or-terminal owner covers the full compiler population. Source target claim, occurrence identity, plan handoff, and total member terminals are not one canonical rail. |
@@ -79,21 +79,30 @@ proposition:
   candidate-neutral compiler requirement;
 - `SourceUseAssessment` facts are duplicated into plan-bound occurrences and
   `SourceUsePlanAccount` rather than joining one total candidate account;
-- `SourceSelectionResult` combines selection, availability, comparison status,
-  and currentness;
+- `SourceSelectionResult` and `SourceHistoryPolicy.require_available_bytes`
+  combine selection, current read availability, comparison status, and
+  currentness;
 - Finland corpus/archive lookup and `ReplayPlan.amendment_records` choose
   amendment inputs before `ProcessAcquisitionContext.acquire` reconstructs
   source-use evidence around the already chosen bytes; and
-- no exact selected-source reader prevents fallback or reselection after a
-  selected revision is unavailable or fails to parse.
+- `ProcessAcquisitionContext` receives raw `xml_bytes` and may apply
+  corrections/parsing without a nominal selected-read/compiler-input binding;
+  and
+- no exact selected-source reader limits provider failover to replicas of the
+  same selected revision or prevents fallback/reselection after the revision
+  is unavailable or fails to parse.
 
 The first safe vertical is Finland-local: define an amendment-instruction
 requirement for `2026/87 -> 2023/127`, replicate it on `2026/100 -> 2024/716`,
-select against an exact pinned checkpoint/universe, and feed one exact read to
-the real amendment source-unit compiler. The selected-family chooser,
-fallback, and post-hoc source-fitness owner are deleted in that cutover. This
-does not change serving timelines or PIT, and Core promotion waits for a
-materially different second frontend.
+observe the exact pinned checkpoint/universe, shadow pure selection without
+I/O, then bind one immutable exact read and nominal compiler input to the real
+amendment source-unit compiler. Universe, selection, read-binding, and
+compiler-input checks remain distinct. Selected-read/parser failure cannot
+reselect; only an exact physical replica of the same revision/digest may
+fail over. The selected-family chooser, fallback, reread, and post-hoc
+source-fitness owner are deleted in that cutover. This does not change serving
+timelines or PIT, and Core promotion waits for a materially different second
+frontend.
 
 ### 3.2 Finland source-compilation predecessor boundary
 

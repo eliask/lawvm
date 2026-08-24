@@ -65,8 +65,10 @@ the architecture, keep it explanatory.
   current normative compiler-source-selection subowner: candidate-neutral
   requirements, exact checkpoint and candidate-universe closure, total
   candidate/requirement/group dispositions, immutable selected source sets,
-  exact no-fallback reads, currentness separation, Finland-first cutover, and
-  predecessor deletion
+  selected-source identity distinct from complete decision identity, exact
+  no-reselection reads with same-revision physical-replica failover only,
+  immutable compiler-input consumption binding, four independent checker cuts,
+  currentness separation, Finland-first cutover, and predecessor deletion
 - [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md) —
   current normative source-compilation subowner: complete selected-source plan,
   proposition-specific source-unit computations, formula/member/output

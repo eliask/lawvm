@@ -178,7 +178,10 @@ Immediately upstream of source compilation, candidate-neutral compiler-source
 requirements, a complete checkpointed candidate universe, total candidate and
 requirement outcomes, an immutable selected set, and exact no-fallback reads
 form one detailed `source_identity` subowner. Parsing, replay, oracle agreement,
-and read failure cannot participate in selection. See
+and read failure cannot participate in selection. Physical failover may change
+provider only for the same selected revision and digest; the semantic read
+value, provider-attempt account, complete selection decision, and immutable
+compiler-input binding remain distinct. See
 [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md).
 
 For Finland, the next hard source boundary is

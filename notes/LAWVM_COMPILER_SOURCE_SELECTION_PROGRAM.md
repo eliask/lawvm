@@ -4,7 +4,7 @@
 > source sets, exact selected-source reads, currentness separation, and the
 > handoff to source compilation under `LAWVM_SEMANTIC_SPINE.md`.
 > Owner: LawVM semantic architecture. Review base:
-> `286ef17940b665587373336771363d0e96210977`. Successor: none.
+> `10d889094cfd501f17c1de29969b9a7ad0cf4037`. Successor: none.
 
 # LawVM compiler-source selection program
 
@@ -25,13 +25,18 @@ exact frontend compilation claim
   -> one outcome per requirement and requirement group
   -> immutable selected compiler-source set or typed frontier
   -> exact read of only the selected revisions
+  -> exact immutable selected compiler inputs and consumption bindings
   -> source-compilation plan
 ```
 
 Selection precedes parsing. Parser success, operation count, replay success,
 oracle agreement, rendered text, and target resolution are forbidden selection
 inputs. Once a source revision is selected, read or parse failure is a later
-typed frontier; it never authorizes trying a different source.
+typed frontier; it never authorizes trying a different source. Boundary
+failover may try another physical replica only when it proves the same selected
+revision, manifestation, expected digest, and semantic use. A different
+provider is transport redundancy; a different revision is semantic fallback
+and is forbidden.
 
 The first implementation remains Finland-local. Shared Core promotion waits
 until a second maintained frontend proves the same proposition. This target
@@ -72,6 +77,7 @@ logical source
   != source-unit revision
 
 source revision
+  != physical replica
   != work-binding assessment
   != source-function assessment
   != compiler-source requirement
@@ -89,7 +95,9 @@ source account checkpoint
   != external universe anchor
 
 designation
-  != availability
+  != candidate-metadata closure
+  != selected-read availability
+  != source-compilation availability
   != currentness
   != historical checkability
   != compiler fitness
@@ -102,6 +110,12 @@ selected compiler-source use
 selected compiler-source set
   != source-compilation plan
   != whole-work compiled program
+
+selected compiler-source identity
+  != complete selection-decision identity
+
+semantic selected-read value
+  != replica/provider-attempt account
 
 requirement grouping
   != source-compilation dependency order
@@ -123,10 +137,10 @@ The same revision may satisfy two distinct compiler requirements. Those are
 two selected-use relations over one revision, not one collapsed use and not a
 duplicate source.
 
-## 3. Three proposition owners
+## 3. Five proposition owners
 
 Compiler-source selection is not one generic resolver object. It contains
-three exact propositions joined by references.
+five exact propositions joined by references.
 
 ### 3.1 Requirement-set owner
 
@@ -168,6 +182,29 @@ selection when parsing, elaboration, checking, or a selected read fails.
 
 There is no durable `SourceResolverService`, universal `SourceContext`, or
 cross-frontend requirement enum at this stage.
+
+### 3.4 Selected-read owner
+
+Answers:
+
+> Can this already-selected exact revision be materialized as bounded,
+> digest-verified, LawVM-owned bytes under one exact replica policy?
+
+The reader sees no alternate semantic candidate. Its outcome cannot rewrite
+the selection result. Physical-provider attempts terminate in one semantic
+read value or one typed unavailable/contradicted outcome plus a separate
+operational account.
+
+### 3.5 Compiler-input binding owner
+
+Answers:
+
+> Did the exact selected read become the exact immutable input consumed by the
+> intended source-unit compiler, with no archive/path reopen or substitution?
+
+Every positive selected requirement terminates as consumed by that compiler
+or as one typed read/compilation frontier. `SelectedButSilentlyUnused` is not a
+terminal.
 
 ## 4. Exact source-account checkpoint and universe
 
@@ -228,13 +265,17 @@ required source legal function
 exact source-unit scope
 language or expression role
 required extraction-profile family
-qualification profile
+manifestation and admissibility policies
+currentness requirement
+source-universe policy
+qualification profile and requirement-group role
 intrinsic requirement identity
 ```
 
-Candidate revision, account list position, source-compilation plan root, legal
-state, parser output, producer identity, and current time do not enter the
-requirement.
+Candidate revision, digest, locator, provider, account list position,
+source-compilation plan root, legal state, parser output, producer identity,
+and current time do not enter the requirement. Changing a load-bearing source
+policy creates a different requirement; current read availability does not.
 
 The initial Finland requirement variants are frontend-local:
 
@@ -285,6 +326,14 @@ EXACT_COMPARTMENT_COVERAGE
 
 The group owns neither source-compilation execution order nor legal effective-
 time order.
+
+The first amendment-instruction vertical uses one nominal
+`ExactlyOneCompilerSourceRequirementGroup`. A later
+`EquivalentAlternativeCompilerSource` group requires a prior checked
+equivalence relation and one deterministic semantic policy; it never means
+"try alternatives until one reads or parses." Base metadata, structure,
+payload, and operative attachments generally form an all-required group, not
+fallback alternatives.
 
 ## 7. Source function, compiler use, and provenance
 
@@ -344,7 +393,7 @@ FinlandCompilerSourceCandidateRow
   work-binding assessment reference
   source-function assessment reference
   designation/supersession evidence reference
-  availability evidence reference
+  candidate-metadata-closure evidence reference
   correction-closure reference
   review-attestation reference where required
   language/expression assessment reference
@@ -365,11 +414,11 @@ CandidateNotDesignatedAtCheckpoint
 CandidateSupersededAtCheckpoint
 CandidateWithdrawn
 CandidateComparisonOnly
-CandidateBytesUnavailable
-CandidateRevisionUnavailable
+CandidateMetadataUnavailable
 CandidateCorrectionClosureUnavailable
 CandidateReviewRequirementUnsatisfied
 CandidateUniverseEntryUnavailable
+CandidateCurrentnessUnproved
 CandidateContradicted
 ```
 
@@ -378,9 +427,13 @@ bytes do not remove the candidate row.
 
 Candidate evaluation may inspect exact source identities and roots, work
 binding, source function, language/expression metadata, designation,
-supersession, availability, correction/review closure, and the selection
-policy. It may not invoke parsing, compilation, replay, oracle comparison, or
-materialization.
+supersession, checkpointed metadata closure, correction/review closure,
+frozen currentness when the requirement demands it, and the selection policy.
+It may not inspect current byte readability or invoke parsing, compilation,
+replay, oracle comparison, or materialization. `CandidateMetadataUnavailable`,
+`SelectedSourceReadUnavailable`, and `SourceCompilationUnavailable` are three
+different proposition outcomes; a generic `availability` field must not span
+them.
 
 ## 9. Per-requirement outcomes
 
@@ -391,7 +444,10 @@ CompilerSourceSelected
 CompilerSourceNoEligibleCandidate
 CompilerSourceAmbiguous
 CompilerSourceUniverseIncomplete
-CompilerSourceUnavailable
+CompilerSourceUniverseUnavailable
+CompilerSourceAssessmentUnavailable
+CompilerSourceCurrentnessUnproved
+CompilerSourcePolicyUnavailable
 CompilerSourceContradicted
 ```
 
@@ -403,6 +459,10 @@ or other policy-owned fact makes one candidate ineligible.
 A pinned policy does not rank candidates. It checks whether the exact named
 revision exists and is fit at the selected checkpoint.
 
+If a selected revision is later unreadable, `CompilerSourceSelected` remains
+the historical selection outcome. The separate read computation becomes
+unavailable; no candidate row or requirement outcome is rewritten.
+
 ## 10. Immutable selected compiler-source set
 
 Logical selected use:
@@ -411,6 +471,7 @@ Logical selected use:
 FinlandSelectedCompilerSourceUse
   requirement reference
   source-revision reference
+  compiler-use profile reference
   work-binding reference
   source-function-assessment reference
   selection-claim reference
@@ -431,6 +492,7 @@ FinlandSelectedCompilerSourceSet
   selection-policy reference
   selected uses
   requirement-group relations
+  complete selection-decision root
   selected-set root
 ```
 
@@ -466,6 +528,7 @@ candidate population per requirement
 all candidate-evaluation rows
 one outcome per requirement
 all group-relation outcomes
+selection-decision root
 selected-set root or exact typed absence
 findings, residuals, and coverage
 account root
@@ -479,7 +542,10 @@ declared requirements
    + no eligible
    + ambiguous
    + universe incomplete
-   + unavailable
+   + universe unavailable
+   + assessment unavailable
+   + currentness unproved
+   + policy unavailable
    + contradicted
 
 declared candidates
@@ -501,31 +567,48 @@ cannot yield a smaller successful population.
 ## 12. Identity and roots
 
 Requirement identity commits the exact compilation subject, requirement
-variant, work/instrument subject, required source function, source-unit scope,
-language/expression role, and qualification profile. It excludes candidate,
-checkpoint, policy, producer, clock, and ordinal.
+variant, work/instrument subject, required source function and compiler use,
+source-unit scope, language/expression role, manifestation/admissibility/
+currentness/universe policies, qualification profile, and group role. It
+excludes candidate, checkpoint, producer, clock, ordinal, provider, locator,
+digest, and current read result.
 
 ```text
-selection_claim_root = H(
+selection_subject_root = H(
   requirement_set_root,
   source_account_checkpoint_root,
-  candidate_universe_root,
+  source_universe_policy_root,
   selection_policy_root,
 )
 
-selected_use_id = H(
-  selection_claim_root,
-  requirement_id,
-  source_unit_revision_id,
+selected_source_ref = H(
+  requirement_ref,
+  source_unit_revision_ref,
+  compiler_use_profile_ref,
+)
+
+selection_decision_root = H(
+  selection_subject_root,
+  candidate_universe_root,
+  all candidate-assessment rows,
+  all requirement and group outcomes,
+  selected_source_refs,
 )
 
 selected_set_root = H(
-  selection_claim_root,
-  requirement_set_root,
-  canonically ordered selected-use values,
+  selection_subject_root,
+  canonically ordered requirement-to-selected-source relations,
   exact group-relation values,
+  selection_decision_root,
 )
 ```
+
+The selected-source reference answers whether the same revision satisfies the
+same exact compiler requirement. It deliberately excludes the whole candidate
+universe and checker/provider state. Adding a clearly excluded candidate
+changes the universe, decision, account, and selected-set roots but not that
+reference. Adding an equally admissible candidate changes the requirement to
+ambiguity and prevents a positive set.
 
 Canonical serialization order is `(requirement_id, source_unit_revision_id)`.
 Order is encoding-only. A key collision is a contradiction; no ordinal or hash
@@ -536,6 +619,11 @@ not semantic requirement/selection identity. Fixed authority booleans are
 absent because these types contain no plan-bound attempt, prestate, admission,
 transaction, or mutation capability.
 
+Named comparisons distinguish same revision, candidate occurrence, candidate
+assessment, selected compiler source, positive selected set, complete
+selection decision, semantic read value, read account, and compiler input.
+Default dataclass equality must not silently stand in for all of them.
+
 ## 13. Exact selected-source read and no fallback
 
 Selection identifies a source; it performs no dynamic I/O:
@@ -544,22 +632,105 @@ Selection identifies a source; it performs no dynamic I/O:
 selected source use
   -> SelectedSourceReadRequest
   -> boundary read
-  -> SourceReadComputation
-       SourceReadProduced(owned bytes)
-       | SourceReadUnavailable
-       | SourceReadBoundaryFailure
+  -> SelectedSourceReadComputation
+       SelectedSourceReadProduced(owned bytes)
+       | SelectedSourceReadUnavailable
+       | SelectedSourceReadContradicted
+  -> SelectedCompilerSourceInput
+  -> source-unit compiler consumption or typed compilation frontier
 ```
 
+### 13.1 Semantic read request and physical replicas
+
+The semantic request fixes:
+
+```text
+selected-source reference
+source-unit revision and manifestation references
+expected content digest
+media/encoding profile
+maximum byte count
+exact replica-read policy
+```
+
+It contains no alternate semantic candidate. A boundary-owned replica plan may
+name an archive member, content-addressed object, or verified mirror only when
+each purports to supply that same selected revision and expected digest.
+Provider order is operational provenance, never legal-source precedence.
+
+Every physical attempt receives one exact terminal such as exact match,
+unavailable, digest mismatch, truncation, resource blocked, unexpected
+boundary failure, or not attempted after an exact match. One unavailable
+replica followed by another exact replica may be allowed by policy. Revision
+`A` becoming unreadable can never cause revision `B` to be tried.
+
+### 13.2 Read value and read account
+
+`SelectedSourceReadProduced` contains the selected-source/revision references,
+LawVM-owned immutable `bytes`, actual digest, byte count, media profile, and a
+semantic read-value root. Live `memoryview`, `mmap`, `bytearray`, archive
+cursor, file handle, generator, or provider object cannot cross the semantic
+waist.
+
+The separate read account commits the replica plan, every attempt row,
+expected and observed digest facts, bounds, findings/residuals, and aggregate
+outcome. Provider identity and failure do not enter the semantic bytes value.
+Two providers returning the same exact selected bytes therefore produce the
+same semantic read value and may produce different operational accounts.
+
 The read validates the exact selected use, revision, manifestation, and byte
-commitment. A mismatch fails closed. Missing selected bytes are typed
-unavailability. The reader cannot choose a substitute, and the selector is not
-rerun because reading or parsing fails. An archive or CAS may satisfy the read
-only when it proves the exact selected manifestation/content.
+commitment. A mismatch is contradicted; missing selected bytes are unavailable.
+The reader cannot choose a substitute, and the selector is not rerun because
+reading or parsing fails.
+
+### 13.3 Exact compiler input and consumption binding
+
+The Finland amendment compiler receives one nominal immutable input containing
+the requirement and selected-source references, source record/manifestation/
+revision references, selected-read reference, expected digest, owned bytes,
+language/expression/media profile, and compiler policy. Its input root commits
+those semantic values but not provider attempts.
+
+It contains no archive path, URL, provider, candidate universe, fallback
+candidate, reader callback, currentness callback, oracle, or live handle. A
+parser failure is a source-compilation terminal and cannot initiate another
+read or selection.
+
+Every positive selected requirement receives exactly one handoff outcome:
+
+```text
+SelectedSourceConsumedByCompiler
+SelectedSourceReadUnavailable
+SelectedSourceReadContradicted
+SelectedSourceCompilationWithheld
+SelectedSourceCompilationUnavailable
+SelectedSourceCompilationContradicted
+```
+
+The source-unit account commits the requirement, selected-source, read-value,
+compiler-input, parser/elaboration policy, complete source-occurrence
+population, and compilation outcome. A selected source that is silently
+unused, independently reread, or replaced by different bytes fails handoff
+conservation.
 
 ## 14. Historical selection and currentness
 
 A selected set at checkpoint `H` remains the selected set for that historical
 compilation claim. Later events do not rewrite it.
+
+Each requirement declares one nominal currentness axis:
+
+```text
+CurrentnessNotRequired
+FrozenCurrentnessAssessmentRequired
+ExactAsOfCheckpointRequired
+```
+
+The first two pinned historical Finland witnesses use
+`CurrentnessNotRequired`; a currentness observation cannot affect their
+choice. A present-day requirement that cannot obtain its required frozen
+assessment yields `CompilerSourceCurrentnessUnproved`, never "pick what looks
+newest."
 
 Currentness is a distinct computation over the historical set, a new exact
 checkpoint/universe anchor, and an exact currentness policy:
@@ -616,27 +787,37 @@ cannot silently fall back to Finnish payload text.
 This local design admits later n-ary multilingual selection without claiming
 that different expressions are one manifestation or revision.
 
-## 17. Independent checker
+## 17. Independent checkers
 
-The Finland checker consumes the checked source account at the exact
-checkpoint, candidate-universe account, requirement set, work/function/
-correction/review facts, and selection computation. It recomputes:
+Four trust cuts stay separate.
 
-- requirement identities and requirement-set root;
-- candidate-universe membership and candidate identities;
-- work/source-function/designation/supersession closure;
-- availability and correction/review requirements;
-- every candidate disposition and requirement outcome;
-- selected-candidate uniqueness and group constraints;
-- selected-use/set roots and all conservation laws;
-- account root.
+The universe checker verifies the exact account head and universe policy,
+candidate population completeness, intrinsic identities and multiplicity,
+canonical encoding order, metadata closure, no silent truncation/query limit,
+counts, and roots. It performs no acquisition.
 
-The checker may share source identity types, canonical scalar/root primitives,
-source-account structure, requirement definitions, and the policy
-specification. It may not call the selector's candidate enumeration or
-eligibility dispatcher. It may not use network/filesystem, current time,
-parser, compiler, replay, target resolution, timeline/PIT, oracle, rendered
-output, or the producer's filtered candidate list as proof of completeness.
+The selection checker consumes requirements, checkpointed candidate facts,
+policy, and the produced computation/account. It independently recomputes
+every candidate disposition, requirement and group outcome, selected-source
+reference, selection-decision and selected-set root, and conservation law. It
+may share source identity types, canonical scalar/root primitives,
+source-account structure, requirement definitions, and policy specification;
+it may not call the producer's candidate enumeration or eligibility
+dispatcher, or use the producer's filtered population as completeness proof.
+
+The read-binding checker consumes the immutable supplied bytes and read
+computation. Without I/O it verifies selected-source/revision binding,
+expected and actual digests, bounds, replica-attempt conservation, semantic
+read-value root, and operational account root. It cannot try another source.
+
+The compiler-input checker verifies the selected-source and read-value
+references, owned-byte digest, compiler-input root, and exact source-unit
+computation input binding. It does not call the parser or compiler. Parser
+correctness remains a distinct trust boundary rather than being falsely
+checked by running the same parser twice.
+
+None of these checkers may use network/filesystem, current time, parser,
+compiler, replay, target resolution, timeline/PIT, oracle, or rendered output.
 
 Where an external keeper universe cannot be independently reconstructed, the
 checker validates the supplied anchor and records that limitation rather than
@@ -651,11 +832,12 @@ The current tree contains useful but non-canonical predecessors:
 | `lawvm.substrate.source` | four-object logical/manifestation/acquired/unit spine; `SourceRole` mixes function and use | keep identity facts; split function/use and remove role from mature identity/authority |
 | `lawvm.substrate.source_history` | append-only account, designation, correction, selection, availability, and currentness | keep and qualify at exact checkpoints; split selected compiler uses from availability/currentness |
 | `lawvm.substrate.source_use` | candidate-specific declaration, duplicated assessment, plan-bound occurrence, plan account | correspondence predecessor; replace family by family with candidate-neutral requirement/selection/account |
-| `SourceSelectionResult` | account membership, availability, comparison flag, and currentness share one carrier | split exact selection, selected-read/checkability, and currentness propositions |
+| `SourceSelectionResult` and `SourceHistoryPolicy.require_available_bytes` | account membership, selection, byte availability, comparison flag, and currentness share carriers/policy | split checkpoint metadata/selection, selected-read/checkability, and currentness propositions; current read availability cannot select |
 | old `SourceUnit` | transport/evidence and semantic-reading identity coexist | migration predecessor; retire only after each real consumer moves |
 | `SourceBundleVersion` | pinned-bundle compatibility input | retain until revision-based selected sets serve the consumer |
-| `ProcessAcquisitionContext.acquire` | bytes, source witness, and language/expression facts are already chosen before post-hoc source projections | initial compatibility handoff; it must consume exact selected read and cease choosing/reconstructing source fitness |
+| `ProcessAcquisitionContext.acquire` | bytes, source witness, and language/expression facts are already chosen before post-hoc source projections | initial compatibility handoff; it must consume one nominal selected compiler input and cease choosing, rereading, or reconstructing source fitness |
 | `ReplayPlan.amendment_records` and direct corpus/archive lookup | amendment identifier and source-order orchestration still choose inputs | derive from selected set and source-compilation plan; delete selected-family chooser/fallback at cutover |
+| archive/CAS/provider readers | physical acquisition infrastructure may expose more than one source revision | retain only behind a request/replica plan for one already-selected revision; alternate-revision visibility is forbidden at the semantic read seam |
 | `FiSourceWitnessProjection` and source admissions | evidence/projection surfaces | retain for real report consumers; never selection or mutation authority |
 
 This specification ratifies no current carrier as canonical and authorizes no
@@ -696,7 +878,11 @@ Required negative witnesses include ambiguity from two unresolved designated
 manifestations, missing selected bytes with no substitute, comparison source
 that parses but has the wrong function, unclosed correction, wrong work
 binding, selected-source parse failure while an unselected candidate succeeds,
-unanchored `latest`, FI/SV role swap, and historical checkpoint advancement.
+unanchored `latest`, FI/SV role swap, historical checkpoint advancement,
+digest-equal but occurrence-distinct candidates, and a readable alternate
+revision after selected-read failure. Replica tests separately prove that one
+unavailable provider may fall through only to another exact copy of the same
+selected revision; a different revision is never a replica.
 
 ## 20. Cutover and predecessor deletion
 
@@ -707,11 +893,14 @@ family in the same reviewed cutover:
 - fallback to another manifestation/revision after read or parse failure;
 - source fitness inferred from staged-read or parser success;
 - source fitness inferred from `SourceRole.AMENDMENT`;
+- mixed selection/read-availability/currentness ownership;
 - old `SourceUnit` as the selected-family semantic reading identity;
 - candidate-specific `SourceUseDeclaration` and duplicate assessment carriage;
 - plan-bound `SourceUseOccurrence` and its source-use plan account;
 - comparison/display and compiler-source selection sharing one outcome;
 - post-hoc source witnesses treated as selection;
+- raw path/archive choice or independent reread inside the compiler;
+- duplicate selection/read/compiler-input roots;
 - scaffold-only tests.
 
 Retain source account/history, acquisition evidence, source corrections and
@@ -738,19 +927,26 @@ exercise the real owner.
 The implementation order is:
 
 1. census every current source chooser, fallback, role branch, identity owner,
-   account/selection/currentness consumer, and post-hoc witness;
-2. land the Finland-local candidate-neutral requirement and total-selection
-   shadow for both witnesses, with independent checking and no consumer change;
-3. add exact selected-source read and prove that failure cannot reselect;
-4. make the real amendment source-unit compiler consume that read and delete
-   the selected-family predecessor chooser/fallback;
-5. make the source-compilation plan consume the immutable selected set;
-6. add exact base metadata/structure/payload requirements for the base-origin
+   account/selection/currentness consumer, physical-replica reader, raw-bytes
+   consumer, and post-hoc witness;
+2. land the Finland-local candidate-neutral requirement and complete frozen
+   universe observation for both witnesses, with a universe checker and no
+   selection or consumer change;
+3. land pure total selection plus its independent checker without reading
+   bytes;
+4. add exact selected-source read, replica-attempt accounting, and read-binding
+   checking; prove that failure cannot reselect and that exact-replica failover
+   cannot change the semantic read value;
+5. make the real amendment source-unit compiler consume one nominal immutable
+   compiler input, check the handoff, and delete the selected-family
+   predecessor chooser/fallback/reread;
+6. make the source-compilation plan consume the immutable selected set;
+7. add exact base metadata/structure/payload requirements for the base-origin
    owner;
-7. add FI/SV source requirements and alignment without merged identity;
-8. migrate correction/review/currentness and dependency invalidation;
-9. run a materially different maintained frontend falsifier;
-10. promote only the proven common mechanics and retire predecessor consumers.
+8. add FI/SV source requirements and alignment without merged identity;
+9. migrate correction/review/currentness and dependency invalidation;
+10. run a materially different maintained frontend falsifier;
+11. promote only the proven common mechanics and retire predecessor consumers.
 
 Stop for review if any implementation:
 
@@ -759,6 +955,9 @@ Stop for review if any implementation:
 - treats a provenance/role label as authority;
 - lets an incomplete universe yield a clean set;
 - retries another candidate after selected read/parse failure;
+- lets the reader see alternate semantic revisions;
+- treats a different revision as a physical replica;
+- lets the compiler reopen a path/archive or independently reread bytes;
 - puts comparison sources in the compiler set;
 - binds source use to source-compilation plan identity;
 - collapses two requirements using the same revision;
@@ -785,6 +984,11 @@ one exact compilation claim
 ```
 
 and the checker proves totality, unique selection, cross-role relations, roots,
-and no fallback. B/B+ history and PIT remain unchanged. No selected-source
-value, source evidence, review attestation, or source-selection result grants
-mutation authority.
+and no fallback. A clearly excluded new candidate leaves the selected-source
+reference stable while changing the decision/account roots; an equally
+admissible candidate yields ambiguity. Universe, selection, read-binding, and
+compiler-input checkers remain I/O/parser-independent. The selected read owns
+immutable digest-verified bytes, exact-replica failover cannot change semantic
+value, and the compiler cannot reopen acquisition. B/B+ history and PIT remain
+unchanged. No selected-source value, source evidence, review attestation, or
+source-selection result grants mutation authority.

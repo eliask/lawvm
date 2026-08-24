@@ -317,12 +317,26 @@ parsing succeeds, replay matches an oracle, a preferred URL responds, or a
 later stage happens to need its bytes. Currentness is checkpoint-bound; it is
 never ambient `latest`.
 
+Checkpointed candidate-metadata closure, current selected-read availability,
+and downstream compilation availability are separate propositions. The
+intrinsic selected-source reference excludes the complete candidate universe;
+the selection-decision/account root commits it. Adding a clearly excluded
+candidate therefore changes the decision but not the selected-source
+reference, while an equally admissible candidate yields ambiguity.
+
 Once selected, the compiler input is immutable. A frontend may not silently
 open another source or rerun selection when the selected occurrence cannot be
 read or parsed. It emits a typed unavailability or residual and preserves the
 failed use in the account. Historical selection and currentness are separate
 propositions; a currentness result may invalidate reuse but cannot rewrite the
 historical set.
+
+A boundary reader may fail over between physical providers only for the same
+selected revision/manifestation/use and expected digest. Its LawVM-owned bytes
+form a semantic read value distinct from the provider-attempt account. A
+separate compiler-input binding proves those exact bytes reached the intended
+source-unit compiler; no path, archive, candidate set, or fallback callback
+crosses that semantic waist.
 
 The substrate currently contains more than one source-model lineage. Their
 semantic convergence must replace duplicate ownership rather than add a third

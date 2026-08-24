@@ -515,6 +515,14 @@ never reopens a path, URL, archive locator, database row, or fallback source
 after selection. A parser failure becomes a typed source-unit/member terminal;
 the fact that another source parses successfully does not select it.
 
+For the first Finland amendment family, the handoff is one nominal immutable
+compiler input bound to the selected-source reference, selected-read value,
+owned digest-verified bytes, language/expression/media profile, and compiler
+policy. Physical-provider attempts remain in the separate read account. Every
+positive selected requirement is conserved as exact compiler consumption or a
+typed read/compilation frontier; the compiler cannot independently reread or
+silently leave the selection unused.
+
 ### 9.2 Effective-time planning handoff
 
 `HistoryPlan` consumes the checked whole-work program plus exact account
@@ -557,7 +565,8 @@ or the oracle.
 
 Each selected source-unit family has a nominal checker. For the initial Finland
 whole-section Replace family, it independently verifies source revision/use,
-physical formula occurrence, complete member population, formula/member
+selected-read and immutable compiler-input binding, physical formula
+occurrence, complete member population, formula/member
 fan-out, intrinsic identities, closed Replace values, target/temporal/
 applicability claims, terminals, and source-to-output crosswalk. It does not
 call the producer parser/normalizer, binder, transition, timeline, PIT, or
@@ -587,6 +596,7 @@ The first vertical is deliberately narrower than a whole-work carrier:
 
 ```text
 exact selected amendment source
+  -> exact selected-read value and immutable compiler input
   -> one physical formula occurrence
   -> complete intrinsic member population
   -> exact compiled Replace occurrences or member terminals
