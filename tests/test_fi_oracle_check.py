@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 from datetime import date
+from dataclasses import dataclass
 import json
 import sqlite3
 
@@ -13,6 +14,7 @@ from lawvm.core.ir import ProvisionTimeline
 from lawvm.core.ir import ProvisionVersion
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_results import Timelines
 from lawvm.tools.divergence_heuristics import (
     blame_source_postdates_oracle_version,
     looks_like_bare_section_stub,
@@ -54,6 +56,13 @@ from lawvm.finland.oracle_classify_impl import (
 from lawvm.tools.section_keys import extract_oracle_sections
 from lawvm.finland.replay_products import fi_label_norm
 from tests.corpus_pin_helpers import pinned_replay
+
+
+@dataclass(frozen=True, slots=True)
+class _ReplayMasterTimelineFixture:
+    """Test-only carrier for the canonical replay timeline seam."""
+
+    timelines: Timelines | None = None
 
 
 def test_diagnose_treats_inline_future_effective_change_notes_as_editorial() -> None:
@@ -906,7 +915,7 @@ def test_attachment_body_text_diverges_when_replay_drops_table() -> None:
 def test_classify_statute_demotes_unknown_to_source_pathology_when_blame_is_already_owned(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -1016,7 +1025,7 @@ def test_classify_statute_demotes_unknown_to_source_pathology_when_blame_is_alre
 def test_classify_statute_keeps_unknown_when_source_pathology_lacks_apply_or_coverage_ownership(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -1382,7 +1391,7 @@ def test_future_repeal_overlay_detection_matches_future_effective_repeal_banner(
 def test_classify_statute_treats_future_effective_repeal_overlay_as_oracle_stale(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -1455,7 +1464,7 @@ def test_classify_statute_treats_future_effective_repeal_overlay_as_oracle_stale
 def test_classify_statute_treats_oracle_version_mid_future_effective_as_oracle_stale(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -1575,7 +1584,15 @@ def test_cutoff_witness_matches_mixed_oracle_section_for_2016_258() -> None:
 def test_classify_statute_treats_future_dated_replay_version_as_oracle_stale(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    timeline_address = LegalAddress(path=(("chapter", "5a"), ("section", "29e")))
+    timelines: Timelines = {
+        timeline_address: ProvisionTimeline(
+            address=timeline_address,
+            versions=(ProvisionVersion(effective="2026-01-01"),),
+        )
+    }
+
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -1595,13 +1612,6 @@ def test_classify_statute_treats_future_dated_replay_version_as_oracle_stale(
                 ),
             )
         )
-        timelines = {
-            LegalAddress(path=(("chapter", "5a"), ("section", "29e"))): SimpleNamespace(
-                versions=(
-                    SimpleNamespace(effective="2026-01-01"),
-                )
-            )
-        }
         source_adjudication = SimpleNamespace(source_pathologies=[])
         findings = ()
 
@@ -1613,7 +1623,7 @@ def test_classify_statute_treats_future_dated_replay_version_as_oracle_stale(
 
     def fake_replay_xml(_sid: str, mode: str, compiled_ops_out=None, quiet=False, **_kwargs):
         assert mode == "official_consolidation"
-        return FakeMaster()
+        return FakeMaster(timelines=timelines)
 
     def fake_ground_truth_tree(_sid: str):
         return etree.fromstring(
@@ -1646,7 +1656,7 @@ def test_classify_statute_treats_future_dated_replay_version_as_oracle_stale(
 
 
 def test_classify_statute_marks_content_absent_on_empty_oracle_extra(monkeypatch) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -1740,7 +1750,7 @@ def test_strip_editorial_annotations_handles_decision_style_repeal_stub() -> Non
 
 
 def test_classify_statute_treats_missing_temporary_insert_as_oracle_stale(monkeypatch) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
         source_adjudication = SimpleNamespace(source_pathologies=[])
@@ -1795,7 +1805,7 @@ def test_classify_statute_treats_missing_temporary_insert_as_oracle_stale(monkey
 def test_classify_statute_treats_bare_temporary_stub_as_editorial_in_finlex_oracle(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
         source_adjudication = SimpleNamespace(source_pathologies=[])
@@ -1840,7 +1850,7 @@ def test_classify_statute_treats_bare_temporary_stub_as_editorial_in_finlex_orac
 def test_classify_statute_matches_unique_unscoped_blame_to_chapter_scoped_section(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -2251,7 +2261,7 @@ def test_blame_map_keeps_ambiguous_section_suffix_unattributed() -> None:
 def test_classify_statute_treats_repeal_that_moves_replay_closer_to_oracle_as_oracle_stale(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -2321,7 +2331,7 @@ def test_classify_statute_treats_repeal_that_moves_replay_closer_to_oracle_as_or
 
 
 def test_classify_statute_surfaces_html_topology_mismatch(monkeypatch) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
         source_adjudication = SimpleNamespace(source_pathologies=[])
@@ -2363,7 +2373,7 @@ def test_classify_statute_surfaces_html_topology_mismatch(monkeypatch) -> None:
 
 
 def test_classify_statute_surfaces_html_noncommensurable_reason(monkeypatch) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
         source_adjudication = SimpleNamespace(source_pathologies=[])
@@ -2405,7 +2415,7 @@ def test_classify_statute_surfaces_html_noncommensurable_reason(monkeypatch) -> 
 
 
 def test_classify_statute_preserves_html_audit_failure(monkeypatch) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
         source_adjudication = SimpleNamespace(source_pathologies=[])
@@ -2550,7 +2560,7 @@ def test_blame_source_postdates_oracle_version_compares_year_num_pairs() -> None
 def test_classify_statute_treats_post_oracle_amendment_divergence_as_oracle_stale(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -2636,7 +2646,7 @@ def test_classify_statute_treats_post_oracle_amendment_divergence_as_oracle_stal
 def test_classify_statute_treats_repealed_section_with_duplicated_adjacent_oracle_text_as_oracle_stale(
     monkeypatch,
 ) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -2749,7 +2759,7 @@ def test_classify_statute_returns_live_source_pathology_codes(monkeypatch) -> No
         detail={"diagnostic_reason": "shared_heading_tiny_payload"},
     )
 
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
         source_adjudication = SimpleNamespace(source_pathologies=[pathology])
@@ -2803,7 +2813,7 @@ def test_classify_statute_2012_916_demotes_section_1_unknown_to_source_pathology
 
 
 def test_classify_statute_collects_contingent_effective_sources_from_findings(monkeypatch) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
         source_adjudication = SimpleNamespace(source_pathologies=[])
@@ -3162,7 +3172,7 @@ def test_classify_statute_repeal_notice_at_section_level(monkeypatch) -> None:
     compared node is a repeal placeholder. Oracle renders the same state with
     editorial attribution text → same legal state, different rendering.
     """
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -3227,7 +3237,7 @@ def test_classify_statute_repeal_notice_at_subsection_level(monkeypatch) -> None
     repeal placeholder at the child level and classify as EDITORIAL_CONVENTION,
     not REPLAY_MISSING.
     """
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -3320,7 +3330,7 @@ def test_classify_statute_kumottu_in_substantive_text_is_not_repeal_notice(
     NOT suppress this divergence as EDITORIAL_CONVENTION — it is a genuine
     divergence between replay and oracle that requires investigation.
     """
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(
@@ -3388,7 +3398,7 @@ def test_classify_statute_kumottu_in_substantive_text_is_not_repeal_notice(
 def test_classify_statute_replays_quietly(monkeypatch) -> None:
     quiet_calls: list[bool] = []
 
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(kind=IRNodeKind.BODY, children=()),
@@ -3417,7 +3427,7 @@ def test_classify_statute_replays_quietly(monkeypatch) -> None:
 
 
 def test_classify_statute_suppresses_raw_replay_failed_chatter(capsys, monkeypatch) -> None:
-    class FakeMaster:
+    class FakeMaster(_ReplayMasterTimelineFixture):
         title = "Test statute"
         materialized_state = SimpleNamespace(
             ir=IRNode(kind=IRNodeKind.BODY, children=()),
