@@ -2,7 +2,7 @@
 > crosswalk. Authority: navigation only; term definitions belong to
 > `LAWVM_PIPELINE_CONTRACT.md` and detailed proposition ownership belongs to
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `655bb4d578b5e7b0f9062ffc0a9f8a33a1d7539a`. Successor: none.
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`. Successor: none.
 
 # LawVM Architecture Index
 
@@ -44,6 +44,12 @@ exact permanent repeal first creates address-locus negative state at the
 transition, the incumbent timeline projects the checked occurrence, and PIT
 selects it without reading null content, tombstones, source, or operations back
 into legal meaning. Incarnation closure waits for lineage qualification.
+The first jurisdiction-local legal-expression relation owner is
+[US_NONPOSITIVE_TITLES.md](../jurisdictions/us/spec/US_NONPOSITIVE_TITLES.md#8-maintained-source-law-and-code-expression-contract):
+non-positive-law amendments change underlying-Act state, while separately
+checked classification relations support one-way Code-expression projection.
+Editorial placement is not source-law identity, lineage, or mutation authority;
+portable promotion waits for a materially different UK expression witness.
 The source-compilation subowner is
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md): one
 exact selected source population becomes a complete source plan,

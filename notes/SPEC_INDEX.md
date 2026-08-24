@@ -53,13 +53,14 @@ the architecture, keep it explanatory.
   `ARCHITECTURE_LEAK_LEDGER.md`.
 - [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
   architecture**, authority: detailed proposition and phase-owner handoffs;
-  owner: LawVM semantic architecture; review base `655bb4d57`; successor:
+  owner: LawVM semantic architecture; review base `941023cf2`; successor:
   none. It is the maintained synthesis for candidate-neutral compiler-source
   requirements and selection, exact source reads, base origin,
   source-compilation plan/unit/program, compiled occurrence, planning, exact
   binding, admission,
   transition, closed legal state, lineage, legal absence, timeline
-  output/freeze, materialization, checking, sealing, and outward claims. It
+  output/freeze, materialization, checked legal-expression relations,
+  checking, sealing, and outward claims. It
   does not claim the target is already implemented.
 - [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md) —
   current normative legal-state-value subowner: exact value domain distinct
@@ -209,6 +210,12 @@ the architecture, keep it explanatory.
 
 ## Other Frontends
 
+- [../jurisdictions/us/spec/US_NONPOSITIVE_TITLES.md](../jurisdictions/us/spec/US_NONPOSITIVE_TITLES.md) —
+  current U.S.-local normative target plus descriptive predecessor/evidence
+  owner for non-positive-law underlying-Act state, complete
+  codification/classification relation accounting, Code-expression projection,
+  qualification, consumer cutover, and deletion of direct editorial
+  classification-to-USC mutation authority
 - [FRONTEND_MATURITY_BY_WAIST.md](FRONTEND_MATURITY_BY_WAIST.md) — conservative
   cross-jurisdiction implementation account by typed waist, with explicit controlling limitations
   and the hardest next boundary for every frontend/domain
@@ -283,7 +290,7 @@ the architecture, keep it explanatory.
 
 - [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md) — **current
   descriptive implementation map**, authority: repository state only; owner:
-  LawVM semantic architecture; review base `655bb4d57`; successor: none. It is
+  LawVM semantic architecture; review base `941023cf2`; successor: none. It is
   the maintained owner-by-owner account of serving, direct-family,
   observation, transitional, predecessor, and missing semantics. Update it in
   the same change as a semantic cutover; unmerged lanes and historical design

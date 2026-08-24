@@ -1,6 +1,6 @@
 # Frontend maturity by typed waist
 
-> **Status (2026-08-23):** Current conservative implementation account. Descriptive, not an
+> **Status (2026-08-24):** Current conservative implementation account. Descriptive, not an
 > authority grant. A higher cell never overrides source-policy, residual, strict-mode, or
 > certificate requirements.
 
@@ -50,7 +50,7 @@ transition replay, or documentary-reading verification.
 | Estonia | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | Guard-liveness and source/identity/temporal corpus closure still bound claims. |
 | European Union | TYPED | TYPED | CANDIDATE | CANDIDATE | DRY-RUN | RESIDUAL | NONE | TYPED | RESIDUAL | Instrument/expression/language/corrigendum authority and temporal applicability need explicit closure before legal-state claims. |
 | United Kingdom | TYPED | TYPED | CANDIDATE | CANDIDATE | DRY-RUN | RESIDUAL | NONE | TYPED | RESIDUAL | Current evidence line explicitly makes no consolidated replay claim; effect/extent/commencement and 12,556 residual tiers dominate. |
-| United States federal | TYPED | TYPED | CANDIDATE | RESIDUAL | NONE | NONE | NONE | TYPED | RESIDUAL | Target grammar (22,050 unresolved) and effect lowering (23,546 unlowered) block apply work. |
+| United States federal | TYPED | TYPED | CANDIDATE | RESIDUAL | NONE | NONE | NONE | TYPED | RESIDUAL | Target grammar (22,050 unresolved) and effect lowering (23,546 unlowered) block broad apply work. The non-positive-law classification ledger is an evidence nucleus only: underlying-Act state, complete relation computation/checking, and Code-expression projection have no qualified consumer cutover. |
 | New Zealand | TYPED | TYPED | CANDIDATE | CANDIDATE | DRY-RUN | RESIDUAL | NONE | TYPED | RESIDUAL | History-note/payload candidates remain blocked from general replay promotion; ~11% is diagnostic coverage, not correctness. |
 | Norway | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | Commencement evidence, recovery authority, source/oracle roles, identity, and performance need family/corpus closure. |
 | Sweden | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | PDF reading provenance, recovery strictness, receipt promotion, temporal witnesses, and sample representativeness remain. |
@@ -118,8 +118,12 @@ this closure.
 
 ### United States federal
 
-The next waist is **surface-family/target grammar**, followed by **multi-op lowering**. Apply and PIT
-work are premature while target and effect populations remain overwhelmingly residual.
+The main next waist remains **surface-family/target grammar**, followed by
+**multi-op lowering**. Independently, the safe non-positive-law step is a
+read-only producer/consumer/candidate census and one observation-only exact
+classification relation. Broad apply and PIT work are premature, and editorial
+classification must not authorize mutation of a USC tree in place of
+underlying-Act state.
 
 ### New Zealand
 
