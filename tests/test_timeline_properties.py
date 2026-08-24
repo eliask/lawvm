@@ -13506,13 +13506,13 @@ def test_apply_overlays_dup_norm_unmatched_override_emits_warning() -> None:
 
 
 # ---------------------------------------------------------------------------
-# temporal_event_not_matched: explicit temporal authority migration visibility
+# temporal_group_event_unmatched: explicit temporal authority migration visibility
 # ---------------------------------------------------------------------------
 
 
-def test_compile_timelines_temporal_event_not_matched_emits_typed_issue() -> None:
+def test_compile_timelines_temporal_group_event_unmatched_emits_typed_issue() -> None:
     """When temporal_events are provided and an op has a group_id that matches no
-    event, a temporal_event_not_matched issue must be recorded.
+    event, a temporal_group_event_unmatched issue must be recorded.
 
     This test checks the migration signal only and does not assert exact
     fallback materialization."""
@@ -13554,8 +13554,9 @@ def test_compile_timelines_temporal_event_not_matched_emits_typed_issue() -> Non
 
     # Issue must be present
     issue_kinds = {issue.kind for issue in result.issues}
-    assert "temporal_event_not_matched" in issue_kinds, (
-        f"Expected temporal_event_not_matched issue, got kinds: {issue_kinds!r}"
+    assert "temporal_group_event_unmatched" in issue_kinds, (
+        "Expected temporal_group_event_unmatched issue, "
+        f"got kinds: {issue_kinds!r}"
     )
 
     # This test only asserts the migration signal itself; it does not rely on
@@ -13563,7 +13564,7 @@ def test_compile_timelines_temporal_event_not_matched_emits_typed_issue() -> Non
     assert addr in result.timelines
 
 
-def test_compile_timelines_temporal_event_not_matched_skips_source_dates() -> None:
+def test_compile_timelines_temporal_group_event_unmatched_skips_source_dates() -> None:
     """Unmatched temporal-event group IDs should not fall back to OperationSource dates."""
     base = IRStatute(
         statute_id="test/temporal-not-matched-fallback",
@@ -13602,7 +13603,7 @@ def test_compile_timelines_temporal_event_not_matched_skips_source_dates() -> No
     )
 
     issue_kinds = {issue.kind for issue in result.issues}
-    assert "temporal_event_not_matched" in issue_kinds
+    assert "temporal_group_event_unmatched" in issue_kinds
     assert "missing_operation_date" in issue_kinds
 
     target_tl = result.timelines[addr]
@@ -13654,7 +13655,7 @@ def test_compile_timelines_finland_johto_temporal_event_mismatch_skips_source_da
     )
 
     issue_kinds = {issue.kind for issue in result.issues}
-    assert "temporal_event_not_matched" in issue_kinds
+    assert "temporal_group_event_unmatched" in issue_kinds
     assert "missing_operation_date" in issue_kinds
 
     target_tl = result.timelines[addr]
@@ -13704,7 +13705,7 @@ def test_compile_timelines_finland_johto_temporal_event_mismatch_strict_also_ski
     )
 
     issue_kinds = {issue.kind for issue in result.issues}
-    assert "temporal_event_not_matched" in issue_kinds
+    assert "temporal_group_event_unmatched" in issue_kinds
     assert "missing_operation_date" in issue_kinds
 
     target_tl = result.timelines[addr]
@@ -13714,7 +13715,7 @@ def test_compile_timelines_finland_johto_temporal_event_mismatch_strict_also_ski
     assert active_2010_07.content.text == "Base text"
 
 
-def test_compile_timelines_no_temporal_event_not_matched_with_explicit_authority() -> None:
+def test_compile_timelines_no_temporal_group_event_unmatched_with_explicit_authority() -> None:
     """When temporal authority is explicit, matched groups should not emit a gap issue."""
     base = IRStatute(
         statute_id="test/no-temporal-events",
@@ -13758,8 +13759,9 @@ def test_compile_timelines_no_temporal_event_not_matched_with_explicit_authority
     )
 
     issue_kinds = {issue.kind for issue in result.issues}
-    assert "temporal_event_not_matched" not in issue_kinds, (
-        f"Should NOT emit temporal_event_not_matched with explicit temporal authority, got: {issue_kinds!r}"
+    assert "temporal_group_event_unmatched" not in issue_kinds, (
+        "Should NOT emit temporal_group_event_unmatched with explicit "
+        f"temporal authority, got: {issue_kinds!r}"
     )
     target_tl = result.timelines[addr]
     active_2010_07 = select_active_version(target_tl, "2010-07-01")
@@ -13768,7 +13770,7 @@ def test_compile_timelines_no_temporal_event_not_matched_with_explicit_authority
     assert active_2010_07.content.text == "Updated text"
 
 
-def test_compile_timelines_no_temporal_event_not_matched_when_op_has_no_group_id() -> None:
+def test_compile_timelines_temporal_group_event_unmatched_when_op_has_no_group_id() -> None:
     """Without a group_id, explicit temporal authority cannot be matched."""
     base = IRStatute(
         statute_id="test/no-group-id",
@@ -13807,7 +13809,7 @@ def test_compile_timelines_no_temporal_event_not_matched_when_op_has_no_group_id
     )
 
     issue_kinds = {issue.kind for issue in result.issues}
-    assert "temporal_event_not_matched" in issue_kinds
+    assert "temporal_group_event_unmatched" in issue_kinds
     assert "missing_operation_date" in issue_kinds
 
     target_tl = result.timelines[addr]
