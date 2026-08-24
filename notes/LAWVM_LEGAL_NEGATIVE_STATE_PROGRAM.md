@@ -2,7 +2,7 @@
 > Authority: detailed legal-negative-state subowner under `AGENTS.md`,
 > `LAWVM_PIPELINE_CONTRACT.md`, and `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
 > semantic architecture. Review base:
-> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`. Successor: none.
 
 # LawVM legal negative-state programme
 
@@ -199,9 +199,13 @@ interval is a lifecycle transition, not a `dataclasses.replace` convenience.
 ### 4.3 Derived interval
 
 The address-locus negative region is derived from the opening event and either
-one checked closing event or an open-ended marker. Its region identity follows
-the opening occurrence; its root also commits the close state and exact
-half-open interval.
+one checked closing event or an explicit open-ended variant. Its region
+identity follows the opening occurrence; its root also commits the close state
+and exact half-open interval. Opening and closing occurrences are immutable
+history facts; closing a region never patches the opening occurrence. An
+immediate same-instant positive replacement is one atomic positive-to-positive
+transition, not a zero-length vacancy. Only an explicit checked precedence
+relation may establish an intervening negative interval.
 
 ### 4.4 Closed occupancy consequences
 
@@ -232,6 +236,11 @@ The value/profile/commitment owner is
 [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md).
 This programme creates and histories checked negative facts; the state value
 contains only the active negative component required by its exact profile.
+The current vacancy value does not contain its source bytes, originating
+operation, opening instant, transition producer, or checker. Those belong to
+the checked computation and immutable history occurrence. Two legal-state
+values may therefore have the same current vacancy component and different
+lawful histories.
 
 For one declared locus population:
 
@@ -257,7 +266,7 @@ Before mutation, exact-prestate binding establishes one positive target, one
 complete candidate population, one exact locus subject, permanent-repeal
 semantics, the immediate prestate, and closed branch/applicability context.
 
-An applied first-family transition atomically emits:
+Only a checked `TransitionApplied` first-family outcome atomically emits:
 
 ```text
 exact structural removal outcome
@@ -269,9 +278,11 @@ An identity-qualified transition later also emits incarnation closure,
 address-assignment termination, and the checked identity-state transition.
 
 No opening event, closure fact, assignment end, history occurrence, or
-tombstone may escape a binding/admission rejection, failed-before-write,
-failed-after-write audit, unavailable attempt, or rolled-back candidate. The
-returned positive and negative state are the exact prestate. Structural and
+tombstone may escape `TransitionBenignNoWrite`, `TransitionRejected`,
+`TransitionWithheld`, `TransitionUnavailable`, `TransitionContradicted`, a
+failed-before-write attempt, a failed-after-write audit, or a rolled-back
+candidate. Every such non-applied outcome returns the exact positive and
+negative prestate and exports no opening occurrence. Structural and
 negative-state commit are one atomic consequence.
 
 A missing target is not idempotence proof. A benign no-write is available only
@@ -323,8 +334,11 @@ unavailable history subject
 contradicted history projection
 ```
 
-A semantic timeline negative occurrence references the checked transition
-consequence. It never reconstructs one from an operation or null content.
+A semantic timeline negative occurrence is a distinct legal-history species
+that references the checked transition consequence. It never reconstructs one
+from an operation or null content. A compatibility `ProvisionVersion` with
+`content=None` may be projected from that occurrence, but it is not the
+occurrence and cannot reconstruct it.
 
 During compatibility migration, the one-way relation is:
 
@@ -338,6 +352,11 @@ projection relation, and the occurrence is placed before the incumbent map and
 account freeze. A post-compile splice, second timeline, operation remint,
 operation execution, target re-resolution, or source/oracle reach-back is not
 history production.
+
+During the in-place migration, the sole history result may expose its incumbent
+positive timeline map, the new negative-occurrence population, and an exact
+one-way compatibility crosswalk together. That is one qualified history
+product, not a peer timeline or a second legal-state fold.
 
 ## 8. Selection-only materialization
 
@@ -416,7 +435,7 @@ affect materialization after family cutover.
 
 ## 11. Qualification and cutover programme
 
-### 11.1 Current absence census
+### 11.1 Current absence census and real-family qualification
 
 Read-only census every producer and reader of null content, tombstones,
 absence-admission contexts, explicit-absence/no-state outcomes, expiry
@@ -426,8 +445,14 @@ temporary expiry, identity closure, address occupancy, history projection,
 query selection, topology/publication projection, evidence-only predecessor,
 or unresolved.
 
-The census selects one real exact permanent-repeal witness and records why no
-shell, descendant, migration, temporary rail, or reassignment is involved.
+The census selects one real exact permanent-repeal witness and records its
+exact source revision and member occurrence, compiled action, legal instant,
+target envelope, immediate positive prestate, and serving PIT omission. It
+also records why no shell, descendant, migration, temporary rail,
+reassignment, query-time interpretation, or identity inference is involved.
+A nearby non-qualifying repeal-like case is mandatory. If no maintained
+frontend has such a witness, the family remains unimplemented rather than
+being widened.
 
 ### 11.2 Frontend-local consequence shadow
 
@@ -442,27 +467,42 @@ Make the exact repeal transition produce the negative consequence atomically
 with its structural result. Delete duplicate post-hoc repeal inference,
 null-content reconstruction, and candidate events that could escape rollback.
 
-### 11.4 Incumbent history projection
+### 11.4 Closed-state integration
+
+Close the direct successor under the address-only legal-state profile and
+independently assemble the same positive/negative partition from its declared
+locus population. The roots must agree without reading transition history.
+Delete selected-family negative facts from generic attrs, metadata, tombstone
+lists, or positive-map complement inference.
+
+### 11.5 Incumbent history projection
 
 Project checked consequences into the one serving timeline owner and reconcile
 them in its complete account. Keep null-content versions only for named
 compatibility consumers. Qualify parity before selection changes.
 
-### 11.5 Materialization consumer cutover
+### 11.6 Materialization consumer cutover
 
 Make the incumbent materializer select the checked negative occurrence for
 the exact family. In the same change, delete the family's query-time
 source/operation/compile/migration admission and null-content/tombstone
 ownership inference.
 
-### 11.6 Identity strengthening
+### 11.7 Tombstone and publication cleanup
+
+Make every selected-family repeal shell, omission, and inline notice a one-way
+projection of selected legal absence. A renderer that needs further
+attribution receives it through a projection request/account; publication
+failure cannot alter legal state or history.
+
+### 11.8 Identity strengthening
 
 After lineage supplies exact entity, incarnation, and assignment relations,
 add the distinct identity-qualified consequence, closure, assignment end, and
 checked gap-closing event. Delete any identity claim inferred from an address,
 label, or tombstone.
 
-### 11.7 Second-frontend falsifier and Core promotion
+### 11.9 Second-frontend falsifier and Core promotion
 
 Use a maintained second frontend to compare the same exact prestate-positive
 target, permanent-repeal meaning, vacancy lifecycle, identity relation,
