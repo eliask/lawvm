@@ -4,9 +4,10 @@ Shared by disposition adapters and the fi-he-ir-compare tooling shim.
 """
 import re
 from dataclasses import dataclass
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from lawvm.finland.he_branch_parser import (
+    BranchProposedOp,
     _element_text,
 )
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
@@ -1001,7 +1002,9 @@ class HEFlatOp:
         return f"{self.action} {self.target_ref}"
 
 
-def partition_branch_ops(ops) -> tuple[tuple[HEFlatOp, ...], tuple[object, ...]]:
+def partition_branch_ops(
+    ops: Iterable[BranchProposedOp],
+) -> tuple[tuple[HEFlatOp, ...], tuple[BranchProposedOp, ...]]:
     """Partition a ``BranchProposedOp`` iterable into (comparable flat ops, TARGETLESS drops).
 
     An op with an empty target reference (no statute citation resolved) cannot be matched
@@ -1012,17 +1015,17 @@ def partition_branch_ops(ops) -> tuple[tuple[HEFlatOp, ...], tuple[object, ...]]
     what :func:`flatten_branch_ops` returns (kept, comparable ops); order is preserved on each side.
     """
     kept: list[HEFlatOp] = []
-    targetless: list[object] = []
+    targetless: list[BranchProposedOp] = []
     for op in ops:
-        ref = getattr(op, "target_provision_ref", "") or ""
+        ref = op.target_provision_ref
         if not ref or ref.strip("/") == "":
             targetless.append(op)
             continue
         kept.append(
             HEFlatOp(
-                action=str(op.operation_kind),
+                action=op.operation_kind,
                 target_ref=ref,
-                relocation_dest=str(getattr(op, "relocation_dest_ref", "") or ""),
+                relocation_dest=op.relocation_dest_ref,
             )
         )
     return tuple(kept), tuple(targetless)
@@ -1185,8 +1188,17 @@ def operation_locus_key(action: str, target_ref: str, *, relocation_dest: str = 
     return f"{base}{marker}"
 
 
-def split_locus_key(locus_key: str) -> tuple[str, str, str]:
-    """Recover ``(structural_address, family, relocation_dest)`` from a full locus key.
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LocusKeyParts:
+    """Named parts of one fully-specified operation locus key."""
+
+    structural_address: str
+    family: str
+    relocation_dest: str = ""
+
+
+def split_locus_key(locus_key: str) -> LocusKeyParts:
+    """Recover named locus parts from a full locus key.
 
     The inverse of :func:`operation_locus_key`'s serialization: the bare ``target_ref`` (structural
     address), the locus family (``ins`` / ``mod`` / ``rel`` / ``tmp`` / ``hdg``), and the relocation
@@ -1200,8 +1212,12 @@ def split_locus_key(locus_key: str) -> tuple[str, str, str]:
             address = locus_key[:idx]
             rest = locus_key[idx + len(marker):]
             dest = rest[1:] if rest.startswith(":") else ""
-            return address, family, dest
-    return locus_key, "mod", ""
+            return LocusKeyParts(
+                structural_address=address,
+                family=family,
+                relocation_dest=dest,
+            )
+    return LocusKeyParts(structural_address=locus_key, family="mod")
 
 
 #: artifact + params + ICU/shaping deps); this version is the interim bridge.
@@ -2023,4 +2039,3 @@ def _pdfium_text_layer(data: bytes, max_pages: int) -> str:
             return "\n".join(pdf[i].get_textpage().get_text_range() for i in range(n))
         finally:
             pdf.close()
-

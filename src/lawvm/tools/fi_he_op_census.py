@@ -245,13 +245,13 @@ def assess_slice(
             # unit locus WITH any family marker, plus the bare structural address and the family
             # recovered from it — never a cosmetic projection back to the bare address.
             unit_locus = row["unit"].replace("unit:", "", 1)
-            structural_address, locus_family, _dest = split_locus_key(unit_locus)
+            locus_parts = split_locus_key(unit_locus)
             census.rx_cells.append(
                 RxCell(
                     he_id=he_id,
                     unit_locus=unit_locus,
-                    structural_address=structural_address,
-                    locus_family=locus_family,
+                    structural_address=locus_parts.structural_address,
+                    locus_family=locus_parts.family,
                     dimension=row["dimension"],
                     pdf_sha256=identity.pdf_sha256,
                     xml_sha256=identity.xml_sha256,

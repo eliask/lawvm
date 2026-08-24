@@ -80,7 +80,7 @@ def compose_translation_validation(
 
 
 def translation_validate_exact_node_replace_transition(
-    transition: object,
+    transition: ExactNodeReplaceTransition,
 ) -> ExactNodeReplaceTranslationAccount:
     """Differentially validate one detached exact whole-node REPLACE transition.
 

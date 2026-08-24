@@ -302,7 +302,7 @@ def test_typed_payload_lookup_residuals_preserve_missing_or_ambiguous_status(
         cross_heading_ir=None,
         payload_binding=binding,
     )
-    binding_observation, disposition, detail = prove_finland_member_payload_binding(
+    binding_result = prove_finland_member_payload_binding(
         request=request,
         formula_account=build_finland_source_formula_occurrence_terminal_account(
             disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD,
@@ -312,9 +312,9 @@ def test_typed_payload_lookup_residuals_preserve_missing_or_ambiguous_status(
         binding=binding,
         payload_lookup=lookup,
     )
-    assert binding_observation is None
-    assert disposition is expected_disposition
-    assert lookup_status in detail
+    assert binding_result.observation is None
+    assert binding_result.disposition is expected_disposition
+    assert lookup_status in binding_result.detail
 
 
 def test_proved_payload_binding_success_returns_observation_with_none_disposition() -> None:
@@ -341,7 +341,7 @@ def test_proved_payload_binding_success_returns_observation_with_none_dispositio
         target_part=member.part_scope.value,
     )
     lookup = source_model.lookup_payload_ir_for_binding(binding)
-    binding_observation, disposition, detail = prove_finland_member_payload_binding(
+    binding_result = prove_finland_member_payload_binding(
         request=_request(),
         formula_account=account,
         member_reference=member,
@@ -350,11 +350,11 @@ def test_proved_payload_binding_success_returns_observation_with_none_dispositio
         payload_expression_digest=binding.payload_subtree_digest,
         native_source_digest=source_model.source_digest,
     )
-    assert binding_observation is not None
-    assert disposition is None
-    assert disposition is not FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
-    assert "payload binding proved" in detail
-    assert "not computed" not in detail
+    assert binding_result.observation is not None
+    assert binding_result.disposition is None
+    assert binding_result.disposition is not FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+    assert "payload binding proved" in binding_result.detail
+    assert "not computed" not in binding_result.detail
 
 
 def test_unverified_formula_does_not_mask_stale_source_expression_account() -> None:

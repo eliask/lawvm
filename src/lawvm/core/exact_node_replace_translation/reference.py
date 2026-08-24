@@ -69,7 +69,7 @@ def derive_closed_replace_reference_expectation(
 
 
 def match_transition_to_closed_replace_reference(
-    transition: object,
+    transition: ExactNodeReplaceTransition,
 ) -> ReferenceMatchResult:
     """Match one produced transition against the constructive reference cut."""
 

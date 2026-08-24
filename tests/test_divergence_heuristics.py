@@ -1,6 +1,8 @@
 import datetime
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from lawvm.core.ir import LegalAddress
 from lawvm.tools.divergence_heuristics import (
     blame_title_indicates_temporary_amendment,
     is_probable_repeal_stale_oracle,
@@ -17,21 +19,32 @@ class _FakeVersion:
 
 @dataclass
 class _FakeTimeline:
+    address: LegalAddress
     versions: tuple[_FakeVersion, ...]
 
 
 @dataclass
 class _FakeReplayResult:
-    timelines: dict[str, _FakeTimeline] = field(default_factory=dict)
+    timelines: Mapping[LegalAddress, _FakeTimeline] | None = field(default_factory=dict)
 
 
 def _result(versions_by_address: dict[str, list[str]]) -> _FakeReplayResult:
-    return _FakeReplayResult(
-        timelines={
-            address: _FakeTimeline(tuple(_FakeVersion(e) for e in effectives))
-            for address, effectives in versions_by_address.items()
-        }
-    )
+    timelines: dict[LegalAddress, _FakeTimeline] = {}
+    for address_text, effectives in versions_by_address.items():
+        path: list[tuple[str, str]] = []
+        for raw_part in address_text.split("/"):
+            parts = raw_part.split(":", 1)
+            if len(parts) != 2:
+                raise AssertionError(f"invalid test address: {address_text!r}")
+            path.append((parts[0], parts[1]))
+        address = LegalAddress(
+            path=tuple(path)
+        )
+        timelines[address] = _FakeTimeline(
+            address=address,
+            versions=tuple(_FakeVersion(e) for e in effectives),
+        )
+    return _FakeReplayResult(timelines=timelines)
 
 
 def test_looks_like_bare_section_stub_accepts_heading_only_section() -> None:
@@ -170,6 +183,13 @@ def test_future_effective_does_not_borrow_unrelated_section_future_version() -> 
             "chapter:3/section:130": ["2026-11-20"],
         }
     )
+    assert not replay_section_has_future_effective_version(
+        result, "chapter:3/section:13", _CUTOFF
+    )
+
+
+def test_future_effective_quiet_when_replay_timelines_are_absent() -> None:
+    result = _FakeReplayResult(timelines=None)
     assert not replay_section_has_future_effective_version(
         result, "chapter:3/section:13", _CUTOFF
     )

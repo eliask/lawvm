@@ -185,7 +185,7 @@ class ExactNodeReplaceSealRejected(Exception):
 
     def detail_text(self) -> str:
         name = type(self.result).__name__
-        detail = getattr(self.result, "detail", "")
+        detail = self.result.detail
         if type(detail) is not str or not detail:
             return f"exact_node_replace_check rejected: {name}"
         return f"exact_node_replace_check rejected: {name}: {detail}"[:400]

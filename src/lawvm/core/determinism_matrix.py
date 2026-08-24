@@ -31,7 +31,7 @@ immutable source snapshots, or distribution/branch gates.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
+from typing import Final, TypeVar
 
 from lawvm.core.stage_result import Residual
 
@@ -594,12 +594,15 @@ def account_ambient_ingresses(
     return tuple(residuals)
 
 
+_MetamorphicValueT = TypeVar("_MetamorphicValueT")
+
+
 def assert_metamorphic_irrelevance(
     *,
     path_id: str,
     dimension: AmbientDimension,
-    baseline: object,
-    perturbed: object,
+    baseline: _MetamorphicValueT,
+    perturbed: _MetamorphicValueT,
     comparison: MetamorphicComparison | None = None,
 ) -> None:
     """Fail closed when a claimed-irrelevant perturbation changes the surface."""

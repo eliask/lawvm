@@ -6,6 +6,7 @@ private), so a registry row cannot be kept alive by an unrelated source-string
 mention.
 """
 
+from dataclasses import FrozenInstanceError
 from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
@@ -19,6 +20,7 @@ from lawvm.core.determinism_matrix import (
     assert_metamorphic_irrelevance,
 )
 from lawvm.core.exact_node_replace_check import check_exact_node_replace_transition
+from lawvm.core.exact_node_replace_check import InvalidInput
 from lawvm.core.exact_node_replace_translation import (
     match_transition_to_closed_replace_reference,
     translation_validate_exact_node_replace_transition,
@@ -32,8 +34,17 @@ from lawvm.core.projection_rows import (
     require_typed_sequence,
 )
 from lawvm.finland.divergence_heuristics import replay_section_has_future_effective_version
+from lawvm.finland.amendment_member_effect import (
+    FinlandMemberPayloadBindingObservation,
+    FinlandMemberPayloadBindingResult,
+)
+from lawvm.finland.he_branch_parser import BranchProposedOp, BranchTargetResolution
 from lawvm.finland.exact_node_replace_seal_adapter import ExactNodeReplaceSealRejected
-from lawvm.finland.he_proposed_effect_reading import partition_branch_ops, split_locus_key
+from lawvm.finland.he_proposed_effect_reading import (
+    LocusKeyParts,
+    partition_branch_ops,
+    split_locus_key,
+)
 from lawvm.finland.he_johtolause_tagger import TagRow
 from lawvm.finland.he_payload_verdict_store import VerdictRow
 from lawvm.finland.johtolause.fallback_coverage_census import (
@@ -119,17 +130,63 @@ def test_semantic_comparison_reflection_is_executable() -> None:
             perturbed="same",
         )
     assert replay_section_has_future_effective_version(SimpleNamespace(timelines={}), "section:1", date(2026, 1, 1)) is False
-    assert partition_branch_ops(()) == ((), ())
-    assert split_locus_key("1/2020/3") == ("1/2020/3", "mod", "")
-    assert ExactNodeReplaceSealRejected(result=cast(Any, object())).detail_text()
+    targetless = BranchProposedOp(
+        op_index=0,
+        operation_kind="replace",
+        target_provision_ref="",
+        target_statute_id="",
+        payload_summary="",
+        source_he_id="witness",
+        branch_id="witness",
+        source_span_text="",
+        source_span_preamble="",
+        target_resolution=BranchTargetResolution.UNRESOLVED,
+    )
+    assert partition_branch_ops((targetless,)) == ((), (targetless,))
+    locus_parts = split_locus_key("1/2020/3")
+    assert locus_parts == LocusKeyParts(
+        structural_address="1/2020/3", family="mod"
+    )
+    assert not hasattr(locus_parts, "__getitem__")
+    with pytest.raises(FrozenInstanceError):
+        locus_parts.__setattr__("family", "insert")
+    with pytest.raises(ValueError, match="exactly one"):
+        FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=None,
+            detail="witness",
+        )
+    with pytest.raises(TypeError, match="observation"):
+        FinlandMemberPayloadBindingResult(
+            observation=cast(Any, object()),
+            disposition=None,
+            detail="witness",
+        )
+    with pytest.raises(TypeError, match="disposition"):
+        FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=cast(Any, object()),
+            detail="witness",
+        )
+
+    class ObservationChild(FinlandMemberPayloadBindingObservation):
+        pass
+
+    with pytest.raises(TypeError, match="observation"):
+        FinlandMemberPayloadBindingResult(
+            observation=cast(Any, object.__new__(ObservationChild)),
+            disposition=None,
+            detail="witness",
+        )
+    assert ExactNodeReplaceSealRejected(result=InvalidInput(detail="witness")).detail_text()
 
 
 def test_exact_replace_translation_boundaries_are_executable() -> None:
     assert _marker("exact-replace-translation-boundaries") == "exact-replace-translation-boundaries"
-    assert type(check_exact_node_replace_transition(object())).__name__ == "InvalidInput"
-    assert type(match_transition_to_closed_replace_reference(object())).__name__ == "ReferenceReject"
+    assert type(check_exact_node_replace_transition(cast(Any, object()))).__name__ == "InvalidInput"
+    assert type(match_transition_to_closed_replace_reference(cast(Any, object()))).__name__ == "ReferenceReject"
     with pytest.raises(TypeError, match="transition must be exactly"):
-        translation_validate_exact_node_replace_transition(object())
+        translation_validate_exact_node_replace_transition(cast(Any, object()))
 
 
 def test_section_identity_adapters_are_executable() -> None:

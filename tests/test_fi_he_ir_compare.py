@@ -20,6 +20,7 @@ import pytest
 from lawvm.ingest.text_layer_repair import NO_PRIOR, TEXT_LAYER
 from lawvm.finland.he_proposed_effect_reading import (
     HEFlatOp,
+    LocusKeyParts,
     UnknownOperationActionError,
     _PDF_BARE_SECTION_HEAD_RE,
     _PDF_BODY_VOIMAANTULO_RE,
@@ -1091,15 +1092,19 @@ def test_operation_locus_key_relabel_no_longer_collides_with_replace() -> None:
 
 def test_split_locus_key_round_trips_family_and_destination() -> None:
     # split_locus_key recovers the (structural address, family, relocation dest) an RX report needs.
-    assert split_locus_key("360/1968/52j") == ("360/1968/52j", "mod", "")
-    assert split_locus_key(operation_locus_key("insert", "360/1968/52j")) == (
-        "360/1968/52j",
-        "ins",
-        "",
+    assert split_locus_key("360/1968/52j") == LocusKeyParts(
+        structural_address="360/1968/52j", family="mod"
+    )
+    assert split_locus_key(operation_locus_key("insert", "360/1968/52j")) == LocusKeyParts(
+        structural_address="360/1968/52j", family="ins"
     )
     assert split_locus_key(
         operation_locus_key("relabel", "654/1992/11/4", relocation_dest="654/1992/6")
-    ) == ("654/1992/11/4", "rel", "654/1992/6")
+    ) == LocusKeyParts(
+        structural_address="654/1992/11/4",
+        family="rel",
+        relocation_dest="654/1992/6",
+    )
 
 
 def test_diff_homograph_chapter_pairs_are_one_matched_op() -> None:

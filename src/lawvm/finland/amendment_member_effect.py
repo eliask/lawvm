@@ -249,18 +249,16 @@ def build_finland_member_payload_lookup_account(
                 )
             )
             continue
-        binding_observation, _binding_disposition, binding_detail = (
-            prove_finland_member_payload_binding(
-                request=member_effect_inputs.request,
-                formula_account=member_effect_inputs.formula_account,
-                member_reference=member,
-                binding=binding,
-                payload_lookup=lookup,
-                payload_expression_digest=binding.payload_subtree_digest,
-                native_source_digest=source_model.source_digest,
-            )
+        binding_result = prove_finland_member_payload_binding(
+            request=member_effect_inputs.request,
+            formula_account=member_effect_inputs.formula_account,
+            member_reference=member,
+            binding=binding,
+            payload_lookup=lookup,
+            payload_expression_digest=binding.payload_subtree_digest,
+            native_source_digest=source_model.source_digest,
         )
-        if binding_observation is None:
+        if binding_result.observation is None:
             attempts.append(
                 _detached_lookup_attempt(
                     order=order,
@@ -270,7 +268,8 @@ def build_finland_member_payload_lookup_account(
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
                         exception_type="BindingObservationResidual",
-                        detail=binding_detail[:200] or "binding observation residual",
+                        detail=binding_result.detail[:200]
+                        or "binding observation residual",
                     ),
                 )
             )
@@ -282,7 +281,7 @@ def build_finland_member_payload_lookup_account(
                     member=member,
                     expected_labels=expected_labels,
                     terminal=FinlandMemberPayloadLookupTerminal.EXCESS,
-                    payload_binding_observation=binding_observation,
+                    payload_binding_observation=binding_result.observation,
                     failure=FinlandMemberPayloadLookupFailure(
                         phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
                         exception_type="ExcessSourceMember",
@@ -332,7 +331,7 @@ def build_finland_member_payload_lookup_account(
                 member=member,
                     expected_labels=expected_labels,
                 terminal=FinlandMemberPayloadLookupTerminal.OBSERVED,
-                payload_binding_observation=binding_observation,
+                payload_binding_observation=binding_result.observation,
                 detached_payload=detached_payload,
                 payload_value_root=payload_value_root,
             )
@@ -1903,6 +1902,32 @@ def _validate_coordinate_input(
     return observation_root, coordinate_members, []
 
 
+@dataclass(frozen=True, slots=True)
+class FinlandMemberPayloadBindingResult:
+    """Named result for one member binding proof.
+
+    Exactly one of ``observation`` and ``disposition`` is present: a proved
+    binding carries the observation, while every residual carries its terminal
+    disposition. The channels cannot be accidentally swapped by tuple order.
+    """
+
+    observation: FinlandMemberPayloadBindingObservation | None
+    disposition: FinlandAmendmentMemberDisposition | None
+    detail: str
+
+    def __post_init__(self) -> None:
+        if self.observation is not None and type(self.observation) is not FinlandMemberPayloadBindingObservation:
+            raise TypeError("binding result observation must be exactly typed")
+        if self.disposition is not None and type(self.disposition) is not FinlandAmendmentMemberDisposition:
+            raise TypeError("binding result disposition must be exactly typed")
+        if (self.observation is None) == (self.disposition is None):
+            raise ValueError(
+                "binding result must carry exactly one of observation/disposition"
+            )
+        if type(self.detail) is not str or not self.detail:
+            raise ValueError("binding result detail must be non-empty text")
+
+
 def prove_finland_member_payload_binding(
     *,
     request: FinlandSourceFormulaOccurrenceRequest,
@@ -1912,11 +1937,8 @@ def prove_finland_member_payload_binding(
     payload_lookup: SourcePayloadLookupResult,
     payload_expression_digest: DigestWitness | None = None,
     native_source_digest: DigestWitness | None = None,
-) -> tuple[
-    FinlandMemberPayloadBindingObservation | None,
-    FinlandAmendmentMemberDisposition | None,
-    str,
-]:
+) -> FinlandMemberPayloadBindingResult:
+
     """Prove one observed member against one typed payload lookup.
 
     Every fact used here is carried by the observed source member, lookup, or
@@ -1930,30 +1952,50 @@ def prove_finland_member_payload_binding(
     """
 
     if type(member_reference) is not SourceExpressionMemberReference:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup member relation has the wrong type"
+            ),
         )
     if type(binding) is not PayloadRealizationBinding:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup binding has the wrong type"
+            ),
         )
     if type(payload_lookup) is not SourcePayloadLookupResult:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup has the wrong type"
+            ),
         )
     label = member_reference.label
     query = payload_lookup.query
     if type(query) is not SourceBodyUnitQuery:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup query is not typed"
+            ),
         )
     valid_lookup_statuses = {"unique", "missing", "ambiguous"}
     if (
         payload_lookup.lookup_status not in valid_lookup_statuses
         or payload_lookup.body_lookup_status not in valid_lookup_statuses
     ):
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup carries an unknown uniqueness status"
+            ),
         )
     expected_chapter = (
         member_reference.chapter_scope.value
@@ -1966,8 +2008,12 @@ def prove_finland_member_payload_binding(
         else None
     )
     if payload_lookup.payload_binding != binding:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup binding differs from supplied producer binding"
+            ),
         )
     if payload_lookup.lookup_status != "unique" or payload_lookup.body_lookup_status != "unique":
         disposition = (
@@ -1975,9 +2021,13 @@ def prove_finland_member_payload_binding(
             if "ambiguous" in {payload_lookup.lookup_status, payload_lookup.body_lookup_status}
             else FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
         )
-        return None, disposition, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=disposition,
+            detail=(
             "payload lookup is "
             f"{payload_lookup.lookup_status}/{payload_lookup.body_lookup_status}"
+            ),
         )
     if binding.binding_status is not PayloadRealizationBindingStatus.PROVED:
         disposition = (
@@ -1987,8 +2037,12 @@ def prove_finland_member_payload_binding(
             if binding.binding_status is PayloadRealizationBindingStatus.CONTRADICTION
             else FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
         )
-        return None, disposition, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=disposition,
+            detail=(
             "payload realization binding is " f"{binding.binding_status.value}"
+            ),
         )
     if (
         query.unit_kind != "section"
@@ -1996,16 +2050,24 @@ def prove_finland_member_payload_binding(
         or query.chapter != expected_chapter
         or query.part != expected_part
     ):
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup query does not exactly join observed member "
             "label, kind, or scope"
+            ),
         )
     candidates = payload_lookup.body_candidates
     if type(candidates) is not tuple or any(
         type(candidate) is not ObservedBodyUnit for candidate in candidates
     ):
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload lookup body candidates are not a typed tuple"
+            ),
         )
     if len(candidates) != 1:
         disposition = (
@@ -2013,7 +2075,11 @@ def prove_finland_member_payload_binding(
             if candidates
             else FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
         )
-        return None, disposition, "payload lookup does not have one body candidate"
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=disposition,
+            detail="payload lookup does not have one body candidate",
+        )
     candidate = candidates[0]
     if (
         candidate.kind != query.unit_kind
@@ -2021,17 +2087,29 @@ def prove_finland_member_payload_binding(
         or (candidate.chapter_label or None) != query.chapter
         or (candidate.part_label or None) != query.part
     ):
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload body candidate does not exactly join lookup query"
+            ),
         )
     if payload_lookup.payload_basis != "body_inventory":
-        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
+            detail=(
             "payload lookup has unsupported payload basis "
             f"{payload_lookup.payload_basis!r}"
+            ),
         )
     if binding.payload_subtree_digest is None or not binding.proof_refs:
-        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
+            detail=(
             "proved payload binding is missing digest or proof references"
+            ),
         )
     expected_target = LegalAddress(path=(("section", label),))
     if (
@@ -2041,14 +2119,22 @@ def prove_finland_member_payload_binding(
         or binding.relation is not PayloadRealizationRelation.IDENTICAL_ADDRESS
         or binding.payload_source_unit_id != candidate.unit_id
     ):
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "proved payload binding does not exactly join target, source unit, "
             "address, or relation"
+            ),
         )
     occurrence = formula_account.occurrence
     if occurrence is None or not occurrence.source_revision_id:
-        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
+            detail=(
             "formula occurrence does not bind a source revision"
+            ),
         )
     from lawvm.finland.language import finland_sid_to_work_ref
 
@@ -2057,39 +2143,71 @@ def prove_finland_member_payload_binding(
             request.profile.source_artifact_id
         )
     except (TypeError, ValueError) as error:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             f"source artifact cannot bind payload expression: {error}"
+            ),
         )
     if binding.payload_expression_ref.expression.work != expected_expression_work:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "payload binding expression does not match source artifact"
+            ),
         )
     if payload_lookup.lookup_status != "unique" or payload_lookup.body_lookup_status != "unique":
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "proved payload binding requires unique payload and body lookups"
+            ),
         )
     if payload_lookup.payload_basis != "body_inventory":
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "proved payload binding has an unexpected payload basis"
+            ),
         )
     if type(native_source_digest) is not DigestWitness:
-        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
+            detail=(
             "native source digest is unavailable at the binding seam"
+            ),
         )
     if (
         native_source_digest.digest_algorithm != "sha256"
         or f"sha256:{native_source_digest.digest}" != occurrence.source_revision_id
     ):
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "native source digest does not equal the formula source revision"
+            ),
         )
     if type(payload_expression_digest) is not DigestWitness:
-        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
+            detail=(
             "paired payload-expression digest is unavailable at the binding seam"
+            ),
         )
     if payload_expression_digest != binding.payload_subtree_digest:
-        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+        return FinlandMemberPayloadBindingResult(
+            observation=None,
+            disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+            detail=(
             "paired payload-expression digest differs from the producer binding"
+            ),
         )
     lookup_observation = FinlandMemberPayloadLookupObservation(
         lookup_status=payload_lookup.lookup_status,
@@ -2115,10 +2233,10 @@ def prove_finland_member_payload_binding(
         native_source_digest=native_source_digest,
         payload_expression_digest=payload_expression_digest,
     )
-    return (
-        observation,
-        None,
-        "payload binding proved; payload/Replace is the builder's next stage",
+    return FinlandMemberPayloadBindingResult(
+        observation=observation,
+        disposition=None,
+        detail="payload binding proved; payload/Replace is the builder's next stage",
     )
 
 

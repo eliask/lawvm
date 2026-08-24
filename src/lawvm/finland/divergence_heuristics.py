@@ -1,12 +1,30 @@
 from datetime import date
 from itertools import combinations
 import re
-from typing import Any
-from collections.abc import Callable, Mapping
+from typing import Any, Protocol
+from collections.abc import Callable, Mapping, Sequence
 
 import Levenshtein
 
+from lawvm.core.ir import LegalAddress
 from lawvm.finland.oracle_comparison import strip_editorial_annotations
+
+
+class _ReplayVersion(Protocol):
+    effective: str
+
+
+class _ReplayTimeline(Protocol):
+    @property
+    def address(self) -> LegalAddress: ...
+
+    @property
+    def versions(self) -> Sequence[_ReplayVersion]: ...
+
+
+class _ReplayTimelineResult(Protocol):
+    @property
+    def timelines(self) -> Mapping[LegalAddress, _ReplayTimeline] | None: ...
 
 def _clean(text: str) -> str:
     return re.sub(r"[^a-z0-9äöå]", "", text.lower())
@@ -404,7 +422,7 @@ def blame_source_postdates_oracle_version(
 
 
 def replay_section_has_future_effective_version(
-    replay_result: Any,
+    replay_result: _ReplayTimelineResult,
     section_key: str,
     oracle_cutoff_date: date | None,
 ) -> bool:
@@ -427,19 +445,19 @@ def replay_section_has_future_effective_version(
     """
     if oracle_cutoff_date is None:
         return False
-    timelines = getattr(replay_result, "timelines", None)
+    timelines = replay_result.timelines
     if not timelines:
         return False
 
     descendant_prefix = f"{section_key}/"
     target_versions: list[str] = []
-    for address, timeline in getattr(timelines, "items", lambda: ())():
+    for address, timeline in timelines.items():
         address_str = str(address)
         if address_str != section_key and not address_str.startswith(descendant_prefix):
             continue
-        versions = getattr(timeline, "versions", None) or ()
+        versions = timeline.versions
         for version in versions:
-            effective = str(getattr(version, "effective", "") or "")
+            effective = version.effective
             if effective:
                 target_versions.append(effective)
 

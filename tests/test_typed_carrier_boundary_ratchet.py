@@ -707,7 +707,7 @@ class TestTypedCarrierBoundaryRegistry:
     def test_every_registry_row_has_an_executable_witness_manifest_entry(self) -> None:
         approved, debt = _registry_rows()
         rows = _load_witness_manifest(approved, debt)
-        assert len(rows) == len(approved) + len(debt) == 47
+        assert len(rows) == len(approved) + len(debt) == 33
 
     def test_no_unclassified_hit_crosses_the_boundary(self) -> None:
         approved, debt = _registry_rows()

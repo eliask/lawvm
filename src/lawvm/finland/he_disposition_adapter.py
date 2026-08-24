@@ -2,7 +2,6 @@
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
 
 from lawvm.core.assessment_bundle import (
     ENGINE_LINEAGE_KIND,
@@ -228,7 +227,7 @@ def lower_source_universe(
     non-amending source; every reference op then becomes ``reference_only``).
     """
     spans = extract_enacting_clause_spans(reading_text)
-    pdf_ops: list[object] = []
+    pdf_ops: list[BranchProposedOp] = []
     sentinels: list[UnitRecord] = []
     used: dict[str, int] = {}
     for span in spans:
@@ -258,8 +257,7 @@ def lower_source_universe(
             continue
         pdf_ops.extend(new_ops)
     pdf_flat, targetless = partition_branch_ops(tuple(pdf_ops))
-    for raw in targetless:
-        op = cast(BranchProposedOp, raw)
+    for op in targetless:
         sentinels.append(
             _mint_drop_sentinel(
                 "drop:source:targetless_op",
@@ -328,8 +326,7 @@ def lower_reference_universe(
                     used,
                 )
             )
-    for raw in targetless:
-        op = cast(BranchProposedOp, raw)
+    for op in targetless:
         sentinels.append(
             _mint_drop_sentinel(
                 "drop:reference:targetless_op",

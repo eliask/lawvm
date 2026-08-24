@@ -77,7 +77,7 @@ def _recompute_receipt_root(transition: ExactNodeReplaceTransition) -> str:
 
 
 def check_exact_node_replace_transition(
-    transition: object,
+    transition: ExactNodeReplaceTransition,
 ) -> ExactNodeReplaceCheckResult:
     """Check one detached exact whole-node REPLACE transition.
 

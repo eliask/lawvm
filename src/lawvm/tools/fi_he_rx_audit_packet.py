@@ -650,9 +650,12 @@ def generate_packets(
                     raise RxAuditPacketError(
                         f"{he_id}: RX cell {cell.unit_locus!r} has no candidate payload (unexpected)"
                     )
-                structural_address, locus_family, dest = split_locus_key(cell.unit_locus)
+                locus_parts = split_locus_key(cell.unit_locus)
                 candidate = _build_candidate_operation(
-                    unit, structural_address, locus_family, dest
+                    unit,
+                    locus_parts.structural_address,
+                    locus_parts.family,
+                    locus_parts.relocation_dest,
                 )
                 # The globally-unique, HE-qualified real claim id (names the HE -> PRIVATE only).
                 claim_id = f"{he_id}|{unit_id}"
@@ -755,8 +758,8 @@ def generate_packets(
                         "audit_id": audit_id,
                         "packet_root": packet_root,
                         "he_number": n,
-                        "structural_address": structural_address,
-                        "locus_family": locus_family,
+                        "structural_address": locus_parts.structural_address,
+                        "locus_family": locus_parts.family,
                         "dimension": cell.dimension,
                         "raw_pdf_sha256": identity.pdf_sha256,
                         "raw_xml_sha256": identity.xml_sha256,
