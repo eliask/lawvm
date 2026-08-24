@@ -156,6 +156,8 @@ def _safe_exception_detail(error: Exception, fallback: str) -> str:
 
     try:
         detail = str(error)
+    # callers receive bounded typed failure detail or the supplied fallback.
+    # lawvm-failloud: hostile exception stringification is intentionally contained.
     except Exception:
         detail = ""
     return detail[:200] or fallback
@@ -2687,6 +2689,9 @@ def observe_finland_member_effect_population(
             coordinate_observation=member_effect_inputs.coordinate_observation,
             payload_lookup_account=lookup_account,
         )
+    # the observer boundary projects unexpected failures into a
+    # FinlandMemberPayloadLookupFailure via the typed fallback account below.
+    # lawvm-failloud: unexpected observer failures remain typed, not dropped.
     except Exception as error:
         detail = _safe_exception_detail(error, "member-effect observer failed")
         fallback_account = _fallback_lookup_account(member_effect_inputs, detail)
