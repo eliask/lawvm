@@ -72,6 +72,27 @@ def _norm_num_token(text: str) -> str:
     return token
 
 
+_FI_LABEL_TRAILING_DECORATION_RE = re.compile(r"[^a-zA-Z0-9äöå]+$")
+_FI_LABEL_TRAILING_SAFE_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789äöå"
+)
+
+
+def fi_label_norm(label: str) -> str:
+    """Normalize Finnish legacy labels for timeline materialization.
+
+    This is a pure label normalizer shared by replay products and diagnostic
+    consumers; it does not resolve a target or authorize legal state.
+    """
+    # Canonical legal labels on the hot path already end in the exact
+    # character family accepted by the decoration regex.  Avoid a regex
+    # substitution and strip allocation in that shape; leading whitespace
+    # remains conservative and takes the incumbent branch below.
+    if label and not label[0].isspace() and label[-1] in _FI_LABEL_TRAILING_SAFE_CHARS:
+        return label
+    return _FI_LABEL_TRAILING_DECORATION_RE.sub("", label).strip() or label
+
+
 _SOURCE_SECTION_SIGN_SUFFIX_RE = re.compile(r"\s*§.*$")
 _SOURCE_SECTION_SIGN_SUFFIX_LETTER_RE = re.compile(
     r"^\s{0,4}(?P<base>\d{1,4}\s{0,3}[a-z]?)\s{0,3}§\s{1,3}(?P<suffix>[a-z])\s{0,4}$",

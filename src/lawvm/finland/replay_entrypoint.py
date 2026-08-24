@@ -1323,6 +1323,3 @@ def _oracle_selector_info(
         tolerance_applied=provenance.tolerance_applied,
         rejected_candidates=provenance.rejected_version_tags,
     )
-
-
-# Thin re-exports for tools CLI entry seams (layer import-graph ratchet).

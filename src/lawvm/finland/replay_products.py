@@ -93,7 +93,7 @@ from lawvm.finland.apply_ir_ops import (
     _strip_redundant_paragraph_label_prefixes_ir,
     _strip_standalone_subsection_item_prefixes_ir,
 )
-from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import _norm_num_token, fi_label_norm
 from lawvm.finland.op_provenance import RecognizerId
 from lawvm.finland.source_model import strip_expression_payload_projection_markers
 from lawvm.finland.source_language import (
@@ -127,10 +127,6 @@ _FI_LINEAGE_REASON_NATIVE_REBIRTH = "native_rebirth_after_renumber"
 _FI_LINEAGE_REASON_LEAF_STABLE_SCOPE_RENUMBER = "leaf_stable_scope_renumber"
 _FI_LINEAGE_REASON_DESTINATION_OCCUPANCY = "destination_occupancy_collision"
 _FI_LINEAGE_REASON_SCOPE_CHANGING_FALLBACK = "scope_changing_migration_fallback"
-_FI_LABEL_TRAILING_DECORATION_RE = re.compile(r"[^a-zA-Z0-9äöå]+$")
-_FI_LABEL_TRAILING_SAFE_CHARS = frozenset(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789äöå"
-)
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (
     "lawvm_materialize_as_absent_under_detached_horizon"
 )
@@ -1067,17 +1063,6 @@ def _assert_finland_timeline_safe_ops(lo_ops_out: list[LegalOperation]) -> None:
             "Emit explicit repeal semantics or a real replacement payload before "
             "timeline compilation."
         )
-
-
-def fi_label_norm(label: str) -> str:
-    """Normalize Finnish legacy labels for timeline materialization."""
-    # Canonical legal labels on the hot path already end in the exact character
-    # family accepted by the decoration regex.  Avoid a regex substitution and
-    # strip allocation in that shape; leading whitespace remains conservative
-    # and takes the incumbent branch below.
-    if label and not label[0].isspace() and label[-1] in _FI_LABEL_TRAILING_SAFE_CHARS:
-        return label
-    return _FI_LABEL_TRAILING_DECORATION_RE.sub("", label).strip() or label
 
 
 def fi_slot_identity_norm(label: str) -> str:

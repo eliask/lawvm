@@ -61,7 +61,7 @@ from lawvm.finland.divergence_heuristics import replay_section_has_future_effect
 from lawvm.finland.divergence_core import has_inline_editorial_residue_marker
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.replay_products import fi_label_norm
+from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.section_keys import (
     chapter_key_from_compiled_scope_row,
     extract_ir_sections,
