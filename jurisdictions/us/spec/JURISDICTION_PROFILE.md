@@ -1,3 +1,8 @@
+> **Status (2026-08-24):** Current jurisdiction facts and bounded target
+> profile. Non-positive-law source-state and Code-expression semantics are
+> owned by `US_NONPOSITIVE_TITLES.md`. Review base:
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`.
+
 # U.S. federal statutory jurisdiction profile
 
 This file records jurisdiction facts, not implementation wishes.
@@ -42,29 +47,27 @@ just to make the profile look complete.
 
 | Source family | Exists? | Local substrate | Trust level | Covers current? | Covers history? | Replay semantics? | Verification oracle? | Notes |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| Current consolidated text | **blocked from here** (designed: yes) | archive (`us://usc/{year}/title{N}/...` or `us://usc/release/pl{c}-{n}/title{N}.xml`) | high (official OLRC) | yes | partial (release points + annual archives) | no (it is a target, not an instruction) | yes — this IS the oracle | **NOT acquired.** OLRC `uscode.house.gov` is geo-blocked; the govinfo USCODE alternative needs a free `api.data.gov` key (not configured). USLM-vs-htm + per-PL-vs-annual granularity is an open decision. |
+| Current consolidated text | official source family; local availability varies by acquisition route | archive (`us://usc/{year}/title{N}/...` or `us://usc/release/pl{c}-{n}/title{N}.xml`) | high (official OLRC/GPO expression) | yes | partial (release points + annual archives) | positive-law title state or non-positive-law projection, never an instruction | yes — expression/oracle under an exact release | Positive-law and non-positive-law regimes differ. A Code release is not underlying-Act state merely because it is official. |
 | Official promulgation acts | **yes — acquired** | archive (`us://plaw/{congress}/publ{N}.xml`) | high (official GPO/govinfo) | n/a | yes (113th Congress, 2013+, in USLM) | yes — explicit amendment instructions | no | Public Laws in USLM XML from govinfo bulkdata PLAW (keyless). Ingested via `src/lawvm/us_federal/import_plaw.py` into `data/us_federal.farchive`. The amendment-instruction source. |
 | Amendment register | designed (classification tables) — **unreachable from here** | archive (`us://classification/{plNum}`) | high (official OLRC) | yes | yes | partial — maps Act-§ to USC-§, not a payload | witness denominator, not oracle | OLRC classification tables are geo-blocked. Until reachable, the witness denominator falls back to the USC-oracle USLM source-credit/history `<note>`s. |
 | Structured amendment feed | no | blocked | n/a | n/a | n/a | n/a | n/a | There is no machine effects feed like UK's. Amendment semantics live in the PLAW prose, recoverable because they are drafted as explicit operations. |
 | Commencement / in-force source | partial | inline in PLAW text | medium | n/a | yes | n/a | no | Effective dates are scattered prose inside the Act ("applies to taxable years beginning after…", "90 days after enactment"). No separate commencement register. |
 | Parliamentary package / preparatory works | yes (committee reports, Congressional Record) | blocked (not acquired) | n/a | n/a | yes | n/a | no | Not needed for replay; deferred. |
-| Historical snapshots | yes | archive (prior release points + annual historical USC archives) | high | n/a | yes | no | yes (point-in-time oracle) | Prior OLRC release points are the before-tree source. Critical for contamination control. |
+| Historical snapshots | yes | archive (prior release points + annual historical USC archives) | high | n/a | yes | positive-law base or non-positive-law expression history | yes (point-in-time expression oracle) | Prior Code releases are legal-state bases only for positive-law titles. For non-positive-law titles they are expression/projection evidence. |
 | Official PDF scan only | yes (older Statutes at Large) | blocked | n/a | n/a | yes (pre-2013) | no | no | Pre-USLM Statutes at Large exist only as PDF/scan; out of first scope. |
 
 Trustworthy source chain (paragraph): The honest U.S. federal chain is
-**release-point USC (before) + Public Law USLM XML (instructions) -> candidate
-after-tree -> next release-point USC (oracle), with OLRC classification tables
-supplying the witness denominator.** A Public Law is drafted as a sequence of
-explicit textual operations against a target Act or USC section. We parse those
-operations from the PLAW USLM XML, apply them to the USC title as it stood at
-the *prior* release point, and check the result against the USC title at the
-*next* release point. The classification table for that Public Law tells us, as
-an official fact, how many section-level operations it contained and where they
-landed — that is our coverage denominator, independent of how well our extractor
-performs. No source family is absent for the first target; preparatory works,
-the structured-feed lane, and pre-2013 PDF Statutes at Large are explicitly
-deferred and will be represented by `unsupported` / `blocked` inventory rows
-rather than silent omission.
+regime-specific. For a **positive-law title**, a prior official Code release
+plus Public Law instructions produces candidate Code-title state checked
+against the next official expression. For a **non-positive-law title**, Public
+Law instructions mutate underlying-Act state; checked OLRC/GPO classification
+relations then produce a Code expression checked against an exact Code release.
+Classification evidence may supply the candidate/coverage denominator and
+projection relation, but it does not turn a Code coordinate into enacted target
+identity. Preparatory works, the structured-feed lane, and pre-2013 Statutes at
+Large PDFs remain explicitly deferred and are represented by `unsupported` /
+`blocked` inventory rows rather than silent omission. Detailed owner:
+`US_NONPOSITIVE_TITLES.md` §8.
 
 ---
 
@@ -110,9 +113,10 @@ Can the shared IR represent this directly? Mostly yes. The container/section/
 subsection/paragraph/subparagraph/clause ladder maps onto `core/ir.py`
 `LegalAddress` + tree nodes. The two-regime identity (USC address vs Act
 address) needs a **jurisdiction-local address adapter**: positive-law titles
-address USC directly; non-positive titles address the Act and require the OLRC
-classification mapping to land on a USC address. The first proof uses
-positive-law titles only, so the adapter starts in its simplest form.
+address USC directly; non-positive titles address the underlying Act. A
+separate checked relation may associate that source-law subject with a Code
+expression, but the adapter may not collapse the two identities or use the
+classification as structural mutation authority.
 
 ---
 
@@ -249,9 +253,9 @@ Unresolved or conditional effective dates become **typed findings**
 
 ---
 
-## 8. First honest target
+## 8. Bounded baseline and next honest target
 
-> We aim first to support **USC section-level amendments** for **a single
+> The bounded positive-law baseline supports **USC section-level amendments** for **a single
 > positive-law title over one Public Law release-point window** (default
 > expectation Title 11 Bankruptcy; data-driven fallbacks Title 35 Patents /
 > Title 18 Crimes), using the **prior OLRC USC release point** as the base seed,
@@ -259,8 +263,11 @@ Unresolved or conditional effective dates become **typed findings**
 > **next OLRC USC release point** for verification, with **OLRC classification
 > tables** as the witness denominator. The first supported effect families are
 > `REPLACE`, `INSERT`, `REPEAL`, `TEXT_REPLACE`, `TEXT_REPEAL`, and
-> `HEADING_REPLACE`. The frontend explicitly does not yet support non-positive-law
-> titles (Act-to-USC classification mapping), `RENUMBER`/redesignation,
+> `HEADING_REPLACE`. The current frontend also has a measured non-positive-law
+> classification-to-USC compatibility route, but that route is not the target
+> semantic owner. Its next honest target is one underlying-Act state family plus
+> a separately checked Code-expression relation/projection. It does not yet
+> establish general non-positive-law state, `RENUMBER`/redesignation,
 > distributive multi-target blocks, table-cell edits, or pre-2013 Statutes at
 > Large PDFs.
 
@@ -294,10 +301,10 @@ substrate") applies with full force.
 
 ## 10. Open questions
 
-- Q1: Does the chosen first title have any non-positive-law cross-references in
-  the amendment window that would require classification mapping even within a
-  "positive-law" title? (Verify against the classification table before
-  declaring the window clean.)
+- Q1: Does a chosen positive-law window contain an effect whose operative
+  subject belongs to a separate underlying Act or note regime? If so, preserve
+  the regime boundary and relation residual rather than landing it on a Code
+  address by proximity.
 - Q2: For redesignation-heavy Public Laws, is `RENUMBER` deferral clean, or do
   later supported ops in the same Act depend on a redesignation having already
   applied (ordering dependency)? If so, those dependent ops must be partitioned

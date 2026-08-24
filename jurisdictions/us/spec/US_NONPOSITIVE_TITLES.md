@@ -1,4 +1,11 @@
-# Non-positive-law titles: act-section → USC-address mapping
+> **Status (2026-08-24):** Current. Kind: U.S.-local normative target plus
+> descriptive implementation and corpus evidence. Authority: U.S. federal
+> source-law/codification boundary under `AGENTS.md`,
+> `notes/LAWVM_SEMANTIC_SPINE.md`, and
+> `notes/CROSS_JURISDICTION_ARCHITECTURE.md`. Owner: U.S. federal frontend.
+> Review base: `941023cf253ce923e7c1c4f66ef60713af5c8ddd`. Successor: none.
+
+# Non-positive-law titles: underlying law and Code expression
 
 This file answers the open question the jurisdiction profile poses: **can the
 act-section → USC-address mapping for the 24 non-positive-law U.S. Code titles
@@ -12,6 +19,14 @@ a USLM structural `<ref>` href). The residual gap is **not** a missing-mapping
 gap; it is amendments to **uncodified** law (appropriations acts, other Public
 Laws by Stat. cite, note-only provisions) which have **no USC section** for any
 table to map them to.
+
+That verdict establishes evidence reachability, not legal-state identity or
+mutation authority. Sections 1–7 describe the current resolver, measured
+corpus, and compatibility replay route. Section 8 is the maintained target:
+for a non-positive-law title, LawVM owns the underlying Act in source-law
+coordinates and treats the source-to-Code association as a separately checked
+editorial-expression relation. The current direct USC-target replay route is a
+predecessor, not precedent for the target architecture.
 
 ---
 
@@ -27,9 +42,11 @@ Revenue, 42 Public Health, 7 Agriculture, 20 Education, …): the title is an OL
 **editorial arrangement** of free-standing Acts. An amendment targets the
 originating Act — "Section 5 of the Securities Act of 1933 is amended…" — and
 the OLRC editorially **classifies** that act-section into a USC section
-(`15 U.S.C. 77e`). To replay such an amendment we need the act-section → USC
-mapping. The official OLRC classification tables are on geo-blocked
-`uscode.house.gov`.
+(`15 U.S.C. 77e`). The current compatibility replay route uses that relation to
+land on a USC address. The target architecture instead replays the amendment
+against the underlying Act and uses the relation only to build or compare a
+Code-expression projection. The official OLRC classification tables are on
+geo-blocked `uscode.house.gov`.
 
 ## 2. Data-reachability finding
 
@@ -51,23 +68,24 @@ parenthetical is an editorial cross-reference to an **uncodified** provision (a
 Statutes-at-Large note), not a codified section. These are recognized and held
 out, never mapped to a guessed section.
 
-So the OLRC classification mapping for **codified** targets is reachable from
+So evidence of the OLRC classification mapping for **codified** targets is reachable from
 govinfo without the classification tables. The IRC (Title 26) special case:
 amendments to "the Internal Revenue Code of 1986" usually carry no inline `(26
 U.S.C. …)` paren and no `t26` href — because the act-section number *is* the USC
 section number (Title 26 is the IRC verbatim). They still resolve, via the href
 the converter emits, at near-100%.
 
-## 3. Prototype design (`src/lawvm/us_federal/nonpositive.py`)
+## 3. Current resolver (`src/lawvm/us_federal/nonpositive.py`)
 
-`resolve_nonpositive_target(target_phrase, target_href, raw_text)` →
+The predecessor `resolve_nonpositive_target(target_phrase, target_href,
+raw_text)` →
 `NonPositiveTargetWitness`. It consumes the same fields the amendatory lowering
 already extracts and applies a no-guess policy:
 
 | Channels present | Status | Rule id |
 |---|---|---|
 | paren + structural href, agree | `paren_href_agree` | `us_nonpositive_target_paren_href_agree` |
-| paren + structural href, disagree | `href` (USLM ref is canonical landing; disagreement flagged) | `us_nonpositive_target_paren_href_disagree` |
+| paren + structural href, disagree | `href` (current compatibility landing; disagreement flagged) | `us_nonpositive_target_paren_href_disagree` |
 | structural href only | `href` | `us_nonpositive_target_via_href` |
 | inline parenthetical only | `paren` | `us_nonpositive_target_via_paren` |
 | only a `note` cross-ref | `note_only` (unmapped) | `us_nonpositive_target_note_only` |
@@ -137,14 +155,18 @@ sections, and sections enacted after the 2023 edition. The resolver produces
   OLRC act→USC classification for codified sections is *already pre-applied* in
   the govinfo PLAW USLM and needs no classification table.
 
-- **The residual gap is not a classification-table gap.** The ~22 % of
+- **The measured residual is not primarily a classification-table gap.** The ~22 % of
   act-named units that do not resolve target **uncodified** law — appropriations
   acts, other Public Laws cited by Stat. page, and provisions that live only as
   Statutes-at-Large notes — or are nested sub-instructions of such uncodified
   parents. These have **no USC section**; the OLRC classification table would
   not map them either, because there is nothing in the Code to map to. They are
-  correctly emitted as `us_nonpositive_target_note_only` /
-  `us_nonpositive_target_unmapped` typed findings, never guessed.
+  emitted as `us_nonpositive_target_note_only` /
+  `us_nonpositive_target_unmapped` typed findings, never guessed. `note_only`
+  is affirmative Code-note evidence. `unmapped` alone is not proof that the
+  source provision is uncodified; the maintained relation owner must retain it
+  as withheld or unavailable unless a complete negative classification proof
+  establishes positive uncodified status.
 
 - **Is a one-time classification-table acquisition (via a US network path)
   required?** **No, for the act→USC *target* mapping.** The govinfo PLAW USLM
@@ -155,7 +177,7 @@ sections, and sections enacted after the 2023 edition. The resolver produces
   complete and to catch any silent drop. That remains an optional acquisition,
   not a blocker for replay of codified non-positive amendments.
 
-## 6. Integration into the lowering + dry-run path
+## 6. Current predecessor integration into lowering and dry-run
 
 The resolver is now **wired into `amendatory._resolve_target`** (it was a
 standalone feasibility surface before). When the unit's OWN absolute prose / href
@@ -210,6 +232,12 @@ appropriations-act and other-Public-Law-by-Stat.-cite targets, and nested
 sub-instructions of such uncodified parents. These have no USC section for any
 table to map them to.
 
+This route is retained for measurement and compatibility while the target in
+§8 is qualified. Its successful USC mutation does not prove that a
+classification relation is enacted target identity. Cutover must route a real
+maintained consumer through checked underlying-Act state plus Code-expression
+projection and delete that consumer's direct classification-to-mutation path.
+
 ## 7. Scope, limits, and what this does NOT claim
 
 - The per-title resolve-rate (§4) is a **reachability** measure over the PLAW
@@ -220,3 +248,176 @@ table to map them to.
   address correctness; a full non-positive replay would acquire a straddling
   edition window per title (still keyless, still reachable).
 - Tests use small committed synthetic PLAW fixtures with no network.
+
+## 8. Maintained source-law and Code-expression contract
+
+### 8.1 Permanent distinctions and legal regimes
+
+```text
+Public Law source provision
+  != underlying-Act legal provision
+  != U.S. Code section or note
+  != U.S. Code expression at one release
+
+positive-law codification
+  != non-positive-law editorial classification
+  != Code-note association
+  != proved uncodified source law
+  != unmapped or unavailable classification
+
+text equality
+  != legal identity
+  != semantic equivalence
+  != codification relation
+
+relation evidence
+  != relation value
+  != independent check
+  != planned use
+  != structural mutation authority
+```
+
+The U.S. frontend therefore has four explicit regimes:
+
+1. a positive-law Code title whose enacted legal state is owned in Code-title
+   coordinates;
+2. a non-positive-law title whose enacted legal state is owned in
+   underlying-Act coordinates;
+3. an editorial Code-expression projection derived from underlying law plus
+   checked codification/classification relations; and
+4. an unresolved regime that withholds the affected relation or projection
+   without inventing either a Code target or uncodified status.
+
+Materialization must name which proposition it requests. A source-law PIT
+query may not silently return a Code projection when source-law state is
+unavailable.
+
+### 8.2 Owned relation proposition and outcomes
+
+For one exact source-law provision, exact classification checkpoint, and named
+relation policy, the U.S. owner computes one complete candidate universe and
+one of these nominal outcomes:
+
+```text
+positive-law Code expression established
+editorial classification established
+Code-note association established
+positive uncodified status established
+not applicable
+withheld
+unavailable
+contradicted
+```
+
+Every parenthetical, structural href, Table III row, named-Act join, Code-note
+candidate, duplicate, and disagreement in the declared universe reaches one
+terminal. No universal source order or “href wins” rule exists. A profile may
+select a source only for its exact evidentiary role; disagreement remains in
+the account. An empty or `unmapped` candidate set yields withheld or
+unavailable unless the declared source population is complete enough to prove
+positive uncodified status.
+
+The relation value binds the exact source-law subject, exact Code-expression
+subject where present, relation kind, legal interval or honest checkpoint
+scope, and its own intrinsic identity/root. It excludes source artifact bytes,
+candidate evidence, producer, checker, Code-release payload, and permission
+booleans. The complete decision/account root remains distinct from the
+established relation root.
+
+### 8.3 Source state, relation history, and projection
+
+For a non-positive-law family the legal path is:
+
+```text
+checked Public Law source program
+  -> planned and bound underlying-Act operation
+  -> checked underlying-Act transition and history
+  -> checked active codification-relation population
+  -> U.S. Code expression projection
+```
+
+The forbidden predecessor interpretation is:
+
+```text
+Public Law amendment
+  -> infer USC address from editorial classification
+  -> mutate USC tree as though the Code coordinate were enacted target identity
+```
+
+A pure editorial classification is neither a structural `MOVE` nor a benign
+tree no-write. It does not enter the structural transition kernel. Opening,
+closing, and reclassification are relation occurrences with their own history
+and total contribution disposition; reclassification is not provision
+lineage. They may later be indexed by the sole history owner through a distinct
+producer family, but never as reminted operations, fake `ProvisionVersion`
+writes, or a post-freeze splice.
+
+The Code projection is a separate total computation over exact underlying-law
+state, the checked active relation population, and a named projection profile.
+It accounts for expressed Code sections, Code notes, positively uncodified
+source population, withheld relations, unavailable inputs, contradictions,
+and unused eligible relations. A USC rendering or agreement score may check
+that projection; it cannot become the source of underlying-law state.
+
+### 8.4 Current carriers and migration disposition
+
+| Current surface | Disposition |
+| --- | --- |
+| `NonPositiveTargetWitness` | Retain as typed classification evidence; remove selected-family mutation authority. |
+| `resolve_nonpositive_target` | Candidate producer/predecessor resolver; no universal relation selector. |
+| `USUnderlyingActCoordinate` / `USUnderlyingActReplay` | Retain as the current evidence/account nucleus; qualify against a real underlying-Act state consumer before strengthening. |
+| `USCodificationRelation` / ledger | Observation/evidence predecessor; replace one selected consumer with a nominal complete relation computation and independent check. |
+| `projection_only` and fixed-false authorization reports | Reporting only; delete selected-family control flow when the checked relation serves its named consumer. |
+| `amendatory._resolve_target` direct classification-to-USC route | Compatibility path; delete family by family after underlying-Act replay plus Code projection qualifies. |
+| USC annual/release text | Projection input and oracle; never underlying-law mutation authority. |
+| Table III, parenthetical, href, and note witnesses | Candidate evidence under an exact policy/checkpoint; never identity by themselves. |
+
+### 8.5 Qualification, checking, and deletion sequence
+
+First, census the current producers, consumers, candidate sources, relation
+constructors, target-resolution uses, projection uses, and all branches that
+read `projection_only` or fixed-false authorization reports. Select three real
+witnesses: one exact one-to-one non-positive-law classification, one Code-note
+or proved-uncodified case, and one disagreement, ambiguity, or unavailable
+mapping. This census adds no semantic type or serving path.
+
+Then qualify one exact one-to-one editorial family observation-only. Its
+candidate-universe checker independently enumerates the declared source
+population; its relation checker independently reconstructs subject, kind,
+scope, terminals, and roots without invoking the production selector. Input
+order and hash seed cannot affect the relation. A second eligible Code target
+withholds establishment. An ineligible candidate changes the account but not
+the established value. `note_only` cannot become a structural section target,
+and `unmapped` cannot become uncodified status.
+
+Only after selecting a real maintained consumer may the family cut over:
+
+1. route the consumer through checked underlying-Act state and checked
+   relation;
+2. build its Code expression as a one-way projection;
+3. preserve a compatibility projection only for another named consumer; and
+4. delete the migrated direct relation-selection and USC-mutation branches,
+   control booleans, and predecessor-shape-only tests in the same wave.
+
+No public schema, persistence contract, timeline mutation, or Core relation
+registry is introduced by this programme.
+
+### 8.6 Cross-frontend falsifier and promotion boundary
+
+The first portability probe is one UK relation between an exact enactment or
+legal source subject and an official revised-text expression. A later UK
+non-textual modification is a different normative-relation proposition and
+must not be forced into the codification type merely because both form graphs.
+
+Promote a shared primitive only if the U.S. and UK implementations prove the
+same source/target distinction, candidate and terminal algebra, relation
+identity law, checker boundary, and prohibition on projection backflow. Shared
+field names or two imports of a U.S. carrier are not evidence of portability.
+
+The decisive falsifier for the source-state/projection split would be a real
+maintained non-positive-law family where the operative subject cannot be
+represented in underlying-Act coordinates, the Code classification itself is
+legally constitutive for that exact proposition, and a source-grounded relation
+cannot distinguish it from ordinary editorial classification. That requires a
+narrower nominal U.S. regime; it does not justify treating every Code placement
+as legal mutation.

@@ -1,3 +1,8 @@
+> **Status (2026-08-24):** Current bounded phase map. The positive-law replay
+> baseline and non-positive-law source-state/expression target are distinct;
+> `US_NONPOSITIVE_TITLES.md` §8 owns the latter. Review base:
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`.
+
 # U.S. federal statutory phase plan
 
 This file maps the U.S. federal statutory frontend onto LawVM phase contracts
@@ -25,7 +30,7 @@ data-drivenly by amendment-witness count from the OLRC classification tables.
 | P7.5 Dry-run vs oracle | `real` (gate, mandatory) | per-family dry-run-vs-oracle proof + typed refusals | `us/dry_run.py` | One family at a time (start `REPEAL` or `TEXT_REPLACE`): apply candidate op to immutable prior release-point tree, materialize candidate after-tree, compare to next release point with mutation-boundary proof + typed residuals |
 | P8 Replay/materialization | `blocked` (per family until its P7.5 agrees) | replay rows | `us/replay.py` | Unblock a family only after its dry-run agrees with the oracle; apply canonical effects with ordering invariants |
 | P9 Verification | `later` | `verify_report.json`, `audit_rows.jsonl`, `partition_report.json` | `us/verify.py` | Compare materialized after-tree to next release point; partition divergences |
-| P10 Recovery/historical rebuild | `later` | recovery plan + non-positive-law classification mapping | `us/closure.py` / future module | Defer: non-positive-law titles (Act->USC mapping) and pre-2013 Statutes at Large |
+| P10 Recovery/historical rebuild | `later` | underlying-Act history + checked codification-relation and Code-expression plan | `us/closure.py` / future module | Defer serving cutover: non-positive-law underlying state, relation/projection qualification, and pre-2013 Statutes at Large |
 | P11 Reporting/work queues | `real` | `findings.jsonl`, `evidence_pack_summary.json`, frontier work queue | `us/evidence.py` | Emit findings JSONL with stable rule ids; claim vs non-claim summary; witness-anchored frontier ranking |
 
 Statuses used: `real`, `synthetic`, `compressed`, `blocked`, `later`.
@@ -123,9 +128,11 @@ mirroring NZ's first two families. See `src/lawvm/new_zealand/dry_run*.py`.
   untouched_drift / blocked / skipped / rejected / error.
 
 ### P10 — Recovery/historical rebuild (later)
-- Non-positive-law title Act->USC classification mapping; pre-2013 Statutes at
-  Large PDF recovery. Both explicit deferred lifts with their own contamination
-  lanes.
+- Non-positive-law underlying-Act state plus a separately checked
+  codification/classification relation and Code-expression projection;
+  pre-2013 Statutes at Large PDF recovery. Both are explicit deferred lifts
+  with their own contamination lanes. A classification relation never becomes
+  structural mutation authority.
 
 ### P11 — Reporting/work queues (real)
 - `findings.jsonl` (stable rule ids), `evidence_pack_summary.json` (claim vs
@@ -199,8 +206,9 @@ its own P7.5 dry-run gate; then P9 full verification with stable partitions.
 - replay with typed adjudications across all observed amendment families.
 - independent verification against OLRC release-point oracle, with
   source-sparse vs replay-defect partitioned.
-- historical rebuild: non-positive-law title Act->USC classification mapping and
-  pre-2013 Statutes at Large recovery, each as an explicit claim regime.
+- historical rebuild: non-positive-law underlying-Act history plus checked
+  Code-expression relations/projections, and pre-2013 Statutes at Large
+  recovery, each as an explicit claim regime.
 
 ---
 
@@ -229,5 +237,6 @@ its own P7.5 dry-run gate; then P9 full verification with stable partitions.
 - evidence-pack summary separates claim from non-claim rows.
 
 ### "Historical replay supported"
-- P10 strategy exists for non-positive-law titles and pre-2013 recovery.
+- P10 strategy exists for non-positive-law underlying state, Code-expression
+  relations, and pre-2013 recovery.
 - contamination (no later-release-point base) and base-recovery lanes explicit.

@@ -1,7 +1,7 @@
 > **Status (2026-08-24):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `655bb4d578b5e7b0f9062ffc0a9f8a33a1d7539a`. Successor: none.
+> base: `941023cf253ce923e7c1c4f66ef60713af5c8ddd`. Successor: none.
 
 # LawVM semantic spine
 
@@ -866,6 +866,17 @@ optional checked composition remain distinct.
 
 ### 4.12 Assurance and outward claims
 
+A maintained legal expression may be related to a legal/source subject without
+becoming that subject's identity or mutation coordinate. The relation is a
+separate checked proposition with an exact source subject, expression subject,
+scope/checkpoint, complete candidate account, nominal outcome, and history
+where it changes. Expression projection consumes established relations one way;
+rendered agreement never flows back into source-law state. The first local
+owner is the U.S. non-positive-law programme in
+[US_NONPOSITIVE_TITLES.md](../jurisdictions/us/spec/US_NONPOSITIVE_TITLES.md#8-maintained-source-law-and-code-expression-contract).
+It remains U.S.-local until a UK revised-expression witness proves the same
+relation algebra and checker boundary.
+
 Any exact spine proposition may be checked and sealed under the common
 contract in §3. Examples include exact compiler-source selection, selected-
 source read, compiled occurrence, effective plan, transition, state closure,
@@ -900,10 +911,12 @@ Every root states the proposition it commits. At minimum, owners distinguish:
 | legal-identity-state root | What current identity subjects, lifecycle states, assignments, occupancy, and version heads exist? |
 | identity-history root | What checked lineage, lifecycle, assignment, and version-occurrence history exists? |
 | history/index root | What producer/output/placement population forms the serving history? |
+| legal-expression-relation root | What exact legal/source subject is related to which maintained expression under what kind and scope? |
 | selected-state-cut root | Which total locus/candidate outcomes and selected snapshots were frozen before assembly? |
 | snapshot-relation root | Which total overlap/composition relations govern the selected fragments? |
 | materialized-state root | Which exact request and cut produced this closed legal-state value? |
 | materialization-derivation root | How did one query select and assemble its result? |
+| expression-projection root | Which legal state, checked relation population, and exact profile produced this maintained expression? |
 
 Default dataclass equality is representation equality only. Semantic code uses
 named comparisons such as same claim, same outcome, same account, same

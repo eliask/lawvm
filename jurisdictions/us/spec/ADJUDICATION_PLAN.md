@@ -1,3 +1,8 @@
+> **Status (2026-08-24):** Current U.S.-local adjudication map. Non-positive-law
+> source-state and Code-expression distinctions defer to
+> `US_NONPOSITIVE_TITLES.md` §8. Review base:
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`.
+
 # U.S. federal statutory adjudication plan
 
 This file defines where uncertainty lives.
@@ -70,8 +75,8 @@ The frontend recognizes a unit/lane/effect but does not accept it as an
 executable replay claim.
 
 US examples:
-- non-positive-law title section (Act->USC classification mapping not yet built)
-  -> `skipped` with reason,
+- non-positive-law relation or underlying-Act state not qualified for the
+  requested consumer -> `withheld` / `unavailable` with reason,
 - distributive multi-target instruction ("each amended by striking…") ->
   `unsupported`,
 - table-cell edit -> `unsupported`,
@@ -110,8 +115,9 @@ Genuinely US-specific local kinds that remain local:
   conditional effective date routed to ActivationRule (source pathology).
 - `us_release_point_misstraddle` — chosen before/after release points do not
   straddle the amending Public Law (source/setup pathology).
-- `us_classification_mapping_required` — section is non-positive-law and needs
-  the Act->USC classification mapping (unsupported, first scope).
+- `us_classification_mapping_required` — legacy compatibility diagnostic for a
+  non-positive-law relation unavailable to the requested consumer; it does not
+  authorize direct USC mutation.
 - `us_distributive_target` — distributive multi-target amendment instruction
   (unsupported).
 - `us_dependency_unacquired` — classification table names a Public Law whose
@@ -128,7 +134,7 @@ shared layer rather than calcifying as local.
 | Claim | Phase owner | Allowed adjudication family |
 |---|---|---|
 | release-point / PLAW artifact missing | P1 | source pathology (`blocked`) |
-| section identity ambiguous (non-positive-law) | P2 | source pathology / unsupported (`us_classification_mapping_required`) |
+| source-law / Code-expression relation unresolved (non-positive-law) | P2/P10 | relation withheld or unavailable (`us_classification_mapping_required`) |
 | amendment instruction could not be lowered | P5 | source pathology / unsupported |
 | payload (strike/insert text) could not be extracted | P6 | source pathology (`us_payload_*`) |
 | canonical effect family unsupported | P7 | unsupported (`us_distributive_target`, table edits) |
@@ -136,7 +142,7 @@ shared layer rather than calcifying as local.
 | replay invariant / mutation boundary broken | P8 | replay defect |
 | oracle retained editorial note | P9 | compare-shape (`us_editorial_note_wrapper`) |
 | sparse / missing release-point window | P9/P10 | source-sparse / source pathology |
-| skipped non-positive-law section | P0/P1 | skipped / source pathology |
+| non-positive-law state or relation family not qualified | P0/P1/P10 | skipped, withheld, or unavailable with conserved evidence |
 | rejected parsed operation (frontier family) | P7/P8 | rejected / unsupported |
 | effective date unresolved | P7 | source pathology (`us_effective_date_*`) |
 
@@ -182,8 +188,9 @@ When verification diverges, partition into:
 - `source_sparse` — no straddling release point or no acquired PLAW for the edge.
 - `untouched_drift` — a USC path differs but no operation in the window targeted
   it (oracle/editorial drift, not our replay).
-- `blocked` / `unsupported` — frontier family or non-positive-law section.
-- `skipped` — non-positive-law section excluded in first scope.
+- `blocked` / `unsupported` — frontier family or unimplemented state regime.
+- `skipped` — exact non-positive-law family excluded from a bounded profile;
+  this is not proof of uncodified status.
 - `rejected` — parsed op rejected by a constraint.
 - `error` — execution error.
 

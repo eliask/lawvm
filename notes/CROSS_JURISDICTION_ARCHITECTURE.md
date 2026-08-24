@@ -1,7 +1,7 @@
-> **Status (2026-08-23):** Current. Kind: Normative. Authority: portable,
+> **Status (2026-08-24):** Current. Kind: Normative. Authority: portable,
 > parameterized, and frontend-local ownership split. Owner: LawVM semantic
 > architecture. Review base:
-> `286ef17940b665587373336771363d0e96210977`. Successor: none.
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`. Successor: none.
 
 # Cross-Jurisdiction Architecture
 
@@ -83,6 +83,9 @@ It owns:
 - exact permanent-repeal negative consequences, address-vacancy event
   lifecycle, and their checkers until a second maintained frontend proves the
   same topology and identity relations
+- U.S. underlying-Act subjects, codification/classification candidate policy,
+  relation computation/checking, and Code-expression projection until a UK
+  revised-expression probe proves the same source/expression proposition
 
 ## 2. Portable Contracts
 
@@ -99,6 +102,16 @@ exact address-locus consequence defined by
 not a shared tombstone abstraction. Core promotion waits for a second real
 frontend and a proven common topology/identity relation; incumbent timeline
 and materialization primitives remain shared consumers of qualified inputs.
+
+Legal-expression relations also begin frontend-local. For U.S. non-positive-
+law titles, underlying-Act legal state remains distinct from editorial Code
+expression; classification is neither structural `MOVE` nor target identity.
+The U.S. relation programme is
+[US_NONPOSITIVE_TITLES.md](../jurisdictions/us/spec/US_NONPOSITIVE_TITLES.md#8-maintained-source-law-and-code-expression-contract).
+Do not create a Core relation registry or universal graph from that first
+implementation. A UK official-revised-expression witness must prove the same
+source/target, candidate-terminal, identity, checker, and non-backflow laws
+before even a small portable relation nucleus is promoted.
 
 The portable kernel should only accept checked whole-work programs plus their
 exact accounts at the effective-time planning handoff. The frontend-local

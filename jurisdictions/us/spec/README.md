@@ -1,10 +1,13 @@
+> **Status (2026-08-24):** Current U.S. statutory spec index and bounded
+> architecture summary. Review base:
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`.
+
 # U.S. federal statutory frontend — contract-first spec
 
 This directory is the contract-first design spec for the LawVM U.S. **federal
-statutory** frontend (package `src/lawvm/us/`). It fills the
-`jurisdiction_starter/` templates with concrete, US-specific facts. No code is
-implemented here; this is the reviewable build plan that must be coherent before
-`src/lawvm/us/` grows.
+statutory** frontend (implemented in `src/lawvm/us_federal/`). It began from the
+`jurisdiction_starter/` templates and now records both current predecessor
+behavior and maintained U.S.-specific targets.
 
 It is governed by `notes/LAWVM_CONSTITUTION.md`,
 `notes/CROSS_JURISDICTION_ARCHITECTURE.md`,
@@ -26,6 +29,9 @@ archetype 4 with a positive-law clean-replay core.
   P7.5 dry-run gate, acquisition sidecars, and graduation gates.
 - `ADJUDICATION_PLAN.md` — source-pathology vs compare-shape vs replay-defect
   families, ownership map, verification partitions.
+- `US_NONPOSITIVE_TITLES.md` — current resolver/corpus evidence plus the
+  normative underlying-Act state, codification-relation, and Code-expression
+  projection boundary.
 
 ## Decided architecture (encoded, not re-litigated)
 
@@ -34,27 +40,29 @@ as explicit operations ("striking '…' and inserting '…'", "adding at the
 end", "is repealed") that map onto `core/ir.py` `StructuralAction`
 REPLACE/INSERT/REPEAL/TEXT_REPLACE/TEXT_REPEAL + `TextPatchSpec`. Two addressing
 regimes exist: 27 positive-law titles (amendments target the USC directly — clean
-replay) and 24 non-positive titles (amendments target the original Act, requiring
-OLRC classification-table mapping). **The first proof is positive-law titles
-only**; classification mapping is the explicit deferred lift.
+replay) and 24 non-positive titles (amendments target an underlying Act while
+OLRC/GPO maintains a Code expression). The positive-law bounded baseline uses
+Code state directly. The non-positive-law target keeps underlying-Act state and
+checked editorial-expression relations separate; classification is not
+structural mutation authority.
 
 ## Completion-gate answers
 
 From `jurisdiction_starter/README.md` §"Completion gates":
 
-- **Which source family seeds the base act?** The **prior** OLRC USC
-  release-point USLM XML for the target title — the official consolidated Code as
-  it stood before the amendment window.
+- **Which source family seeds legal state?** For positive-law titles, the prior
+  official USC release. For non-positive-law titles, exact underlying-Act
+  source/history; the USC release is a maintained expression, not that base.
 - **Which source family yields amending semantics?** Public Law USLM XML from
   govinfo bulkdata (`us://plaw/{congress}/{plNum}.xml`), whose explicit
   amendment-instruction prose lowers to canonical ops.
 - **Which source family verifies replay?** The **next** OLRC USC release-point
   USLM XML for the title — an official point-in-time consolidated oracle. It is a
   witness, not ground truth.
-- **Which phases are impossible today, and why?** P10 historical rebuild for
-  non-positive-law titles (needs the Act->USC classification mapping, deferred)
-  and pre-2013 Statutes at Large (PDF-only, no USLM). P8 replay is `blocked`
-  per family until that family's P7.5 dry-run agrees with the oracle.
+- **Which phases remain unqualified?** P10 serving history for non-positive-law
+  underlying state plus checked relation/projection, and pre-2013 Statutes at
+  Large recovery. P8 replay remains bounded per family and cannot be promoted
+  from oracle agreement alone.
 - **What is the narrowest first replay subset?** `REPEAL` and `TEXT_REPLACE`
   amendments from a single positive-law title's Public Law over one
   release-point window (default Title 11 Bankruptcy; data-driven fallbacks
@@ -64,7 +72,8 @@ From `jurisdiction_starter/README.md` §"Completion gates":
   release point as the pre-amendment base (post-amendment structure leaks
   backward) — forbidden; the before-tree MUST be the prior release point. Also:
   editorial `<note>` wrappers mistaken for operative text; quote/dash/NBSP drift
-  in strike payloads; classification-table edges mistaken for enacted operations;
+  in strike payloads; classification-table edges mistaken for enacted
+  operations, source-law identity, or direct USC mutation authority;
   truncated OLRC downloads stored as partial substrate.
 - **What eval would detect architectural cheating?** The eval ladder (see
   `EVAL_PLAN` section of `PHASE_PLAN.md` §4 and the adjudication partitions)
@@ -81,8 +90,9 @@ From `jurisdiction_starter/README.md` §"Completion gates":
 
 ## Completion-gate answers (§"How to use this folder")
 
-- **Base-source story:** prior OLRC USC release-point title XML (USLM),
-  archived at `us://usc/release/{plNNN}/title{N}.xml`.
+- **Base-source story:** positive-law Code state uses a prior official USC
+  release; non-positive-law state uses exact underlying-Act sources. The Code
+  release remains a separate expression/projection subject.
 - **Amendment-source story:** Public Law USLM XML from govinfo bulkdata,
   `us://plaw/{congress}/{plNum}.xml`, lowered through real P5/P6/P7 clause/
   payload/effect surfaces.

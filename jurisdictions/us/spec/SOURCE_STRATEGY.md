@@ -1,3 +1,8 @@
+> **Status (2026-08-24):** Current source-role strategy. Positive-law Code
+> state and non-positive-law underlying-Act state are distinct; the latter
+> defers to `US_NONPOSITIVE_TITLES.md` §8. Review base:
+> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`.
+
 # U.S. federal statutory source strategy
 
 This file answers: what sources are authoritative for which claims?
@@ -75,10 +80,10 @@ acquired reality currently diverges from it.
 
 | Claim | Source family | Why this source is allowed | Why other nearby sources are not sufficient |
 |---|---|---|---|
-| Base-act seed | **Prior** OLRC USC release-point USLM XML for the target title | It is the official consolidated Code as it stood *before* the amendment window — the only honest pre-amendment tree | The current/next release point is post-amendment and would leak future structure; the Public Law text is the instruction, not the base |
+| Legal-state base | Positive-law: prior official USC release. Non-positive-law: exact underlying-Act source/history. | It matches the legal regime whose state is being computed. | A Code release is an expression/projection for a non-positive-law title and cannot substitute for underlying-Act state; a current/next release also leaks future structure. |
 | Amending semantics | Public Law USLM XML (govinfo bulkdata PLAW) | The Act is drafted as explicit textual operations ("striking… inserting…", "is repealed", "adding at the end") that lower directly to canonical ops | Classification tables give *where* an op landed but not the payload; the USC surface shows the *result*, not the instruction |
 | Effective dates / commencement | Inline effective-date prose in the Public Law text (+ USC `<note>` effective-date notes as corroboration) | The Act itself states when each provision takes effect | The release point only shows in-force-as-of-pin state; it cannot tell you a per-provision effective date |
-| Verification oracle | **Next** OLRC USC release-point USLM XML for the target title | Official point-in-time consolidated surface pinned to a Public Law number; an independent end-state witness | The Public Law is the input, not an independent check; using it as oracle would be circular |
+| Verification expression/oracle | **Next** official USC release for the target title | Official point-in-time Code expression; an independent positive-law state witness or non-positive-law projection witness under an exact profile | The Public Law is the input, not an independent check; a non-positive-law Code expression cannot verify underlying-Act state by itself |
 | Recovery / historical rebuild | Annual historical USC archives + prior release points; pre-2013 Statutes at Large PDFs (deferred) | Provides earlier before-trees for windows before USLM coverage | Current USC cannot be walked backward without the amendment chain |
 
 ---
@@ -208,10 +213,11 @@ authority remains a frontend-local source-role claim.
 
 ## 4. Canonical locator examples
 
-- Base act current locator: `us://usc/release/pl119-18/title11.xml`
+- Positive-law Code base locator: `us://usc/release/pl119-18/title11.xml`
   (illustrative prior release point for Title 11).
-- Base act promulgation locator: not applicable as a single act — the title is
-  consolidated; the enacting acts are the PLAW locators below.
+- Non-positive-law base locators are the exact underlying Acts and their
+  source-history dependencies; the corresponding USC locator names a Code
+  expression, not the legal-state base.
 - Amending act locator: `us://plaw/119/publ95.xml`
   (real: `https://www.govinfo.gov/bulkdata/PLAW/119/public/PLAW-119publ95.xml`).
 - Amendment-register locator: `us://classification/PL119-95`
@@ -258,13 +264,16 @@ does not disappear inside the compiler.
   as the amendment-instruction source. The oracle only checks the end state.
 - Treating a USLM editorial wrapper (`<note>`, source credit, effective-date
   note) as enacted operative text or as a replay operation.
-- Treating an OLRC classification-table mapping as an enacted canonical operation
-  — it is the witness denominator, not a payload.
+- Treating an OLRC classification-table mapping as an enacted canonical
+  operation, source-law identity, structural `MOVE`, or mutation admission. It
+  is candidate evidence for a separately checked expression relation.
 - Inferring the amendment payload from the USC before/after diff instead of from
   the Public Law text. The diff is a witness, not an instruction.
 - Defaulting a missing effective date to enactment without emitting a finding.
-- For non-positive-law titles (out of first scope): matching an Act-section
-  amendment directly against a USC address without the classification mapping.
+- For non-positive-law titles: matching an Act-section amendment directly
+  against a USC address, including when a classification mapping exists. Apply
+  it to underlying-Act state and project the Code expression through a checked
+  relation.
 
 ---
 
@@ -333,8 +342,10 @@ affected rows stay non-claims.
 - Consolidated snapshot versions: the release points are fetched as **both**
   replay targets (before/after) and witnesses (version-diff surface).
 - Avoiding dependency-as-effect: a classification-table edge counts toward the
-  witness denominator and corpus closure, but it is never lowered to a canonical
-  operation — only the PLAW instruction prose is.
+  witness denominator and relation-candidate closure, but it is never lowered
+  to a canonical operation or used as target identity. Only the PLAW
+  instruction prose supplies amendment semantics; the checked relation later
+  supplies Code-expression projection.
 
 ---
 
