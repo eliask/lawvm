@@ -2,7 +2,7 @@
 > Authority: exact base-source closure, source-to-legal elaboration, enactment
 > genesis, imported legal-state snapshots, and the initial-history handoff
 > under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review
-> base: `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
+> base: `d9fff42d94a61c2b99ad43e566f29bef5f7b8a99`. Successor: none.
 
 # LawVM base origin and initial history
 
@@ -247,6 +247,11 @@ Source normalization may repair only source representation under a named
 rule. Source-to-legal elaboration may construct legal occurrences and topology
 only from the closed source population and declared rules. Legal-state closure
 checks the resulting legal content/topology under the state owner's profile.
+The exact source-topology population, closed relation variants, transparent
+carrier law, compartment/locus closure, and topology checker boundary are
+owned by [LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md).
+Base origin supplies that checked topology contribution; it does not create a
+parallel topology model.
 
 ### 4.2 Exact request
 

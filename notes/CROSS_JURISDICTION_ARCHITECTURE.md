@@ -1,7 +1,7 @@
 > **Status (2026-08-24):** Current. Kind: Normative. Authority: portable,
 > parameterized, and frontend-local ownership split. Owner: LawVM semantic
 > architecture. Review base:
-> `941023cf253ce923e7c1c4f66ef60713af5c8ddd`. Successor: none.
+> `d9fff42d94a61c2b99ad43e566f29bef5f7b8a99`. Successor: none.
 
 # Cross-Jurisdiction Architecture
 
@@ -102,6 +102,15 @@ exact address-locus consequence defined by
 not a shared tombstone abstraction. Core promotion waits for a second real
 frontend and a proven common topology/identity relation; incumbent timeline
 and materialization primitives remain shared consumers of qualified inputs.
+
+Legal topology likewise begins with frontend-local source-to-legal rules and
+compartment profiles. The maintained owner is
+[LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md): a portable
+shape may eventually include ordered loci, checked topology consequences, and
+topology-consuming assembly, but Finland wrapper vocabulary, attachment
+classification, legal-order rules, and first-family eligibility remain local.
+A second frontend must prove the same proposition rather than merely import
+the Finland carriers.
 
 Legal-expression relations also begin frontend-local. For U.S. non-positive-
 law titles, underlying-Act legal state remains distinct from editorial Code

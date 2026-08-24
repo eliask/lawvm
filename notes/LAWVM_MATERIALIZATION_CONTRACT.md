@@ -2,7 +2,7 @@
 > subowner. Authority: selected-state query, selection, cut, composition, and
 > publication-firewall contract under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
 > semantic architecture. Review base:
-> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
+> `d9fff42d94a61c2b99ad43e566f29bef5f7b8a99`. Successor: none.
 
 # LawVM materialization contract
 
@@ -118,6 +118,12 @@ provided by exactly one serving-history owner. It binds:
 It contains no source bytes, raw operative formula, operation executor, target
 resolver, migration resolver, query-time absence-admission context, semantic
 callback, oracle, renderer, or output sink.
+
+Committed topology here means the exact ordered legal locus forest and
+positive assignments specified by
+[LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md). A current
+address path, source wrapper, replay-fold tree, synthesized ancestor marker, or
+publication container cannot substitute for it.
 
 A complete legal-state materialization requires an exact base value derived
 from the checked genesis/import boundary in
@@ -346,6 +352,13 @@ become a valid legal-state value, the first profile is unavailable. The
 missing transformation belongs to base origin, legal-state closure,
 transition/history output, topology, or publication projection; assembly does
 not imitate incumbent repair behavior for parity.
+
+Assembly may use private non-semantic carriers after parentage is already
+proved. It may not synthesize a legally real ancestor from a descendant
+address, promote a rootless compartment from node kind, deduplicate equal
+labels, or consult a source-order fold. Missing required topology makes the
+completed result unavailable. Detailed topology-use and publication rules are
+in [LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md).
 
 The legal-state root commits only legal content, topology, finite negative
 space, current identity/assignment state required by the selected profile, and

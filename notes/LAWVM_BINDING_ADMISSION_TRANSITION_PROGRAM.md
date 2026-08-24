@@ -4,7 +4,7 @@
 > atomic legal-state consequences, nominal transition computation, and
 > independent checking under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic
 > architecture. Review base:
-> `655bb4d578b5e7b0f9062ffc0a9f8a33a1d7539a`. Successor: none.
+> `d9fff42d94a61c2b99ad43e566f29bef5f7b8a99`. Successor: none.
 
 # LawVM exact binding, admission, and atomic transition
 
@@ -83,6 +83,7 @@ producer receipt
   != independent transition check
 
 structural consequence
+  != topology consequence
   != identity consequence
   != legal-negative consequence
 
@@ -106,6 +107,7 @@ planning binding envelope and plan relation/group references
 exact immediate LegalStateValue reference and root
 exact current identity/assignment state where required
 exact current legal-negative state where required
+exact current legal topology where required
 action-family transition profile
 binding policy
 admission policy and strictness profile
@@ -252,7 +254,7 @@ construct complete binding and checked binding result
 open isolated transaction
 evaluate fresh admission
 perform one witnessed action-family write or witnessed no-write
-construct every required structural/identity/negative consequence
+construct every required structural/topology/identity/negative consequence
 run transition-local validators
 freeze nominal outcome and complete account
 commit all required consequences or roll back all
@@ -298,7 +300,10 @@ legal history.
 ## 6. Atomic consequence profiles
 
 Every family declares the complete state-component product it must construct.
-Unavailable required consequences prevent structural commit.
+Unavailable required consequences prevent structural commit. Closed topology
+consequences and their checker contract are owned by
+[LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md); this
+transition owner computes them atomically with the other required components.
 
 ### 6.1 First structural Replace profile
 
@@ -306,6 +311,7 @@ The initial Finland whole-section Replace qualification requires:
 
 ```text
 structural consequence       required
+topology consequence         TopologyPreserved
 identity consequence         explicitly not represented
 legal-negative consequence   not applicable
 ```
@@ -339,12 +345,17 @@ The first permanent-repeal profile requires atomically:
 
 ```text
 exact positive occupant removed
+topology consequence: PositiveOccupantRemovedLocusRetained
 address-locus legal-negative occurrence opened
 identity consequence explicitly outside profile or qualified closure variant
 ```
 
 Null content, tombstone projection, or omission from a map is not the negative
-consequence. If the required address-negative state cannot be produced and
+consequence. A retained locus and a retired locus are different topology
+consequences; this first permanent-repeal profile retains the locus and opens
+vacancy. A later structural-retirement profile must use
+`LocusSubtreeRetired` and cannot open vacancy over the retired locus. If the
+required topology and address-negative state cannot both be produced and
 checked, the removal rolls back.
 
 ### 6.4 Reassignment and group profiles
@@ -366,7 +377,7 @@ exact transition subject reference
 complete binding population and result references
 admission-attempt account reference
 before legal/identity/negative state roots
-private candidate consequence roots
+private candidate consequence roots, including topology when required
 write receipt and observed-write audit references
 mutation-boundary report
 transition-local validation result
@@ -393,7 +404,7 @@ admission-attempt account root
 transaction prestate root
 receipt root
 observed-write-audit root
-structural/identity/negative consequence roots
+structural/topology/identity/negative consequence roots
 transition outcome root
 transition account root
 computation root

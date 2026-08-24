@@ -2,7 +2,7 @@
 > subowner. Authority: complete legal-state value, profile, topology,
 > component, closure, commitment, equality, and checking contract under
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
+> `d9fff42d94a61c2b99ad43e566f29bef5f7b8a99`. Successor: none.
 
 # LawVM legal-state value programme
 
@@ -188,10 +188,17 @@ Source spans and `eId` values, parser findings, cleanup rules, operation
 selectors, recovery flags, workspace handles, oracle status, and publication
 hints are excluded.
 
-For V1, ordered forest containment owns ordinary parent-child legal topology.
+For V1, legal topology is an ordered forest of declared legal loci, not merely
+the current parent-child shape of positive nodes. It owns compartments, loci,
+parent relations, complete ordered child-locus populations, and positive node
+assignments separately from explicit-negative occupancy. A locus may remain
+after its positive occupant is removed; removing the occupant and retiring the
+locus are different transition consequences. The detailed owner is
+[LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md).
+
 Derived address indexes, parent navigation, subtree intervals, and compartment
 prefix partitions are recomputable projections. They may accelerate a
-consumer but cannot rival the value as a semantic owner.
+consumer but cannot rival the topology value as semantic owner.
 
 Sibling order is state only where the profile says legal order is meaningful.
 Source order may support it through a checked upstream relation. Publication
@@ -268,6 +275,13 @@ legal parents or occupancy.
 A synthesized legal ancestor shell is permitted only when a named legal-state
 construction rule proves the required ancestor and commits it in the legal
 topology. A renderer convenience is not that proof.
+
+The exact source-topology population, total source-to-legal relation, ordered
+locus-forest closure, action-specific topology consequences, one-way current
+`LegalAddress` projection, topology-consuming materialization, and publication
+wrapper rules are specified by
+[LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md). This state
+owner composes the checked topology root; it does not rerun those producers.
 
 ## 6. Finite occupancy and active negative state
 
@@ -486,6 +500,12 @@ consequences, and receipt. Either proof cannot substitute for the other.
 
 Content, topology, active negative state, and profile-required identity state
 commit atomically. One component may not land and be patched later.
+
+Each topology-relevant action family returns the closed consequence required
+by [LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md). A
+whole-node replacement must declare topology preservation or complete-subtree
+replacement; permanent repeal must distinguish retained vacant loci from
+retired loci. Apply-time tree shape cannot choose the consequence silently.
 
 History qualifies the checked value through `QualifiedLegalStateHead`; it does
 not inject time or branch into the value root. Materialization selects already

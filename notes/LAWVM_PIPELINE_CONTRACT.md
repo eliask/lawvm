@@ -88,6 +88,11 @@ The legal-negative-state subowner is
 the first product is a frontend-local address-locus consequence for one exact
 permanent-repeal family; identity closure and shared Core promotion remain
 separately gated.
+The legal-topology subowner is
+[LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md): source,
+legal, and publication parentage remain distinct; an ordered legal locus
+forest is state; action-specific topology consequences commit atomically; and
+materialization consumes topology without source/fold/oracle reach-back.
 Source selection, base origin, compiler order, legal effective-time planning,
 and exact-prestate binding remain five different propositions; no compatibility
 orchestrator may collapse their identities or authority.

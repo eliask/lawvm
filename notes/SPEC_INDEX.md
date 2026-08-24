@@ -69,6 +69,12 @@ the architecture, keep it explanatory.
   positive-negative occupancy, domain-separated roots and equalities, nominal
   produced/withheld/unavailable/contradicted closure, independent checking,
   four production modes, and bounded UK table-geometry migration
+- [LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md) — current
+  normative legal-topology subowner: exact source topology, total
+  source-to-legal interpretation, ordered legal locus forests distinct from
+  occupancy and identity, action-specific topology consequences,
+  topology-consuming materialization, one-way publication topology,
+  independent checker cuts, Finland-first migration, and predecessor deletion
 - [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md) —
   current normative compiler-source-selection subowner: candidate-neutral
   requirements, exact checkpoint and candidate-universe closure, total

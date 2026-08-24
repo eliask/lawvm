@@ -1,7 +1,7 @@
 > **Status (2026-08-24):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `941023cf253ce923e7c1c4f66ef60713af5c8ddd`. Successor: none.
+> base: `d9fff42d94a61c2b99ad43e566f29bef5f7b8a99`. Successor: none.
 
 # LawVM semantic spine
 
@@ -600,6 +600,12 @@ The state owner answers:
 
 The detailed subowner is
 [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md).
+The complete topology component and its source, transition, materialization,
+address, and publication boundaries are owned by
+[LAWVM_LEGAL_TOPOLOGY_PROGRAM.md](LAWVM_LEGAL_TOPOLOGY_PROGRAM.md). Legal
+topology is an ordered locus forest, not merely the positive `IRNode` tree;
+positive occupancy, explicit negative occupancy, and identity assignments
+remain distinct joins.
 The legal instant, predecessor, branch/scenario, and state-divergent authority
 or applicability context qualify a separate history head; they do not pollute
 value equality. Equal values may therefore occur under distinct qualified
