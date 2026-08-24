@@ -88,7 +88,7 @@ _DEBT_REGISTRY_PATH = "tests/data/typed_carrier_boundary_semantic_debt.json"
 _WITNESS_MANIFEST_PATH = "tests/data/typed_carrier_boundary_witness_manifest.json"
 _SCAN_ROOTS = ("src/lawvm/core", "src/lawvm/finland")
 _APPROVED_REGISTRY_CAP = 22
-_DEBT_REGISTRY_CAP = 25
+_DEBT_REGISTRY_CAP = 0
 _APPROVED_IDENTITY_LOCK = frozenset(
     {
         ("src/lawvm/core/projection_rows.py", "require_string_tuple", 25, "bare_object", 1),
@@ -115,35 +115,7 @@ _APPROVED_IDENTITY_LOCK = frozenset(
         ("src/lawvm/finland/source_revision_physical_occurrence.py", "reject", 1727, "bare_object", 1),
     }
 )
-_DEBT_IDENTITY_LOCK = frozenset(
-    {
-        ("src/lawvm/core/determinism_matrix.py", "assert_metamorphic_irrelevance", 597, "bare_object", 1),
-        ("src/lawvm/core/determinism_matrix.py", "assert_metamorphic_irrelevance", 597, "bare_object", 2),
-        ("src/lawvm/core/exact_node_replace_check/check.py", "check_exact_node_replace_transition", 79, "bare_object", 1),
-        ("src/lawvm/core/exact_node_replace_translation/reference.py", "match_transition_to_closed_replace_reference", 71, "bare_object", 1),
-        ("src/lawvm/core/exact_node_replace_translation/validate.py", "translation_validate_exact_node_replace_transition", 82, "bare_object", 1),
-        ("src/lawvm/finland/amendment_member_effect.py", "prove_finland_member_payload_binding", 1906, "tuple_return_gt2", 1),
-        ("src/lawvm/finland/divergence_heuristics.py", "replay_section_has_future_effective_version", 430, "getattr_call", 1),
-        ("src/lawvm/finland/divergence_heuristics.py", "replay_section_has_future_effective_version", 436, "getattr_call", 1),
-        ("src/lawvm/finland/divergence_heuristics.py", "replay_section_has_future_effective_version", 440, "getattr_call", 1),
-        ("src/lawvm/finland/divergence_heuristics.py", "replay_section_has_future_effective_version", 442, "getattr_call", 1),
-        ("src/lawvm/finland/exact_node_replace_seal_adapter.py", "detail_text", 188, "getattr_call", 1),
-        ("src/lawvm/finland/he_proposed_effect_reading.py", "partition_branch_ops", 1017, "getattr_call", 1),
-        ("src/lawvm/finland/he_proposed_effect_reading.py", "partition_branch_ops", 1025, "getattr_call", 1),
-        ("src/lawvm/finland/he_proposed_effect_reading.py", "split_locus_key", 1188, "tuple_return_gt2", 1),
-        ("src/lawvm/finland/section_keys.py", "section_key_from_target_dict", 100, "dict_str_any", 1),
-        ("src/lawvm/finland/section_keys.py", "section_key_from_compiled_scope_row", 115, "dict_str_any", 1),
-        ("src/lawvm/finland/section_keys.py", "chapter_key_from_compiled_scope_row", 133, "dict_str_any", 1),
-        ("src/lawvm/finland/section_keys.py", "section_key_from_compile_failure", 150, "getattr_call", 1),
-        ("src/lawvm/finland/section_keys.py", "section_key_from_compile_failure", 153, "getattr_call", 1),
-        ("src/lawvm/finland/section_keys.py", "extract_ir_sections", 160, "dict_str_any", 1),
-        ("src/lawvm/finland/section_keys.py", "extract_ir_sections", 168, "getattr_call", 1),
-        ("src/lawvm/finland/section_keys.py", "reconcile_unique_unscoped_aliases", 573, "dict_str_any", 1),
-        ("src/lawvm/finland/section_keys.py", "reconcile_unique_unscoped_aliases", 573, "dict_str_any", 2),
-        ("src/lawvm/finland/structural_section_comparison.py", "is_oracle_content_absent", 53, "getattr_call", 1),
-        ("src/lawvm/finland/structural_section_comparison.py", "compute_statute_section_comparisons", 172, "getattr_call", 1),
-    }
-)
+_DEBT_IDENTITY_LOCK = frozenset()
 _REGISTRY_FIELDS = frozenset(_RegistryRow.__annotations__)
 _APPROVED_CATEGORIES = frozenset(
     {
@@ -707,7 +679,7 @@ class TestTypedCarrierBoundaryRegistry:
     def test_every_registry_row_has_an_executable_witness_manifest_entry(self) -> None:
         approved, debt = _registry_rows()
         rows = _load_witness_manifest(approved, debt)
-        assert len(rows) == len(approved) + len(debt) == 33
+        assert len(rows) == len(approved) + len(debt) == 22
 
     def test_no_unclassified_hit_crosses_the_boundary(self) -> None:
         approved, debt = _registry_rows()

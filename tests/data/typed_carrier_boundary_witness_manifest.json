@@ -38,17 +38,6 @@
     {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2359|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
     {"key": "src/lawvm/finland/oracle_classify_result.py|to_dict|35|dict_str_any|1", "group": "result", "witness_target": "to_dict"},
     {"key": "src/lawvm/finland/source_formula_carriage.py|attach_source_formula_cleanup_note|171|getattr_call|1", "group": "source_formula", "witness_target": "attach_source_formula_cleanup_note"},
-    {"key": "src/lawvm/finland/source_revision_physical_occurrence.py|reject|1727|bare_object|1", "group": "expat", "witness_target": "extract_xml_physical_spans"},
-    {"key": "src/lawvm/finland/section_keys.py|section_key_from_target_dict|100|dict_str_any|1", "group": "section", "witness_target": "section_key_from_target_dict"},
-    {"key": "src/lawvm/finland/section_keys.py|section_key_from_compiled_scope_row|115|dict_str_any|1", "group": "section", "witness_target": "section_key_from_compiled_scope_row"},
-    {"key": "src/lawvm/finland/section_keys.py|chapter_key_from_compiled_scope_row|133|dict_str_any|1", "group": "section", "witness_target": "chapter_key_from_compiled_scope_row"},
-    {"key": "src/lawvm/finland/section_keys.py|section_key_from_compile_failure|150|getattr_call|1", "group": "section", "witness_target": "section_key_from_compile_failure"},
-    {"key": "src/lawvm/finland/section_keys.py|section_key_from_compile_failure|153|getattr_call|1", "group": "section", "witness_target": "section_key_from_compile_failure"},
-    {"key": "src/lawvm/finland/section_keys.py|extract_ir_sections|160|dict_str_any|1", "group": "section", "witness_target": "extract_ir_sections"},
-    {"key": "src/lawvm/finland/section_keys.py|extract_ir_sections|168|getattr_call|1", "group": "section", "witness_target": "extract_ir_sections"},
-    {"key": "src/lawvm/finland/section_keys.py|reconcile_unique_unscoped_aliases|573|dict_str_any|1", "group": "section", "witness_target": "reconcile_unique_unscoped_aliases"},
-    {"key": "src/lawvm/finland/section_keys.py|reconcile_unique_unscoped_aliases|573|dict_str_any|2", "group": "section", "witness_target": "reconcile_unique_unscoped_aliases"},
-    {"key": "src/lawvm/finland/structural_section_comparison.py|is_oracle_content_absent|53|getattr_call|1", "group": "oracle_presence", "witness_target": "is_oracle_content_absent"},
-    {"key": "src/lawvm/finland/structural_section_comparison.py|compute_statute_section_comparisons|172|getattr_call|1", "group": "comparison", "witness_target": "compute_statute_section_comparisons"}
+    {"key": "src/lawvm/finland/source_revision_physical_occurrence.py|reject|1727|bare_object|1", "group": "expat", "witness_target": "extract_xml_physical_spans"}
   ]
 }

@@ -1,9 +1,18 @@
 """Finland structural section comparison for attribution and review surfaces."""
+from __future__ import annotations
+
 import warnings
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+from lxml import etree
 
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
+
+if TYPE_CHECKING:
+    from lawvm.corpus_store import CorpusStore
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.statute import ReplayResult
 
 warnings.filterwarnings("ignore", message=".*out-of-order.*")
 warnings.filterwarnings("ignore", message=".*duplicate.*label.*")
@@ -41,7 +50,7 @@ def _selector_from_mode(selector_mode: str):
         return ConsolidatedArtifactSelector.latest_cached_editorial()
     raise ValueError(f"unsupported oracle selector mode for structural review: {selector_mode}")
 
-def is_oracle_content_absent(oracle_root: Any) -> bool:
+def is_oracle_content_absent(oracle_root: etree._Element | None) -> bool:
     """Return True if the oracle XML marks this statute as contentAbsent.
 
     Checks for an hcontainer element with name="contentAbsent" anywhere in
@@ -49,8 +58,10 @@ def is_oracle_content_absent(oracle_root: Any) -> bool:
     """
     if oracle_root is None:
         return False
+    if not isinstance(oracle_root, etree._Element):
+        raise TypeError("oracle content-absence input must be an etree element or None")
     for elem in oracle_root.iter():
-        if callable(getattr(elem, "get", None)) and elem.get("name") == "contentAbsent":
+        if elem.get("name") == "contentAbsent":
             return True
     return False
 
@@ -58,12 +69,12 @@ def is_oracle_content_absent(oracle_root: Any) -> bool:
 def compute_statute_section_comparisons(
     statute_id: str,
     *,
-    corpus: Any = None,
+    corpus: CorpusStore | None = None,
     mode: str = "official_consolidation",
     oracle_selector_mode: str = "bench_comparable",
-    oracle_selector: Any = None,
+    oracle_selector: ConsolidatedArtifactSelector | None = None,
     as_of: str | None = None,
-    replay_master: Any = None,
+    replay_master: ReplayResult | None = None,
     support_mode: Literal["full", "diff_only"] = "full",
     lang: str = "fin",
 ) -> tuple[dict[str, StructuralSectionComparison], bool]:
@@ -118,6 +129,7 @@ def compute_statute_section_comparisons(
     )
     from lawvm.finland.oracle_comparison import is_segmentation_displacement_neutralized
     from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
+    from lawvm.finland.statute import ReplayResult
     from typing import cast
 
     if corpus is None:
@@ -157,6 +169,8 @@ def compute_statute_section_comparisons(
                 expression_lane=expression_lane,
             ),
         )
+    if not isinstance(replay_master, ReplayResult):
+        raise TypeError("replay_master must be a ReplayResult or None")
     oracle_root = get_ground_truth_tree(
         statute_id,
         corpus=corpus,
@@ -167,11 +181,7 @@ def compute_statute_section_comparisons(
     if is_oracle_content_absent(oracle_root):
         return {}, True
 
-    replay_sections = (
-        extract_ir_sections(replay_master.materialized_state.ir)
-        if replay_master is not None and getattr(replay_master, "materialized_state", None) is not None
-        else {}
-    )
+    replay_sections = extract_ir_sections(replay_master.materialized_state.ir)
     oracle_sections = extract_oracle_sections(oracle_root) if oracle_root is not None else {}
     oracle_alternates = (
         extract_oracle_section_alternates(oracle_root) if oracle_root is not None else {}

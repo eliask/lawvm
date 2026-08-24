@@ -25,6 +25,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
+from lxml import etree
+
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 
 if TYPE_CHECKING:
@@ -177,7 +180,7 @@ def _addr_str(path: tuple[tuple[str, str], ...]) -> str:
     return "/".join(f"{k}:{v}" for k, v in path)
 
 
-def _sections_from_ir(ir_node) -> dict[str, object]:
+def _sections_from_ir(ir_node: IRNode) -> dict[str, IRNode]:
     """Recursively collect all section-kind nodes from an IRNode tree.
 
     Returns dict mapping address-string → IRNode for each section.
@@ -186,14 +189,8 @@ def _sections_from_ir(ir_node) -> dict[str, object]:
     """
     from lawvm.core.timeline import _iter_nodes_with_address
 
-    # Wrap bare IRNode body in a fake IRStatute for _iter_nodes_with_address
-    if hasattr(ir_node, 'body'):
-        body = ir_node.body
-    else:
-        body = ir_node
-
-    result: dict[str, object] = {}
-    for addr, node in _iter_nodes_with_address(body):
+    result: dict[str, IRNode] = {}
+    for addr, node in _iter_nodes_with_address(ir_node):
         if node.kind == IRNodeKind.SECTION:
             key = _addr_str(addr.path)
             if key not in result:
@@ -201,13 +198,13 @@ def _sections_from_ir(ir_node) -> dict[str, object]:
     return result
 
 
-def _sections_from_oracle(oracle_root) -> dict[str, Any]:
+def _sections_from_oracle(oracle_root: etree._Element) -> dict[str, etree._Element]:
     """Extract oracle sections keyed by their full path where available."""
     from lawvm.tools.section_keys import extract_oracle_sections
     return extract_oracle_sections(oracle_root)
 
 
-def _irnode_text_clean(node) -> str:
+def _irnode_text_clean(node: IRNode) -> str:
     """Normalised text from an IRNode for drift comparison."""
     import re
     from lawvm.core.ir_helpers import irnode_to_text
@@ -215,7 +212,7 @@ def _irnode_text_clean(node) -> str:
     return re.sub(r'[^a-z0-9äöå]', '', raw.lower())
 
 
-def _oracle_text_clean(el) -> str:
+def _oracle_text_clean(el: etree._Element) -> str:
     """Normalised text from an lxml element for drift comparison."""
     import re
     from lxml import etree
@@ -311,7 +308,15 @@ def check_one(sid: str) -> ConsistencyResult:
         return result
 
     # --- Step 2: sections from final PIT-materialized state ---
-    ir_sections = _sections_from_ir(master.materialized_state.ir)
+    materialized_ir = master.materialized_state.ir
+    # ReplayState owns an IRNode.  A few diagnostic fakes still expose the
+    # historical IRStatute wrapper; unwrap that explicitly at this caller so
+    # the section extractor itself remains IRNode-only.
+    if isinstance(materialized_ir, IRStatute):
+        materialized_ir = materialized_ir.body
+    if not isinstance(materialized_ir, IRNode):
+        raise TypeError("materialized replay state must expose an IRNode")
+    ir_sections = _sections_from_ir(materialized_ir)
     result.replay_sections = len(ir_sections)
 
     # --- Step 3: timeline entries (section-level only) ---

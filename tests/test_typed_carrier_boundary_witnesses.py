@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from lxml import etree
 
 from lawvm.core.determinism_matrix import (
     AmbientDimension,
@@ -19,6 +20,7 @@ from lawvm.core.determinism_matrix import (
     PATH_STAGE_CAS_IDENTITY,
     assert_metamorphic_irrelevance,
 )
+from lawvm.core.compile_result import CompileFailure
 from lawvm.core.exact_node_replace_check import check_exact_node_replace_transition
 from lawvm.core.exact_node_replace_check import InvalidInput
 from lawvm.core.exact_node_replace_translation import (
@@ -64,12 +66,16 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from lawvm.finland.oracle_classify_result import ClassifyResult
+from lawvm.finland.group_ops import CompiledOpTargetScope
 from lawvm.finland.section_keys import (
+    SectionTargetScope,
     chapter_key_from_compiled_scope_row,
     extract_ir_sections,
     reconcile_unique_unscoped_aliases,
     section_key_from_compile_failure,
+    section_key_from_compiled_scope,
     section_key_from_compiled_scope_row,
+    section_key_from_target_scope,
     section_key_from_target_dict,
 )
 from lawvm.finland.source_formula_carriage import attach_source_formula_cleanup_note
@@ -191,18 +197,46 @@ def test_exact_replace_translation_boundaries_are_executable() -> None:
 
 def test_section_identity_adapters_are_executable() -> None:
     assert _marker("section-identity-adapters") == "section-identity-adapters"
+    assert section_key_from_target_scope(
+        SectionTargetScope(container="section", chapter="2", section="1")
+    ) == "chapter:2/section:1"
     assert section_key_from_target_dict({"container": "section", "section": "1"}) == "section:1"
+    assert section_key_from_target_dict({"container": "chapter", "section": "1"}) == ""
     row = {"target_unit_kind": "section", "target_norm": "1", "target_chapter": "2"}
     assert section_key_from_compiled_scope_row(row) == "chapter:2/section:1"
+    assert section_key_from_compiled_scope(
+        CompiledOpTargetScope("section", "1", "2", "", "", "", "")
+    ) == "chapter:2/section:1"
     assert chapter_key_from_compiled_scope_row({"target_unit_kind": "chapter", "target_norm": "2"}) == "chapter:2"
-    assert section_key_from_compile_failure(SimpleNamespace(target_chapter="2", target_section="1")) == "chapter:2/section:1"
+    assert section_key_from_compile_failure(
+        CompileFailure(
+            source_statute="witness",
+            description="section 1",
+            reason="witness",
+            target_section="1",
+            target_unit_kind="section",
+            target_chapter="2",
+        )
+    ) == "chapter:2/section:1"
+    with pytest.raises(TypeError, match="legacy input"):
+        section_key_from_target_dict(cast(Any, object()))
+    with pytest.raises(TypeError, match="CompileFailure or FailedOp"):
+        section_key_from_compile_failure(cast(Any, object()))
     from lawvm.core.ir import IRNode
     from lawvm.core.semantic_types import IRNodeKind
     root = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.SECTION, label="1"),))
     assert extract_ir_sections(root)
+    with pytest.raises(TypeError, match="IRNode root"):
+        extract_ir_sections(cast(Any, object()))
     assert reconcile_unique_unscoped_aliases({}, {}) == ({}, {})
 
 
 def test_oracle_presence_predicate_is_executable() -> None:
     assert _marker("oracle-presence-predicate") == "oracle-presence-predicate"
     assert is_oracle_content_absent(None) is False
+    assert is_oracle_content_absent(etree.fromstring("<body><section/></body>")) is False
+    assert is_oracle_content_absent(
+        etree.fromstring('<body><hcontainer name="contentAbsent"/></body>')
+    ) is True
+    with pytest.raises(TypeError, match="etree element"):
+        is_oracle_content_absent(cast(Any, object()))

@@ -4,21 +4,28 @@ Section numbers are not globally unique inside a Finnish statute. Some statutes
 reuse the same section labels across chapters, so section-level comparison must
 key provisions by their container path when available.
 """
+from __future__ import annotations
+
 import copy
 import re
 from dataclasses import dataclass
-from typing import Any, cast
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from typing import TypeAlias, TypeVar, cast
 
 from lxml import etree
 
+from lawvm.core.compile_result import CompileFailure
+from lawvm.core.ir import IRNode
 from lawvm.core.timeline import _iter_nodes_with_address
+from lawvm.finland.group_ops import CompiledOpTargetScope
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
+from lawvm.finland.ops import FailedOp
 from lawvm.finland.oracle_versioned_children import (
     _sequence_ratio_at_least,
     dedup_versioned_children as _dedup_versioned_children,
     strip_prior_wording_sibling,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 _CONTAINER_KINDS = ("book", "part", "subpart", "title", "subtitle", "chapter")
 _KIND_ORDER = {
@@ -97,75 +104,187 @@ def _normalize_container_label(kind: str, label: str) -> str:
     return canonical_structural_label(kind, _norm_num_token(label))
 
 
-def section_key_from_target_dict(target: dict[str, Any]) -> str:
-    if target.get("container") != "section":
+@dataclass(frozen=True, slots=True)
+class SectionTargetScope:
+    """Typed section identity scope used by the key builder.
+
+    Legacy target dictionaries are projection inputs only.  They are converted
+    by :meth:`from_legacy_mapping` before this carrier reaches the key logic.
+    """
+
+    container: str
+    book: str = ""
+    part: str = ""
+    subpart: str = ""
+    title: str = ""
+    subtitle: str = ""
+    chapter: str = ""
+    section: str = ""
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("container", self.container),
+            ("book", self.book),
+            ("part", self.part),
+            ("subpart", self.subpart),
+            ("title", self.title),
+            ("subtitle", self.subtitle),
+            ("chapter", self.chapter),
+            ("section", self.section),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"SectionTargetScope.{field_name} must be a string")
+
+    @classmethod
+    def from_legacy_mapping(
+        cls,
+        target: Mapping[str, JsonValue],
+    ) -> "SectionTargetScope":
+        """Adapt one historical target projection without broadening scope."""
+        if not isinstance(target, Mapping):
+            raise TypeError("section target legacy input must be a mapping")
+
+        container = target.get("container")
+        # Preserve the old exact comparison: a non-string container could never
+        # qualify as ``section`` and therefore produced an empty key.
+        container_text = container if isinstance(container, str) else ""
+
+        def legacy_label(kind: str) -> str:
+            value = target.get(kind)
+            return str(value) if value else ""
+
+        return cls(
+            container=container_text,
+            book=legacy_label("book"),
+            part=legacy_label("part"),
+            subpart=legacy_label("subpart"),
+            title=legacy_label("title"),
+            subtitle=legacy_label("subtitle"),
+            chapter=legacy_label("chapter"),
+            section=legacy_label("section"),
+        )
+
+
+def section_key_from_target_scope(scope: SectionTargetScope) -> str:
+    """Build a key from an already-typed target scope."""
+    if not isinstance(scope, SectionTargetScope):
+        raise TypeError("section target scope must be SectionTargetScope")
+    if scope.container != "section" or not scope.section:
         return ""
     parts = []
-    for kind in _CONTAINER_KINDS:
-        label = target.get(kind)
+    for kind, label in (
+        ("book", scope.book),
+        ("part", scope.part),
+        ("subpart", scope.subpart),
+        ("title", scope.title),
+        ("subtitle", scope.subtitle),
+        ("chapter", scope.chapter),
+    ):
         if label:
-            parts.append(f"{kind}:{_normalize_container_label(kind, str(label))}")
-    section = target.get("section")
-    if not section:
-        return ""
-    parts.append(f"section:{norm_section_label(str(section))}")
+            parts.append(f"{kind}:{_normalize_container_label(kind, label)}")
+    parts.append(f"section:{norm_section_label(scope.section)}")
     return "/".join(parts)
 
 
-def section_key_from_compiled_scope_row(row: dict[str, Any]) -> str:
-    """Return a section key from one flat compiled-op scope row."""
-    if str(row.get("target_unit_kind") or "") != "section":
+def section_key_from_target_dict(target: Mapping[str, JsonValue]) -> str:
+    """Compatibility adapter for historical nested target projections."""
+    return section_key_from_target_scope(SectionTargetScope.from_legacy_mapping(target))
+
+
+def _compiled_scope_from_legacy_row(
+    row: Mapping[str, JsonValue],
+) -> CompiledOpTargetScope:
+    """Adapt one flat compiled-op projection row to its typed scope carrier."""
+    if not isinstance(row, Mapping):
+        raise TypeError("compiled scope legacy input must be a mapping")
+
+    def legacy_text(field_name: str) -> str:
+        value = row.get(field_name)
+        return str(value or "")
+
+    return CompiledOpTargetScope(
+        target_unit_kind=legacy_text("target_unit_kind"),
+        target_norm=legacy_text("target_norm"),
+        target_chapter=legacy_text("target_chapter"),
+        target_part=legacy_text("target_part"),
+        target_paragraph="",
+        target_item="",
+        target_special="",
+    )
+
+
+def section_key_from_compiled_scope(scope: CompiledOpTargetScope) -> str:
+    """Return a section key from a typed compiled-op scope."""
+    if not isinstance(scope, CompiledOpTargetScope):
+        raise TypeError("compiled scope must be CompiledOpTargetScope")
+    if scope.target_unit_kind != "section":
         return ""
     parts = []
-    part = row.get("target_part")
+    part = scope.target_part
     if part:
-        parts.append(f"part:{_normalize_container_label('part', str(part))}")
-    chapter = row.get("target_chapter")
+        parts.append(f"part:{_normalize_container_label('part', part)}")
+    chapter = scope.target_chapter
     if chapter:
-        parts.append(f"chapter:{_normalize_container_label('chapter', str(chapter))}")
-    section = row.get("target_norm")
-    if not section:
+        parts.append(f"chapter:{_normalize_container_label('chapter', chapter)}")
+    if not scope.target_norm:
         return ""
-    parts.append(f"section:{norm_section_label(str(section))}")
+    parts.append(f"section:{norm_section_label(scope.target_norm)}")
     return "/".join(parts)
 
 
-def chapter_key_from_compiled_scope_row(row: dict[str, Any]) -> str:
-    """Return a chapter scope key from one flat compiled-op row."""
-    if str(row.get("target_unit_kind") or "") != "chapter":
+def chapter_key_from_compiled_scope(scope: CompiledOpTargetScope) -> str:
+    """Return a chapter key from a typed compiled-op scope."""
+    if not isinstance(scope, CompiledOpTargetScope):
+        raise TypeError("compiled scope must be CompiledOpTargetScope")
+    if scope.target_unit_kind != "chapter":
         return ""
-    part = row.get("target_part")
-    chapter = row.get("target_norm") or row.get("target_chapter")
+    part = scope.target_part
+    chapter = scope.target_norm or scope.target_chapter
     if not chapter:
         return ""
     parts = []
     if part:
-        parts.append(f"part:{_normalize_container_label('part', str(part))}")
-    parts.append(f"chapter:{_normalize_container_label('chapter', str(chapter))}")
+        parts.append(f"part:{_normalize_container_label('part', part)}")
+    parts.append(f"chapter:{_normalize_container_label('chapter', chapter)}")
     return "/".join(parts)
 
 
-def section_key_from_compile_failure(failure: Any) -> str:
+def section_key_from_compiled_scope_row(row: Mapping[str, JsonValue]) -> str:
+    """Compatibility adapter for one flat compiled-op scope row."""
+    return section_key_from_compiled_scope(_compiled_scope_from_legacy_row(row))
+
+
+def chapter_key_from_compiled_scope_row(row: Mapping[str, JsonValue]) -> str:
+    """Compatibility adapter for one flat compiled-op chapter row."""
+    return chapter_key_from_compiled_scope(_compiled_scope_from_legacy_row(row))
+
+
+def section_key_from_compile_failure(failure: CompileFailure | FailedOp) -> str:
+    """Build a section key from a typed compile/apply failure coordinate."""
+    if not isinstance(failure, (CompileFailure, FailedOp)):
+        raise TypeError("compile failure must be CompileFailure or FailedOp")
     parts = []
-    chapter = getattr(failure, "target_chapter", "") or ""
+    chapter = failure.target_chapter or ""
     if chapter:
         parts.append(f"chapter:{_normalize_container_label('chapter', str(chapter))}")
-    section = getattr(failure, "target_section", "") or ""
+    section = failure.target_section or ""
     if not section:
         return ""
     parts.append(f"section:{norm_section_label(str(section))}")
     return "/".join(parts)
 
 
-def extract_ir_sections(root: Any) -> dict[str, Any]:
-    body = root.body if hasattr(root, "body") else root
-    sections: dict[str, Any] = {}
-    for address, node in _iter_nodes_with_address(body):
+def extract_ir_sections(root: IRNode) -> dict[str, IRNode]:
+    """Return the first live IR node for each canonical section key."""
+    if not isinstance(root, IRNode):
+        raise TypeError("IR section extraction requires an IRNode root")
+    sections: dict[str, IRNode] = {}
+    for address, node in _iter_nodes_with_address(root):
         if not address.path or address.path[-1][0] != "section":
             continue
         # Symmetric with oracle kumottu-stub exclusion: already-repealed placeholder
         # sections carry no live content and should not appear as EXTRA vs oracle.
-        if getattr(node, "attrs", {}).get("lawvm_repeal_placeholder") == "1":
+        if node.attrs.get("lawvm_repeal_placeholder") == "1":
             continue
         key = section_key_from_path(address.path)
         if key and key not in sections:
@@ -561,21 +680,48 @@ def _clean_section_text(text: str) -> str:
     return re.sub(r"[^a-z0-9äöå]", "", text.lower())
 
 
-def _section_text(node: Any) -> str:
+SectionSurfaceValue: TypeAlias = IRNode | etree._Element | str
+_SectionIndexValue = TypeVar("_SectionIndexValue", bound=SectionSurfaceValue)
+_ReplaySectionValue = TypeVar("_ReplaySectionValue", bound=SectionSurfaceValue)
+_OracleSectionValue = TypeVar("_OracleSectionValue", bound=SectionSurfaceValue)
+
+
+def _section_text(node: SectionSurfaceValue) -> str:
     if isinstance(node, str):
         return node
     if isinstance(node, etree._Element):
         return etree.tostring(node, method="text", encoding="unicode").strip()
-    from lawvm.core.ir_helpers import irnode_to_text
-    return irnode_to_text(node)
+    if isinstance(node, IRNode):
+        from lawvm.core.ir_helpers import irnode_to_text
+
+        return irnode_to_text(node)
+    raise TypeError("section surface must be IRNode, etree element, or string")
+
+
+def _copy_section_index(
+    sections: Mapping[str, _SectionIndexValue],
+    *,
+    side: str,
+) -> dict[str, _SectionIndexValue]:
+    if not isinstance(sections, Mapping):
+        raise TypeError(f"{side} section index must be a mapping")
+    copied = dict(sections)
+    for key, value in copied.items():
+        if not isinstance(key, str):
+            raise TypeError(f"{side} section index keys must be strings")
+        if not isinstance(value, (IRNode, etree._Element, str)):
+            raise TypeError(
+                f"{side} section index values must be IRNode, etree element, or string"
+            )
+    return copied
 
 
 def reconcile_unique_unscoped_aliases(
-    replay_sections: dict[str, Any],
-    oracle_sections: dict[str, Any],
+    replay_sections: Mapping[str, _ReplaySectionValue],
+    oracle_sections: Mapping[str, _OracleSectionValue],
     *,
-    text_getter: Callable[[Any], str] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
+    text_getter: Callable[[SectionSurfaceValue], str] | None = None,
+) -> tuple[dict[str, _ReplaySectionValue], dict[str, _OracleSectionValue]]:
     """Align safe scoped-vs-unscoped section aliases between replay and oracle.
 
     Finlex sometimes nests a section under deeper container paths in the
@@ -601,8 +747,8 @@ def reconcile_unique_unscoped_aliases(
     inflate into paired ``MISSING``/``EXTRA`` noise just because one side
     carries a chapter path and the other does not.
     """
-    replay = dict(replay_sections)
-    oracle = dict(oracle_sections)
+    replay = _copy_section_index(replay_sections, side="replay")
+    oracle = _copy_section_index(oracle_sections, side="oracle")
 
     replay_only = set(replay) - set(oracle)
     oracle_only = set(oracle) - set(replay)
