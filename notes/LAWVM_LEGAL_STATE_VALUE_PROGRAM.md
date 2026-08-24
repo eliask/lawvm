@@ -2,7 +2,7 @@
 > subowner. Authority: complete legal-state value, profile, topology,
 > component, closure, commitment, equality, and checking contract under
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `d9fff42d94a61c2b99ad43e566f29bef5f7b8a99`. Successor: none.
+> `cf570fa8fc2e475d78676f5af1cf89cb2466a02c`. Successor: none.
 
 # LawVM legal-state value programme
 
@@ -546,20 +546,69 @@ candidate population, header legal authority, value-domain/profile binding,
 state-local references, component-account totality, or serving-consumer
 correspondence.
 
-The next bounded proof is qualification and direct consumer migration for the
-existing UK fine-scale normative-table family:
+The next bounded proof has two propositions. First, qualify one exact
+UK-local nearest-owner table family as a closed state component. Second, route
+one named maintained state-affecting consumer through that checked value and
+delete its raw-attrs interpretation. Qualification alone is not cutover.
 
-1. enumerate the exact serving producers and consumers of the incumbent span,
-   coordinate, header-association, `column_index`, and selector/relation-scope
-   semantics;
-2. prove the typed observation covers the complete family population and
-   conserves every unavailable shape;
-3. compare the independent geometry check with the exact serving transition
-   and nearby negative shapes;
-4. route one real consumer through the checked typed geometry under the same
-   transition boundary; and
-5. delete that family's duplicate attr/geometry interpretation in the same
-   wave.
+The family denominator must be independent of successful parsing. Every
+selected table, nearest-owned row, and nearest-owned cell occurrence receives
+one terminal. Nested tables establish separate subjects; an inner row cannot
+leak into the outer table merely because a descendant traversal visits it.
+Empty rows, explicit empty slots, spanned/contextual occupancy, malformed
+geometry, unsupported members, and unavailable members stay in the account.
+An in-family malformed or unavailable occurrence withholds the complete value
+unless the exact profile gives it a terminal legal semantics.
+
+The qualified component binds one exact legal-structure value root and one
+UK-local family profile. Its table/row/cell coordinates are snapshot-local
+legal-structure locators under that root, not source identifiers, list
+positions, provision identity, cross-revision table identity, incarnation
+identity, or lineage. The existing observation identifiers remain evidence
+until this correspondence is proved.
+
+Keep three commitments distinct:
+
+```text
+geometry value root
+  exact legal-structure subject + family profile + canonical legal geometry
+
+geometry account root
+  declared occurrences + every terminal + evidence + findings + parity
+
+geometry check root
+  independently enumerated population + expected value + mismatches
+```
+
+Source identifiers, raw attr names, parser rules, findings, checker identity,
+and publication layout do not enter the geometry value root merely because
+they assist the observation or join.
+
+The qualification and cutover sequence is:
+
+1. name the exact table family, legal-structure subject, every geometry attr
+   producer/reader, one incumbent state-affecting helper, one direct maintained
+   consumer, and the predecessor deletion set;
+2. enumerate the complete nearest-table/nearest-row occurrence population
+   independently of the production observation builder;
+3. compare the current observation and independent checker with that complete
+   population and with the incumbent helper for membership, ownership,
+   effective columns, occupancy, and every failure terminal;
+4. produce a value only on population totality, unique ownership, checker
+   agreement, incumbent-helper parity, and no blocking in-family terminal;
+5. bind the checked value to the exact legal-structure root and shadow the
+   selected consumer without source XML or attrs fallback;
+6. prove value, account, order, failure, and deterministic-root parity on real
+   and adversarial witnesses; and
+7. switch that consumer, delete its selected attr reads and fallback/helper
+   branches, and add a guard preventing their return.
+
+The strongest falsifiers are dual legal ownership across outer and nested
+tables, a serving result that cannot be represented without mutable attrs or
+parser object identity, geometry inseparable from publication layout for the
+selected proposition, or the absence of any maintained state-affecting
+consumer. The last result leaves the family observation-only; it does not
+justify manufacturing a consumer.
 
 Only after the direct family is qualified may its geometry root enter an
 address-closed state component. The pilot does not establish complete UK
