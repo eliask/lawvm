@@ -2,7 +2,7 @@
 > Authority: detailed legal-negative-state subowner under `AGENTS.md`,
 > `LAWVM_PIPELINE_CONTRACT.md`, and `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
 > semantic architecture. Review base:
-> `286ef17940b665587373336771363d0e96210977`. Successor: none.
+> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
 
 # LawVM legal negative-state programme
 
@@ -222,10 +222,16 @@ Only `negative region opened` is eligible in the first family.
 
 The target state is not a positive tree plus an unrelated tombstone list. It
 is a closed legal-state value containing positive content/topology, current
-identity state, current negative state, exact profile, revision, and state
-commitment. The negative component accounts for active address regions,
-closed incarnations where qualified, occupancy and assignment populations,
-typed unavailability, and its root.
+identity state where required by the profile, current negative state, exact
+profile, and state commitment. The negative component accounts for active
+negative address regions, closed incarnations where qualified, and its root;
+occupancy and assignment joins are checked against their own current-state
+components.
+
+The value/profile/commitment owner is
+[LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md).
+This programme creates and histories checked negative facts; the state value
+contains only the active negative component required by its exact profile.
 
 For one declared locus population:
 
@@ -233,12 +239,11 @@ For one declared locus population:
 declared loci
   = positively occupied
   disjoint-union explicitly negative
-  disjoint-union unavailable
-  disjoint-union contradicted
 ```
 
-No locus is positive and negative in the same exact context. No unenumerated
-complement is claimed.
+No locus is positive and negative in the same exact context. Unavailable or
+contradicted required loci remain in the closure account and prevent a
+positive whole-state outcome. No unenumerated complement is claimed.
 
 ## 5. Atomic transition law
 

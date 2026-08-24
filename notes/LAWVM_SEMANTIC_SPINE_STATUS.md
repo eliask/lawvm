@@ -1,7 +1,7 @@
 > **Status (2026-08-24):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
-> `286ef17940b665587373336771363d0e96210977`. Successor: none.
+> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
 
 # LawVM semantic-spine implementation status
 
@@ -57,7 +57,7 @@ or a checked whole-work compiled program.
 | Exact-prestate binding | `DIRECT_FAMILY` | Finland exact whole-section Replace captures immutable prestates and typed candidate/binding accounts. | The candidate population is the producer's plan-equivalent filtered set rather than an independently enumerable complete section population with stable duplicate occurrence coordinates and total exclusion rows. |
 | Process-local admission | `DIRECT_FAMILY` + `TRANSITIONAL` | Finland creates an exact-attempt admission account and the Core apply seam has exact-subject/state admission vocabulary. | The Finland producer retains an admitted boolean/account and performs a separate `replace_at` dry run. The target gate must be created and consumed inside the real transition immediately before the witnessed write, with no duplicate semantic executor. |
 | Structural transition | `DIRECT_FAMILY` | Finland whole-section Replace uses `replace_at_witnessed`, receipt, observed-write audit, mutation-boundary report, six structural terminals, a checker, and a direct source-order consumer. Covered selected-family targets are guarded against reconstructed `ResolvedOp` leakage. | Binding/admission remain underclosed, the transition value and its complete assurance result are not yet expressed by the common proposition contract, and lineage/negative-space state is not atomic with the structural result. No general-family claim follows. |
-| Closed legal-state value | `MISSING` | `IRNode` is immutable and tree mutation goes through Core primitives. | `IRNode.attrs` remains an open semantic bag. There is no profile-bound `LegalStateValue` that composes closed legal content/topology, finite negative space, and current identity state while excluding lineage history and source/publication/evidence topology. |
+| Closed legal-state value | `MISSING` with one `OBSERVATION` component | `IRNode`/`IRStatute` are immutable generic IR snapshots; `canonical_state_head` roots their full JSON shape. UK normative-table geometry has a typed non-authorizing observation, bounded independent checker, and timeline probe. | There is no profile-bound whole-work `LegalStateValue`, finite compartment/locus closure, positive-negative occupancy partition, qualified history head, or complete closure outcome/account/check. `IRNode.attrs` and `IRStatute.metadata` remain open mixed-plane bags, and serving UK replay still has a separate table-geometry helper. |
 | Provision identity and lineage | `OBSERVATION` + `PREDECESSOR` | `core.provision_identity` has observation carriers; `IdentityLedger` freezes migration events and truthfully emits identity-not-computed results. The Finland exact whole-node Replace path supplies the first real structural transition consumer but carries no identity consequence. | There is no relation-first `EstablishedProvisionIdentity | ImportedIncarnationIdentity | ProvisionIdentityUnresolved` owner, exact-locus imported bootstrap, nominal imported assignment/base-version occurrence, same-slot continuity consequence, complete source-assignment/destination-occupancy binding, or closed scoped `LegalIdentityStateValue`/history. Incarnation and assignment carriers still combine identity with lifecycle/interval facts; version identity includes authority support. `IdentityLedger` is an address-migration observation ledger, while timeless address-cycle checks and timeline rekey/rebirth logic still reconstruct lineage at query/history time. |
 | Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | The target is the address-locus-first programme in `LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md`, but no qualified producer/history/consumer cutover exists. Permanent repeal is not yet a state-owned negative region. Query-time admission and tombstone/content sentinels remain predecessors; `ExplicitlyAbsent` and `NoStateAtQuery` are not yet backed uniformly by checked negative state. |
 | Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. | Only base, operation, and temporal-event producer classes are modeled; migration/contribution are declared empty. Private integer handles and their roots participate in output subjects and reconciliation. Producer sessions/terminals, zero-output closure, transformation effects, the mandatory closed five-partition value, and a checker independent of the mutable workspace are not the final contract. |
@@ -188,6 +188,48 @@ maintained [dependency-closure contract](LAWVM_DEPENDENCY_CLOSURE.md):
 five declared roles demonstrate role-map accounting but do not establish a
 qualified semantic dependency closure, persistent consumer, checked reuse
 owner, or current-population incremental compiler.
+
+### 3.5 Closed legal-state predecessor boundary
+
+The maintained target is
+[LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md).
+Current production has useful immutable tree and hash mechanics but does not
+close that proposition:
+
+- `IRNode.attrs` and `IRStatute.metadata` accept open JSON-shaped fields from
+  legal, source, evidence, operation, workspace, and publication planes;
+- `canonical_state_head` commits a full generic `IRNode`/`IRStatute` JSON
+  snapshot, while `StateHeadCache` uses process-local object identity only as
+  an operational memo;
+- transition, operation-group, apply-seam, UK replay, and assurance consumers
+  already depend on that legacy root, so it cannot be redefined in place;
+- no value profile owns a finite compartment population, legal component
+  product, locus universe, active positive/negative partition, or explicit
+  identity-outside-profile variant; and
+- no `QualifiedLegalStateHead` separates value equality from predecessor,
+  instant, branch/scenario, and state-divergent authority/applicability.
+
+One bounded UK component is further advanced. The
+`normative_table_geometry` module types the existing fine-scale table family,
+explicit spans, coordinate ownership, empty slots, header associations, and a
+domain-separated root. `normative_table_geometry_checker` independently
+expands bounded rectangles and recomputes the root, and the timeline probe
+emits non-authorizing before/after observations. The objects forbid replay
+authority. The serving `replay_table_geometry` helper remains a peer semantic
+reader, so the family is observation-only rather than a direct state-value or
+replay cutover. The adapter still reads raw IR attrs/text, and its checker does
+not establish source normalization, complete legal candidates, header legal
+authority, profile/value-domain binding, component-account totality, or exact
+serving-consumer correspondence.
+
+The next bounded work is a current consumer census, complete-family
+qualification, exact serving comparison, one direct checked-geometry
+consumer, and same-wave deletion of that consumer's duplicate attr/geometry
+interpretation. The census includes `column_index` and selector/relation-scope
+semantics as well as spans and coordinate ownership. Only then may the
+geometry become a component of an address-closed state profile. This grants no complete UK state,
+materialization, public schema, persistence, generic table algebra, or Finland
+PDF-layout claim.
 
 ## 4. Current direct-family transition
 

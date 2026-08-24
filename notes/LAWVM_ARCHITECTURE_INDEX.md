@@ -2,7 +2,7 @@
 > crosswalk. Authority: navigation only; term definitions belong to
 > `LAWVM_PIPELINE_CONTRACT.md` and detailed proposition ownership belongs to
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `286ef17940b665587373336771363d0e96210977`. Successor: none.
+> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
 
 # LawVM Architecture Index
 
@@ -26,6 +26,13 @@ current identity state separate from lineage history. Its first executable
 sequence is exact-locus imported bootstrap, same-slot Replace continuity, and
 then one-to-one reassignment; address history is expressed by ordered
 assignment occurrences rather than timeless address-chain identity.
+The closed legal-state-value subowner is
+[LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md): one
+exact work expression and value profile produce a complete multi-compartment
+legal value or an explicit non-positive outcome; value equality stays
+separate from the time/branch/authority-qualified history head, and content,
+topology, normative components, finite occupancy, active negative state, and
+profile-required identity use distinct roots.
 The selected-state materialization subowner is
 [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md): it
 closes the exact query and serving-history subject, separates total selection
@@ -258,16 +265,17 @@ explicit in release docs.
 3. [SPEC_INDEX.md](SPEC_INDEX.md)
 4. [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
 5. [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md)
-6. [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
-7. [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
-8. [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
-9. [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
-10. [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
-11. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
-12. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
-13. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
-14. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
-15. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
+6. [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md)
+7. [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
+8. [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
+9. [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
+10. [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
+11. [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
+12. [LAWVM_CONSTITUTION.md](LAWVM_CONSTITUTION.md)
+13. [THEORY_OF_LAWVM.md](THEORY_OF_LAWVM.md)
+14. [CROSS_JURISDICTION_ARCHITECTURE.md](CROSS_JURISDICTION_ARCHITECTURE.md)
+15. [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
+16. [ROADMAP_V1_0.md](../ROADMAP_V1_0.md)
 
 ## Historical Material
 

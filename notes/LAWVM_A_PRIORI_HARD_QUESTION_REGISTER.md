@@ -118,6 +118,7 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-TIME-08 | How are same-date events ordered? | Legal precedence/sequence facts are typed. Incompatible events without proof remain competing histories. | DECIDED. |
 | G-TIME-09 | Can materialization hide active descendants? | No without an explicit semantic event/projection rule and accounting. Parent presentation cannot destroy child state. | DECIDED. |
 | G-TIME-10 | What is a PIT answer? | For one closed request and final-result-backed frozen history subject: a total locus/candidate selection, immutable selected-state cut, total snapshot relations, and either a complete assembled legal-state value or a withheld/unavailable result, all with a complete derivation account. The first profile counts one base-root locus plus independently selectable timelines and admits complete-subtree snapshots only. A partial cut is diagnostic only. Checker and publication results remain separate; bare text is a projection. | DECIDED target; first-profile census and observation-only subject work open. |
+| G-TIME-11 | What is a closed legal-state value? | For one exact work expression and closed value profile: a complete multi-compartment legal forest, legal topology and profile-owned normative components, finite declared locus universe partitioned into positive or explicit negative occupancy, and profile-required current identity/applicability components. Time, predecessor, branch/scenario, event history, evidence, and publication qualify or explain the value but do not enter value equality. Only a produced closure outcome carries a value; partial state is withheld, unavailable, or contradicted. | DECIDED target; UK normative-table component observation exists, but whole-value implementation and serving cutover are open. |
 
 ## 6. Generalized decisions: evidence, adjudication, and certificates
 
@@ -199,6 +200,7 @@ architecture; they identify the domain fact or implementation proof still missin
 | D-CORE-06 | Are authority regime and branch orthogonal? | Prove draft/enacted/consultation branches cannot be selected by authority strings or projection defaults. |
 | D-CORE-07 | Can projections be deleted and rebuilt? | Round-trip dossier-to-projection tests; no legal-state consumer may depend on a projection store. |
 | D-CORE-08 | Are all public carriers typed? | Continue the boundary ratchet; dynamic JSON shape stays private adapter plumbing. |
+| D-CORE-09 | Does one closed profile commit all and only legal state? | Build the finite compartment/component/locus denominator, prove value/head and state/event-history separation, migrate open attrs by qualified family, and require direct-versus-materialized root parity. The current UK table-geometry observation is the first bounded component candidate, not a whole-state claim. |
 
 ### 10.2 Finland
 

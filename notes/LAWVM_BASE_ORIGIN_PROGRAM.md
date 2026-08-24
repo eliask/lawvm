@@ -2,7 +2,7 @@
 > Authority: exact base-source closure, source-to-legal elaboration, enactment
 > genesis, imported legal-state snapshots, and the initial-history handoff
 > under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review
-> base: `286ef17940b665587373336771363d0e96210977`. Successor: none.
+> base: `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
 
 # LawVM base origin and initial history
 
@@ -718,7 +718,8 @@ remain serving.
 - Compiler-source requirements, selection, and exact reads:
   [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - Whole-work source compilation: [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
-- Legal-state value: [LAWVM_SEMANTIC_SPINE.md §4.7](LAWVM_SEMANTIC_SPINE.md#47-legal-state-value-owner)
+- Legal-state value:
+  [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md)
 - Identity and imported-incarnation law: [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
 - Legal absence: [LAWVM_SEMANTIC_SPINE.md §4.9](LAWVM_SEMANTIC_SPINE.md#49-legal-absence-owner)
 - Effective-time planning and timeline output: [LAWVM_SEMANTIC_SPINE.md §4.3 and §4.10](LAWVM_SEMANTIC_SPINE.md#43-effective-time-planner)

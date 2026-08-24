@@ -1,7 +1,7 @@
 > **Status (2026-08-24):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `286ef17940b665587373336771363d0e96210977`. Successor: none.
+> base: `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
 
 # LawVM semantic spine
 
@@ -552,15 +552,25 @@ transition-terminal hierarchy.
 
 The state owner answers:
 
-> What closed immutable legal-state value exists for this exact work, profile,
-> branch, and modeled horizon?
+> What complete immutable legal-state value exists for this exact work
+> expression and closed value profile, or why can no complete value be
+> produced?
+
+The detailed subowner is
+[LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md).
+The legal instant, predecessor, branch/scenario, and state-divergent authority
+or applicability context qualify a separate history head; they do not pollute
+value equality. Equal values may therefore occur under distinct qualified
+heads.
 
 The target value separates:
 
 ```text
-legal content and legal topology
-finite state-owned negative space
-current identity, lifecycle, and address-assignment state under its profile
+complete legal compartments, content, and topology
+closed profile-owned normative state components
+finite locus universe and active legal-negative state
+current identity, lifecycle, address-assignment, and applicability state
+  only when required by the exact profile
 ```
 
 from:
@@ -578,6 +588,14 @@ closed legal-state ontology. Each semantic attribute family migrates to a
 typed owner before it can enter a mature state-root profile. Old state roots
 retain their exact historical profiles and are never reinterpreted as if they
 committed negative space or lineage.
+
+The first closed profile is address-closed and explicitly excludes provision
+identity; a later identity-closed profile consumes checked relation-first
+identity state and receives a new commitment recipe. A produced state accounts
+every declared compartment, component, and locus. Incompleteness, unresolved
+conflict, missing prerequisites, and contradiction return distinct
+withheld/unavailable/contradicted outcomes rather than a partial positive
+state.
 
 After the planner closes genesis instants and waves, an initial legal-state
 value is constructed from a checked enactment-genesis programme; imported mode

@@ -2,7 +2,7 @@
 > Authority: provision identity subjects, incarnations, lifecycle, semantic
 > version occurrences, address assignments, and checked lineage. Owner: LawVM
 > legal-state/lineage boundary. Review base:
-> `bcd1f3975888c0cdddfaeda14e0f485378169b86`. Successor: none.
+> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
 
 # Relation-first identity, lineage, and temporal-state algebra
 
@@ -717,6 +717,11 @@ During observation qualification, the serving legal-state profile continues
 to declare identity and assignments unrepresented. Cutover introduces a new
 profile/root composition over the legal content/topology root and the legal
 identity-state root. Old legal-state roots retain their old meaning.
+
+The profile composition and value-equality boundary are owned by
+[LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md).
+This identity algebra establishes the checked relations that the
+identity-bearing state profile consumes; state closure does not mint them.
 
 ## 15. Producer result and account
 

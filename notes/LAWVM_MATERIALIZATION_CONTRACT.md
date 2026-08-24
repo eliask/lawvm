@@ -2,7 +2,7 @@
 > subowner. Authority: selected-state query, selection, cut, composition, and
 > publication-firewall contract under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM
 > semantic architecture. Review base:
-> `b2f9d3e2a73a7de272e6902fc4c5fa1072661cfb`. Successor: none.
+> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
 
 # LawVM materialization contract
 
@@ -52,6 +52,12 @@ The target converges family by family inside `materialize_pit_ex`. It does not
 create an indefinitely parallel `materialize_v2`, facade, or second serving
 PIT rail. A qualified family replaces and deletes its predecessor semantic
 branch while the serving function name and unmigrated profiles remain.
+
+The assembled value domain, profiles, closed component product, commitment,
+and independent state-checking laws are owned by
+[LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md).
+Materialization owns the query, cut, snapshot relations, and derivation into
+that value; it does not redefine state equality.
 
 ## 1. Closed request
 
@@ -576,7 +582,7 @@ normative target.
 - Pipeline planes, waists, and authority firewall:
   [LAWVM_PIPELINE_CONTRACT.md](LAWVM_PIPELINE_CONTRACT.md)
 - Legal-state value boundary:
-  [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md#47-closed-legal-state-value)
+  [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md)
 - Identity, assignment, and history facts:
   [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
 - Legal absence and total accounting:
