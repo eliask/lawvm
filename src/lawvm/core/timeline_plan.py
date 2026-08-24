@@ -30,6 +30,9 @@ TIMELINE_PLAN_EXECUTION_OBSERVATION_STATUSES = frozenset(
 TIMELINE_PLAN_OPERATION_DISPOSITIONS = frozenset(
     {"planned", "withheld", "excluded_authority_context"}
 )
+TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE = (
+    "TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE"
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -322,10 +325,6 @@ class TimelinePlanOperationRef:
 
     def __post_init__(self) -> None:
         _require_text(self.source_statute, "TimelinePlanOperationRef.source_statute", allow_empty=True)
-        # The plan is a total observer over the supplied operation population.
-        # An unaddressable input may therefore have no incumbent ``op_id``;
-        # its occurrence coordinate and nested identity residual still keep
-        # the row joinable without manufacturing a selector identity.
         _require_text(
             self.operation_id,
             "TimelinePlanOperationRef.operation_id",
@@ -342,6 +341,15 @@ class TimelinePlanOperationRef:
         if type(self.identity) is not TimelinePlanOperationIdentity:
             raise TypeError(
                 "TimelinePlanOperationRef.identity must be TimelinePlanOperationIdentity"
+            )
+        if not self.operation_id and (
+            self.identity.identity_status != "unavailable"
+            or TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE
+            not in self.identity.residual_codes
+        ):
+            raise ValueError(
+                "TimelinePlanOperationRef.operation_id may be empty only when "
+                "identity carries the explicit unavailable residual"
             )
 
     def to_wire(self) -> dict[str, WireValue]:

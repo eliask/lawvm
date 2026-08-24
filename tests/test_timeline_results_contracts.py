@@ -54,6 +54,8 @@ from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelineDiagnosticExplanation,
     TimelinePlanOperationIdentity,
+    TimelinePlanOperationRef,
+    TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,
 )
 
 def _address() -> LegalAddress:
@@ -527,6 +529,70 @@ def test_timeline_plan_identity_status_cannot_overclaim_shape(
             effect_id=effect_id,
             occurrence_id=occurrence_id,
         )
+
+
+def test_timeline_plan_empty_operation_id_requires_unavailable_identity_witness() -> None:
+    identity = TimelinePlanOperationIdentity(
+        identity_status="partial",
+        effect_id="sha256:effect",
+        residual_codes=("occurrence_source_anchor_missing",),
+    )
+
+    with pytest.raises(ValueError, match="may be empty"):
+        TimelinePlanOperationRef(
+            source_statute="",
+            operation_id="",
+            sequence=0,
+            target=_address(),
+            occurrence_index=0,
+            identity=identity,
+        )
+
+    unavailable_identity = TimelinePlanOperationIdentity(
+        identity_status="unavailable",
+        residual_codes=(TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,),
+    )
+    reference = TimelinePlanOperationRef(
+        source_statute="",
+        operation_id="",
+        sequence=0,
+        target=_address(),
+        occurrence_index=0,
+        identity=unavailable_identity,
+    )
+    assert reference.operation_id == ""
+    assert reference.identity is unavailable_identity
+
+
+def test_timeline_plan_production_marks_unaddressable_operation_identity_unavailable() -> None:
+    address = _address()
+    base = IRStatute(
+        statute_id="test/unaddressable-plan-reference",
+        title="Unaddressable plan reference",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id=""),
+    )
+
+    result = compile_timelines_ex(base, [operation], include_plan=True)
+
+    plan = result.timeline_plan
+    assert plan is not None
+    row = plan.operations[0]
+    assert row.reference.operation_id == ""
+    assert row.reference.identity.identity_status == "unavailable"
+    assert row.reference.identity.residual_codes == (
+        TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,
+    )
 
 
 def test_timeline_plan_keeps_repeated_operation_occurrences_distinct() -> None:

@@ -166,6 +166,7 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperationIdentity,
     TimelinePlanOperation,
     TimelinePlanOperationRef,
+    TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,
 )
 import lawvm.core.timeline_plan as _timeline_plan_module
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
@@ -2305,29 +2306,33 @@ def compile_timelines(
             return cached
         source = operation.source
         identity = TimelinePlanOperationIdentity()
-        try:
-            projection = project_operation_identity(operation)
-            if projection.effect_id and projection.occurrence_id:
-                identity_status = "resolved"
-            elif projection.effect_id:
-                identity_status = "partial"
-            else:
-                identity_status = "unresolved"
-            identity = TimelinePlanOperationIdentity(
-                effect_id=projection.effect_id,
-                occurrence_id=projection.occurrence_id,
-                identity_status=identity_status,
-                residual_codes=tuple(
-                    sorted(str(residual.code) for residual in projection.residuals)
-                ),
-            )
-        except (TypeError, ValueError):
+        if not operation.op_id:
             identity = TimelinePlanOperationIdentity(
                 identity_status="unavailable",
-                residual_codes=(
-                    "TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE",
-                ),
+                residual_codes=(TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,),
             )
+        else:
+            try:
+                projection = project_operation_identity(operation)
+                if projection.effect_id and projection.occurrence_id:
+                    identity_status = "resolved"
+                elif projection.effect_id:
+                    identity_status = "partial"
+                else:
+                    identity_status = "unresolved"
+                identity = TimelinePlanOperationIdentity(
+                    effect_id=projection.effect_id,
+                    occurrence_id=projection.occurrence_id,
+                    identity_status=identity_status,
+                    residual_codes=tuple(
+                        sorted(str(residual.code) for residual in projection.residuals)
+                    ),
+                )
+            except (TypeError, ValueError):
+                identity = TimelinePlanOperationIdentity(
+                    identity_status="unavailable",
+                    residual_codes=(TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,),
+                )
         reference = TimelinePlanOperationRef(
             source_statute=source.statute_id if source is not None else "",
             operation_id=operation.op_id,
