@@ -407,7 +407,7 @@ class TemporalEventSelectionAccount:
         for operation_input in self.operation_inputs:
             selector_key = _operation_selector_key(operation_input.operation)
             selector_key_counts[selector_key] = (
-                selector_key_counts.get(selector_key) or 0 + 1
+                selector_key_counts.get(selector_key, 0) + 1
             )
         expected_duplicate_keys = tuple(
             sorted(
@@ -930,7 +930,7 @@ def build_temporal_event_selection_account(
     for operation_input in operation_inputs:
         selector_key = _operation_selector_key(operation_input.operation)
         operation_selector_key_counts[selector_key] = (
-            operation_selector_key_counts.get(selector_key) or 0 + 1
+            operation_selector_key_counts.get(selector_key, 0) + 1
         )
     duplicate_operation_selector_keys = tuple(
         sorted(

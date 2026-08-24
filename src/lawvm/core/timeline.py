@@ -967,6 +967,21 @@ def _temporal_event_authority_source(
 
     if event.source is not None:
         return event.source
+    selector = event.target_operation
+    if selector is not None:
+        selected_operations = tuple(
+            op
+            for op in ops
+            if op.op_id == selector.operation_id
+            and op.source is not None
+            and op.source.statute_id == selector.source_statute
+        )
+        if len(selected_operations) == 1:
+            # An exact temporal selector is itself a typed provenance edge.
+            # Use it to inherit the selected operation's authority, but only
+            # after the selector identifies one operation; unmatched and
+            # ambiguous selectors remain unbound and are withheld.
+            return selected_operations[0].source
     if not event.group_id:
         return None
     for op in ops:
@@ -2351,6 +2366,13 @@ def compile_timelines(
         if source_matches_overlay_context(authority_source, authority_context):
             executable_temporal_events.append(event)
             continue
+        if authority_source is None:
+            # Missing event provenance is retained as an unbound input row and
+            # excluded from replay.  The plan/event account is the receipt for
+            # that exclusion; do not turn ordinary source-neutral observer
+            # inputs into a degraded compile merely because they lack an
+            # authority lane.
+            continue
         source_context = branch_context_from_source(authority_source)
         _record_timeline_issue(
             issue_sink,
@@ -2365,6 +2387,17 @@ def compile_timelines(
             ),
             emit_warnings=emit_warnings,
         )
+    timeline_input_selection_account = build_temporal_event_selection_account(
+        tuple(
+            TemporalOperationSelectionInput(
+                operation=op,
+                touched_addresses=_resolved_touched_addresses(op),
+            )
+            for op in ops
+        ),
+        tuple(temporal_events),
+        target_statute=base.statute_id,
+    )
     temporal_selection_account = build_temporal_event_selection_account(
         tuple(
             TemporalOperationSelectionInput(
@@ -2502,6 +2535,17 @@ def compile_timelines(
         )
         return ops_occurrence_indexes[reference.occurrence_coordinate]
 
+    input_account_operation_rows = timeline_input_selection_account.operation_rows
+
+    def _input_ops_occurrence_index_for(row: TemporalOperationSelectionRow) -> int:
+        reference = unique_timeline_input_occurrence_ref(
+            input_account_root=occurrence_account_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            population=input_account_operation_rows,
+            occurrence=row,
+        )
+        return reference.occurrence_coordinate
+
     for selection_row in temporal_selection_account.operation_rows:
         occurrence_coordinate = _ops_occurrence_index_for(selection_row)
         candidate_root, operation_root, execution_root = _operation_bind_roots(
@@ -2534,7 +2578,7 @@ def compile_timelines(
     has_executable_temporal_events = bool(
         temporal_selection_account.unique_events
     )
-    for diagnostic in temporal_selection_account.identity_diagnostics:
+    for diagnostic in timeline_input_selection_account.identity_diagnostics:
         _record_timeline_issue(
             issue_sink,
             kind=diagnostic.kind,
@@ -2612,7 +2656,7 @@ def compile_timelines(
             ),
             source_statute=_overlay_finding.source_statute,
         )
-    for diagnostic in temporal_selection_account.selection_diagnostics:
+    for diagnostic in timeline_input_selection_account.selection_diagnostics:
         _record_timeline_issue(
             issue_sink,
             kind=diagnostic.kind,
@@ -3260,18 +3304,21 @@ def compile_timelines(
             else ()
         )
         row_by_occurrence_index = {
-            _ops_occurrence_index_for(row): row
-            for row in temporal_selection_account.operation_rows
+            _input_ops_occurrence_index_for(row): row
+            for row in timeline_input_selection_account.operation_rows
         }
         planned_occurrence_indices = {
             ref.occurrence_coordinate
             for ref in execution_selection.accepted_operation_refs
         }
         standalone_event_ids = tuple(
-            sorted(event.event_id for event in standalone_events)
+            sorted(
+                event.event_id
+                for event in timeline_input_selection_account.standalone_events
+            )
         )
         selected_event_ids = frozenset(
-            temporal_selection_account.selected_event_ids
+            timeline_input_selection_account.selected_event_ids
         )
         executable_event_ref_set = frozenset(
             execution_selection.executable_event_refs
@@ -3299,11 +3346,14 @@ def compile_timelines(
                     )
                 )
             else:
-                disposition = (
-                    "planned"
-                    if occurrence_index in planned_occurrence_indices
-                    else "withheld"
-                )
+                if occurrence_index not in executable_index_set:
+                    disposition = "excluded_authority_context"
+                else:
+                    disposition = (
+                        "planned"
+                        if occurrence_index in planned_occurrence_indices
+                        else "withheld"
+                    )
                 effective = row.resolution.effective
                 selected_ids = tuple(sorted(row.selected_event_ids))
                 claimed_ids = tuple(sorted(row.claimed_event_ids))

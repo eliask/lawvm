@@ -322,7 +322,15 @@ class TimelinePlanOperationRef:
 
     def __post_init__(self) -> None:
         _require_text(self.source_statute, "TimelinePlanOperationRef.source_statute", allow_empty=True)
-        _require_text(self.operation_id, "TimelinePlanOperationRef.operation_id")
+        # The plan is a total observer over the supplied operation population.
+        # An unaddressable input may therefore have no incumbent ``op_id``;
+        # its occurrence coordinate and nested identity residual still keep
+        # the row joinable without manufacturing a selector identity.
+        _require_text(
+            self.operation_id,
+            "TimelinePlanOperationRef.operation_id",
+            allow_empty=True,
+        )
         if type(self.sequence) is not int or self.sequence < 0:
             raise ValueError("TimelinePlanOperationRef.sequence must be a non-negative int")
         if type(self.target) is not LegalAddress:
