@@ -121,5 +121,5 @@ Do not claim “conforms to 1.0” while residual banks or unregistered debt rem
 | `LAWVM_PYTHON_ENFORCEMENT_SPEC.md` | How LawVM currently checks |
 | `LAWVM_PYTHON_CONFORMANCE.md` | Claim protocol (adopters + LawVM) |
 | `LAWVM_PYTHON_RATIONALE.md` | Informative why / rejected alternatives |
-| `LAWVM_PYTHON_VERIFICATION_EXTENSION.md` | Experimental Contract IR / proof layers |
+| `LAWVM_PYTHON_VERIFICATION_EXTENSION.md` | Experimental Contract IR / formal-check projection and qualification programme |
 | `tests/data/lawvm_python_rule_index.json` | Machine rule index (generated) |

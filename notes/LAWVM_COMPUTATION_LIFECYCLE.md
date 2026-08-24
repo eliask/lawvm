@@ -306,6 +306,14 @@ boundary excludes the producer's semantic decision implementation. Shared
 nominal types, canonical codecs, hash primitives, and invariant
 specifications are allowed only when declared by the check profile.
 
+A solver, model checker, exhaustive search, or theorem prover may contribute
+to this check only through the typed formal-problem projection and proof-
+strength discipline in `LAWVM_PYTHON_VERIFICATION_EXTENSION.md`. Concrete-
+instance validation, bounded-model qualification, and universal theorem are
+different claims. `unknown`, unsupported input, and checker defects are never
+passes and never authorize the checker to rewrite or reinterpret the nominal
+computation.
+
 Each proposition defines its own checked wrapper, such as
 `CheckedMaterializationComputation`. Nominal pairing prevents a check for one
 proposition from being attached to another.

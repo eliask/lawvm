@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Current. Kind: Descriptive (living record). All cited checkers/tests/proof artifacts verified present (proofs/z3_*.py, proofs/tla/LawVMTemporalOverlay.tla, the listed tests/ files, src paths). No PEG3/§1.13 drift. The one "PEG parser" mention (L16) is incidental bug-class prose, not a path cite.
+> **Status (2026-08-24):** Current. Kind: Descriptive (living record). All cited checkers/tests/proof artifacts verified present (proofs/z3_*.py, proofs/tla/LawVMTemporalOverlay.tla, the listed tests/ files, src paths). No PEG3/§1.13 drift. The one "PEG parser" mention (L16) is incidental bug-class prose, not a path cite.
 
 # Verification Property Map
 
@@ -70,6 +70,41 @@ bug class it catches. Addresses Pro adversarial review attack #23
 - No abstract formal semantics of the Finnish amendment language
 - No UK-wide mutation-boundary checker equivalent to Finland `ApplyMutationEvent`
 - No generic changed-path accounting in the UK replay executor; UK currently relies on target-specific adjudications plus duplicate/order invariant scans
+
+## Formal qualification doctrine and next bounded pilots
+
+`LAWVM_PYTHON_VERIFICATION_EXTENSION.md` owns the experimental formal-method
+programme. The inventory above does not imply one undifferentiated
+“formally verified” system. Every formal result must distinguish concrete-
+instance validation, bounded-model qualification, and a universal theorem;
+must bind an exact subject/population/bound/encoding; and must retain
+`unknown`, `unsupported`, and checker defects as non-passes.
+
+The present Z3 scripts are manual bounded proof artifacts, the frozen TLA+
+model has no code-refinement or running TLC gate, and CrossHair covers only
+the listed small kernels. None is replay authority, a serving prerequisite,
+or an independent check for the new effective-time-plan or atomic-transition
+owners.
+
+The next useful formal work is deliberately narrow:
+
+1. compiler-source selection: observation-only TLA lifecycle plus an
+   independently projected finite SMT conservation/selection check;
+2. temporal selection: a tiny pure reference seam exercised by Hypothesis,
+   exhaustive enumeration, CrossHair where tractable, and mutation testing;
+3. effective-time planning: only after its live total account exists, a
+   shadow SMT checker for total contribution disposition, partial order,
+   groups, applicability, and underdetermination;
+4. transition lifecycle: only after there is one mutation executor, a TLA+
+   model of fresh admission, atomic consequence construction, rollback,
+   independent check, and publication;
+5. topology and lineage: bounded Alloy counterexample searches before any
+   theorem-prover commitment.
+
+Each lane begins at observation, projects the complete claimed population,
+replays counterexamples through domain carriers, and names stop/bank/deletion
+triggers. Green bounded runs do not by accumulation become a universal claim
+or serving policy.
 
 ## Reuse Before Ad Hoc Detection
 

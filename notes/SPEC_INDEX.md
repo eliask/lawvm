@@ -180,7 +180,10 @@ the architecture, keep it explanatory.
 - [LAWVM_PYTHON_RATIONALE.md](LAWVM_PYTHON_RATIONALE.md) — informative why /
   rejected alternatives (no independent MUST)
 - [LAWVM_PYTHON_VERIFICATION_EXTENSION.md](LAWVM_PYTHON_VERIFICATION_EXTENSION.md) —
-  experimental Contract IR / proof layers (extension 0.1; not frozen for 1.0)
+  experimental Contract IR / formal-check programme (extension 0.2; not
+  frozen for 1.0): proof-strength/result separation, total typed projections,
+  technique routing, proposition-local qualification, retained solver
+  artifacts, and bounded first pilots without replay or serving authority
 - [LAWVM_PYTHON_ENFORCEMENT_SPEC.md](LAWVM_PYTHON_ENFORCEMENT_SPEC.md) —
   enforcement mapping for profile assignment, specialized hard-zero gates,
   exact exceptions, guard liveness, whole-graph CI, and capability-level rule

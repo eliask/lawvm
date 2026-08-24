@@ -271,6 +271,11 @@ excludes the producer's semantic implementation. Shared codecs, nominal types,
 hash primitives, and invariant specifications are allowed only when the check
 profile declares them. Each proposition owns a nominal check result and checked
 wrapper, so a check for one proposition cannot be attached to another.
+Formal tools participate only through the proof-strength, total-projection,
+and non-authority rules in
+[LAWVM_PYTHON_VERIFICATION_EXTENSION.md](LAWVM_PYTHON_VERIFICATION_EXTENSION.md);
+a bounded model, concrete-instance validation, and universal theorem remain
+different claims.
 
 A seal binds one exact claim and computation, required checker population,
 checker outcomes, seal profile, and limitations. Assurance sealing and retained
@@ -961,6 +966,7 @@ deleted or explicitly retained outside the selected family.
 - Existing certificate product: [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md)
 - Public schema plane rules: [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
 - Computation/check/seal/retention/reuse lifecycle: [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
+- Experimental formal-check projection and qualification: [LAWVM_PYTHON_VERIFICATION_EXTENSION.md](LAWVM_PYTHON_VERIFICATION_EXTENSION.md)
 - Dependency closure/freshness/incremental reconstruction: [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
 - Compiler-source requirements, selection, and exact reads: [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - Source-compilation plan/unit/program boundary: [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
