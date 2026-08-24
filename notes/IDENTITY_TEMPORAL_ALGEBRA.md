@@ -527,6 +527,14 @@ property of the timeless chain resolver only. It must not reject an ordered
 
 ## 12. Frontend claim, plan, and exact binding
 
+Effective-time plan membership, envelopes, and plan-bound lineage attempts are
+owned by [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md).
+Complete immediate-prestate candidates, one-shot admission, and atomic
+structural/identity consequence commit are owned by
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md).
+This identity algebra supplies the identity/assignment predicates and
+consequences; neither adjacent owner may infer them from address or text.
+
 The first source-language claim is frontend-local:
 
 ```text

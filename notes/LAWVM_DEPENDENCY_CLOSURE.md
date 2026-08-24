@@ -534,7 +534,7 @@ This contract does not authorize:
 - Intrinsic provision identity and lineage:
   [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
 - Effective-time planning boundary:
-  [LAWVM_SEMANTIC_SPINE.md §4.3](LAWVM_SEMANTIC_SPINE.md#43-effective-time-planner)
+  [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
 - Source-compilation dependency and whole-work program boundary:
   [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - Process-local mutation admission:

@@ -53,7 +53,7 @@ the architecture, keep it explanatory.
   `ARCHITECTURE_LEAK_LEDGER.md`.
 - [LAWVM_SEMANTIC_SPINE.md](LAWVM_SEMANTIC_SPINE.md) — **current normative
   architecture**, authority: detailed proposition and phase-owner handoffs;
-  owner: LawVM semantic architecture; review base `04a7177fc`; successor:
+  owner: LawVM semantic architecture; review base `655bb4d57`; successor:
   none. It is the maintained synthesis for candidate-neutral compiler-source
   requirements and selection, exact source reads, base origin,
   source-compilation plan/unit/program, compiled occurrence, planning, exact
@@ -89,13 +89,27 @@ the architecture, keep it explanatory.
   planner-owned initial-history handoff, one-way incumbent projections,
   independent source-set/elaboration/state/mode/projection checks, and Finland
   predecessor/cutover discipline
+- [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md) —
+  current normative effective-time-planning subowner: exact actual or scenario
+  history domain, knowledge checkpoint distinct from legal time, complete
+  member/relation/wave/group/contribution accounting, intrinsic temporal-rule
+  joins, partial order distinct from linearization, conservative binding
+  envelopes distinct from exact candidates, nominal outcomes, independent
+  checking, and in-place incumbent-planner replacement
+- [LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md) —
+  current normative exact-transition subowner: complete immediate-prestate
+  candidate population, exact binding, stack-local one-shot admission, one
+  witnessed mutation owner, private candidate workspace, atomic structural/
+  identity/negative consequences, rollback, nominal computation, independent
+  checking, and Finland exact-Replace convergence
 - [LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md) —
   current normative legal-negative-state subowner: address vacancy and
-  incarnation closure remain distinct; the first frontend-local exact
-  permanent-repeal family atomically produces checked address-locus negative
-  state, projects it into the incumbent history, and cuts PIT over without
-  null-content/tombstone/source/operation reach-back; identity strengthening
-  and Core promotion remain gated
+  incarnation closure remain distinct; its first target is a frontend-local
+  exact permanent-repeal family that atomically produces checked
+  address-locus negative state, projects it into the incumbent history, and
+  cuts PIT over without null-content/tombstone/source/operation reach-back.
+  The incumbent remains serving; first-family implementation, identity
+  strengthening, and Core promotion remain gated
 - [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md) — current
   normative computation-lifecycle subowner: exact claim and producer identity,
   proposition-nominal outcomes/accounts/checks, computation references,
@@ -266,7 +280,7 @@ the architecture, keep it explanatory.
 
 - [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md) — **current
   descriptive implementation map**, authority: repository state only; owner:
-  LawVM semantic architecture; review base `04a7177fc`; successor: none. It is
+  LawVM semantic architecture; review base `655bb4d57`; successor: none. It is
   the maintained owner-by-owner account of serving, direct-family,
   observation, transitional, predecessor, and missing semantics. Update it in
   the same change as a semantic cutover; unmerged lanes and historical design
@@ -526,7 +540,7 @@ starting a new wave.
   bounded empirical/external frontiers, and the domain-by-domain hardest-question sweep
 - [LAWVM_STACK_MAP.md](LAWVM_STACK_MAP.md)
 - [REGEX_TO_GRAMMAR_MIGRATION.md](REGEX_TO_GRAMMAR_MIGRATION.md) — when string matching stays regex (lint + prefilter) vs becomes a named recognizer/spec; applies AGENTS.md §1.11/§1.12 (regex/recognizer firewall) + §2.4
-- [ARCHITECTURE_LEAK_LEDGER.md](ARCHITECTURE_LEAK_LEDGER.md) — EV-ranked backlog of representation/typing/authority leaks vs `LAWVM_PIPELINE_CONTRACT.md` (audit-and-enforce, not rewrite); 27 ranked sites + 2 CI-gate specs + 2 seam candidates from the e2e architecture-coherence audit
+- [ARCHITECTURE_LEAK_LEDGER.md](ARCHITECTURE_LEAK_LEDGER.md) — EV-ranked backlog of representation/typing/authority leaks vs `LAWVM_PIPELINE_CONTRACT.md` (audit-and-enforce, not rewrite); 41 ranked sites + 2 CI-gate specs + 2 seam candidates from the e2e architecture-coherence audit
 
 ## Unavailable historical references
 

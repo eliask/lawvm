@@ -218,7 +218,7 @@ genesis. Exact base-origin ownership is specified in
 
 The frontend/elaboration boundary should already have resolved:
 
-- the closed source target claim and any finite contextual-binding envelope
+- the closed source target claim and any finite contextual-binding requirement
 - what action is happening
 - whether the target is section / subsection / item / row-like item
 - whether source/payload ownership justifies a broad-to-narrow rewrite
@@ -230,9 +230,14 @@ mutation admission. Source compilation order is not legal history order.
 
 `HistoryPlan` resolves legal effective instants, branch/applicability
 membership, precedence, conflicts, and withholding over the checked program.
-The binder then resolves each plan member against its exact immediate prestate
-and finite contextual requirement. Phase-local admission decides only whether
-that exact plan-bound, exactly bound attempt may enter transition.
+It converts the finite contextual requirement into a conservative planning
+envelope. The binder then enumerates every exact immediate-prestate occurrence
+inside that envelope before selecting or rejecting. Phase-local admission
+decides only whether that exact plan-bound, exactly bound attempt may enter its
+isolated transition. Detailed contracts are
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
+and
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md).
 
 None of these phases may change the compiled action, payload, source scope, or
 source membership.

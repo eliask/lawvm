@@ -1,4 +1,4 @@
-> **Status (2026-08-23):** Current. Kind: Normative (the canonical vocabulary
+> **Status (2026-08-24):** Current. Kind: Normative (the canonical vocabulary
 > owner for pipeline terms). Backlog measured against it lives in
 > `ARCHITECTURE_LEAK_LEDGER.md`. The detailed proposition/owner handoffs are
 > owned by `LAWVM_SEMANTIC_SPINE.md`.
@@ -79,6 +79,10 @@ The canonical-op aggregation boundary is
 [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md).
 Its exact base-source/genesis/import subowner is
 [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md).
+The legal-history planning boundary is
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md),
+and the exact mutation boundary is
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md).
 The legal-negative-state subowner is
 [LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md):
 the first product is a frontend-local address-locus consequence for one exact

@@ -1,7 +1,7 @@
 > **Status (2026-08-24):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review base:
-> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
+> `655bb4d578b5e7b0f9062ffc0a9f8a33a1d7539a`. Successor: none.
 
 # LawVM semantic-spine implementation status
 
@@ -53,10 +53,10 @@ or a checked whole-work compiled program.
 | Source-compilation plan/unit/program | `DIRECT_FAMILY` + `TRANSITIONAL` + `PREDECESSOR` | Finland's physical-formula/member-effect population owns intrinsic members and closed Replace values/terminals for one selected family. `FiSourceCompilationProduct` binds production-ordered per-amendment `StageResult[list[ResolvedOp]]` records. `ReplayPlan`, `replay_xml`, and `process_muutoslaki` jointly perform the broader source-order compile/apply/product flow. | No complete selected source-input plan, nominal source-unit computation/account/check, whole-work program outcome/account/check, or direct maintained `HistoryPlan` consumer exists. Live `state`/`base_ir` still enter frontend normalization; program facts remain split across `PhaseResult`/`ReplayProducts`; the selected direct transition is interleaved with compatibility compilation. |
 | Base origin and initial history | `PREDECESSOR` | `StatuteContext` parses and normalizes selected base XML into `base_ir`; `ReplayPlan` wraps it directly as `initial_state`; the compatibility fold may replace thin XML from a PDF spine, attach supplements, and insert later-amendment chapter bodies before ordinary replay. `TimelineBaseSeedAccount` enumerates the resulting base projection. | No exact base-source-set/compartment account, total source-to-legal crosswalk, enactment-genesis or imported-snapshot computation, checked base origin, or planner-owned base-history algebra exists. Source gaps can still be bridged by later amendment content in the compatibility state, and optional/base-less materialization remains. |
 | Compiled operation occurrence | `TRANSITIONAL` | Core `CanonicalIntent` and Finland member-effect carriers own substantial typed action/payload facts. The selected Finland whole-section Replace route has a direct typed member/transition consumer. Other families retain compatibility carriers. | No single source-member-to-compiled-occurrence-or-terminal owner covers the full compiler population. Source target claim, occurrence identity, plan handoff, and total member terminals are not one canonical rail. |
-| Effective-time plan | `OBSERVATION` + `PREDECESSOR` | `core.timeline_plan` declares itself an observation; `compile_timelines` still owns live temporal selection, dependency, withholding, target-version checks, and execution order. | One pure, complete plan is not yet the sole input consumed by timeline execution. The observation must replace embedded planning rather than coexist indefinitely. |
-| Exact-prestate binding | `DIRECT_FAMILY` | Finland exact whole-section Replace captures immutable prestates and typed candidate/binding accounts. | The candidate population is the producer's plan-equivalent filtered set rather than an independently enumerable complete section population with stable duplicate occurrence coordinates and total exclusion rows. |
-| Process-local admission | `DIRECT_FAMILY` + `TRANSITIONAL` | Finland creates an exact-attempt admission account and the Core apply seam has exact-subject/state admission vocabulary. | The Finland producer retains an admitted boolean/account and performs a separate `replace_at` dry run. The target gate must be created and consumed inside the real transition immediately before the witnessed write, with no duplicate semantic executor. |
-| Structural transition | `DIRECT_FAMILY` | Finland whole-section Replace uses `replace_at_witnessed`, receipt, observed-write audit, mutation-boundary report, six structural terminals, a checker, and a direct source-order consumer. Covered selected-family targets are guarded against reconstructed `ResolvedOp` leakage. | Binding/admission remain underclosed, the transition value and its complete assurance result are not yet expressed by the common proposition contract, and lineage/negative-space state is not atomic with the structural result. No general-family claim follows. |
+| Effective-time plan | `OBSERVATION` + `PREDECESSOR` | `core.timeline_plan` declares itself an observation. `compile_timelines` builds and consumes private `_TimelineExecutionSelection` rows while owning live temporal selection, dependency, withholding, target-version producer checks, seeded-workspace reads, and execution order; it separately reconstructs the diagnostic plan and exposes optional `include_plan`/`plan_out` projection. | No checked whole-work-program input, exact actual/scenario history domain, knowledge checkpoint, complete member/relation/wave/group/contribution population, nominal computation, or independent semantic check serves. One pure complete plan must replace the embedded owner and directly feed the unchanged fold; the observer is then a one-way projection and retires at consumer zero. Detailed target: `LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md`. |
+| Exact-prestate binding | `DIRECT_FAMILY` + `TRANSITIONAL` | Finland exact whole-section Replace captures immutable prestates and typed binding accounts, and types absence/ambiguity as rejection. | The producer first filters to matching section labels. No-match and ambiguity return an empty population rather than every envelope occupant with one terminal per occurrence; duplicate occurrence coordinates and an independent denominator reconstruction are not closed. Detailed target: `LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md`. |
+| Process-local admission | `DIRECT_FAMILY` + `TRANSITIONAL` | Finland creates an exact-attempt admission account and the Core apply seam has exact-subject/state admission vocabulary. | The producer retains a positive admission, calls plain `replace_at` in `_dry_run_after_state`, stores a predicted successor root, and may execute the dry run again to advance sequential attempts. The real one-shot gate is not stack-local inside the transaction immediately before `replace_at_witnessed`; two semantic executors remain. |
+| Structural transition | `DIRECT_FAMILY` + `TRANSITIONAL` | Finland whole-section Replace uses `replace_at_witnessed`, receipt, observed-write audit, mutation-boundary report, six structural terminals, a checker, and a direct source-order consumer. Covered selected-family targets are guarded against reconstructed `ResolvedOp` leakage. | The producer consumes the retained admission/dry-run account and calls the witnessed executor again. Its “sealed” population is not yet one proposition-nominal computation plus independently reconstructed check; the checker primarily validates producer-carried fields and roots. Identity and negative-space consequences are not atomic with the structural result. No general-family claim follows. |
 | Closed legal-state value | `MISSING` with one `OBSERVATION` component | `IRNode`/`IRStatute` are immutable generic IR snapshots; `canonical_state_head` roots their full JSON shape. UK normative-table geometry has a typed non-authorizing observation, bounded independent checker, and timeline probe. | There is no profile-bound whole-work `LegalStateValue`, finite compartment/locus closure, positive-negative occupancy partition, qualified history head, or complete closure outcome/account/check. `IRNode.attrs` and `IRStatute.metadata` remain open mixed-plane bags, and serving UK replay still has a separate table-geometry helper. |
 | Provision identity and lineage | `OBSERVATION` + `PREDECESSOR` | `core.provision_identity` has observation carriers; `IdentityLedger` freezes migration events and truthfully emits identity-not-computed results. The Finland exact whole-node Replace path supplies the first real structural transition consumer but carries no identity consequence. | There is no relation-first `EstablishedProvisionIdentity | ImportedIncarnationIdentity | ProvisionIdentityUnresolved` owner, exact-locus imported bootstrap, nominal imported assignment/base-version occurrence, same-slot continuity consequence, complete source-assignment/destination-occupancy binding, or closed scoped `LegalIdentityStateValue`/history. Incarnation and assignment carriers still combine identity with lifecycle/interval facts; version identity includes authority support. `IdentityLedger` is an address-migration observation ledger, while timeless address-cycle checks and timeline rekey/rebirth logic still reconstruct lineage at query/history time. |
 | Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | The target is the address-locus-first programme in `LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md`, but no qualified producer/history/consumer cutover exists. Permanent repeal is not yet a state-owned negative region. Query-time admission and tombstone/content sentinels remain predecessors; `ExplicitlyAbsent` and `NoStateAtQuery` are not yet backed uniformly by checked negative state. |
@@ -231,7 +231,45 @@ geometry become a component of an address-closed state profile. This grants no c
 materialization, public schema, persistence, generic table algebra, or Finland
 PDF-layout claim.
 
-## 4. Current direct-family transition
+## 4. Current effective-time predecessor
+
+The serving planner is embedded inside `core.timeline.compile_timelines`.
+Before its first timeline write it constructs `_TimelineExecutionSelection`
+from the temporal selection account, accepted/withheld/excluded operation
+references, executable event references, and incumbent ordering decisions. The
+mutation fold consumes that private carrier.
+
+The same function separately reconstructs a `TimelineCompilationPlan` in
+`_build_prewrite_compilation_plan`. `core.timeline_plan` truthfully describes
+that value as observation-only. `compile_timelines_ex(include_plan=True)`
+exposes it through the `plan_out` sink; observer absence or failure is not
+supposed to control ordinary execution.
+
+This is not yet the effective-time owner specified by
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md):
+
+- loose operation/event inputs and compatibility base state replace a checked
+  whole-work program and checked base origin;
+- no exact actual/scenario history-domain or knowledge-checkpoint subject is
+  closed;
+- member, relation, wave, group, contribution, and withholding populations do
+  not share one nominal computation/account;
+- touched-address, new-insert, target-version-producer, and base occupancy
+  decisions still consult the seeded `TimelineMapWorkspace` or equivalent
+  embedded facts;
+- planning envelopes and later exact candidate populations are not separated
+  across the general serving route; and
+- the observer reconstructs producer facts rather than independently checking
+  the semantic plan.
+
+The first bounded cutover is the actual-enacted fixed-date incumbent program:
+extract one nominal private plan in place, make the unchanged fold consume it,
+delete `_TimelineExecutionSelection` and duplicate partition/order ownership,
+then derive the diagnostic observer one way. It grants no target-binding,
+timeline-output, PIT, lineage, contribution, scenario, public-schema, or
+state-history-primary change.
+
+## 5. Current direct-family transition
 
 The deepest cutover is the Finland exact whole-section Replace path:
 
@@ -243,11 +281,20 @@ FinlandAmendmentMemberEffectPopulation
   -> FinlandStructuralReplaceConsumerAccount
 ```
 
-The production builder seals and checks the transition population before the
-direct consumer folds eligible outcomes. This is meaningful direct-family
-ownership. It does not prove the target binding population, fresh-admission
-boundary, intrinsic lineage, closed legal state, history output, or assurance
-contract.
+The production builder currently calls the transition population “sealed” and
+checks it before the direct consumer folds eligible outcomes. This is
+meaningful direct-family ownership, but the label is stronger than the
+implemented proof cut. The binder's denominator, fresh-admission boundary,
+single-executor law, independently reconstructed transition proposition,
+intrinsic lineage, closed legal state, and atomic negative consequences remain
+unproved.
+
+In particular, admission executes plain `replace_at` to predict and retain an
+after-state, while the transition later executes `replace_at_witnessed` on the
+same action. A target-converged implementation moves the positive gate inside
+the private transaction, deletes the dry-run successor owner, performs one
+witnessed write, and treats the producer output as nominal until a detached
+checker reconstructs the complete candidate population and actual diff.
 
 Relevant implementation centers:
 
@@ -259,7 +306,7 @@ Relevant implementation centers:
 - `src/lawvm/finland/structural_replace_transition_consumer_check.py`
 - `src/lawvm/finland/process_pipeline.py`
 
-## 5. Current timeline owner
+## 6. Current timeline owner
 
 The serving timeline compiler constructs a private `TimelineMapWorkspace`,
 finishes it once, and finalizes the map with produced-version, reconciliation,
@@ -285,7 +332,7 @@ Relevant implementation centers:
 - `src/lawvm/core/timeline_invariants.py`
 - `src/lawvm/core/ir.py` (`ProvisionTimeline`)
 
-## 6. Current materialization predecessor
+## 7. Current materialization predecessor
 
 The serving `materialize_pit_ex` signature accepts optional base, bare
 territory, semantic label-normalization callback, separate expiry horizon,
@@ -339,7 +386,7 @@ Relevant implementation centers:
 - `src/lawvm/core/timeline_lineage.py`
 - `src/lawvm/core/temporary_expiry_presence.py`
 
-## 7. Current identity and absence predecessors
+## 8. Current identity and absence predecessors
 
 `core.provision_identity` is deliberately non-authorizing, but its current
 carrier boundaries are not the target identity algebra:
@@ -401,7 +448,7 @@ Relevant implementation centers:
 - `src/lawvm/estonia/snapshot_identity.py` (non-authorizing observation
   predecessor; it does not qualify the Finland relation-first vertical)
 
-## 8. Current computation-lifecycle predecessors
+## 9. Current computation-lifecycle predecessors
 
 The implementation census at the review base found widespread live use of
 `StageResult`, `CoverageCertificate`, and compatibility authority projections.
@@ -436,7 +483,7 @@ requirements are specified by
 [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md); the current
 schema/store/admission classes do not satisfy that target by existing.
 
-## 9. Maintenance rule
+## 10. Maintenance rule
 
 Update this document in the same semantic change when any of the following
 occurs:
@@ -453,6 +500,8 @@ occurs:
   begins serving;
 - a base-source-set, base-origin, or planner base-history owner is qualified or
   begins serving;
+- an effective-time plan, exact-prestate binder, transaction-local admission,
+  or atomic consequence profile is qualified or begins serving;
 - a public or persistent contract is introduced.
 
 Every update must bump the review commit, name the exact proposition and

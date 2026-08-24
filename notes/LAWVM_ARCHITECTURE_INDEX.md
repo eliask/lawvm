@@ -1,8 +1,8 @@
-> **Status (2026-08-23):** Current. Kind: Explanatory/navigational
+> **Status (2026-08-24):** Current. Kind: Explanatory/navigational
 > crosswalk. Authority: navigation only; term definitions belong to
 > `LAWVM_PIPELINE_CONTRACT.md` and detailed proposition ownership belongs to
 > `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic architecture. Review base:
-> `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
+> `655bb4d578b5e7b0f9062ffc0a9f8a33a1d7539a`. Successor: none.
 
 # LawVM Architecture Index
 
@@ -55,6 +55,17 @@ Its base-origin subowner is
 base sources and compartments elaborate either into an enactment-genesis
 programme or an imported legal-state snapshot; source gaps never become legal
 absence, and the planner—not a compatibility base tree—owns initial history.
+The effective-time plan subowner is
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md):
+one checked program and base origin under an exact history domain and knowledge
+checkpoint become a complete legal-moment, wave, partial-order, grouping,
+conflict, and withholding plan; conservative envelopes bound later exact
+binding without reading mutable state. The following mutation boundary is
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md):
+the exact prestate supplies a complete candidate denominator, a fresh
+transaction-local gate admits one witnessed action-family write, and all
+profile-required structural, identity, and negative consequences commit or
+roll back together before independent checking and history ingress.
 The common proposition-computation lifecycle is
 [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md): common claim,
 producer, computation-reference, check, seal, retention, and reuse laws pair

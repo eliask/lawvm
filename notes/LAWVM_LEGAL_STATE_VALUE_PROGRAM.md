@@ -470,6 +470,14 @@ assembly in
 
 ## 11. Transition, history, and materialization laws
 
+The exact upstream mutation contract is
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md),
+and its plan-bound subject is owned by
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md).
+The transition produces every profile-required state component atomically;
+this owner closes that checked component product into one value without
+re-executing the operation.
+
 An exact transition starts from one checked prestate value/root and may return
 one private successor candidate. Static closure proves that candidate is a
 valid value. A separate relation checker proves that the before/after change

@@ -1,0 +1,583 @@
+> **Status (2026-08-24):** Current. Kind: Normative binding/admission/
+> transition subowner. Authority: exact-prestate candidate closure, binding,
+> ephemeral admission, isolated transaction, witnessed structural mutation,
+> atomic legal-state consequences, nominal transition computation, and
+> independent checking under `LAWVM_SEMANTIC_SPINE.md`. Owner: LawVM semantic
+> architecture. Review base:
+> `655bb4d578b5e7b0f9062ffc0a9f8a33a1d7539a`. Successor: none.
+
+# LawVM exact binding, admission, and atomic transition
+
+## 0. Owned proposition
+
+This owner closes the last mutation boundary between a checked plan and a
+checked legal-history successor:
+
+```text
+checked compiled occurrence
++ plan-bound executable attempt and planning envelope
++ exact immediate legal/identity prestate
+  -> complete exact candidate population
+  -> exact binding or typed non-positive terminal
+  -> private isolated transaction
+  -> fresh process-local admission
+  -> exactly one witnessed write or witnessed no-write
+  -> closed candidate legal-state consequence product
+  -> transition-local validation
+  -> atomic commit or rollback
+  -> nominal transition computation and complete account
+  -> independent transition check
+  -> checked history ingress
+```
+
+The nominal transition computation has exactly one outcome:
+
+```text
+TransitionApplied
+TransitionBenignNoWrite
+TransitionRejected
+TransitionWithheld
+TransitionUnavailable
+TransitionContradicted
+```
+
+Only a checked `TransitionApplied` or checked operation-defined
+`TransitionBenignNoWrite` may enter the qualified history owner. Operational
+failure-before/failure-after-and-rollback detail stays in the complete account;
+it does not create a second outer outcome hierarchy. Neither a producer object
+called “sealed” nor a retained admission decision is a checked result.
+
+Every checked outcome nevertheless receives exactly one history-ingress
+disposition. `TransitionApplied` produces one successor occurrence;
+`TransitionBenignNoWrite` produces the family-defined head-preserving/no-write
+disposition. Rejected, withheld, unavailable, and contradicted outcomes
+produce typed attempt dispositions and zero successor state occurrences. A
+non-positive result may not disappear merely because it cannot advance state.
+
+## 1. Permanent distinctions
+
+```text
+planning envelope
+  != exact candidate population
+  != selected binding
+
+source target claim
+  != current target occurrence
+
+address, label, text, digest, eId, or object identity
+  != provision identity
+
+binding decision
+  != mutation admission
+
+admission decision
+  != reusable capability
+  != successor state
+  != write receipt
+
+private candidate state
+  != committed successor state
+
+producer receipt
+  != observed write audit
+  != independent transition check
+
+structural consequence
+  != identity consequence
+  != legal-negative consequence
+
+nominal computation
+  != checked computation
+  != history occurrence
+  != retained artifact
+```
+
+Each proposition may cite the prior one by exact root. It may not recompute or
+silently repair the prior proposition.
+
+## 2. Exact transition subject
+
+An action-family-specific `TransitionRequest` binds:
+
+```text
+checked compiled occurrence reference
+plan-bound executable-attempt reference
+planning binding envelope and plan relation/group references
+exact immediate LegalStateValue reference and root
+exact current identity/assignment state where required
+exact current legal-negative state where required
+action-family transition profile
+binding policy
+admission policy and strictness profile
+transaction isolation profile
+required consequence profile
+request root
+```
+
+The `TransitionSubject` closes those values and their checks before candidate
+generation. It contains no raw source text, parser, oracle, mutable serving
+alias, timeline map, materializer, output sink, retained admission, or
+portable execution authorization.
+
+The action, payload, target claim, legal moment, branch, and group semantics
+come only from the checked compiled occurrence and plan. Binding cannot change
+them.
+
+## 3. Exact-prestate binding
+
+### 3.1 Complete denominator
+
+The binder enumerates every current positive occurrence inside the finite
+planning envelope before deciding eligibility. For a section-target family,
+that means every section occurrence in the envelope, not only label matches.
+Each occurrence receives an intrinsic snapshot-local coordinate sufficient to
+preserve duplicates and byte-identical nodes without claiming cross-state
+identity.
+
+One `ExactBindingCandidateRow` contains:
+
+```text
+snapshot-local occurrence reference
+exact resolved legal path/locus
+candidate subtree/value root
+occupancy class
+target-kind disposition
+scope/envelope disposition
+source-target predicate disposition
+identity/assignment predicate disposition when in profile
+eligibility terminal and reasons
+candidate root
+```
+
+The population includes eligible and ineligible rows. No-match, ambiguity,
+wrong kind, outside envelope, duplicate label, unavailable identity, and
+predicate contradiction do not erase the denominator.
+
+### 3.2 Binding result
+
+The closed binding result is:
+
+```text
+BindingExactlyOne
+BindingNoEligibleCandidate
+BindingWithheldAmbiguous
+BindingUnavailable
+BindingContradicted
+```
+
+`BindingExactlyOne` names one row already present in the complete population.
+Every other result names the relevant rows and reasons.
+`BindingNoEligibleCandidate` is not automatically benign or rejected; the
+family transition policy owns that later classification. An exact target may
+not be selected by broadening beyond the envelope, privileging a familiar
+address level, choosing the first/last row, or deduplicating equal values.
+
+The binder is pure. It does not mutate, parse source, consult rendered or
+official text, rerun planning, change action/payload, establish lineage, or
+grant admission.
+
+### 3.3 Independent binding check
+
+The binding checker independently enumerates the expected occurrence
+population from the immutable exact prestate and the closed envelope/profile.
+It recomputes every row, terminal, selection, conservation equation, and root.
+It does not trust the producer's filtered population or call its candidate
+generator.
+
+## 4. Ephemeral process-local admission
+
+Admission answers only:
+
+> May this exact compiled, planned, uniquely bound attempt mutate this exact
+> current state in this isolated transaction now?
+
+It is evaluated after transaction creation and immediately before the first
+write. The admission subject binds:
+
+```text
+compiled occurrence root
+plan-bound attempt and envelope roots
+binding population and decision roots
+exact transaction prestate root
+required upstream check roots
+required consequence profile
+admission policy/profile
+isolated transaction identity
+```
+
+A positive gate is stack-local, one-shot, process-local, nonserializable,
+noncacheable, nontransferable, and consumed within the same lexical
+transaction scope. It contains no successor state and cannot be stored in a
+transition request or retained account. Any state-head or subject change
+requires a fresh admission.
+
+The retained `AdmissionAttemptAccount` records that the gate was evaluated,
+which proofs were required, and why it admitted or rejected. It is evidence
+only. It cannot be converted back into a gate.
+
+The nominal admission decision is a closed result:
+
+```text
+AdmitCurrentAttempt
+RejectCurrentAttempt
+WithholdCurrentAttempt
+AdmissionUnavailable
+AdmissionContradicted
+```
+
+Only `AdmitCurrentAttempt` creates the ephemeral stack-local gate. A retained
+encoding of that result records the attempt but is not the gate. Ambiguous
+binding or policy conflict withholds; missing required input is unavailable;
+an internally inconsistent subject/account is contradicted. These terminals
+must not collapse into a boolean or a generic rejection.
+
+Admission is not a checker pass, assurance seal, dry run, `ExecutionAuthorization`,
+receipt, confidence score, boolean on an author-carried object, or generic
+capability. A dry-run mutation may be diagnostic evidence but cannot create
+or stand in for the real gate.
+
+## 5. Isolated one-shot transition
+
+### 5.1 Private transaction
+
+`TransitionTransaction` owns exclusively held immutable prestates and private
+candidate successors for all required state components. Nothing inside it is
+visible to the serving history or caller until commit.
+
+The sequence is fixed:
+
+```text
+capture and verify exact prestates
+construct complete binding and checked binding result
+open isolated transaction
+evaluate fresh admission
+perform one witnessed action-family write or witnessed no-write
+construct every required structural/identity/negative consequence
+run transition-local validators
+freeze nominal outcome and complete account
+commit all required consequences or roll back all
+```
+
+With immutable values, rollback means returning the exact prestates and
+publishing none of the private candidates, receipts as landed history,
+identity events, negative-state occurrences, or timeline rows.
+
+### 5.2 One mutation owner
+
+Each action family has exactly one semantic mutation primitive. For the first
+whole-section Replace family it is `replace_at_witnessed`. Admission may check
+the closed payload, selected path, occupancy, roots, and invariants, but it may
+not call a second `replace_at` to predict and retain the successor state.
+
+The witnessed primitive produces the candidate structural value, `WriteReceipt`,
+and `ObservedWriteAudit` from the same actual write. A second executor, a
+reconstructed write from an admission account, or a comparison of separately
+executed candidate states is forbidden.
+
+Operation-defined idempotence may yield a `TransitionBenignNoWrite` only when the
+same witnessed primitive proves unchanged state and emits the required
+no-write receipt/audit. Pre-execution equality or a dry-run result is not that
+proof.
+
+### 5.3 Mutation boundary
+
+The transition-local validator reconstructs the immutable before/after diff
+and proves:
+
+```text
+changed_paths subset of declared target/migration/recovery/editorial regions
+receipt paths equal observed structural differences for the action profile
+all unchanged complement regions retain equal roots
+no undeclared sibling, parent, compartment, or state-component mutation
+```
+
+It may reject a private candidate but may never repair it. A failed-after
+candidate rolls back and remains visible in the account without becoming
+legal history.
+
+## 6. Atomic consequence profiles
+
+Every family declares the complete state-component product it must construct.
+Unavailable required consequences prevent structural commit.
+
+### 6.1 First structural Replace profile
+
+The initial Finland whole-section Replace qualification requires:
+
+```text
+structural consequence       required
+identity consequence         explicitly not represented
+legal-negative consequence   not applicable
+```
+
+This profile proves only an address-scoped structural replacement. It does not
+silently claim provision continuity. “Negative consequence not applicable”
+means that this Replace transition creates no new negative-state occurrence;
+it does not mean that the closed prestate or successor may omit the active
+negative-state component required by its legal-state value profile.
+
+### 6.2 Identity-qualified same-slot Replace
+
+After exact imported identity and same-slot continuity qualify, the profile
+requires atomically:
+
+```text
+structural replacement
+same incarnation continues
+one semantic version occurrence advances
+current assignment remains valid at the exact slot
+negative consequence not applicable
+```
+
+If continuity or version advancement is unavailable, no structural successor
+lands under the identity-qualified profile. The structural-only profile may
+continue only as a separately selected, explicitly weaker proposition.
+
+### 6.3 Exact permanent repeal
+
+The first permanent-repeal profile requires atomically:
+
+```text
+exact positive occupant removed
+address-locus legal-negative occurrence opened
+identity consequence explicitly outside profile or qualified closure variant
+```
+
+Null content, tombstone projection, or omission from a map is not the negative
+consequence. If the required address-negative state cannot be produced and
+checked, the removal rolls back.
+
+### 6.4 Reassignment and group profiles
+
+Move, renumber, split, merge, and other lineage-bearing families declare
+their complete source/destination occupancy, assignment closure/opening,
+continuity, collision, and structural products. Required atomic groups share
+one transaction and commit once. A loop of independently admitted member
+writes does not prove group atomicity.
+
+## 7. Nominal computation and account
+
+The producer returns an action-family-nominal computation, never a generic
+bag and never a self-certifying “sealed” result. An applied structural outcome
+contains:
+
+```text
+exact transition subject reference
+complete binding population and result references
+admission-attempt account reference
+before legal/identity/negative state roots
+private candidate consequence roots
+write receipt and observed-write audit references
+mutation-boundary report
+transition-local validation result
+commit or rollback terminal
+after legal/identity/negative state roots when committed
+outcome root
+```
+
+The complete account conserves every candidate, proof requirement, admission
+terminal, write/no-write/failure, state-component consequence, audit,
+validation, and publication-to-history disposition.
+On rollback it also retains a typed write-ledger rollback row, the exact
+returned prestate roots for every component, and proof that zero commit
+receipts, committed consequence rows, successor occurrences, or history-head
+advances escaped. Attempt/audit evidence remains distinguishable from landed
+history.
+
+Keep distinct:
+
+```text
+binding population root
+binding decision root
+admission-attempt account root
+transaction prestate root
+receipt root
+observed-write-audit root
+structural/identity/negative consequence roots
+transition outcome root
+transition account root
+computation root
+independent check root
+checked transition reference
+history occurrence/head root
+retained artifact root
+```
+
+A diagnostic wording change does not change the legal outcome. A candidate,
+binding, prestate, write, required consequence, commit decision, or after-state
+change does.
+
+## 8. Independent transition checking
+
+The independent checker consumes immutable prestates, the checked upstream
+subject, the nominal computation, and the complete account. Without calling
+the binder, admission evaluator, executor, `replace_at`, `replace_at_witnessed`,
+or another tree mutation helper, it reconstructs:
+
+- the complete candidate denominator and every disposition;
+- the exact binding terminal and selected row, if any;
+- admission subject equality and proof-requirement closure;
+- the immutable before/after structural diff;
+- unchanged complement roots;
+- receipt-to-diff and observed-audit correspondence;
+- mutation-boundary coverage;
+- required structural, identity, and negative consequence products;
+- rollback or all-component commit behavior, including the typed write-ledger
+  row, exact returned prestates, and zero escaped commit/consequence/history
+  rows;
+- population and account conservation; and
+- outcome, account, computation, and check roots.
+
+It must reject missing/surplus candidates, duplicate suppression, first/last
+selection, forged roots, altered terminals, coherently rehashed wrong accounts,
+receipt/diff mismatch, escaped failed candidates, partial consequence commit,
+missing rollback evidence, a poisoned postwrite validator leaking any private
+candidate, and a retained admission being treated as authority.
+
+Checker independence is explicit and proposition-scoped. A checker that only
+recomputes producer-carried hashes is a structural integrity check, not an
+independent transition proof. Its positive status must remain correspondingly
+limited.
+
+## 9. Current Finland direct-family nucleus
+
+At review base, the Finland exact whole-section Replace route is a meaningful
+`DIRECT_FAMILY` nucleus:
+
+```text
+FinlandAmendmentMemberEffectPopulation
+  -> FinlandExactPrestateBinding
+  -> FinlandReplaceAttemptPopulation
+  -> FinlandStructuralReplaceTransitionPopulation
+  -> FinlandStructuralReplaceConsumerAccount
+```
+
+It already supplies immutable prestate capture, typed terminals, a witnessed
+Core tree write, receipts, observed-write audit, mutation-boundary reporting,
+an outcome/account checker, and a direct source-order consumer for the
+selected family.
+
+It remains transitional for exact reasons:
+
+1. `exact_prestate_binding.py` first filters to label-matching sections. On
+   no match or ambiguity it emits an empty candidate population rather than a
+   complete population containing all envelope occupants and total exclusion
+   rows. Duplicate occurrence coordinates are therefore not closed.
+2. `phase_local_admission.py` creates a retained admission decision, calls
+   plain `replace_at` in `_dry_run_after_state`, stores the predicted
+   `after_state_root`, and may execute the dry run again to advance sequential
+   attempt state.
+3. `structural_replace_transition.py` later consumes that retained admission
+   and calls `replace_at_witnessed`, so the action has two semantic executors
+   and the positive gate is not created/consumed inside the real transaction.
+4. The transition outcome is called sealed before the common nominal
+   computation/check boundary, and the checker primarily validates detached
+   producer fields and roots. It does not independently enumerate from the
+   immutable prestate or reconstruct the full receipt-to-diff proposition.
+5. The first family has no atomic identity or negative-state consequence. No
+   broader action-family or general-kernel claim follows.
+
+The existing route remains serving for its stated selected family until the
+in-place replacement is qualified. These gaps are witnessed predecessor debt,
+not permission to bypass the route.
+
+## 10. Finland-first convergence sequence
+
+The first implementation remains Finland-local and uses the existing real
+witnesses `2026/87 -> 2023/127` §§3–4 and
+`2026/100 -> 2024/716` §1, with nearby negative cases.
+
+Converge in place:
+
+1. Census every binder, admission, transition, checker, consumer, and
+   compatibility reconstruction at the then-current head.
+2. Extend the binder in shadow to enumerate every section occurrence inside
+   the closed envelope, preserve duplicates with snapshot-local coordinates,
+   and emit one terminal per candidate.
+3. Cut the real selected-family binder to that complete population and delete
+   label-filtered target reconstruction and empty-on-ambiguity accounting.
+4. Move admission creation inside the private transition immediately before
+   `replace_at_witnessed`.
+5. Delete `_dry_run_after_state`, predicted after-state ownership, retained
+   positive admission from the attempt carrier, repeated dry-run execution,
+   and tests whose only subject is that predecessor.
+6. Return a nominal Finland Replace transition computation and complete
+   account. Keep any retained producer “seal” solely as a one-way
+   compatibility projection until consumer zero.
+7. Strengthen the checker through a detached immutable prestate and complete
+   candidate/diff/consequence reconstruction. Poison shared helpers to prove
+   isolation.
+8. Admit only the checked transition wrapper to the selected history
+   consumer, prove complete parity, and delete selected-family `ResolvedOp`
+   or source-order reconstruction at that seam.
+9. Stop before claiming same-slot identity continuity. Qualify it as the next
+   distinct consequence profile with its own real and negative witnesses.
+
+There is no second transition framework, runtime parity selector, generic
+transition registry, portable gate, or new durable schema. Scaffolding is
+deleted when the real owner takes over.
+
+## 11. Qualification matrix
+
+The first family requires at least:
+
+- complete empty, singleton, absent, wrong-kind, duplicate-label,
+  equal-content, nested-envelope, outside-envelope, and unavailable-prestate
+  populations;
+- selected exactly one, no eligible, ambiguous, unavailable, and contradicted
+  binding terminals;
+- stale-state, wrong occurrence, wrong plan, wrong profile, missing proof, and
+  transaction-identity admission rejection;
+- applied, operation-defined no-write, failed-before, failed-after-and-rolled-
+  back, unavailable, and contradicted transitions;
+- mutation-boundary sibling/parent/compartment poison cases;
+- missing/surplus candidate rows and duplicate-suppression tampering;
+- forged receipt/audit/diff, coherent rehash, escaped private candidate, and
+  partial consequence commit tampering;
+- input reordering, repeated object identity, hash-seed, worker-order, and
+  cache perturbations; and
+- a full production-path guard-liveness case for each blocking family.
+
+The second semantic falsifier is one exact whole-node permanent repeal that
+must atomically open checked address-locus negative state. If the model cannot
+roll back the structural removal when negative-state production fails, it is
+not an atomic transition model.
+
+Stop and re-adjudicate if binding must reopen source meaning, admission must
+persist across a state change, a family needs two mutation implementations,
+the checker must execute the operation, a required consequence can land later
+than the structural result, or rollback cannot prevent a failed candidate
+from entering history.
+
+## 12. Portability, handoffs, and nonclaims
+
+Action-family bodies, target idioms, candidate predicates, and first
+implementations remain frontend-local. Core owns proven-shared immutable
+state, tree primitives, receipts/audits, mutation-boundary law, and later
+history/materialization semantics. A second maintained frontend with a
+materially different drafting and occupancy regime is required before
+promoting the proposition shape into Core.
+
+- Planning input:
+  [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
+- Compiled occurrence:
+  [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
+- Apply resolver/receipt substrate:
+  [APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md](APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md)
+- Admission law:
+  [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md)
+- Legal-state closure:
+  [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md)
+- Identity consequences: [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
+- Negative consequences:
+  [LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md](LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md)
+- Computation/check lifecycle:
+  [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)
+- Serving status:
+  [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
+
+This document introduces no new code, serving cutover, public schema,
+persistence, cache, portable mutation authority, general transition kernel,
+provision-identity result, legal-negative-state result, or history-primary
+architecture. The incumbent selected Finland family and timeline/PIT path
+remain serving until separately qualified changes explicitly replace them.

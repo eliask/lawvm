@@ -531,6 +531,11 @@ same-moment precedence, dependency, conflict, and withholding. It may not
 recompile source, change program membership, drop non-positive account rows, or
 treat source compilation order as legal order.
 
+The detailed contract is
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md).
+In particular, its conservative planning envelope is not an exact current
+candidate population, and its knowledge checkpoint is not a legal instant.
+
 ### 9.3 Binding and transition handoff
 
 The binder consumes compiled occurrences and contextual-binding requirements
@@ -770,7 +775,9 @@ This contract does not authorize:
 - Dependency closure and incremental reuse:
   [LAWVM_DEPENDENCY_CLOSURE.md](LAWVM_DEPENDENCY_CLOSURE.md)
 - Effective-time planning, binding, and transition owners:
-  [LAWVM_SEMANTIC_SPINE.md §4.3–§4.6](LAWVM_SEMANTIC_SPINE.md#43-effective-time-planner)
+  [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
+  and
+  [LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md)
 - Process-local mutation admission:
   [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md)
 - Current implementation status:

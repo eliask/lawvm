@@ -49,6 +49,8 @@ operations. Their owner is
 Related design docs:
 
 - [FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
+- [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
+- [LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md)
 - [LAWVM_COMPILER_DIFFICULTY.md](LAWVM_COMPILER_DIFFICULTY.md)
 - [REPLAY_INVARIANTS_AND_FAILURE_MODEL.md](REPLAY_INVARIANTS_AND_FAILURE_MODEL.md)
 
@@ -85,7 +87,8 @@ At minimum, a canonical op must determine:
   - future families like renumber/move only when semantics are explicit
 - source target claim
   - chapter / section / subsection / paragraph / special target
-  - a finite contextual-binding envelope where exact state is still required
+  - finite contextual-binding requirements where exact state is still required;
+    the planner later commits the conservative binding envelope
 - source temporal/applicability claims
   - enacted/effective/expiry surfaces where the source determines them
   - source statute id

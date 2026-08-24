@@ -115,15 +115,19 @@ materially different frontend proves the common boundary.
 Each compiled operation occurrence must already determine:
 
 - action
-- a closed source target claim and finite contextual-binding envelope
+- a closed source target claim and finite contextual-binding requirements
 - target family
 - payload or tombstone semantics
 - source temporal/applicability claims where the source determines them
 - provenance/adjudication tags for non-literal recovery
 
-`HistoryPlan` determines legal effective-time membership and precedence. The
-exact-prestate binder determines the current target within the finite envelope.
-Neither proposition may change the compiled action, payload, or source scope.
+`HistoryPlan` determines legal effective-time membership and precedence and
+commits the conservative finite planning envelope. The exact-prestate binder
+determines the current target within that envelope. Neither proposition may
+change the compiled action, payload, or source scope. Detailed owners:
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
+and
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md).
 
 It must not still carry unresolved meaning like:
 

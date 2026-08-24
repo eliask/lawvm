@@ -247,6 +247,12 @@ positive whole-state outcome. No unenumerated complement is claimed.
 
 ## 5. Atomic transition law
 
+The common exact-binding, ephemeral-admission, and transaction law is
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md).
+This document specializes its consequence profile for exact permanent repeal:
+structural removal and address-locus negative state commit together or both
+roll back.
+
 Before mutation, exact-prestate binding establishes one positive target, one
 complete candidate population, one exact locus subject, permanent-repeal
 semantics, the immediate prestate, and closed branch/applicability context.

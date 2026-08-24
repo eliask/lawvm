@@ -1,7 +1,7 @@
 > **Status (2026-08-24):** Current. Kind: Normative architecture. Authority:
 > detailed proposition and phase-owner contract beneath `AGENTS.md` and
 > `LAWVM_PIPELINE_CONTRACT.md`. Owner: LawVM semantic architecture. Review
-> base: `04a7177fca2983ebb9810a755ce3a0874a4c8d3b`. Successor: none.
+> base: `655bb4d578b5e7b0f9062ffc0a9f8a33a1d7539a`. Successor: none.
 
 # LawVM semantic spine
 
@@ -436,6 +436,9 @@ proposition.
 
 ### 4.3 Effective-time planner
 
+The detailed subowner is
+[LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md).
+
 The planner answers:
 
 > Which compiled occurrences are attempted, at which legal instants and
@@ -460,7 +463,17 @@ precedence from parser/list/dictionary order. Same-instant incompatible writes
 remain a conflict unless an explicit legal precedence relation proves an
 order.
 
+The plan binds one exact actual-enacted or scenario history domain and one
+knowledge checkpoint. It keeps legal moment, checkpoint, and process/viewer
+time distinct; closes complete member, relation, wave, group, and contribution
+populations; and owns a partial order rather than promoting one deterministic
+linearization into legal precedence. A checked contribution may substitute
+for an executable attempt only through the exact one-rail substitution law.
+
 ### 4.4 Exact-prestate binding
+
+The combined binding/admission/transition subowner is
+[LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md).
 
 The binder answers:
 
@@ -477,16 +490,22 @@ stable snapshot-local coordinates.
 The closed result distinguishes at least:
 
 ```text
-Selected
-Absent
-Ambiguous
-Unavailable
+BindingExactlyOne
+BindingNoEligibleCandidate
+BindingWithheldAmbiguous
+BindingUnavailable
+BindingContradicted
 ```
 
 Candidate exclusions remain in the account. Selection may not broaden search
 beyond the plan envelope, change action or payload, change the legal instant,
 add plan members, or infer identity from address, text, label, order, `eId`, or
 object identity.
+
+The denominator is every current positive occurrence inside the finite plan
+envelope, not only the producer's label- or predicate-matching subset. Every
+occurrence receives a typed terminal before exactly-one selection; absence or
+ambiguity cannot erase the candidates that establish it.
 
 The independent binding checker enumerates the expected candidate population
 from the immutable prestate and proposition rules; it does not trust the
@@ -508,6 +527,15 @@ Admission is not `ExecutionAuthorization`, a dossier, a seal, a checker pass,
 a dry-run token, a receipt, or a capability. A retained admission account is
 evidence about the attempt, not reusable authority.
 
+The nominal decision is `AdmitCurrentAttempt`, `RejectCurrentAttempt`,
+`WithholdCurrentAttempt`, `AdmissionUnavailable`, or
+`AdmissionContradicted`. Only the first creates the ephemeral gate; the
+retained encoding of that result remains evidence and cannot recreate it.
+
+The positive gate is stack-local, one-shot, nonserializable, and consumed in
+the same lexical transaction scope. It contains no successor state. Admission
+cannot execute a second mutation to predict or retain the transition result.
+
 ### 4.6 Structural transition owner
 
 The transition owner answers:
@@ -525,18 +553,21 @@ For the qualified exact whole-node structural family, the outer terminal set
 is:
 
 ```text
-APPLIED
-NO_WRITE
-ADMISSION_ABSENT
-FAILED_BEFORE
-FAILED_AFTER_DURING_AUDIT
-UNAVAILABLE
+TransitionApplied
+TransitionBenignNoWrite
+TransitionRejected
+TransitionWithheld
+TransitionUnavailable
+TransitionContradicted
 ```
 
-Operation-specific reasons live in the account and do not create ad hoc outer
-terminals. A failed candidate never escapes. With immutable implementation,
-rollback means returning the exact prestates and never publishing the private
-candidates.
+Operation-specific failure-before and failure-after/rollback reasons live in
+the complete account and do not create an ad hoc second outer hierarchy. A
+failed candidate never escapes. With immutable implementation, rollback means
+returning the exact prestates and never publishing the private candidates.
+Every checked nominal outcome receives one history-ingress disposition;
+non-positive outcomes produce zero successor state occurrences but remain in
+the conserved attempt account.
 
 When an operation changes lineage, topology, or negative space, all required
 state components are constructed and checked atomically. Legal content may not
@@ -547,6 +578,12 @@ private candidate before return, but it may not repair a failed candidate.
 The independent assurance checker runs later over the frozen result and
 account. It cannot rewrite the result, authorize mutation, or create a second
 transition-terminal hierarchy.
+
+Each family declares its complete atomic consequence profile. Structural,
+identity, assignment, and legal-negative consequences required by that
+profile either commit together or all roll back. The first structural-only
+Replace profile explicitly reports identity as not represented and negative
+state as not applicable; it does not silently claim continuity.
 
 ### 4.7 Legal-state value owner
 
@@ -928,4 +965,6 @@ deleted or explicitly retained outside the selected family.
 - Compiler-source requirements, selection, and exact reads: [LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md](LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md)
 - Source-compilation plan/unit/program boundary: [LAWVM_SOURCE_COMPILATION_PROGRAM.md](LAWVM_SOURCE_COMPILATION_PROGRAM.md)
 - Base origin and initial-history boundary: [LAWVM_BASE_ORIGIN_PROGRAM.md](LAWVM_BASE_ORIGIN_PROGRAM.md)
+- Effective-time history planning: [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
+- Exact binding, ephemeral admission, and atomic transition: [LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md)
 - Current implementation gap: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)

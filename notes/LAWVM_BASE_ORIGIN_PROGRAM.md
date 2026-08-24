@@ -722,6 +722,10 @@ remain serving.
   [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md)
 - Identity and imported-incarnation law: [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
 - Legal absence: [LAWVM_SEMANTIC_SPINE.md §4.9](LAWVM_SEMANTIC_SPINE.md#49-legal-absence-owner)
-- Effective-time planning and timeline output: [LAWVM_SEMANTIC_SPINE.md §4.3 and §4.10](LAWVM_SEMANTIC_SPINE.md#43-effective-time-planner)
+- Effective-time planning:
+  [LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md](LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md)
+- Exact binding and transition:
+  [LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md](LAWVM_BINDING_ADMISSION_TRANSITION_PROGRAM.md)
+- Timeline output: [LAWVM_SEMANTIC_SPINE.md §4.10](LAWVM_SEMANTIC_SPINE.md#410-timeline-output-and-freeze)
 - Materialization: [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md)
 - Current implementation status: [LAWVM_SEMANTIC_SPINE_STATUS.md](LAWVM_SEMANTIC_SPINE_STATUS.md)
