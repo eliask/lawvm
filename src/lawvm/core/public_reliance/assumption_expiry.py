@@ -322,10 +322,14 @@ def assess_assumption(
         )
     elif live_status is AssumptionLiveStatus.EXPIRED:
         next_recheck = f"retired:{predicate.predicate_id}"
-    else:
+    elif live_status is AssumptionLiveStatus.LIVE:
         next_recheck = (
             f"await:{predicate.kind.value}:{predicate.subject}:"
             f"{predicate.expected_token}"
+        )
+    else:
+        raise PublicRelianceAssumptionError(
+            f"unsupported live status {live_status!r}"
         )
     return AssumptionAssessment(
         assumption_id=assumption.assumption_id,

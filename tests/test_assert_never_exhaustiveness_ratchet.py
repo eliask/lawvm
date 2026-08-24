@@ -7,7 +7,7 @@ Flags:
    ``assert_never(...)`` call in a case body.
 2. ``if``/``elif`` chains that compare the same ``Name`` to two or more
    ``EnumRoot.MEMBER`` attributes (via ``is`` / ``==``) without a final
-   ``else`` arm that calls ``assert_never(...)``.
+   ``else`` arm that calls ``assert_never(...)`` or fails closed by raising.
 
 Scans all of ``src/lawvm/core`` and ``src/lawvm/finland``. Baseline debt may
 only fall.
@@ -79,6 +79,11 @@ def _body_has_assert_never(body: list[ast.stmt]) -> bool:
             if isinstance(func, ast.Attribute) and func.attr == "assert_never":
                 return True
     return False
+
+
+def _body_has_raise(body: list[ast.stmt]) -> bool:
+    """Whether an ``else`` arm explicitly fails closed with ``raise``."""
+    return any(isinstance(node, ast.Raise) for stmt in body for node in ast.walk(stmt))
 
 
 def _match_subject_is_name_or_attribute(subject: ast.expr) -> bool:
@@ -167,9 +172,12 @@ def scan_non_exhaustive_ifelif_hits(
         subject0, root0, _ = parsed[0]
         if not all(s == subject0 and r == root0 for s, r, _ in parsed):
             return
-        if _body_has_assert_never(else_body):
+        if _body_has_assert_never(else_body) or _body_has_raise(else_body):
             return
-        seen_lines.add(stmt.lineno)
+        # ``elif`` arms are represented as nested ``ast.If`` nodes.  The
+        # outer walk visits those nodes too; mark every node in this chain so
+        # one source chain produces one finding rather than one per arm.
+        seen_lines.update(ifn.lineno for ifn in chain)
         hits.append((rel_path, stmt.lineno))
 
     for node in ast.walk(tree):
@@ -334,6 +342,30 @@ def pick(k):
         assert_never(k)
 """
         assert scan_non_exhaustive_ifelif_hits(text) == []
+
+    def test_ifelif_with_fail_closed_raise_else_is_clean(self) -> None:
+        text = """
+def pick(k):
+    if k is IRNodeKind.SECTION:
+        return "s"
+    elif k is IRNodeKind.CHAPTER:
+        return "c"
+    else:
+        raise ValueError("unsupported kind")
+"""
+        assert scan_non_exhaustive_ifelif_hits(text) == []
+
+    def test_ifelif_chain_is_reported_once(self) -> None:
+        text = """
+def pick(k):
+    if k is IRNodeKind.SECTION:
+        return "s"
+    elif k is IRNodeKind.CHAPTER:
+        return "c"
+    elif k is IRNodeKind.ITEM:
+        return "i"
+"""
+        assert scan_non_exhaustive_ifelif_hits(text) == [("<synthetic>", 3)]
 
 
 def _update_baseline() -> None:
