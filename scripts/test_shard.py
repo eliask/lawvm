@@ -1611,6 +1611,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_core_frontend_import_ratchet.py",
         "test_determinism_spine_ratchet.py",
         "test_typed_carrier_boundary_ratchet.py",
+        "test_typed_carrier_boundary_witnesses.py",
         "test_core_reflection_ratchet.py",
         "test_waist_contract_ratchet.py",
         # Static-ratchet completers wave (CONTRACT-01/02, VOCAB-02, FW-07/FW-08):
@@ -2243,6 +2244,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_promotion.py",
         "test_timeline_results_contracts.py",
         "test_timeline_input_occurrence_ref.py",
+        "test_timeline_occurrence_projection.py",
         "test_timeline_selection_contracts.py",
         "test_temporary_expiry_presence.py",
         "test_fi_precedence_mutation_runner.py",
