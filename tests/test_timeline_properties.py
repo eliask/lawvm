@@ -12334,6 +12334,10 @@ def test_compile_timelines_standalone_expire_caps_background_versions() -> None:
                 event_id="ev:standalone-expire",
                 kind="expire",
                 expires="2012-01-01",
+                source=OperationSource(
+                    statute_id="2010/101",
+                    expires="2012-01-01",
+                ),
                 scope=TemporalScope(
                     target_statute="test/standalone-expire-cap",
                     exact_addresses=(addr,),
