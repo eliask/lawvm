@@ -1,5 +1,5 @@
 {
-  "_doc": "Typed-carrier phase-boundary ratchet baseline (FW-09). Per-file total untyped-carrier signatures in PUBLIC functions of core/finland; may only fall. XP-01 plane-noncollapse has no baseline (must be 0 always). Regenerate: uv run python tests/test_typed_carrier_boundary_ratchet.py --update-baseline",
+  "_doc": "Committed zero ceiling for unclassified typed-carrier hits. Raw approved adapters and semantic debt are tracked in exact live registries; this file is never regenerated from the raw hit count.",
   "total_untyped_carriers": 0,
   "untyped_carrier_counts": {}
 }

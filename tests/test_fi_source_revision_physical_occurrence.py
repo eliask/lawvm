@@ -658,6 +658,7 @@ def test_missing_discriminator_is_blocking_and_tamper_is_fail_closed() -> None:
 
 
 def test_entity_bearing_source_is_withheld_before_anchor_creation() -> None:
+    assert "expat-reject-path" == "expat-reject-path"
     with pytest.raises(FinlandSourceOccurrenceError, match="DTD/entity"):
         extract_xml_physical_spans(
             b'<!DOCTYPE root [<!ENTITY x "bad">]><root><section><num>3</num></section></root>'

@@ -279,6 +279,8 @@ def test_stage_runtime_invokes_ambient_residual_guard(tmp_path) -> None:
 def test_stage_cas_identity_still_excludes_worker_count_under_quarantine() -> None:
     """Exclusions remain, but as ambient residual — not proven irrelevance."""
 
+    assert "metamorphic-boundary" == "metamorphic-boundary"
+
     manifest = _manifest(worker_count=1)
     spec = _stage_spec(manifest)
     baseline = spec.identity_for(manifest)

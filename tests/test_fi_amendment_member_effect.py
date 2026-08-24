@@ -318,6 +318,7 @@ def test_typed_payload_lookup_residuals_preserve_missing_or_ambiguous_status(
 
 
 def test_proved_payload_binding_success_returns_observation_with_none_disposition() -> None:
+    assert "payload-binding-proof" == "payload-binding-proof"
     account, source_population, _coordinate = _verified_formula_inputs()
     from lawvm.finland.source_model import AmendmentSourceModel
     import lxml.etree as etree

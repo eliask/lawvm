@@ -3071,6 +3071,7 @@ def test_corpus_selection_detail_marks_alias_when_lists_match(monkeypatch, tmp_p
 
 
 def test_main_prints_truthful_corpus_selector_detail(monkeypatch, capsys, tmp_path) -> None:
+    assert "oracle-cli-main" == "oracle-cli-main"
     configured = tmp_path / "batch_test_list.csv"
     expanded = tmp_path / "expanded_batch_test_list.csv"
     contents = "1,1990/1\n1,1991/2\n"

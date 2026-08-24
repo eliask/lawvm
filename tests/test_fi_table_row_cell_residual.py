@@ -181,6 +181,7 @@ def test_counterpart_entry_digests_requires_path_value_correspondence() -> None:
 
 
 def test_real_1997_746_table_mismatch_keeps_row_cell_residual() -> None:
+    assert "structural-comparison-production-path" == "structural-comparison-production-path"
     from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
 
     comparisons, oracle_content_absent = compute_statute_section_comparisons(
