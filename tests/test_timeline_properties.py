@@ -8124,11 +8124,29 @@ def test_sec1_repeal_subsection_range_is_applied() -> None:
     text = irnode_to_text(sec)
 
     assert "Valtiota edustaa valtion omistaman moottoriajoneuvon" in text
-    # 2002/863 explicitly repeals 9 §:n 2–5 momentti. All four slots must
-    # become repeal placeholders in replay, not just the tail.
+    # 2002/863 explicitly repeals 9 §:n 2–5 momentti. Official-consolidation
+    # projection preserves the four slots as one range-labeled placeholder,
+    # while the timelines retain an exact tombstone for each source target.
+    placeholder = next(
+        (
+            child
+            for child in sec.children
+            if child.kind is IRNodeKind.SUBSECTION and child.label == "2–5"
+        ),
+        None,
+    )
+    assert placeholder is not None
+    assert placeholder.attrs.get("lawvm_repeal_placeholder") == "1"
     for lbl in ("2", "3", "4", "5"):
-        sub = next((c for c in sec.children if c.kind == IRNodeKind.SUBSECTION and c.label == lbl), None)
-        assert sub is not None and sub.attrs.get("lawvm_repeal_placeholder") == "1", f"sub {lbl}"
+        addr = LegalAddress(path=(("section", "9"), ("subsection", lbl)))
+        repeal_versions = [
+            version
+            for version in master.timelines[addr].versions
+            if version.source is not None
+            and version.source.statute_id == "2002/863"
+            and version.content is None
+        ]
+        assert len(repeal_versions) == 1, f"sub {lbl}"
 
 
 def test_kumottu_range_consolidation_reaches_nested_sections(replay_1990_845_finlex_oracle) -> None:
@@ -8136,10 +8154,30 @@ def test_kumottu_range_consolidation_reaches_nested_sections(replay_1990_845_fin
     sec = _extract_sections_ir(replay_1990_845_finlex_oracle.ir)["26"]
     text = irnode_to_text(sec)
 
-    # Subsections 2-3 should be repeal placeholders
+    # The official projection carries the range as one placeholder; the
+    # chapter-qualified timelines retain both exact source tombstones.
+    placeholder = next(
+        (
+            child
+            for child in sec.children
+            if child.kind is IRNodeKind.SUBSECTION and child.label == "2–3"
+        ),
+        None,
+    )
+    assert placeholder is not None
+    assert placeholder.attrs.get("lawvm_repeal_placeholder") == "1"
     for lbl in ("2", "3"):
-        sub = next((c for c in sec.children if c.kind == IRNodeKind.SUBSECTION and c.label == lbl), None)
-        assert sub is not None and sub.attrs.get("lawvm_repeal_placeholder") == "1", f"sub {lbl}"
+        addr = LegalAddress(
+            path=(("chapter", "5"), ("section", "26"), ("subsection", lbl))
+        )
+        repeal_versions = [
+            version
+            for version in replay_1990_845_finlex_oracle.timelines[addr].versions
+            if version.source is not None
+            and version.source.statute_id == "2011/427"
+            and version.content is None
+        ]
+        assert len(repeal_versions) == 1, f"sub {lbl}"
 
 
 def test_wrong_single_target_amendment_title_is_skipped(replay_1990_845_finlex_oracle) -> None:
