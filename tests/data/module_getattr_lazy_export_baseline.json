@@ -8,10 +8,10 @@
     "src/lawvm/tools"
   ],
   "banked_sites": [
-    "src/lawvm/substrate/__init__.py:502:module___getattr___def:<module>"
+    "src/lawvm/substrate/__init__.py:528:module___getattr___def:<module>"
   ],
   "site_notes": {
-    "src/lawvm/substrate/__init__.py:502:module___getattr___def:<module>": "Package lazy re-export map (_LAZY_EXPORTS) so import-light canonical_json stays free of Phase-3 cycles. Not a lazy semantic outcome API (PY-204). Prefer paying down by eager submodule imports when cycles allow."
+    "src/lawvm/substrate/__init__.py:528:module___getattr___def:<module>": "Package lazy re-export map (_LAZY_EXPORTS) so import-light canonical_json stays free of Phase-3 cycles. Not a lazy semantic outcome API (PY-204). Prefer paying down by eager submodule imports when cycles allow."
   },
   "tooling_shim_sites": [
     "src/lawvm/tools/export_transition_graph.py:1938:class___getattr___def:_OracleReadMemoizingCorpus",
