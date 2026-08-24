@@ -287,8 +287,13 @@ class CoverageCertificate:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "unit", _optional_string("CoverageCertificate.unit", self.unit))
-        for field_name in ("total", "owned", "benign", "residual", "violation"):
-            value = getattr(self, field_name)
+        for field_name, value in (
+            ("total", self.total),
+            ("owned", self.owned),
+            ("benign", self.benign),
+            ("residual", self.residual),
+            ("violation", self.violation),
+        ):
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise ValueError(
                     f"CoverageCertificate.{field_name} must be a non-negative int"

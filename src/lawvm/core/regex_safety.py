@@ -301,14 +301,13 @@ _FLAG_MASK: int = re.IGNORECASE | re.ASCII | re.LOCALE
 
 
 def _exact_regex_flag_bits(value: object) -> int:
-    """Admit exact ``int`` flag bits; unwrap ``re.RegexFlag`` via ``.value``."""
+    """Admit exact ``int`` flag bits or a ``re.RegexFlag`` value."""
     if type(value) is int:
         return value
-    raw = getattr(value, "value", None)
-    if type(raw) is int:
-        return raw
+    if type(value) is re.RegexFlag:
+        return int(value.value)
     raise TypeError(
-        f"regex flag bits require type(x) is int or a Flag with exact int .value; got {type(value).__name__}"
+        f"regex flag bits require type(x) is int or re.RegexFlag; got {type(value).__name__}"
     )
 
 

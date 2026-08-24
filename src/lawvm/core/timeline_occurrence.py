@@ -2074,15 +2074,16 @@ def _address_structural_identity(
 
 
 def _applicability_projection(
-    predicates: Sequence[ScopePredicate] | Sequence[Any],
+    predicates: Sequence[ScopePredicate],
 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
     rows: list[tuple[str, tuple[str, ...]]] = []
-    for predicate in predicates:
-        dimension = getattr(predicate, "dimension", None)
-        includes = getattr(predicate, "includes", ())
-        if type(dimension) is not str:
-            continue
-        rows.append((dimension, tuple(sorted(includes))))
+    for index, predicate in enumerate(predicates):
+        if type(predicate) is not ScopePredicate:
+            raise TypeError(
+                "timeline applicability predicates must be exact "
+                f"ScopePredicate values (index={index})"
+            )
+        rows.append((predicate.dimension, tuple(sorted(predicate.includes))))
     return tuple(rows)
 
 

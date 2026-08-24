@@ -371,18 +371,18 @@ class IngressAccount:
                 raise ResourceBudgetError("members must IngressMemberRecord")
         if not isinstance(self.ingress_status, IngressAccountStatus):
             raise ResourceBudgetError("ingress_status must IngressAccountStatus")
-        for field_name in (
-            "expanded_bytes_used",
-            "streamed_bytes_used",
-            "wall_time_ms_used",
-            "memory_bytes_high_water",
-            "duplicate_name_count",
-            "pathological_name_count",
+        for field_name, value in (
+            ("expanded_bytes_used", self.expanded_bytes_used),
+            ("streamed_bytes_used", self.streamed_bytes_used),
+            ("wall_time_ms_used", self.wall_time_ms_used),
+            ("memory_bytes_high_water", self.memory_bytes_high_water),
+            ("duplicate_name_count", self.duplicate_name_count),
+            ("pathological_name_count", self.pathological_name_count),
         ):
             object.__setattr__(
                 self,
                 field_name,
-                _require_nonneg_int(getattr(self, field_name), field_name),
+                _require_nonneg_int(value, field_name),
             )
         if type(self.exhaustions) is not tuple:
             raise ResourceBudgetError("exhaustions must be exactly tuple")

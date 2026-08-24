@@ -137,7 +137,7 @@ class ExactNodeReplaceTranslationRejected(Exception):
     def detail_text(self) -> str:
         validation = self.account.validation
         name = type(validation).__name__
-        detail = getattr(validation, "detail", "")
+        detail = validation.detail
         if type(detail) is not str or not detail:
             return f"exact_node_replace_translation rejected: {name}"
         return f"exact_node_replace_translation rejected: {name}: {detail}"[:400]

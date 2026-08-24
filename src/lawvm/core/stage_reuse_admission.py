@@ -200,8 +200,12 @@ class StageReuseDependencyComparison:
                 self.candidate_roots,
             ),
         )
-        for field_name in ("missing_roles", "stale_roles", "matched_roles"):
-            roles = tuple(getattr(self, field_name))
+        for field_name, roles_value in (
+            ("missing_roles", self.missing_roles),
+            ("stale_roles", self.stale_roles),
+            ("matched_roles", self.matched_roles),
+        ):
+            roles = tuple(roles_value)
             if roles != tuple(sorted(set(roles))):
                 raise ValueError(
                     f"StageReuseDependencyComparison.{field_name} must be unique and sorted"
@@ -285,8 +289,11 @@ class StageReuseDecision:
             "reason_code",
             _require_text("StageReuseDecision.reason_code", self.reason_code),
         )
-        for field_name in ("missing_dependency_roles", "stale_dependency_roles"):
-            roles = tuple(getattr(self, field_name))
+        for field_name, roles_value in (
+            ("missing_dependency_roles", self.missing_dependency_roles),
+            ("stale_dependency_roles", self.stale_dependency_roles),
+        ):
+            roles = tuple(roles_value)
             if roles != tuple(sorted(set(roles))):
                 raise ValueError(
                     f"StageReuseDecision.{field_name} must be unique and sorted"
