@@ -1,5 +1,8 @@
 """Focused contracts for typed timeline applicability projection."""
 
+from collections.abc import Sequence
+from typing import cast
+
 import pytest
 
 from lawvm.core.ir import ScopePredicate
@@ -21,4 +24,6 @@ def test_applicability_projection_preserves_typed_scope_values() -> None:
 
 def test_applicability_projection_rejects_malformed_predicate() -> None:
     with pytest.raises(TypeError, match="ScopePredicate"):
-        _applicability_projection((object(),))  # type: ignore[arg-type]
+        _applicability_projection(
+            cast(Sequence[ScopePredicate], (object(),))
+        )

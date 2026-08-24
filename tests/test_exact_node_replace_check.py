@@ -9,7 +9,7 @@ import ast
 import inspect
 from dataclasses import replace
 from pathlib import Path
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 import pytest
 
@@ -138,7 +138,9 @@ def test_exact_node_replace_accepts_valid_transition() -> None:
 
 
 def test_exact_node_replace_rejects_invalid_input_type() -> None:
-    result = check_exact_node_replace_transition("not-a-transition")
+    result = check_exact_node_replace_transition(
+        cast(ExactNodeReplaceTransition, "not-a-transition")
+    )
     assert type(result) is InvalidInput
 
 
@@ -531,7 +533,9 @@ def test_adversarial_swap_hash_domain_tags_for_binding_roots() -> None:
 
 
 def test_clause_liveness_invalid_input_wrong_type() -> None:
-    result = check_exact_node_replace_transition("not-a-transition")
+    result = check_exact_node_replace_transition(
+        cast(ExactNodeReplaceTransition, "not-a-transition")
+    )
     assert type(result) is InvalidInput
 
 
@@ -823,7 +827,9 @@ def test_every_checker_reject_detail_literal_is_live() -> None:
 
     observed_details: set[str] = set()
     for mutant in mutants:
-        result = check_exact_node_replace_transition(mutant)
+        result = check_exact_node_replace_transition(
+            cast(ExactNodeReplaceTransition, mutant)
+        )
         assert type(result) is not Checked
         detail = getattr(result, "detail", None)
         assert isinstance(detail, str) and detail

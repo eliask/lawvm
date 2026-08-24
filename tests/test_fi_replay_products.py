@@ -11457,6 +11457,9 @@ def test_replay_xml_1994_1344_applies_same_wave_subsection_renumber_chain_before
     subsections = [child for child in section_3.children if child.kind is IRNodeKind.SUBSECTION]
     by_label = {child.label: " ".join(irnode_to_text(child).split()) for child in subsections}
 
-    assert sorted(by_label, key=int) == ["1", "2", "3", "4", "5", "6", "7"]
+    def numeric_label(label: str | None) -> int:
+        return int(cast(str, label))
+
+    assert sorted(by_label, key=numeric_label) == ["1", "2", "3", "4", "5", "6", "7"]
     assert "Hedelmäviinin happoisuuden säätelyssä saa käyttää ainoastaan" in by_label["7"]
     assert "bentsoehappopitoisuus" not in by_label["7"]
