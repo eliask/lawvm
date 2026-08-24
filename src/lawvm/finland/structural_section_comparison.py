@@ -1,18 +1,14 @@
 """Finland structural section comparison for attribution and review surfaces."""
-from __future__ import annotations
-
 import warnings
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from lxml import etree
 
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
-
-if TYPE_CHECKING:
-    from lawvm.corpus_store import CorpusStore
-    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
-    from lawvm.finland.statute import ReplayResult
+from lawvm.corpus_store import CorpusStore
+from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.statute import ReplayResult
 
 warnings.filterwarnings("ignore", message=".*out-of-order.*")
 warnings.filterwarnings("ignore", message=".*duplicate.*label.*")
@@ -129,7 +125,6 @@ def compute_statute_section_comparisons(
     )
     from lawvm.finland.oracle_comparison import is_segmentation_displacement_neutralized
     from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
-    from lawvm.finland.statute import ReplayResult
     from typing import cast
 
     if corpus is None:
