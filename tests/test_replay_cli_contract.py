@@ -264,7 +264,7 @@ def test_ee_replay_main_emits_normalized_json(monkeypatch, capsys) -> None:
             n_ops_missing=0,
             n_con_missing=0,
             adjudications=[
-                SimpleNamespace(
+                CompileAdjudication(
                     kind="ee_replay_unsupported_action",
                     message="Replay skipped unsupported action",
                     op_id="op-1",
@@ -273,8 +273,24 @@ def test_ee_replay_main_emits_normalized_json(monkeypatch, capsys) -> None:
                     phase="replay",
                     detail={"rule_id": "ee_replay_unsupported_action", "phase": "replay"},
                 ),
-                SimpleNamespace(kind="ee_replay_unsupported_action", blocking=True, phase="replay"),
-                SimpleNamespace(kind="ee_text_replace_ambiguous", blocking=True, phase="replay"),
+                CompileAdjudication(
+                    kind="ee_replay_unsupported_action",
+                    message="Replay skipped unsupported action",
+                    op_id="op-2",
+                    source_statute="a1",
+                    blocking=True,
+                    phase="replay",
+                    detail={"rule_id": "ee_replay_unsupported_action", "phase": "replay"},
+                ),
+                CompileAdjudication(
+                    kind="ee_text_replace_ambiguous",
+                    message="",
+                    op_id="",
+                    source_statute="",
+                    blocking=True,
+                    phase="replay",
+                    detail={"rule_id": "ee_text_replace_ambiguous", "phase": "replay"},
+                ),
             ],
             replayed=None,
             timelines={},
