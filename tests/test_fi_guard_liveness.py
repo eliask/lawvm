@@ -31,6 +31,7 @@ job is to keep the debt visible and to flip to a hard failure (xpass) the day
 the underlying structural cause is fixed.
 """
 
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any, cast, Callable, Dict, NoReturn
 
@@ -3840,7 +3841,7 @@ def drill_strict_rejected_corrigendum_patch_full_replay() -> None:
     ]
     assert len(hits) == 1
     evidence = hits[0].detail.get("source_correction_evidence")
-    assert isinstance(evidence, dict)
+    assert isinstance(evidence, Mapping)
     assert evidence["correction_op_ids"] == ("body_patch/2021/1331/0",)
     assert hits[0].detail["correction_disposition"] == (
         "rejected_raw_source_retained"
