@@ -927,7 +927,8 @@ def test_payload_realization_audit_reports_unrealized_post_omission_sparse_momen
 
     assert findings != ()
     assert any(
-        "Restated moment three is owned source payload." in str(finding.detail)
+        finding.detail["chunk_excerpt"]
+        == "Restated moment three is owned source payload."
         for finding in findings
     )
 
