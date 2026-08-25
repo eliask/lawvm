@@ -8,6 +8,7 @@ missing, but materializes a temporary ``ProvisionVersion`` when the compiled op,
 window bounds, and deferred occupant agree exactly.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -419,41 +420,120 @@ def live_2010_1326_runtime():
     return compile_provision_state_runtime(statute_id="2010/1326")
 
 
+@dataclass(frozen=True, slots=True)
+class _LiveTwinWindowCase:
+    """Named legal-time witness for one live temporary-twin query."""
+
+    provision: str
+    as_of: str
+    window_source: str
+    target_section: str
+    window_start: str
+    window_end: str
+    occupant_source: str
+    occupant_effective: str
+
+
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
 @pytest.mark.parametrize(
-    "provision,as_of,window_source",
+    "case",
     [
-        ("section:78c", "2023-03-01", "2022/1282"),
-        ("section:51a", "2024-01-01", "2023/117"),
-        ("section:51b", "2024-01-01", "2023/117"),
+        pytest.param(
+            _LiveTwinWindowCase(
+                provision="section:78c",
+                as_of="2023-03-01",
+                window_source="2022/1282",
+                target_section="78c",
+                window_start="2023-01-01",
+                window_end="2023-07-01",
+                occupant_source="2022/1281",
+                occupant_effective="2023-07-01",
+            ),
+            id="section-78c-2023-03-01",
+        ),
+        pytest.param(
+            _LiveTwinWindowCase(
+                provision="section:51a",
+                as_of="2024-01-01",
+                window_source="2023/117",
+                target_section="51a",
+                window_start="2023-09-01",
+                window_end="2024-11-01",
+                occupant_source="2023/116",
+                occupant_effective="2024-11-01",
+            ),
+            id="section-51a-2024-01-01",
+        ),
+        pytest.param(
+            _LiveTwinWindowCase(
+                provision="section:51b",
+                as_of="2024-01-01",
+                window_source="2023/117",
+                target_section="51b",
+                window_start="2023-09-01",
+                window_end="2024-11-01",
+                occupant_source="2023/116",
+                occupant_effective="2024-11-01",
+            ),
+            id="section-51b-2024-01-01",
+        ),
     ],
 )
-def test_live_twin_window_query_is_materialized(
+def test_live_twin_window_query_withholds_unmaterialized_content(
     live_2010_1326_runtime,
-    provision,
-    as_of,
-    window_source,
+    case: _LiveTwinWindowCase,
 ) -> None:
     payload = live_2010_1326_runtime.resolve(
-        provision=provision,
-        as_of=as_of,
+        provision=case.provision,
+        as_of=case.as_of,
         query_type="in_force",
     )
-    assert payload["provision_status"] == "selected", (provision, as_of)
-    assert payload["version"]["variant_kind"] == "temporary"
-    assert "timeline_integrity" not in payload
-    schedule = payload["temporal_schedule"]
-    assert schedule["scheduler"] == "temporal_write_interval_stage_1"
-    assert schedule["deltas"][0]["diagnostic_code"] == WINDOW_UNMATERIALIZED_CODE
-    assert schedule["deltas"][0]["interval"]["source_work_id"] == window_source
+    # The source effect and expiry event identify the temporary window, but no
+    # authorized LegalOperation carries its payload. Keep the exact blocker and
+    # withhold both version content and scheduler output.
+    assert payload["provision_status"] == "timeline_unverified", (
+        case.provision,
+        case.as_of,
+    )
+    assert payload["version"] is None
+    assert payload["source"] is None
+    assert "temporal_schedule" not in payload
+    assert payload["timeline_broken_at"] == {
+        "amendment_id": case.window_source,
+        "diagnostic_code": WINDOW_UNMATERIALIZED_CODE,
+    }
+    block = payload["timeline_integrity"]
+    assert block["timeline_status"] == "timeline_broken"
+    assert block["blocking"] is True
+    broken_at = block["broken_at"]
+    assert broken_at == {
+        "amendment_id": case.window_source,
+        "diagnostic_code": WINDOW_UNMATERIALIZED_CODE,
+        "scope": "window",
+        "target_unit_kind": "section",
+        "target_section": case.target_section,
+        "target_chapter": "",
+        "effective": case.window_start,
+        "reason": "temporally_disjoint_twin_insert",
+        "window": {
+            "start": case.window_start,
+            "end": case.window_end,
+            "bounds": "start_inclusive_end_exclusive",
+            "source_statute": case.window_source,
+            "occupant_source_statute": case.occupant_source,
+            "occupant_effective": case.occupant_effective,
+            "rule_id": "temporally_disjoint_twin_insert",
+        },
+    }
+    assert block["breaks"] == [broken_at]
 
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
 def test_live_78c_twin_window_boundaries(live_2010_1326_runtime) -> None:
     cases = [
         ("2022-12-31", "absent", None, None, False),
-        ("2023-01-01", "selected", "temporary", "2022/1282", True),
-        ("2023-06-30", "selected", "temporary", "2022/1282", True),
+        ("2023-01-01", "timeline_unverified", None, "2022/1282", False),
+        ("2023-06-30", "timeline_unverified", None, "2022/1282", False),
         ("2023-07-01", "selected", "permanent", "2022/1281", False),
     ]
     for as_of, status, variant_kind, source_statute, has_schedule in cases:
@@ -470,7 +550,15 @@ def test_live_78c_twin_window_boundaries(live_2010_1326_runtime) -> None:
             assert payload["version"]["variant_kind"] == variant_kind, as_of
             assert payload["source"]["statute_id"] == source_statute, as_of
         assert ("temporal_schedule" in payload) is has_schedule, as_of
-        assert "timeline_integrity" not in payload, as_of
+        if status == "timeline_unverified":
+            assert payload["timeline_broken_at"] == {
+                "amendment_id": "2022/1282",
+                "diagnostic_code": WINDOW_UNMATERIALIZED_CODE,
+            }, as_of
+            assert payload["timeline_integrity"]["blocking"] is True, as_of
+            assert payload["timeline_integrity"]["broken_at"]["scope"] == "window", as_of
+        else:
+            assert "timeline_integrity" not in payload, as_of
 
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
