@@ -442,6 +442,11 @@ kept as a failed/gap disposition rather than borrowing the other expression.
 A missing Swedish amendment source inside an otherwise usable chain is
 recorded in the transition graph's `source_gaps` metadata and remains visible
 on that date in the viewer.
+An export may therefore contain replay-derived, hash-checked transitions
+without an **engine-verified transition** at the export's declared checker level
+for a given language expression and date. That missing checkpoint remains
+explicitly unavailable; the viewer never carries a prior verified state
+forward.
 
 Exports use separate worker processes because source/replay caches can retain
 large trees. `--workers` defaults to two and is admitted against both
