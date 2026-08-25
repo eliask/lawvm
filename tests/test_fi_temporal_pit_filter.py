@@ -7,7 +7,9 @@ includes them when materializing within their validity window.
 The test constructs a synthetic statute, compiles timelines directly
 (bypassing the grafter), and asserts that materialize_pit returns
 the expected structure at various dates. Executable expiry comes from
-explicit TemporalEvent carriers; source provenance is evidence only.
+explicit TemporalEvent carriers. Execution-semantic events also carry
+typed enacted provenance; a sourceless event remains unbound and is
+withheld from replay.
 
 This is the acceptance test for the temporal activation wire-up
 described in the task: explicit TemporalEvent.expires flows through
@@ -36,6 +38,7 @@ from lawvm.core.timeline import compile_timelines, materialize_pit, select_activ
 from lawvm.core.timeline import select_background_version
 from lawvm.core.timeline import select_temporary_version
 from lawvm.core.timeline_results import TimelineIssue
+from lawvm.core.timeline_plan import TimelineCompilationPlan
 from lawvm.core.timeline_selection import eligible
 
 # ---------------------------------------------------------------------------
@@ -59,6 +62,11 @@ def _statute(label: str, body: IRNode) -> IRStatute:
     return IRStatute(statute_id=label, title=label, body=body)
 
 
+def _enacted_event_source(statute_id: str) -> OperationSource:
+    """Provide the explicit enacted-lane provenance required for execution."""
+    return OperationSource(statute_id=f"{statute_id}:source")
+
+
 def _temporal_event_batch(
     *,
     group_id: str,
@@ -74,7 +82,7 @@ def _temporal_event_batch(
             scope=TemporalScope(target_statute=statute_id),
             effective=effective,
             activation_rule=ActivationRule(kind="fixed_date", effective_date=effective),
-            source=OperationSource(statute_id=f"{statute_id}:source"),
+            source=_enacted_event_source(statute_id),
         )
     ]
     if expires:
@@ -85,7 +93,7 @@ def _temporal_event_batch(
                 kind="expire",
                 scope=TemporalScope(target_statute=statute_id),
                 expires=expires,
-                source=OperationSource(statute_id=f"{statute_id}:source"),
+                source=_enacted_event_source(statute_id),
             )
         )
     return tuple(events)
@@ -382,6 +390,7 @@ def test_standalone_expire_event_expires_existing_section() -> None:
                     exact_addresses=(LegalAddress(path=(("section", "1"),)),),
                 ),
                 expires="2010-01-01",
+                source=_enacted_event_source(base.statute_id),
             ),
         ),
     )
@@ -413,6 +422,7 @@ def test_standalone_applicability_event_restricts_existing_section() -> None:
                         ),
                     ),
                 ),
+                source=_enacted_event_source(base.statute_id),
             ),
         ),
     )
@@ -439,6 +449,7 @@ def test_standalone_revive_event_restores_expired_section() -> None:
                     exact_addresses=(addr,),
                 ),
                 expires="2005-01-01",
+                source=_enacted_event_source(base.statute_id),
             ),
             TemporalEvent(
                 event_id="ev:standalone-revive",
@@ -448,6 +459,7 @@ def test_standalone_revive_event_restores_expired_section() -> None:
                     exact_addresses=(addr,),
                 ),
                 effective="2010-01-01",
+                source=_enacted_event_source(base.statute_id),
             ),
         ),
     )
@@ -476,6 +488,7 @@ def test_standalone_commence_event_restores_prior_substantive_content() -> None:
                     exact_addresses=(addr,),
                 ),
                 expires="2005-01-01",
+                source=_enacted_event_source(base.statute_id),
             ),
             TemporalEvent(
                 event_id="ev:standalone-commence",
@@ -485,6 +498,7 @@ def test_standalone_commence_event_restores_prior_substantive_content() -> None:
                     exact_addresses=(addr,),
                 ),
                 effective="2010-01-01",
+                source=_enacted_event_source(base.statute_id),
             ),
         ),
     )
@@ -513,6 +527,7 @@ def test_standalone_commence_event_does_not_revive_same_day_expiry() -> None:
                     exact_addresses=(addr,),
                 ),
                 expires="2010-01-01",
+                source=_enacted_event_source(base.statute_id),
             ),
             TemporalEvent(
                 event_id="ev:standalone-commence",
@@ -522,12 +537,46 @@ def test_standalone_commence_event_does_not_revive_same_day_expiry() -> None:
                     exact_addresses=(addr,),
                 ),
                 effective="2010-01-01",
+                source=_enacted_event_source(base.statute_id),
             ),
         ),
     )
 
     assert select_active_version_ex(timelines[addr], "2009-12-31").version is not None
     assert select_active_version_ex(timelines[addr], "2010-01-01").version is None
+
+
+def test_sourceless_standalone_event_is_withheld_from_replay() -> None:
+    """Unbound event inputs stay visible in the plan but cannot mutate state."""
+    addr = LegalAddress(path=(("section", "1"),))
+    base = _statute("9999/standalone-unbound", _body(_section("1", "Base section")))
+    event = TemporalEvent(
+        event_id="ev:standalone-unbound-expire",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(addr,),
+        ),
+        expires="2010-01-01",
+    )
+    observed_plans: list[TimelineCompilationPlan] = []
+
+    timelines = compile_timelines(
+        base,
+        [],
+        base_date="2000-01-01",
+        temporal_events=(event,),
+        plan_out=observed_plans,
+    )
+
+    active = select_active_version_ex(timelines[addr], "2010-01-01")
+    assert active.version is not None
+    assert len(observed_plans) == 1
+    plan_event = observed_plans[0].events[0]
+    assert plan_event.event_id == event.event_id
+    assert plan_event.standalone is True
+    assert plan_event.selected is False
+    assert plan_event.excluded_authority_context is True
 
 
 def test_compile_timelines_exact_target_applies_update() -> None:

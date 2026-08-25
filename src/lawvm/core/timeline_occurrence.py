@@ -3812,7 +3812,19 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        self._production_joins[-1] = updated
+        join_index = next(
+            (
+                index
+                for index, candidate in enumerate(self._production_joins)
+                if candidate is last
+            ),
+            None,
+        )
+        if join_index is None:
+            raise ValueError(
+                "active temporal-event join is no longer present"
+            )
+        self._production_joins[join_index] = updated
         self._current_temporal_join = updated
 
     def seed_base_structural_version(
