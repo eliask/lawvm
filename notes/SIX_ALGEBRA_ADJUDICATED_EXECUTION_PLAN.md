@@ -995,18 +995,21 @@ current integration head before every launch.
 | 11 | AF-G0 | BLOCKED through tasks 8–10 | serial adjudication | Sol + human | Documentation/gate commit only |
 | 12 | AF3–AF6 | BLOCKED | none | Sol convergence + human ratification | No code until gate opens |
 
-### 17.1 Live execution snapshot (2026-08-11)
+### 17.1 Live execution snapshot (refreshed 2026-08-25)
 
 The queue above was written before the first real verticals ran. The live
-snapshot was evaluated at integration head `6a9f65e75` and recorded by
-documentation commit `131789547`; the semantic states remain current:
+snapshot was first evaluated at integration head `6a9f65e75` and recorded by
+documentation commit `131789547`. Those coordinates remain historical
+evidence, not dispatch identities. The rows below are refreshed when their
+production owner changes; the later bounded continuation is recorded in
+`SIX_ALGEBRA_UNBLOCK_EXECUTION_PLAN_2026-08-12.md`.
 
 | Task | Live state | Evidence / next safe move |
 |---|---|---|
 | A0 | complete, no code change | Reachability audit found no projection/public-claim/CNF/selection path into apply and no AF3–AF6 constructor path. |
 | SM-H1 | integrated | `5fa848465`; real FI `2021/978 → 2022/526` historical bundle/account and source-anchor crosswalk; currentness/correction remain `not_computed`. |
-| CO-R1 | blocked | `CO_R1_EXECUTION_SUBJECT_OWNER_UNAVAILABLE_2022_526`; ordinary FI replay lacks an exact `ExecutionSubjectMember`/`ResolverBindingAccountRecord` and apply-boundary occurrence owner. Negative production-path guard committed as `cc16b7558`; it proves operations/receipts without that input do not mint occurrences. |
-| CO-R2 | blocked by CO-R1 | Do not promote producer-composed neutral accounts or receipt/projection joins; wait for a real apply-owned primitive path. |
+| CO-R1 | bounded owner integrated; general closure open | The registered `2022/526 → 2021/978` member-slot owner now supplies exact execution-subject and resolver inputs at the production apply boundary. Its real witness emits two address-bound `INSERT` terminals with source-anchor, state, audit, and landed-receipt commitments. The occurrences remain evidence-only, retain `RESOLVER_TARGET_DIVERGENT` occupancy residuals, and do not prove a general ordinary-subject crosswalk or public identity. |
+| CO-R2 | bounded terminal/account seams integrated; broader qualification open | The registered batch has typed terminal and account carriers, but unresolved occupancy and unqualified operation families remain explicit. Do not infer total qualification from landed writes, projection joins, or producer-composed neutral accounts. |
 | FS-R1 | blocked by CO-R2 | Existing partition/selection carriers remain conservative; no real closed transition population is admitted. |
 | ID-R1 | residual integrated | `c251f23db`; selected-state identity/occupancy is explicitly `identity_not_computed` where no replay/timeline owner exists. |
 | CNF-R1 | blocked | Requires a usable FS dossier and owner-bound selected state; no identity-bearing CNF is minted. |

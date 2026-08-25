@@ -53,7 +53,12 @@ from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import ReplayState, StatuteContext
-from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
+from lawvm.finland.promotion_apply_occurrence import (
+    FiPreApplyOccupancyUnresolved,
+    FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalStatus,
+)
+from lawvm.finland.promotion_occupancy import FiPreApplyOccupancyUnresolvedReason
 from lawvm.finland.target_selector_facades import fi_section_target
 
 # ---------------------------------------------------------------------------
@@ -615,16 +620,15 @@ def test_real_fi_2026_process_binds_two_contextual_anchors_and_receipts() -> Non
     not Path("data/finlex.farchive").exists(),
     reason="data/finlex.farchive not present; skipping real-corpus test",
 )
-def test_real_fi_ordinary_process_does_not_mint_promotion_occurrence_without_subject_owner() -> None:
-    """Receipts and parser operations do not qualify a promotion occurrence.
+def test_real_fi_process_binds_member_slot_apply_occurrences() -> None:
+    """The registered member-slot owner emits exact apply terminals.
 
-    This is the CO-R1 stop-boundary witness
-    ``CO_R1_EXECUTION_SUBJECT_OWNER_UNAVAILABLE_2022_526``.  The ordinary
-    process path is allowed to expose anchored operations and landed receipts,
-    but it must not mint a ``FiPromotionApplyOccurrence`` unless the caller
-    supplies the exact subject/resolver input at the apply boundary.  In
-    particular, this test forbids a later positional join from laundering the
-    ordinary evidence into a transition account.
+    The occurrence sink is wired through the production 2022/526 -> 2021/978
+    member-slot apply owner.  Each terminal must retain its exact resolved
+    operation, source anchor, subject/resolver commitments, and landed receipt.
+    Assertions join by exact resolved address rather than sink position; the
+    operation id is only cross-checked among the typed carriers, so ordinary
+    evidence cannot be laundered into an apply account.
     """
     corpus = get_corpus()
     parent_id = "2021/978"
@@ -656,7 +660,88 @@ def test_real_fi_ordinary_process_does_not_mint_promotion_occurrence_without_sub
 
     assert operations
     assert receipts
-    assert occurrences == []
+    expected_targets = {
+        (
+            ("chapter", "5"),
+            ("section", "40"),
+            ("subsection", "2"),
+            ("item", "4"),
+        ),
+        (
+            ("chapter", "5"),
+            ("section", "40"),
+            ("subsection", "3"),
+        ),
+    }
+    occurrences_by_target = {}
+    for occurrence in occurrences:
+        target = occurrence.resolved_op.resolved_target_address
+        assert target is not None
+        assert target.path not in occurrences_by_target
+        occurrences_by_target[target.path] = occurrence
+    assert set(occurrences_by_target) == expected_targets
+    assert len(occurrences_by_target) == len(occurrences)
+
+    for expected_target in expected_targets:
+        occurrence = occurrences_by_target[expected_target]
+        resolved_source = occurrence.resolved_op.resolved_op_source
+        frame_operation = occurrence.operation_frame.legal_operation
+        operation_id = occurrence.resolved_op.op_id
+        assert operation_id
+        assert occurrence.resolved_op.resolved_source_statute == amendment_id
+        assert occurrence.resolved_op.resolved_action_type == "INSERT"
+        assert occurrence.resolved_op.resolved_target_address is not None
+        assert occurrence.resolved_op.resolved_target_address.path == expected_target
+        assert frame_operation.op_id == operation_id
+        assert frame_operation.action.value == "insert"
+        assert frame_operation.target.path == expected_target
+        assert resolved_source is not None
+        assert frame_operation.source == resolved_source
+        assert resolved_source.statute_id == amendment_id
+        assert resolved_source.source_anchor is not None
+        assert (
+            occurrence.landed_write_evidence is not None
+            and occurrence.landed_write_evidence.receipt.op_id == operation_id
+        )
+        assert (
+            occurrence.landed_write_evidence.receipt.source_anchor
+            == resolved_source.source_anchor
+        )
+        assert occurrence.apply_audit is not None
+        assert occurrence.apply_audit.op_id == operation_id
+        assert occurrence.apply_audit.action_type == "INSERT"
+        assert (
+            occurrence.apply_audit.disposition is FiPromotionApplyTerminalStatus.APPLIED
+        )
+        assert (
+            occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+        )
+        assert isinstance(occurrence.assessment, FiPreApplyOccupancyUnresolved)
+        assert (
+            occurrence.assessment.reason
+            is FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT
+        )
+        assert (
+            occurrence.execution_subject_root
+            == occurrence.assessment.execution_subject_root
+        )
+        assert (
+            occurrence.subject_leaf_hash == occurrence.assessment.subject_leaf_hash
+        )
+        assert (
+            occurrence.resolver_binding_account_leaf_hash
+            == occurrence.assessment.resolver_binding_account_leaf_hash
+        )
+        assert (
+            occurrence.operation_frame.subject_leaf_hash
+            == occurrence.subject_leaf_hash
+        )
+        assert (
+            occurrence.operation_frame.before_state_root
+            == occurrence.before_state.snapshot_root
+        )
+        assert occurrence.ordinary_subject_crosswalk is None
+        assert FiPromotionApplyOccurrence.authorizes_mutation is False
 
 
 # ---------------------------------------------------------------------------
