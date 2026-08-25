@@ -161,9 +161,9 @@ class CorpusGraph:
     timelines: dict[str, Timelines] = field(default_factory=dict)
     delegations: list[DelegationEdgeLike] = field(default_factory=list)
     citations: list[CitationEdgeLike] = field(default_factory=list)
-    branches: list[LegalBranch] = field(default_factory=list)
-    branch_edges: list[BranchGraphEdge] = field(default_factory=list)
-    branch_lifecycle_events: list[BranchLifecycleEvent] = field(default_factory=list)
+    branches: Sequence[LegalBranch] = field(default_factory=tuple)
+    branch_edges: Sequence[BranchGraphEdge] = field(default_factory=tuple)
+    branch_lifecycle_events: Sequence[BranchLifecycleEvent] = field(default_factory=tuple)
     amendment_index: dict[str, list[str]] = field(default_factory=dict)
     statute_meta: dict[str, dict[str, JsonValue]] = field(default_factory=dict)
     build_failures: list[dict[str, JsonValue]] = field(default_factory=list)
@@ -181,9 +181,9 @@ class CorpusGraph:
             raise ValueError("CorpusGraph.branch_edges must contain BranchGraphEdge records")
         if not all(isinstance(event, BranchLifecycleEvent) for event in branch_lifecycle_events):
             raise ValueError("CorpusGraph.branch_lifecycle_events must contain BranchLifecycleEvent records")
-        self.branches = list(branches)
-        self.branch_edges = list(branch_edges)
-        self.branch_lifecycle_events = list(branch_lifecycle_events)
+        self.branches = branches
+        self.branch_edges = branch_edges
+        self.branch_lifecycle_events = branch_lifecycle_events
         failure_count = len(self.build_failures)
         status_kind = self.processing_status.kind
         blockers = tuple(self.processing_status.blockers or ())
