@@ -445,7 +445,7 @@ class TestResolutionFactConstruction:
     def test_frozen(self) -> None:
         fact = ResolutionFact(resolution_status="unresolved")
         with pytest.raises(AttributeError):
-            _set_runtime_attr(fact, "status", "resolved")
+            _set_runtime_attr(fact, "resolution_status", "resolved")
 
     def test_status_predicates_reflect_current_status(self) -> None:
         resolved = ResolutionFact(resolution_status="resolved", resolved_effective="2027-06-01")
