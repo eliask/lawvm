@@ -382,16 +382,39 @@ named owner and a typed source witness.
 
 ### CO6 — Family migration
 
-Recommended order:
+For the Core/Finland address-closed migration, use this qualification and
+serving-cutover order:
 
-1. exact whole-node replace;
-2. exact insert;
-3. exact repeal/tombstone and declared idempotence;
-4. exact facet insert/replace;
-5. bounded text patch with typed selector/expected count;
-6. relabel and move with lineage/collision/PIT proof;
-7. applicability and temporal effects through their existing separate owner;
-8. split/merge only after real total identity witnesses.
+1. exact whole-node replace under the initial structural-only profile;
+2. permanent whole-node repeal with `PositiveOccupantRemovedLocusRetained` and
+   a checked address-locus negative region;
+3. exact fresh whole-node insert at a newly admitted locus, with topology
+   consequence `PositiveOccupantInsertedAtNewLocus` and a checked positive
+   assignment; fresh insertion excludes a locus with an existing checked
+   address-negative region; that case requires a separately checked
+   reenactment or reassignment profile and is not fresh insertion;
+4. exact typed facet insert/replace once its facet-path, occupancy, receipt,
+   and checker owner is qualified;
+5. bounded exact-locus text patch with a typed selector and expected count;
+6. relabel, renumber, and move with lineage/collision/PIT proof;
+7. split/merge only after real total identity witnesses.
+
+This is an operation-family qualification overlay within the Core/Finland
+migration. The Six Algebra adjudicated execution plan remains the owner of
+cross-algebra program order and readiness.
+This is migration and qualification order, not legal precedence or same-
+moment execution order. Synthetic evidence may cover independent families out
+of sequence, but it does not authorize a serving cutover before these
+prerequisites. Effective-time partial order and explicit precedence remain
+owned by `LAWVM_EFFECTIVE_TIME_PLAN_PROGRAM.md`; source, list, and dictionary
+order never resolves a conflict. Applicability and temporal effects are
+orthogonal prerequisites handled by their existing owners; this list does not
+serialize them after the operation families or establish legal precedence. A
+text-patch profile may precede the general facet family only when every text-
+dependent facet in its exact locus is either covered by a qualified closed
+typed component and account, including an explicitly typed empty population
+where the profile permits emptiness, or is explicitly declared not applicable
+by that profile.
 
 For each family, run a shadow projection first, prove exact target/payload/root/
 footprint/receipt/lineage/outcome parity, switch one production path, then
