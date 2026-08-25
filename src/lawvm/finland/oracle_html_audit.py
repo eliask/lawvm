@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.finlex_html import html_section_labels
 from lawvm.finland.section_keys import (
     display_section_key,
@@ -39,7 +40,7 @@ class HtmlAuditResult:
 def _extract_sections_xml(data: bytes) -> list[str]:
     """Return list of eIds for all <section> elements in AKN XML bytes."""
     try:
-        root = etree.fromstring(data)
+        root = parse_corpus_xml(data)
     except etree.XMLSyntaxError:
         return []
     sections = root.findall(f".//{{{_AKN_NS}}}section")
@@ -102,7 +103,7 @@ def _compare_html_vs_xml_sections(
     if not cons_data:
         return cons_eids, list(html_labels), [], ""
     try:
-        root = etree.fromstring(cons_data)
+        root = parse_corpus_xml(cons_data)
     except etree.XMLSyntaxError:
         return cons_eids, list(html_labels), [], ""
 

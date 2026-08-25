@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from lawvm.core.locator import HierarchicalLocator, LocatorSegment
+from lawvm.core.xml_parse import parse_corpus_xml
 
 _CONTENT_ABSENT = "contentAbsent"
 
@@ -123,8 +124,8 @@ class CurrentStateExistenceOracle:
             self._cache[statute_id] = result
             return result
         try:
-            root = etree.fromstring(xml)
-        except Exception as exc:
+            root = parse_corpus_xml(xml)
+        except etree.XMLSyntaxError as exc:
             self.load_failures.append(
                 ExistenceLoadFailure(
                     statute_id=statute_id,

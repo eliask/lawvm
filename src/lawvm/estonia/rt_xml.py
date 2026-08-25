@@ -4,13 +4,15 @@ Semantic-owned helpers for parsing RT act XML bytes. HTTP/archive I/O lives in
 :mod:`lawvm.estonia.fetch`; semantic modules import this module instead.
 """
 import re
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+
+from lxml import etree
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.core.xml_parse import parse_corpus_xml
 
 _NS_BASE = "tyviseadus_1_10.02.2010"
 _NS_AMEND = "muutmisseadus_1_10.02.2010"
@@ -171,7 +173,7 @@ def _record_rt_xml_metadata_diagnostic(
     )
 
 
-def _partial_commencement_dates(muutm: ET.Element[str]) -> list[str]:
+def _partial_commencement_dates(muutm: etree._Element) -> list[str]:
     """Extract explicit delayed partial-effect slices from muutmismarge metadata."""
     note_text = "".join(str(text) for text in muutm.itertext()).replace("\xa0", " ")
     note_text = re.sub(r"\s+", " ", note_text).strip()
@@ -202,14 +204,14 @@ def extract_grupi_id(
 ) -> str | None:
     """Extract terviktekstiGrupiID from act XML."""
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        root = parse_corpus_xml(xml_bytes)
+    except etree.XMLSyntaxError:
         _record_rt_xml_metadata_diagnostic(
             diagnostics_out,
             rule_id="ee_rt_xml_metadata_parse_failed",
             reason="RT act XML could not be parsed while extracting terviktekstiGrupiID",
             extractor="extract_grupi_id",
-            exception_type=type(exc).__name__,
+            exception_type="ParseError",
         )
         return None
     for el in root.iter():
@@ -225,14 +227,14 @@ def extract_effective_date(
 ) -> str:
     """Extract the effective date (kehtivuseAlgus) from act XML."""
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        root = parse_corpus_xml(xml_bytes)
+    except etree.XMLSyntaxError:
         _record_rt_xml_metadata_diagnostic(
             diagnostics_out,
             rule_id="ee_rt_xml_metadata_parse_failed",
             reason="RT act XML could not be parsed while extracting kehtivuseAlgus",
             extractor="extract_effective_date",
-            exception_type=type(exc).__name__,
+            exception_type="ParseError",
         )
         return ""
     for el in root.iter():
@@ -248,14 +250,14 @@ def extract_tekstiliik(
 ) -> str:
     """Return tekstiliik value: 'terviktekst', 'algtekst', etc."""
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        root = parse_corpus_xml(xml_bytes)
+    except etree.XMLSyntaxError:
         _record_rt_xml_metadata_diagnostic(
             diagnostics_out,
             rule_id="ee_rt_xml_metadata_parse_failed",
             reason="RT act XML could not be parsed while extracting tekstiliik",
             extractor="extract_tekstiliik",
-            exception_type=type(exc).__name__,
+            exception_type="ParseError",
         )
         return ""
     for el in root.iter():
@@ -271,14 +273,14 @@ def extract_rt_pub_ref(
 ) -> str:
     """Extract the RT publication reference string from act XML metadata."""
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        root = parse_corpus_xml(xml_bytes)
+    except etree.XMLSyntaxError:
         _record_rt_xml_metadata_diagnostic(
             diagnostics_out,
             rule_id="ee_rt_xml_metadata_parse_failed",
             reason="RT act XML could not be parsed while extracting RT publication reference",
             extractor="extract_rt_pub_ref",
-            exception_type=type(exc).__name__,
+            exception_type="ParseError",
         )
         return ""
     osa = aasta = nr = art = ""
@@ -304,14 +306,14 @@ def extract_amendment_refs(
 ) -> list[AmendmentRef]:
     """Extract all muutmismarge entries from an RT act XML."""
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        root = parse_corpus_xml(xml_bytes)
+    except etree.XMLSyntaxError:
         _record_rt_xml_metadata_diagnostic(
             diagnostics_out,
             rule_id="ee_rt_xml_metadata_parse_failed",
             reason="RT act XML could not be parsed while extracting muutmismarge amendment references",
             extractor="extract_amendment_refs",
-            exception_type=type(exc).__name__,
+            exception_type="ParseError",
         )
         return []
 

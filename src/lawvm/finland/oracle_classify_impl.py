@@ -35,6 +35,7 @@ from lxml import etree
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import select_active_version
+from lawvm.core.xml_parse import parse_corpus_xml
 
 from lawvm.finland.oracle_comparison import (
     is_old_code_reference_marker,
@@ -412,7 +413,7 @@ def _blame_section_points_to_empty_body_origin(
     if xml_bytes is None:
         return False
     try:
-        source_tree = etree.fromstring(xml_bytes)
+        source_tree = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError:
         return False
     source_text = " ".join(str(source_tree.xpath("string(.)")).split())
@@ -448,7 +449,7 @@ def _raw_master_source_lacks_section(
     if xml_bytes is None:
         return False
     try:
-        source_tree = etree.fromstring(xml_bytes)
+        source_tree = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError:
         return False
 
@@ -499,7 +500,7 @@ def _raw_master_source_section_clean_text(
     if xml_bytes is None:
         return ""
     try:
-        source_tree = etree.fromstring(xml_bytes)
+        source_tree = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError:
         return ""
 

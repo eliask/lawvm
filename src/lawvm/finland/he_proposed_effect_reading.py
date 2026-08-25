@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from collections.abc import Callable, Iterable
 
+from lxml import etree
+
 from lawvm.finland.he_branch_parser import (
     BranchProposedOp,
     _element_text,
@@ -18,6 +20,7 @@ from lawvm.ingest.source_semantic_split import (
 from lawvm.ingest.text_layer_repair import (
     repair_glyph_substitution,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 
 class HEIrCompareError(Exception):
     """Base for all typed failures of the HE proposed-effect IR comparison."""
@@ -1760,10 +1763,8 @@ def _xml_proposed_bodies(xml_bytes: bytes) -> dict[tuple[str, str], str]:
     wrapper whose bill scope is unresolvable ("") is skipped (its ops defer, precision-first).
     First-wins within a single ``(statute, label)`` scope. Legacy enactment sections indexed.
     """
-    from lxml import etree
-
     try:
-        root = etree.fromstring(xml_bytes)
+        root = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError:
         return {}
     out: dict[tuple[str, str], str] = {}
