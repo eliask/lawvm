@@ -1969,6 +1969,75 @@ def test_compile_artifacts_from_replay_does_not_infer_recovery_findings_from_op_
     assert artifacts.verdict.barrier_codes == ()
 
 
+def test_compile_artifacts_merge_canonicalizes_frozen_finding_details() -> None:
+    """Producer overlap is merged without collapsing a distinct finding row."""
+
+    source_statute = "1993/805"
+    source_pathology_detail = {
+        "code": "FI_SYNTHETIC_SOURCE_PATHOLOGY",
+        "message": "synthetic source pathology",
+        "source_statute": source_statute,
+        "target_unit_kind": "section",
+        "target_label": "1",
+        "detail": {"reason": "synthetic producer overlap"},
+    }
+    generated_detail = {
+        "code": "FI_SYNTHETIC_SOURCE_PATHOLOGY",
+        "message": "synthetic source pathology",
+        "source_statute": source_statute,
+        "target_label": "1",
+        "target_unit_kind": "section",
+        "detail": {
+            "source_statute": source_statute,
+            "detail": {"reason": "synthetic producer overlap"},
+        },
+    }
+    distinct_stage_detail = Finding(
+        kind="APPLY.SOURCE_PATHOLOGY_DETECTED",
+        role="obligation",
+        stage="synthetic_neighbor",
+        detail=generated_detail,
+        source_statute=source_statute,
+        blocking=False,
+    )
+
+    artifacts = _compile_artifacts_from_replay(
+        parent_id="2009/953",
+        replay_result=_replay_result_stub(
+            findings=(
+                Finding(
+                    kind="APPLY.SOURCE_PATHOLOGY_DETECTED",
+                    role="obligation",
+                    stage="elaborate",
+                    detail=generated_detail,
+                    source_statute=source_statute,
+                    blocking=True,
+                ),
+                distinct_stage_detail,
+            )
+        ),
+        replay_mode="legal_pit",
+        compiled_ops=[],
+        replay_meta={"source_pathologies": [source_pathology_detail]},
+        canonical_ops=[],
+        failed_ops=[],
+    )
+
+    matching = [
+        finding
+        for finding in artifacts.findings
+        if finding.kind == "APPLY.SOURCE_PATHOLOGY_DETECTED"
+        and finding.source_statute == source_statute
+    ]
+    assert len(matching) == 2, [
+        (finding.stage, finding.blocking, dict(finding.detail)) for finding in matching
+    ]
+    assert {(finding.stage, finding.blocking) for finding in matching} == {
+        ("elaborate", True),
+        ("synthetic_neighbor", False),
+    }
+
+
 def test_compile_artifacts_from_replay_surfaces_governed_source_corrected_by_patch() -> None:
     artifacts = _compile_artifacts_from_replay(
         parent_id="2009/953",

@@ -9,9 +9,11 @@ circular import.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import json
 from typing import TYPE_CHECKING, Literal, cast
 from collections.abc import Sequence
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import (
     CanonicalBundle,
@@ -55,6 +57,33 @@ __all__ = [
 ]
 
 _FI_JOHTO_GROUP_PREFIX = "finland-johto:"
+
+
+def _finding_merge_key(finding: Finding) -> tuple[str, str, str, str, bool, str]:
+    """Return the wire-canonical identity used when merging compile findings.
+
+    Findings are frozen at the phase boundary, so their details are normally
+    ``FrozenDict`` carriers.  ``repr`` is intentionally not an identity: it
+    contains object addresses for those carriers and lets replay metadata and
+    extra findings duplicate one another.  Keep the full Core uniqueness
+    tuple here, including role/stage/blocking, so only exact semantic producer
+    overlap is merged.
+    """
+
+    detail = json.dumps(
+        to_wire_jsonable(finding.detail),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return (
+        str(finding.kind or ""),
+        str(finding.role or ""),
+        str(finding.stage or ""),
+        str(finding.source_statute or ""),
+        bool(finding.blocking),
+        detail,
+    )
 
 
 def _coerce_replay_compile_metadata(
@@ -390,7 +419,7 @@ def _compile_findings(
     existing_findings: Sequence[Finding] = (),
 ) -> tuple[Finding, ...]:
     findings: list[Finding] = []
-    seen: set[tuple[str, str, str, str]] = set()
+    seen: set[tuple[str, str, str, str, bool, str]] = set()
     existing_scope_finding_keys: set[tuple[str, str, str, str, str]] = set()
 
     for finding in existing_findings:
@@ -429,12 +458,7 @@ def _compile_findings(
         )
         if finding is None:
             return
-        key = (
-            str(finding.kind or ""),
-            str(finding.source_statute or ""),
-            str(finding.detail.get("op_id") or ""),
-            repr(finding.detail),
-        )
+        key = _finding_merge_key(finding)
         if key in seen:
             return
         seen.add(key)
@@ -775,22 +799,11 @@ def _compile_artifacts_from_replay(
         source_adjudication=source_adjudication,
         existing_findings=tuple(extra_findings),
     ))
-    seen_findings: set[tuple[str, str, str, str]] = {
-        (
-            str(finding.kind or ""),
-            str(finding.source_statute or ""),
-            str(finding.detail.get("op_id") or ""),
-            repr(finding.detail),
-        )
-        for finding in findings
+    seen_findings: set[tuple[str, str, str, str, bool, str]] = {
+        _finding_merge_key(finding) for finding in findings
     }
     for finding in extra_findings:
-        key = (
-            str(finding.kind or ""),
-            str(finding.source_statute or ""),
-            str(finding.detail.get("op_id") or ""),
-            repr(finding.detail),
-        )
+        key = _finding_merge_key(finding)
         if key in seen_findings:
             continue
         seen_findings.add(key)
