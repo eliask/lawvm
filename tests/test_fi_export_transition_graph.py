@@ -717,6 +717,9 @@ def test_export_produces_required_tables(patched_engine: None, tmp_path: Path) -
         elab_spec = get_finding_spec("ELAB.SOURCE_PATHOLOGY")
         assert elab_spec is not None
         assert by_surface["replay_finding"][8] == elab_spec.description
+        assert json.loads(by_surface["replay_finding"][9])["detail"]["message"] == (
+            "synthetic finding"
+        )
         assert by_surface["source_pathology"][6] == "section:2"
         assert by_surface["failed_op"][1] == "synthetic_failed_op"
         assert by_surface["failed_op"][3] == "error"

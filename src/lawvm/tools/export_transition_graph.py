@@ -31,7 +31,7 @@ import time
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import structural_subtree_hash as structural_subtree_hash
@@ -604,10 +604,19 @@ def _engine_statute_id(statute_id: str) -> str:
 
 def _json_safe(value: Any) -> Any:
     """Return a JSON-serializable projection without dropping evidence fields."""
-    if dataclasses.is_dataclass(value):
-        return _json_safe(dataclasses.asdict(value))
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return {str(k): _json_safe(v) for k, v in value.items()}
+    if dataclasses.is_dataclass(value):
+        # ``dataclasses.asdict`` recursively deep-copies every leaf.  Frozen
+        # semantic carriers intentionally hold mapping proxies, which cannot
+        # be deep-copied; walk the declared fields instead so their typed
+        # values reach the projection intact.
+        return _json_safe(
+            {
+                field.name: getattr(value, field.name)
+                for field in dataclasses.fields(value)
+            }
+        )
     if isinstance(value, (list, tuple, set, frozenset)):
         return [_json_safe(v) for v in value]
     if isinstance(value, (str, int, float, bool)) or value is None:
