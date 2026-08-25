@@ -1228,7 +1228,11 @@ def frontier_work_item_obligation_cycle_account(
     for item in work_items:
         if type(item) is not FrontierWorkItem:
             raise TypeError("work_items must contain FrontierWorkItem")
-        deps = depends_on_by_work_item_id.get(item.work_item_id, ())
+        deps = (
+            depends_on_by_work_item_id[item.work_item_id]
+            if item.work_item_id in depends_on_by_work_item_id
+            else ()
+        )
         if isinstance(deps, str) or not isinstance(deps, Sequence):
             raise TypeError(
                 "depends_on_by_work_item_id values must be string sequences"

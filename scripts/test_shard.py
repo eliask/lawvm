@@ -847,7 +847,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # SE conserved apply wrapper fire-drill tests (AGENTS.md §1.8, §2.9).
         "test_se_apply_conserved.py",
         # §1.7 same-moment cross-act ambiguity pre-pass wired into apply_se_ops
-        # (B1: routes SE through lawvm.core.cross_act_same_moment).
+        # through lawvm.core.cross_act_same_moment.
         "test_se_same_moment_ambiguity.py",
         # Wave 0 ordering-kernel parallel-run equality gate: old direct-detector
         # path == new order_ops(se_ordering_profile()) path on the SE corpus
@@ -1040,12 +1040,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # every HE, freeze the aggregate disposition census counts, and re-prove every reliance-grade
         # REFERENCE_EXACT cell (skips cleanly if the farchive is absent; marked slow).
         "test_he_op_equivalence_census.py",
-        # #41 equivalence-census UNIVERSAL cross-repo validation harness: rerun the frozen cohort, emit every
-        
-        # no lawvm import), and assert all-validate / DF-re-derived-census-equality / exactly-44-RX-
-        
-        # #22b RX blind-audit PACKET GENERATOR: render each of the 44 frozen reliance-grade RX HE
-        # op-cells to poppler pixels + emit the blind StageA packet / private StageB envelope / sealed
+        # RX blind-audit packet generator: render each of the 44 frozen reliance-grade RX HE
+        # op-cells to poppler pixels + emit the blind review packet / private candidate envelope / sealed
         # unit map; assert exactly-44 / structural blindness / unit-map round-trip / content-addressed
         # provenance / neutral MATERIAL_FIELDS (skips cleanly if the farchive is absent; marked slow).
         "test_fi_he_rx_audit_packet.py",
@@ -1091,7 +1087,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # QA3 A6 technical census: FI-only PIT tags (sv-equivalent classification +
         # legal-boundary decomposition) and FI-only amenders (no SV original).
         "test_fi_parallel_fi_only.py",
-        # Consult-packet SV generation target census: 8-way universe buckets +
+        # SV generation-target census: 8-way universe buckets +
         # per-work generation targets (SV source + FI PIT, no SV PIT) with amendment
         # chains and SV payload availability.
         "test_fi_parallel_sv_generation.py",
@@ -1593,7 +1589,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_sys_path_mutation_ratchet.py",
         "test_open_encoding_ratchet.py",
         "test_layer_import_graph_ratchet.py",
-        # Packet1 #5: half-quoted union poison hard-zero in core+substrate.
+        # Half-quoted union poison hard-zero in core+substrate.
         "test_half_quoted_union_ratchet.py",
         # deep-ownership deep-ownership census + declining new-site ratchet.
         "test_inventory_deep_ownership.py",
@@ -1699,23 +1695,23 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # PY-142 match_args discipline: shrink-only baseline for semantic-profile
         # @dataclass carriers missing explicit match_args=False (core + substrate).
         "test_match_args_discipline_ratchet.py",
-        # Packet1 #6: shrink-only baseline for bare isinstance(..., int) admission.
+        # Shrink-only baseline for bare isinstance(..., int) admission.
         "test_isinstance_int_unguarded_ratchet.py",
         # WAVE5 P-11: shrink-only UNTYPED_COERCE int()/float()/round() curtain.
         "test_numeric_conversion_curtain_ratchet.py",
-        # Packet1 #7: shrink-only banked @lru_cache/@cache; typed=True for intish keys.
+        # Shrink-only banked @lru_cache/@cache; typed=True for intish keys.
         "test_semantic_decorator_caches_ratchet.py",
         # PY-320 manual caches: shrink-only banked module globals; instance/
         # local observation-first; active_selection_cache cold/warm falsifier.
         "test_manual_semantic_caches_ratchet.py",
-        # Packet1 #8: CM suppress/cleanup — suppress/ExitStack/truthy __exit__/
+        # Context-manager suppress/cleanup — suppress/ExitStack/truthy __exit__/
         # unowned swallow CM / finally CF+raise-replace hard zero; mechanical
         # @contextmanager + named_swallow banked shrink-only (core+substrate).
         "test_context_manager_suppress_cleanup_ratchet.py",
-        # Packet1 #2: shrink-only banked @property on frozen dataclass carriers;
+        # Shrink-only banked @property on frozen dataclass carriers;
         # hard-zero cached_property + custom __get__/__set__/__delete__.
         "test_descriptor_property_inertness_ratchet.py",
-        # Packet1 #3: hard-zero class/mapping/sequence patterns + property binds.
+        # Hard-zero class/mapping/sequence patterns plus property binds.
         "test_class_pattern_profile_ratchet.py",
         # C-02 / TASK-302: hard-zero frozen/plain/module __new__; bank metaclass.
         "test_semantic_custom_new_ratchet.py",
@@ -1733,12 +1729,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_carrier_lifecycle_hooks_ratchet.py",
         # O-05 / TASK-323: ChainMap hard-zero + defaultdict/Counter retained census.
         "test_auto_insert_mappings_ratchet.py",
-        # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
+        # lxml confined to the named xml_parse/akn_projection boundary
         # modules; pyarrow/ortools hard-zero in core+substrate.
         "test_third_party_object_protocols_ratchet.py",
-        # Packet1 #4: shrink-only TypeGuard/TypeIs bank; overclaimed Mapping debt.
+        # Shrink-only TypeGuard/TypeIs bank; overclaimed Mapping debt.
         "test_typeguard_predicate_ratchet.py",
-        # Packet1 #5: hard-zero get_type_hints/annotationlib in core+substrate.
+        # Hard-zero get_type_hints/annotationlib in core+substrate.
         "test_runtime_annotation_curtain_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
         "test_icontract_curtain_ratchet.py",
@@ -1920,7 +1916,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # QA3 A7 expression-aware certificate subject design carrier: v1 subject.expression
         # (derived expression_id), versioned-successor schema, parallel-claim composition.
         "test_core_certificate_subject.py",
-        # Packet §4/§5 expected-expression policy: sparse predicate rules, typed
+        # Expected-expression policy: sparse predicate rules, typed
         # AuthorityCitation ("no citation, no policy"), role/effect/status orthogonal,
         # conflict algebra fails closed, strict gated on approval, claim-scoped blocking.
         "test_expression_policy.py",
@@ -2056,11 +2052,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # algebra coverage (temporal+sequence order, delegated same-moment
         # detection, validated-claim resolution, lex-posterior tiebreak).
         "test_core_op_ordering.py",
-        # B-enforcement increments 1-4: the universal apply-seam gate battery
-        # (synthetic-profile coverage). EV-05 authorization OBSERVE (inc 1), LS-01
-        # boundary-unification observer (inc 2), LS-03 occupancy OBSERVE (inc 3),
-        # AM-01 provenance-acceptance OBSERVE (inc 4), and EE's first real LS-03
-        # occupancy gate flipped to BLOCK after a clean-corpus measurement (inc 4).
+        # Universal apply-seam gate battery (synthetic-profile coverage):
+        # authorization, boundary, occupancy, and provenance observations, plus
+        # EE's first real occupancy gate after a clean-corpus measurement.
         "test_apply_seam_authorization_gate.py",
         "test_apply_seam_boundary_unification.py",
         "test_apply_seam_invariant_account.py",
@@ -2082,8 +2076,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # + the safety-first kept-observe decision (no frontend flipped; EE/UK
         # have real latent escapes, NO/SE op-set-clean but corpus-unverified here).
         "test_apply_seam_boundary_blockmode.py",
-        # B-enforcement increment 5: the receipt-totality CONTRACT (observe). The
-        # receipt analogue of coverage-totality over the accumulated per-op
+        # Receipt-totality contract (observe). The receipt analogue of
+        # coverage-totality over the accumulated per-op
         # receipt ledger (landed-writes <-> receipts is a bijection), surfaced as
         # a non-blocking APPLY.RECEIPT_TOTALITY_OBSERVED on the separate
         # observations lane (its STAGED strict twin APPLY.RECEIPT_TOTALITY_REQUIRED
@@ -2193,8 +2187,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Standalone exact whole-node REPLACE transition checker (detached
         # language-neutral facts; never imports apply/replay mutation paths).
         "test_exact_node_replace_check.py",
-        # META-2 translation validation: constructive reference cut +
-        # differential account against the live Packet 1 checker.
+        # Exact-node replacement translation validation: constructive reference
+        # cut plus a differential account against the live checker.
         "test_exact_node_replace_translation.py",
         # Read-only CNF projection and independent expected-universe checks.
         "test_cnf_checker.py",
@@ -2388,7 +2382,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # guards on absent runner reads. Hermetic (synthetic ResolvedOp).
         "test_fi_execution_subject_adapter.py",
         # Step 3.2b-ii (V2): FI action/intent/claim reconciliation kernel — pure,
-        # fail-closed, off the one-writer waist (sol 3.2b-ii Option C). Hermetic.
+        # fail-closed and outside the one-writer waist. Hermetic.
         "test_fi_execution_subject_reconcile.py",
         "test_lawvm_profile_cli.py",
         "test_proof_gate_summary.py",
@@ -2572,13 +2566,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # -paths ReferenceExact. Hermetic siblings of the HE op-equivalence family.
         "test_fi_he_dual_apply.py",
         "test_fi_he_independent_lowering.py",
-        # Sol §4.2 typed lineage-disjointness predicate (lawvm.core.lowering_lineage):
+        # Typed lineage-disjointness predicate (lawvm.core.lowering_lineage):
         # the jurisdiction-general PROOF of two-path independence the HE dual-apply /
         # independent-promotion gate now rests on (replacing the lowering_id string
         # inequality). Hermetic; a sibling of the HE dual-apply family it serves.
         "test_lowering_lineage.py",
         # T2.1 hidden accepted-unit audit harness: the report-only Clopper-Pearson
-        # error bar + blind adjudication queue over the accepted HE payload/independent
+        # error bar plus blind review population over the accepted HE payload/independent
         # population. Driven by the same fi-he-ir-corpus sweep.
         "test_accepted_unit_audit.py",
         # HE op-equivalence DECLARED spec (P3.2): the content-addressed
@@ -3212,7 +3206,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/fi_apply_sibling_mutation_run_v1.json": ("core_tree_apply",),
     "tests/data/fi_receipt_coverage_mutation_run_v1.json": ("core_tree_apply",),
     "tests/data/fi_precedence_mutation_run_v1.json": ("core_replay_timeline",),
-    "tests/data/packet_b_pre_packet_b_frozen_parity_e8a737db9.json": (
+    "tests/data/timeline_projection_regression_current.json": (
         "core_replay_timeline",
     ),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
@@ -3444,26 +3438,20 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_amendment_ir_corpus.py",
         "src/lawvm/tools/fi_he_ir_compare.py",
         "src/lawvm/tools/fi_he_ir_corpus.py",
-        # T2.1 hidden accepted-unit audit harness (report-only Clopper-Pearson error bar
-        # + blind adjudication queue over the accepted HE payload/independent population).
+        # Hidden accepted-unit audit harness (report-only Clopper-Pearson error bar
+        # plus blind review population over the accepted HE payload/independent population).
         "src/lawvm/tools/accepted_unit_audit.py",
         "src/lawvm/tools/fi_he_accepted_audit.py",
-        
         # Integration-M1 producer CLI: emit an HE PDF↔XML op-disposition AssessmentBundle
         # (thin over lawvm.finland.he_disposition_adapter.assess_he_operations).
         "src/lawvm/tools/fi_he_assessment_bundle.py",
-        # Official-HE source-use authorization adapter: validates authored trust pins and
-        # recomputed manifestation identity while remaining explicitly non-replay-authoritative.
         # equivalence-census (#37) universal HE op-equivalence disposition census: iterate the frozen
         # pre-declared slice manifest (lawvm.finland.he_op_equivalence_slice), assess EVERY HE, aggregate
         # the full census, re-prove every reliance-grade REFERENCE_EXACT cell.
         "src/lawvm/tools/fi_he_op_census.py",
-        # equivalence-census (#41) UNIVERSAL cross-repo census publish gate: rerun the frozen cohort,
-        
-        # subprocess, no lawvm import), and publish the universal disposition census artifact.
-        # #22b RX blind-audit PACKET GENERATOR: render the 44 frozen reliance-grade RX HE op-cells to
-        # poppler pixels (renderer independent of the pdfium reading path) and emit the blind StageA
-        # packets / private StageB candidate-op envelopes / sealed opaque<->claim unit map for
+        # RX blind-audit packet generator: render the 44 frozen reliance-grade RX HE op-cells to
+        # poppler pixels (renderer independent of the pdfium reading path) and emit blind review
+        # packets / private candidate-op envelopes / sealed opaque<->claim unit map for
         
         "src/lawvm/tools/fi_he_rx_audit_packet.py",
         # equivalence-census (#48) universal STATUTE IR-equivalence disposition census: iterate the frozen
@@ -3502,12 +3490,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_parallel_p4_replay.py",
         # QA3 A6 technical census (offline, read-only): FI-only PIT tags + FI-only amenders.
         "src/lawvm/tools/fi_parallel_fi_only.py",
-        # Consult-packet SV generation target census (offline, read-only): universe buckets +
+        # SV generation-target census (offline, read-only): universe buckets +
         # per-work generation targets with amendment chains and SV payload availability.
         "src/lawvm/tools/fi_parallel_sv_generation.py",
-        # equivalence-census (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
-        
-        # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
         # #51 SPECIAL opendata full-text statute PDF ACQUISITION tool (network I/O, firewalled from
         # replay): enumerate the sd XML universe, draw a seed-frozen sample, fetch each statute's
         # opendata PDF into a DEDICATED farchive under the exact census locators (+ copied reference

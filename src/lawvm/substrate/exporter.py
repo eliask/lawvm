@@ -38,6 +38,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import IRNode
@@ -1522,7 +1523,7 @@ def _detail_fields(obj: Any) -> dict[str, JsonValue]:
     as_detail = getattr(obj, "as_detail", None)
     if callable(as_detail):
         detail = as_detail()
-        if isinstance(detail, dict):
+        if isinstance(detail, Mapping):
             return cast("dict[str, JsonValue]", detail)
     return {"repr": str(obj)}
 
@@ -1560,7 +1561,7 @@ def _finding_fields(finding: Any) -> dict[str, JsonValue]:
     """Distinguishing identity for a replay finding (Q1)."""
     detail = getattr(finding, "detail", None)
     base: dict[str, JsonValue] = {}
-    if isinstance(detail, dict):
+    if isinstance(detail, Mapping):
         base = cast("dict[str, JsonValue]", dict(detail))
     for attr in ("kind", "role", "stage", "source_statute"):
         val = getattr(finding, attr, None)

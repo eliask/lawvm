@@ -6,7 +6,7 @@ accidental deletion of named release-hygiene / distribution gate text turns a
 deterministic check red while repository checks would otherwise stay green.
 
 Host-side branch protection remains an external ops control. Mutation-tested
-gate liveness belongs to a separate packet (GATE-LIVENESS-1), not this inventory.
+gate liveness belongs to a separate liveness gate, not this inventory.
 """
 
 from dataclasses import dataclass
@@ -18,7 +18,7 @@ class RequiredSemanticGateError(ValueError):
     """A mandatory semantic gate is missing or severed from its owner file."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RequiredSemanticGate:
     """One mandatory gate that must remain wired while CI stays green."""
 
@@ -111,12 +111,11 @@ REQUIRED_SEMANTIC_GATES: Final[tuple[RequiredSemanticGate, ...]] = (
 )
 
 
-def check_required_semantic_gates(repo_root: Path | None = None) -> None:
+def check_required_semantic_gates(repo_root: Path) -> None:
     """Fail if any mandatory semantic gate needle is missing from its owner file."""
-    root = repo_root if repo_root is not None else Path.cwd()
     missing: list[str] = []
     for gate in REQUIRED_SEMANTIC_GATES:
-        path = root / gate.owner_relative_path
+        path = repo_root / gate.owner_relative_path
         if not path.is_file():
             missing.append(
                 f"{gate.gate_id}: missing owner file {gate.owner_relative_path}"

@@ -1,6 +1,6 @@
 """Conformance test for the θ (theta) TotalizationTable (#186, §2.3).
 
-Design reference:  §2.3 + §7 delta #2.
+Design reference: the universal-algebra totalization contract §2.3 + §7 delta #2.
 
 WHAT THIS GUARDS. The θ tables in ``sweden/totalization_table.py`` (strict) and
 ``norway/totalization_table.py`` (rich recovery) are a DECLARED SPEC of the
@@ -28,6 +28,7 @@ disposition) is the deferred follow-up. This test is the guardrail that keeps
 the declared table honest until that routing lands.
 """
 
+from copy import copy, deepcopy
 from typing import Any, MutableMapping, cast
 
 import pytest
@@ -1026,6 +1027,87 @@ def test_table_construction_rejects_empty_recovery_rule_id() -> None:
         )
 
 
+def test_table_lookup_rejects_disposition_forged_after_validation() -> None:
+    """A post-construction field forge cannot become executable policy."""
+
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    table = TotalizationTable(jurisdiction="x", rows={cell: Reject("x_absent")})
+    smuggled = Recover.__new__(Recover)
+    object.__setattr__(smuggled, "rule_id", "")
+    object.__setattr__(smuggled, "rewritten_action", StructuralAction.INSERT)
+
+    object.__setattr__(table, "default", smuggled)
+    with pytest.raises(ValueError, match="empty rule_id"):
+        table.lookup(*cell)
+
+    object.__setattr__(table, "default", Reject("x_default"))
+    object.__setattr__(table, "rows", {cell: smuggled})
+    with pytest.raises(TypeError, match="exact immutable rows carrier"):
+        table.lookup(*cell)
+
+
+@pytest.mark.parametrize(
+    ("carrier", "field_name", "forged_value", "error_type", "message"),
+    (
+        (Reject, "code", True, TypeError, "Reject.code"),
+        (Reject, "code", 1, TypeError, "Reject.code"),
+        (Reject, "code", "", ValueError, "empty code"),
+        (NoopIdempotent, "code", False, TypeError, "NoopIdempotent.code"),
+        (NoopIdempotent, "code", 0, TypeError, "NoopIdempotent.code"),
+        (NoopIdempotent, "code", "", ValueError, "empty code"),
+        (Recover, "rule_id", True, TypeError, "Recover.rule_id"),
+        (Recover, "rule_id", 1, TypeError, "Recover.rule_id"),
+        (Recover, "rule_id", "", ValueError, "empty rule_id"),
+        (
+            Recover,
+            "rewritten_action",
+            FailureClass.TARGET_ABSENT,
+            TypeError,
+            "Recover.rewritten_action",
+        ),
+        (Recover, "rewritten_action", "replace", TypeError, "Recover.rewritten_action"),
+    ),
+)
+@pytest.mark.parametrize("location", ("default", "row"))
+def test_table_lookup_revalidates_every_forged_disposition_field(
+    carrier: Any,
+    field_name: str,
+    forged_value: Any,
+    error_type: type[Exception],
+    message: str,
+    location: str,
+) -> None:
+    """Post-construction field forgeries cannot become lookup policy.
+
+    Both the fallback disposition and a listed row are hostile surfaces: the
+    immutable carrier can still be tampered with through ``object.__setattr__``
+    by an in-process adversary, so every semantic lookup must revalidate the
+    exact field types and non-empty invariants.
+    """
+
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    forged = carrier.__new__(carrier)
+    if carrier is Recover:
+        object.__setattr__(forged, "rule_id", "rule.v1")
+        object.__setattr__(forged, "rewritten_action", StructuralAction.REPLACE)
+    else:
+        object.__setattr__(forged, "code", "valid.code")
+    object.__setattr__(forged, field_name, forged_value)
+
+    table = TotalizationTable(
+        jurisdiction="x",
+        rows={cell: Reject("x_absent")},
+        default=Reject("x_default"),
+    )
+    if location == "default":
+        object.__setattr__(table, "default", forged)
+    else:
+        object.__setattr__(table.rows, "_items", ((cell, forged),))
+
+    with pytest.raises(error_type, match=message):
+        table.lookup(*cell)
+
+
 def test_reject_requires_non_empty_code() -> None:
     with pytest.raises(ValueError, match="non-empty rejection code"):
         Reject("")
@@ -1065,6 +1147,103 @@ def test_table_rows_are_frozen_and_input_alias_isolated() -> None:
         cast(
             MutableMapping[tuple[StructuralAction, FailureClass], Reject], table.rows
         )[cell] = Reject("direct_mutation")
+
+
+def test_table_rows_dict_base_descriptors_are_inapplicable() -> None:
+    """The typed theta rows cannot be reopened through dict's C methods."""
+
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    table = TotalizationTable(jurisdiction="x", rows={cell: Reject("x_absent")})
+    rows = table.rows
+
+    assert not isinstance(rows, dict)
+    with pytest.raises(TypeError):
+        dict.__setitem__(rows, cell, Reject("tampered"))
+    with pytest.raises(TypeError):
+        dict.update(rows, {cell: Reject("tampered")})
+    with pytest.raises(TypeError):
+        dict.clear(rows)
+    with pytest.raises(TypeError):
+        dict.__ior__(rows, {cell: Reject("tampered")})
+
+    assert table.lookup(*cell).code == "x_absent"
+
+
+def test_table_rows_copy_and_unions_preserve_immutable_snapshots() -> None:
+    """Every inherited mapping escape route keeps rows typed and immutable."""
+
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    extra_cell = (StructuralAction.INSERT, FailureClass.TARGET_OCCUPIED)
+    table = TotalizationTable(
+        jurisdiction="x",
+        rows={cell: Reject("x_absent")},
+    )
+    rows = cast(Any, table.rows)
+    additions = {extra_cell: Reject("x_occupied")}
+    prefix = {(StructuralAction.REPEAL, FailureClass.PAYLOAD_MISSING): Reject("x_missing")}
+
+    copied = rows.copy()
+    forward = rows | additions
+    reverse = prefix | rows
+
+    assert type(copied) is type(rows)
+    assert type(forward) is type(rows)
+    assert type(reverse) is type(rows)
+    assert copied is not rows
+    assert copied[cell].code == "x_absent"
+    assert forward[extra_cell].code == "x_occupied"
+    assert reverse[cell].code == "x_absent"
+
+    # Replacing entries in caller-owned operands after the union cannot alter
+    # any frozen rows snapshot.
+    additions[extra_cell] = Reject("changed_after_union")
+    prefix.clear()
+    assert forward[extra_cell].code == "x_occupied"
+    assert reverse[cell].code == "x_absent"
+
+    for result in (copied, forward, reverse):
+        with pytest.raises(TypeError, match="immutable"):
+            cast(MutableMapping[Any, Any], result)[cell] = Reject("tampered")
+
+    with pytest.raises(TypeError, match="union operand"):
+        rows | cast(Any, [])
+    with pytest.raises(TypeError, match="union operand"):
+        cast(Any, []) | rows
+
+
+def test_table_rows_unions_reject_untyped_cells_and_dispositions() -> None:
+    """Mapping union cannot widen the closed θ cell/value vocabulary."""
+
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    table = TotalizationTable(jurisdiction="x", rows={cell: Reject("x_absent")})
+    rows = cast(Any, table.rows)
+
+    invalid_key = {"not-a-cell": object()}
+    with pytest.raises(TypeError, match="rows keys"):
+        rows | invalid_key
+    with pytest.raises(TypeError, match="rows keys"):
+        invalid_key | rows
+
+    invalid_value = {
+        (StructuralAction.INSERT, FailureClass.TARGET_OCCUPIED): object()
+    }
+    with pytest.raises(TypeError, match="must contain a Reject"):
+        rows | invalid_value
+    with pytest.raises(TypeError, match="must contain a Reject"):
+        invalid_value | rows
+
+
+def test_table_rows_stdlib_copy_protocol_fails_closed() -> None:
+    """stdlib shallow/deep copies cannot bypass the immutable carrier."""
+
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    table = TotalizationTable(jurisdiction="x", rows={cell: Reject("x_absent")})
+    rows = cast(Any, table.rows)
+
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        copy(rows)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        deepcopy(rows)
 
 
 def test_table_rejects_empty_jurisdiction() -> None:

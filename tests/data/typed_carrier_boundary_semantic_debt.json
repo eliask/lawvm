@@ -1,5 +1,13 @@
 {
   "_doc": "Exact semantic typed-carrier debt still visible to the scanner. These rows are residuals, not compliance. The set is capped by the scanner test and may only shrink.",
+  "schema_id": "lawvm.typed_carrier_boundary_semantic_debt",
+  "schema_version": 3,
+  "identity": {
+    "fields": ["file", "symbol", "kind", "fingerprint"],
+    "fingerprint": "sha256(ast-shape)[:16] for every observed hit",
+    "multiplicity_field": "multiplicity",
+    "line_role": "diagnostic_only"
+  },
   "max_rows": 0,
   "rows": []
 }

@@ -3,8 +3,8 @@ attribution engine (#183/#205, the SWEDEN jurisdiction).
 
 This is the Sweden analogue of :mod:`lawvm.tools.uk_anchor_manifest` (United Kingdom),
 :mod:`lawvm.tools.ee_anchor_manifest` (Estonia) and :mod:`lawvm.tools.fi_anchor_manifest`
-(Finland), extending the drift-robust #183 metric
- to Sweden. It is ADDITIVE:
+(Finland), extending the drift-robust #183 correctness metric
+(§3 / §5.4) to Sweden. It is ADDITIVE:
 it never mutates the SE corpus, replay, or the existing ``se-bench`` scoring; the
 default SE bench stays byte-identical.
 
@@ -100,7 +100,7 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
-from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
+from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
 
 # The touch relation is jurisdiction-neutral: reuse Finland's engine wholesale.
 # These operate on a ``sid`` string + generic replay text maps; none of them import
@@ -485,7 +485,7 @@ REAL_ANCHOR_SE_JURISDICTION = "sweden"
 # mirroring FI/EE/UK/EU. SE amending acts whose pre→post replay surfaces a GENUINE
 # ``genuine_mismatch`` divergence (a replay-touched op target the contemporaneous oracle
 # carries that replay drops / mis-segments) are DELIBERATELY EXCLUDED — those are real
-# defects to fix, not to freeze. See the deliverable report / notes_internal for the
+# defects to fix, not to freeze. See the maintained deliverable report for the
 # itemized excluded-bug list.
 REAL_ANCHOR_SE_CORPUS_SIDS: tuple[str, ...] = (
     "2002:1006",  # scored clean (4 op targets, all exact) — base 1999:1229
@@ -516,7 +516,7 @@ REAL_ANCHOR_SE_CORPUS_SIDS: tuple[str, ...] = (
 GATE_SE_BASELINE_PATH = Path("tests/data/ctsf_gate_se_residual_baseline.json")
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=detach_count_score)
 def score_se_real_corpus(
     sids: Any | None = None,
 ) -> dict[str, dict[str, int]]:

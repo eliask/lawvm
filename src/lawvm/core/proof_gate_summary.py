@@ -730,7 +730,7 @@ def _nonzero_count_mapping(
     return counts
 
 
-def _count_values(values: Iterable[object]) -> dict[str, int]:
+def _count_values(values: Iterable[JsonValue]) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for value in values:
         text = str(value or "")

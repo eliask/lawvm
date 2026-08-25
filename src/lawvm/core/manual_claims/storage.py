@@ -61,6 +61,8 @@ MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID = "manual_claims.immutable_write"
 MANUAL_CLAIM_CODEC_SCHEMA = "lawvm.manual_claims.codec.v1"
 MANUAL_CLAIM_CODEC_SHAPE_RULE_ID = "manual_claims.codec.shape"
 MANUAL_CLAIM_CODEC_INTEGRITY_RULE_ID = "manual_claims.codec.integrity"
+MANUAL_CLAIM_STATE_CONFIDENCE_FIELD = "claim_confidence"
+_LEGACY_CLAIM_STATE_CONFIDENCE_FIELD = "confidence"
 _EnumT = TypeVar("_EnumT", bound=Enum)
 
 
@@ -135,9 +137,60 @@ def _state_to_dict(state: ClaimState) -> dict[str, JsonValue]:
         "claim_state_status": _to_json_value(state.claim_state_status),
         "review_status": _to_json_value(state.review_status),
         "validator_status": _to_json_value(state.validator_status),
-        "confidence": _to_json_value(state.confidence),
+        MANUAL_CLAIM_STATE_CONFIDENCE_FIELD: _to_json_value(state.claim_confidence),
         "last_updated": _to_json_value(state.last_updated),
     }
+
+
+def _legacy_state_wire_dict(state: ClaimState) -> dict[str, JsonValue]:
+    """Project a state row to the pre-codec wire shape.
+
+    ``states/current/*.json`` and ``manual_claims.codec.v1`` are consumed by
+    older tooling that still expects the unqualified confidence member. Keep
+    that compatibility projection explicit and one-way: canonical state
+    serialization uses ``claim_confidence`` and readers accept either shape.
+    Disposition: maintained until a versioned manual-claims storage schema
+    makes the raw-state and codec-v1 consumers migrate; then remove this
+    adapter and the legacy read branch together.
+    """
+
+    payload = _state_to_dict(state)
+    confidence = payload.pop(MANUAL_CLAIM_STATE_CONFIDENCE_FIELD)
+    payload[_LEGACY_CLAIM_STATE_CONFIDENCE_FIELD] = confidence
+    return payload
+
+
+def _state_confidence_value(payload: Mapping[str, JsonValue]) -> JsonValue:
+    """Read canonical state confidence, with an explicit legacy adapter."""
+
+    if MANUAL_CLAIM_STATE_CONFIDENCE_FIELD in payload:
+        if (
+            _LEGACY_CLAIM_STATE_CONFIDENCE_FIELD in payload
+            and payload[MANUAL_CLAIM_STATE_CONFIDENCE_FIELD]
+            != payload[_LEGACY_CLAIM_STATE_CONFIDENCE_FIELD]
+        ):
+            raise ValueError(
+                "ClaimState payload has conflicting canonical and legacy "
+                "confidence fields; "
+                f"rule_id={MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID}"
+            )
+        return _required_field(
+            payload,
+            MANUAL_CLAIM_STATE_CONFIDENCE_FIELD,
+            owner="ClaimState payload",
+        )
+    if _LEGACY_CLAIM_STATE_CONFIDENCE_FIELD in payload:
+        return _required_field(
+            payload,
+            _LEGACY_CLAIM_STATE_CONFIDENCE_FIELD,
+            owner="ClaimState legacy compatibility payload",
+        )
+    raise ValueError(
+        "ClaimState payload is missing required field "
+        f"{MANUAL_CLAIM_STATE_CONFIDENCE_FIELD!r}; "
+        f"legacy alias {_LEGACY_CLAIM_STATE_CONFIDENCE_FIELD!r} is also absent; "
+        f"rule_id={MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID}"
+    )
 
 
 def _event_to_dict(event: ClaimStateEvent) -> dict[str, JsonValue]:
@@ -621,10 +674,10 @@ def _dict_to_state(d: JsonValue) -> ClaimState:
             ValidatorStatus,
             field_name="ClaimState.validator_status",
         ),
-        confidence=_parse_enum(
-            _required_field(d, "confidence", owner="ClaimState payload"),
+        claim_confidence=_parse_enum(
+            _state_confidence_value(d),
             ClaimConfidence,
-            field_name="ClaimState.confidence",
+            field_name="ClaimState.claim_confidence",
         ),
         last_updated=_parse_datetime(
             _required_field(d, "last_updated", owner="ClaimState payload"),
@@ -791,14 +844,7 @@ class ManualClaimStorageCodec:
                 "rationale": ManualClaimStorageCodec._codec_value(value.rationale),
             }
         if type(value) is ClaimState:
-            return {
-                "claim_id": ManualClaimStorageCodec._codec_value(value.claim_id),
-                "claim_state_status": ManualClaimStorageCodec._codec_value(value.claim_state_status),
-                "review_status": ManualClaimStorageCodec._codec_value(value.review_status),
-                "validator_status": ManualClaimStorageCodec._codec_value(value.validator_status),
-                "confidence": ManualClaimStorageCodec._codec_value(value.confidence),
-                "last_updated": ManualClaimStorageCodec._codec_value(value.last_updated),
-            }
+            return _legacy_state_wire_dict(value)
         if type(value) is ClaimStateEvent:
             return {
                 "claim_id": ManualClaimStorageCodec._codec_value(value.claim_id),
@@ -1108,7 +1154,7 @@ class ClaimStore:
         path = self._states_dir / f"{state.claim_id}.json"
         if self._codec is None:
             path.write_text(
-                json.dumps(_state_to_dict(state), indent=2, sort_keys=True),
+                json.dumps(_legacy_state_wire_dict(state), indent=2, sort_keys=True),
                 encoding="utf-8",
             )
         else:

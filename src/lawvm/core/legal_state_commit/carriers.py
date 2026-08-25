@@ -9,7 +9,7 @@ separate query over the durable head, not a field that a commit may self-set.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final, cast
+from typing import Final
 
 from lawvm.core.promotion_chain_carriers.hashing import (
     JsonValue,
@@ -69,7 +69,7 @@ class LegalStateAuthorityDisposition(StrEnum):
     NOT_CURRENT = "not_current"
 
 
-def _text(value: object, field_name: str, *, max_length: int = _MAX_TEXT) -> str:
+def _text[T](value: T, field_name: str, *, max_length: int = _MAX_TEXT) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise ValueError(f"{field_name} must be canonical NFC text")
     if value != value.strip():
@@ -79,26 +79,26 @@ def _text(value: object, field_name: str, *, max_length: int = _MAX_TEXT) -> str
     return value
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash[T](value: T, field_name: str) -> str:
     text = _text(value, field_name)
     if not is_content_hash(text):
         raise ValueError(f"{field_name} must be a sha256 content hash")
     return text
 
 
-def _optional_hash(value: object, field_name: str) -> str | None:
+def _optional_hash[T](value: T, field_name: str) -> str | None:
     if value is None:
         return None
     return _hash(value, field_name)
 
 
-def _generation(value: object, field_name: str) -> int:
+def _generation[T](value: T, field_name: str) -> int:
     if type(value) is not int or isinstance(value, bool) or value < 0:
         raise ValueError(f"{field_name} must be a non-negative integer")
     return value
 
 
-def _hash_tuple(values: Sequence[object], field_name: str) -> tuple[str, ...]:
+def _hash_tuple[T](values: Sequence[T], field_name: str) -> tuple[str, ...]:
     if len(values) > _MAX_ITEMS:
         raise ValueError(f"{field_name} exceeds {_MAX_ITEMS} items")
     out: list[str] = []
@@ -112,7 +112,7 @@ def _hash_tuple(values: Sequence[object], field_name: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateNamespaceHead:
     """Exact namespace head/generation pair; empty is explicit."""
 
@@ -142,7 +142,7 @@ class LegalStateNamespaceHead:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateDependencyHeadRef:
     """One source/policy/status dependency head bound into a transition."""
 
@@ -163,7 +163,7 @@ class LegalStateDependencyHeadRef:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateTransitionBinding:
     """Exact inputs a commit must bind before CAS.
 
@@ -264,7 +264,7 @@ class LegalStateTransitionBinding:
         return body
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateTransitionAccount:
     """Total transition account reconstructed for one commit.
 
@@ -350,7 +350,7 @@ class LegalStateTransitionAccount:
         return body
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateCommitBundle:
     """One recoverable publication unit: state + receipt + account + binding."""
 
@@ -398,7 +398,7 @@ class LegalStateCommitBundle:
         return body
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateStaleHead:
     """Typed CAS loss: expected head/generation lost to a concurrent winner."""
 
@@ -441,7 +441,7 @@ class LegalStateStaleHead:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateCommitReceipt:
     """Durable receipt for a successful namespace commit."""
 
@@ -497,7 +497,7 @@ class LegalStateCommitReceipt:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateCommitOutcome:
     """Closed result of ``commit_transition``."""
 
@@ -528,7 +528,7 @@ class LegalStateCommitOutcome:
             raise ValueError(f"unsupported commit status: {self.commit_status!r}")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateHistoryEventView:
     """One append-only history event with disposition queries answered separately."""
 
@@ -566,7 +566,7 @@ class LegalStateHistoryEventView:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateEventDisposition:
     """Separates historical validity from current-authority disposition."""
 
@@ -584,7 +584,7 @@ class LegalStateEventDisposition:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateRecoveredNamespace:
     """Crash-recovery view: complete old head or complete new publication."""
 
@@ -610,13 +610,19 @@ class LegalStateRecoveredNamespace:
             raise ValueError("recovered bundle must carry complete state and account")
 
 
-def _require_mapping(value: object, field_name: str) -> Mapping[str, JsonValue]:
+def _require_string_key_dict[T](value: T, field_name: str) -> dict[str, JsonValue]:
     if type(value) is not dict:
         raise ValueError(f"{field_name} must be a mapping")
-    for key in value:
+    normalized: dict[str, JsonValue] = {}
+    for key, item in value.items():
         if type(key) is not str:
             raise ValueError(f"{field_name} keys must be text")
-    return cast(Mapping[str, JsonValue], value)
+        normalized[key] = item
+    return normalized
+
+
+def _require_mapping[T](value: T, field_name: str) -> Mapping[str, JsonValue]:
+    return _require_string_key_dict(value, field_name)
 
 
 def _require_text_field(mapping: Mapping[str, JsonValue], key: str) -> str:

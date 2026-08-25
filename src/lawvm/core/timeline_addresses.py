@@ -7,7 +7,7 @@ legacy module re-exports these helpers for compatibility.
 """
 
 import re as _re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import NamedTuple
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
@@ -142,8 +142,8 @@ def _flatten_labeled_children(
 def iter_flattened_addressed_descendants(
     node: IRNode,
     parent_address: LegalAddress,
-) -> Iterator[tuple[LegalAddress, IRNode]]:
-    """Yield labelled descendants with duplicate ``(kind, label)`` ordinals.
+) -> tuple[tuple[LegalAddress, IRNode], ...]:
+    """Return labelled descendants with duplicate ``(kind, label)`` ordinals.
 
     Transparent structural carriers are flattened into the parent address
     depth. Every member of a duplicate family receives a 1-based sparse
@@ -156,13 +156,20 @@ def iter_flattened_addressed_descendants(
     counts: dict[tuple[str, str], int] = {}
     for child, _is_transparent in labelled_children:
         key = (_kind_str(child.kind), child.label or "")
-        counts[key] = counts.get(key, 0) + 1
+        if key in counts:
+            counts[key] += 1
+        else:
+            counts[key] = 1
     seen: dict[tuple[str, str], int] = {}
+    descendants: list[tuple[LegalAddress, IRNode]] = []
     for child, _is_transparent in labelled_children:
         kind = _kind_str(child.kind)
         label = child.label or ""
         key = (kind, label)
-        seen[key] = seen.get(key, 0) + 1
+        if key in seen:
+            seen[key] += 1
+        else:
+            seen[key] = 1
         ordinal = seen[key] if counts[key] > 1 else None
         child_address = LegalAddress(
             path=parent_address.path + ((kind, label),),
@@ -173,8 +180,11 @@ def iter_flattened_addressed_descendants(
             ),
             root=parent_address.root,
         )
-        yield child_address, child
-        yield from iter_flattened_addressed_descendants(child, child_address)
+        descendants.append((child_address, child))
+        descendants.extend(
+            iter_flattened_addressed_descendants(child, child_address)
+        )
+    return tuple(descendants)
 
 
 def _iter_nodes_with_address(

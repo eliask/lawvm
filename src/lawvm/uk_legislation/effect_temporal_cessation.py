@@ -5,7 +5,7 @@ These helpers classify source clauses whose effect-feed verb says a provision
 temporal/application state rather than an unconditional textual repeal.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.ir import LegalOperation
 
@@ -77,15 +77,15 @@ def _operation_source_text(op: LegalOperation) -> str:
     if op.payload is None:
         return ""
     rewrite_witness = op.payload.attrs.get("rewrite_witness")
-    if not isinstance(rewrite_witness, dict):
+    if not isinstance(rewrite_witness, Mapping):
         return ""
     extraction_witness = rewrite_witness.get("extraction_witness")
-    if isinstance(extraction_witness, dict):
+    if isinstance(extraction_witness, Mapping):
         extracted_text = str(extraction_witness.get("extracted_text") or "")
         if extracted_text:
             return extracted_text
     source = rewrite_witness.get("source")
-    if isinstance(source, dict):
+    if isinstance(source, Mapping):
         return str(source.get("raw_text") or "")
     return ""
 

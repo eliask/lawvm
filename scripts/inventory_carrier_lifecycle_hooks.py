@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Carrier pickle/copy lifecycle-hook curtain (atlas C-10 / TASK-321 DETECTOR).
+"""Carrier pickle/copy lifecycle-hook curtain (carrier-lifecycle hard-zero detector).
 
 Scans ``src/lawvm/core`` + ``src/lawvm/substrate`` for class-body definitions of
 ``__copy__`` / ``__deepcopy__`` / ``__getstate__`` / ``__setstate__`` /
@@ -15,6 +15,7 @@ Evidence only — does not authorize replay. Does not touch FI apply.
 
 import argparse
 import ast
+import hashlib
 import json
 import sys
 from collections import Counter
@@ -28,7 +29,9 @@ _DEFAULT_ROOTS = (
 )
 
 SCHEMA_ID = "lawvm.carrier_lifecycle_hooks_inventory"
-SCHEMA_VERSION = 1
+# Version 3 adds an AST structural fingerprint and explicit duplicate
+# multiplicity to lifecycle-hook identities.  Lines remain diagnostic only.
+SCHEMA_VERSION = 3
 BASELINE_SCHEMA_ID = "lawvm.carrier_lifecycle_hooks_baseline"
 BASELINE_PATH = Path("tests/data/carrier_lifecycle_hooks_baseline.json")
 
@@ -54,11 +57,14 @@ class LifecycleHookHit:
     kind: str
     class_name: str | None
     label: str
+    structural_fingerprint: str = ""
 
     @property
     def site_key(self) -> str:
         owner = self.class_name or "<module>"
-        return f"{self.path}:{self.line}:{self.kind}:{owner}"
+        # ``line`` is deliberately absent: edits above a hook must not migrate
+        # an allowlist entry.  It remains on the carrier for diagnostics.
+        return f"{self.path}:{owner}:{self.kind}:ast={self.structural_fingerprint}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +91,11 @@ def _call_name(func: ast.expr) -> str | None:
             parts.append(cur.id)
             return ".".join(reversed(parts))
     return None
+
+
+def _stable_ast_fingerprint(node: ast.AST) -> str:
+    shape = ast.dump(node, annotate_fields=True, include_attributes=False)
+    return hashlib.sha256(shape.encode("utf-8")).hexdigest()[:16]
 
 
 def scan_source(
@@ -116,63 +127,86 @@ def scan_source(
                     pickle_from_copyreg.add(bound)
                 copyreg_aliases.add("copyreg")
 
-    def visit_class(class_node: ast.ClassDef) -> None:
-        for stmt in class_node.body:
-            if isinstance(stmt, ast.ClassDef):
-                visit_class(stmt)
-                continue
-            if (
-                isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and stmt.name in _HOOK_NAMES
-            ):
+    class Visitor(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self.scope: list[str] = []
+
+        def _owner(self) -> str:
+            return ".".join(self.scope) if self.scope else "<module>"
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            self.scope.append(node.name)
+            owner = self._owner()
+            # Only direct class-body methods are hooks.  Nested classes are
+            # visited below, including classes declared inside functions.
+            for stmt in node.body:
+                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and stmt.name in _HOOK_NAMES:
+                    hits.append(
+                        LifecycleHookHit(
+                            path=rel_path,
+                            line=stmt.lineno,
+                            kind=stmt.name,
+                            class_name=owner,
+                            label=f"{owner}.{stmt.name}",
+                            structural_fingerprint=_stable_ast_fingerprint(stmt),
+                        )
+                    )
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            if not self.scope and node.name in _HOOK_NAMES:
                 hits.append(
                     LifecycleHookHit(
                         path=rel_path,
-                        line=stmt.lineno,
-                        kind=stmt.name,
-                        class_name=class_node.name,
-                        label=f"{class_node.name}.{stmt.name}",
+                        line=node.lineno,
+                        kind=node.name,
+                        class_name=None,
+                        label=node.name,
+                        structural_fingerprint=_stable_ast_fingerprint(node),
                     )
                 )
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
 
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in _HOOK_NAMES:
-            hits.append(
-                LifecycleHookHit(
-                    path=rel_path,
-                    line=node.lineno,
-                    kind=node.name,
-                    class_name=None,
-                    label=node.name,
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            if not self.scope and node.name in _HOOK_NAMES:
+                hits.append(
+                    LifecycleHookHit(
+                        path=rel_path,
+                        line=node.lineno,
+                        kind=node.name,
+                        class_name=None,
+                        label=node.name,
+                        structural_fingerprint=_stable_ast_fingerprint(node),
+                    )
                 )
-            )
-        elif isinstance(node, ast.ClassDef):
-            visit_class(node)
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
 
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        name = _call_name(node.func)
-        if name is None:
-            continue
-        is_copyreg_pickle = False
-        if name in pickle_from_copyreg:
-            is_copyreg_pickle = True
-        elif "." in name:
-            head, _, tail = name.partition(".")
-            if head in copyreg_aliases and tail == "pickle":
-                is_copyreg_pickle = True
-        if not is_copyreg_pickle:
-            continue
-        hits.append(
-            LifecycleHookHit(
-                path=rel_path,
-                line=node.lineno,
-                kind="copyreg_pickle",
-                class_name=None,
-                label="copyreg.pickle",
-            )
-        )
+        def visit_Call(self, node: ast.Call) -> None:
+            name = _call_name(node.func)
+            is_copyreg_pickle = name in pickle_from_copyreg if name else False
+            if name and "." in name:
+                head, _, tail = name.partition(".")
+                is_copyreg_pickle |= head in copyreg_aliases and tail == "pickle"
+            if is_copyreg_pickle:
+                owner = self._owner()
+                hits.append(
+                    LifecycleHookHit(
+                        path=rel_path,
+                        line=node.lineno,
+                        kind="copyreg_pickle",
+                        class_name=None if owner == "<module>" else owner,
+                        label="copyreg.pickle",
+                        structural_fingerprint=_stable_ast_fingerprint(node),
+                    )
+                )
+            self.generic_visit(node)
+
+    Visitor().visit(tree)
 
     return hits, None
 
@@ -214,6 +248,10 @@ def allowlisted_site_keys(hits: list[LifecycleHookHit]) -> list[str]:
     return sorted({h.site_key for h in hits})
 
 
+def site_multiplicities(hits: list[LifecycleHookHit]) -> dict[str, int]:
+    return dict(sorted(Counter(h.site_key for h in hits).items()))
+
+
 def hard_zero_residuals(
     residuals: list[LifecycleHookResidual],
 ) -> list[LifecycleHookResidual]:
@@ -230,6 +268,10 @@ def load_baseline(path: Path) -> dict[str, object]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise TypeError(f"baseline must be an object: {path}")
+    if payload.get("schema_id") != BASELINE_SCHEMA_ID:
+        raise ValueError(f"baseline schema_id must be exactly {BASELINE_SCHEMA_ID!r}")
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"baseline schema_version must be exactly {SCHEMA_VERSION}")
     return payload
 
 
@@ -243,7 +285,11 @@ def baseline_payload(
     return {
         "_doc": (
             "Shrink-only allowlist for carrier pickle/copy lifecycle hooks "
-            "(atlas C-10 / TASK-321). Unauthorized hooks in core+substrate are "
+            "(carrier-lifecycle-hook curtain). Identity is path + qualified class "
+            "owner + hook kind + stable AST fingerprint for every hit; exact "
+            "duplicates are accounted for by multiplicity and hit line numbers "
+            "are diagnostic evidence only. "
+            "Unauthorized hooks in core+substrate are "
             "hard-zero. Tip allowlist is FrozenDict/FrozenList hooks only. "
             "Does not authorize pickle as a LawVM codec (PY-002). Regenerate: "
             "uv run python scripts/inventory_carrier_lifecycle_hooks.py "
@@ -253,6 +299,9 @@ def baseline_payload(
         "schema_version": SCHEMA_VERSION,
         "scan_roots": ["src/lawvm/core", "src/lawvm/substrate"],
         "allowlisted_sites": allowlisted,
+        "allowlisted_site_multiplicities": {
+            key: site_multiplicities(hits).get(key, 0) for key in allowlisted
+        },
         "site_notes": {k: notes[k] for k in allowlisted if k in notes},
         "kind_counts": dict(sorted(Counter(h.kind for h in hits).items())),
     }
@@ -272,13 +321,41 @@ def evaluate_against_baseline(
     if not isinstance(allow_raw, list):
         raise CarrierLifecycleHookCurtainError(
             "baseline allowlisted_sites must be a list"
-        )
+    )
     allowlisted = {str(item) for item in allow_raw}
     unauthorized = unauthorized_hits(hits, allowlisted)
     if unauthorized:
         detail = "\n".join(f"  {h.site_key}" for h in unauthorized)
         raise CarrierLifecycleHookCurtainError(
             "Hard-zero unauthorized carrier lifecycle hooks:\n" + detail
+        )
+    expected_raw = baseline.get("allowlisted_site_multiplicities")
+    if not isinstance(expected_raw, dict):
+        raise CarrierLifecycleHookCurtainError(
+            "baseline allowlisted_site_multiplicities must be a dict"
+        )
+    expected: dict[str, int] = {}
+    for raw_key, raw_count in expected_raw.items():
+        if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count <= 0:
+            raise CarrierLifecycleHookCurtainError(
+                f"invalid lifecycle-hook multiplicity for {raw_key!r}"
+            )
+        expected[str(raw_key)] = raw_count
+    if set(expected) != allowlisted:
+        raise CarrierLifecycleHookCurtainError(
+            "baseline allowlisted_site_multiplicities must exactly cover "
+            "allowlisted_sites"
+        )
+    observed = site_multiplicities(hits)
+    mismatched = [
+        (key, expected[key], observed.get(key, 0))
+        for key in sorted(allowlisted)
+        if observed.get(key, 0) != expected[key]
+    ]
+    if mismatched:
+        raise CarrierLifecycleHookCurtainError(
+            "lifecycle-hook identity multiplicity mismatch: "
+            + ", ".join(f"{key} expected={want} observed={got}" for key, want, got in mismatched)
         )
 
 
@@ -294,18 +371,16 @@ def main(argv: list[str] | None = None) -> int:
     baseline_path = args.baseline or (_REPO_ROOT / BASELINE_PATH)
 
     if args.update_baseline:
-        notes = {
-            "src/lawvm/core/frozen_values.py:56:__copy__:FrozenDict": (
-                "Immutable dict subclass; shallow copy returns FrozenDict(self)."
+        note_by_kind = {
+            ("src/lawvm/core/frozen_values.py", "FrozenDict", "__deepcopy__"): (
+                "Immutable dict subclass; deep-copies and re-closes nested "
+                "containers through _freeze_value."
             ),
-            "src/lawvm/core/frozen_values.py:59:__deepcopy__:FrozenDict": (
-                "Immutable dict subclass; deep-copies nested payloads."
-            ),
-            "src/lawvm/core/frozen_values.py:67:__reduce_ex__:FrozenDict": (
+            ("src/lawvm/core/frozen_values.py", "FrozenDict", "__reduce_ex__"): (
                 "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit "
                 "pickle as a LawVM integrity/codec path (PY-002)."
             ),
-            "src/lawvm/core/provenance_graph.py:78:__deepcopy__:FrozenList": (
+            ("src/lawvm/core/provenance_graph.py", "FrozenList", "__deepcopy__"): (
                 "Immutable list subclass; deep-copies elements."
             ),
         }
@@ -314,6 +389,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"Refusing to bank with residuals: {hard_zero_residuals(residuals)!r}"
             )
         # Only bank the known Frozen* tip hooks; refuse if unexpected sites exist.
+        notes = {
+            hit.site_key: note_by_kind[(hit.path, hit.class_name or "<module>", hit.kind)]
+            for hit in hits
+            if (hit.path, hit.class_name or "<module>", hit.kind) in note_by_kind
+        }
         expected = set(notes)
         current = {h.site_key for h in hits}
         unexpected = sorted(current - expected)

@@ -12,7 +12,7 @@ from lawvm.core.utc_clock import Clock, ObservedUtcInstant
 
 def observe_utc_now() -> ObservedUtcInstant:
     """Observe the current UTC wall instant at a process/tooling boundary."""
-    return ObservedUtcInstant(datetime.now(tz=UTC))
+    return ObservedUtcInstant(value=datetime.now(tz=UTC))
 
 
 def boundary_live_utc_clock() -> Clock:

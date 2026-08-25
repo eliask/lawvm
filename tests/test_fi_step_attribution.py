@@ -1,6 +1,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+from lawvm.core.phase_result import Finding
 from lawvm.tools.step_attribution import (
     StepAttributionFailure,
     StepAttributionResult,
@@ -55,6 +56,54 @@ def test_section_keys_from_recovery_findings_ignores_nonsection_and_unknown() ->
     ]
 
     assert _section_keys_from_recovery_findings(findings) == set()
+
+
+def test_run_single_attributes_frozen_recovery_detail_on_production_path(monkeypatch) -> None:
+    """The full attribution path must retain a typed finding's section key."""
+    finding = Finding(
+        kind="APPLY.UNCOVERED_BODY_RECOVERY",
+        role="obligation",
+        stage="apply",
+        detail={
+            "target_unit_kind": "section",
+            "target_norm": "14",
+            "target_chapter": "5",
+        },
+        source_statute="2020/100",
+        blocking=True,
+    )
+    fake_master = SimpleNamespace(
+        source_adjudication=None,
+        findings=(finding,),
+        materialized_state=SimpleNamespace(ir=object()),
+    )
+
+    def _fake_call_replay_xml(*_args, **_kwargs):
+        return fake_master
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_request.call_replay_xml",
+        _fake_call_replay_xml,
+    )
+    monkeypatch.setattr("lawvm.finland.corpus.get_ground_truth_tree", lambda _sid: object())
+    monkeypatch.setattr(
+        "lawvm.tools.step_attribution._extract_replay_sections",
+        lambda _ir: {},
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.step_attribution._extract_oracle_sections",
+        lambda _root: {"chapter:5/section:14": object()},
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.step_attribution.reconcile_unique_unscoped_aliases",
+        lambda replay, oracle: (replay, oracle),
+    )
+
+    result = _run_single("2020/100", verbose=True)
+
+    assert result.error == ""
+    assert result.attr_extraction_pct == 100.0
+    assert result.section_results[0].has_recovery_finding is True
 
 
 def test_print_single_omits_recovered_split(capsys) -> None:

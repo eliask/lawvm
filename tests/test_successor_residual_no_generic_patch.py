@@ -1,6 +1,6 @@
-"""Negative guard-liveness: SUCCESSOR-3 residual carriers expose no generic with_fields.
+"""Negative guard-liveness: successor residual carriers expose no generic with_fields.
 
-Pro review  §8 SUCCESSOR-3:
+The successor-residual design review §8:
 residuals, projection rows, manifests, population snapshots, and flat export
 rows must not advertise an untyped patch bag. Rebuild at the projection or
 diagnostic owner instead.
@@ -10,6 +10,7 @@ Evidence only. Does not authorize replay.
 
 
 import pytest
+import dataclasses
 
 from lawvm.core.identity_ledger import IdentityNotComputedReport
 from lawvm.core.operation_account import DeclaredFootprint
@@ -195,7 +196,7 @@ def test_lawvm_interlink_row_rejects_generic_patch() -> None:
         target_url=None,
         candidate_work_ids=None,
         resolution_status="resolved",
-        confidence="exact",
+        resolution_confidence="exact",
         resolver_id="resolver.v1",
         source_artifact_id=None,
         source_span_byte_offset=None,
@@ -211,6 +212,15 @@ def test_lawvm_interlink_row_rejects_generic_patch() -> None:
         detail_json="{}",
     )
     _assert_no_with_fields(carrier)
+    assert carrier.resolution_confidence == "exact"
+
+    sql_mapping = {
+        field.name: getattr(carrier, field.name)
+        for field in dataclasses.fields(carrier)
+    }
+    sql_mapping["confidence"] = sql_mapping.pop("resolution_confidence")
+    decoded = LawvmInterlinkRow.from_mapping(sql_mapping)
+    assert decoded.resolution_confidence == "exact"
 
 
 @pytest.mark.parametrize(

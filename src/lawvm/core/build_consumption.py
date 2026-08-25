@@ -38,7 +38,7 @@ emission sidecar.
 """
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, Any, cast
+from typing import TYPE_CHECKING, Literal
 from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -403,13 +403,15 @@ class BuildConsumptionEdgePayload:
                 f"got {self.consumption_role!r}; "
                 f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
             )
-        def _normalize_string_sequence(field_name: str, values: object) -> tuple[str, ...]:
+        def _normalize_string_sequence(
+            field_name: str, values: Sequence[str]
+        ) -> tuple[str, ...]:
             if isinstance(values, str):
                 raise BuildConsumptionError(
                     f"BuildConsumptionEdgePayload.{field_name} must be a sequence of strings"
                 )
             try:
-                normalized = tuple(cast(Any, values))
+                normalized = tuple(values)
             except TypeError as exc:
                 raise BuildConsumptionError(
                     f"BuildConsumptionEdgePayload.{field_name} must be a sequence of strings"

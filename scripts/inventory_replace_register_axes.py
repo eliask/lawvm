@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Split replace register into reconstruction + successor axes (Pro SUCCESSOR-4).
+"""Split replace register into reconstruction + successor axes.
 
 The legacy frozen-carrier disposition
 (``REPLACE_SAFE`` / ``FACTORY_ONLY`` / ``NAMED_SUCCESSOR_ONLY`` /
@@ -20,24 +20,28 @@ the type-resolved call-site curtain is complete.
 
 import argparse
 import json
-import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
-    ClassRecord,
-    scan_with_register,
-)
+if __package__:
+    from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
+        ClassRecord,
+        scan_with_register,
+    )
+else:  # Direct ``python scripts/...`` execution keeps the sibling import local.
+    from inventory_frozen_carrier_successors import (  # noqa: E402
+        ClassRecord,
+        scan_with_register,
+    )
 
 SCHEMA_ID = "lawvm.replace_register_axes_inventory"
 SCHEMA_VERSION = 1
 POLICY_SCHEMA_ID = "lawvm.frozen_carrier_successor_policy_register"
+POLICY_SCHEMA_VERSION = 1
 POLICY_REGISTER_PATH = (
     _REPO_ROOT / "tests" / "data" / "frozen_carrier_successor_policy_register.json"
 )
@@ -100,15 +104,19 @@ def load_successor_policy_register(
     if not register_path.exists():
         return SuccessorPolicyRegister(
             schema_id=POLICY_SCHEMA_ID,
-            schema_version=1,
+            schema_version=POLICY_SCHEMA_VERSION,
             successor_by_key={},
             reasons={},
         )
     raw = json.loads(register_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise TypeError(f"successor policy register must be an object: {register_path}")
-    schema_id = str(raw.get("schema_id", POLICY_SCHEMA_ID))
-    schema_version = int(raw.get("schema_version", 1))
+    schema_id = raw.get("schema_id")
+    schema_version = raw.get("schema_version")
+    if schema_id != POLICY_SCHEMA_ID:
+        raise ValueError(f"expected schema_id={POLICY_SCHEMA_ID!r}")
+    if schema_version != POLICY_SCHEMA_VERSION:
+        raise ValueError(f"expected schema_version={POLICY_SCHEMA_VERSION}")
     by_key_raw = raw.get("successor_by_key", {})
     if not isinstance(by_key_raw, dict):
         raise TypeError("successor_by_key must be an object")
@@ -133,8 +141,8 @@ def load_successor_policy_register(
             "successor policy keys missing reasons: " + ", ".join(missing_reason)
         )
     return SuccessorPolicyRegister(
-        schema_id=schema_id,
-        schema_version=schema_version,
+        schema_id=POLICY_SCHEMA_ID,
+        schema_version=POLICY_SCHEMA_VERSION,
         successor_by_key=successor_by_key,
         reasons=reasons,
     )

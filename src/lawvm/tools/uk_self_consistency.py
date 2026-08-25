@@ -36,6 +36,7 @@ both jurisdictions identically.
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any
+from collections.abc import Mapping
 
 from lawvm.uk_legislation.source_adjudication import (
     classify_uk_replay_adjudication_bucket,
@@ -146,7 +147,7 @@ def _project_adjudications(
         if signal is None:
             continue
         detail = getattr(adj, "detail", {}) or {}
-        if not isinstance(detail, dict):
+        if not isinstance(detail, Mapping):
             detail = {}
         target = str(detail.get("target") or "")
         rows.append({
@@ -156,7 +157,10 @@ def _project_adjudications(
             "category": kind,
             "description": str(getattr(adj, "message", "") or kind),
             "target_scope": target,
-            "reason": str(detail)[:240],
+            # ``CompileAdjudication.detail`` is a FrozenDict at this waist;
+            # materialize only this reporting copy so target/reason evidence
+            # remains readable without making the immutable carrier mutable.
+            "reason": str(dict(detail))[:240],
         })
     return rows
 

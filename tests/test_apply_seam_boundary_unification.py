@@ -1,32 +1,10 @@
-"""B-enforcement increment 2 : the seam as the SINGLE always-on
-mutation-boundary (LS-01) producer.
+"""The apply seam is the universal always-on mutation-boundary observer.
 
-Increment 1 (``tests/test_apply_seam_authorization_gate.py``) added the universal
-``AppliedOp.observations`` lane + the ExecutionAuthorization OBSERVE gate. This
-increment makes ``core/apply_seam.apply_op`` run the per-op mutation-boundary
-audit ALWAYS — not env-gated, not only when ``boundary_mode != "off"`` — for
-every landed write under a tree profile, routing the resulting
-``APPLY.MUTATION_BOUNDARY_FINDING_AT_OP`` observation to the SEPARATE
-``observations`` lane (NEVER to production ``findings``). That makes the seam the
-ONE LS-01 producer for all tree frontends, replacing the five per-frontend in-
-fold env-probes (``norway``/``sweden``/``estonia``/``uk_legislation`` —
-``LAWVM_{NO,SE,EE,UK}_MUTATION_BOUNDARY_PER_OP``; EU never had one; US audits
-char-span explicitly in ``us_federal/apply_profile``).
-
-THE BYTE-IDENTITY CRUX. The in-fold env-probes emitted their projected
-``<j>_replay_mutation_boundary_per_op_violation_observed`` ``CompileAdjudication``
-into the frontend's PRODUCTION ``adjudications_out`` ONLY when the env var was set
-(default OFF → they emitted nothing in normal runs/tests). The seam's always-on
-audit emits to ``AppliedOp.observations``, which the six byte-identity gates
-(``test_{no,se,ee,eu,uk}_apply_seam_parallel_run`` + ``test_us_apply_seam_boundary``)
-do NOT read. So production output is byte-identical and the boundary becomes
-universally OBSERVED.
-
-THE PARALLEL-RUN PROOF (this file). For the SAME (before, after, op, declared
-recovery) the seam ``observations`` boundary witness identifies the IDENTICAL
-boundary status + out-of-boundary paths as the core ``audit_op_mutation_boundary``
-the deleted in-fold probes projected — because both call the one core producer
-(§2.5 one-proof-per-family). This is the apples-to-apples cutover proof.
+For the same before/after state, operation, and declared recovery, the seam's
+observation identifies the same boundary status and out-of-boundary paths as
+the core audit. This regression keeps the observation lane separate from
+production findings while proving that tree frontends share one boundary
+producer.
 """
 import lawvm.core.apply_seam as apply_seam_module
 from typing import Any, cast
@@ -107,6 +85,36 @@ def _profile(materializer) -> ApplyProfile[IRNode]:
         emit_receipts=False,
         emit_coverage=False,
     )
+
+
+def test_apply_op_rejects_irnode_subclass_before_materializer() -> None:
+    """Subclass-shaped state cannot bypass the seam's evidence owners."""
+
+    subclass = type("SubclassedIRNode", (IRNode,), {})
+    state = subclass(kind=IRNodeKind.SECTION, label="1", text="orig")
+    op = _text_replace("1", op_id="subclass-state")
+    materializer_called = False
+
+    def _materializer(
+        before: IRNode, _operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        nonlocal materializer_called
+        materializer_called = True
+        return MaterializeResult(new_state=before, applied=False)
+
+    with pytest.raises(
+        TypeError,
+        match="exactly IRNode.*subclasses are not admissible",
+    ):
+        apply_op(
+            state,
+            op,
+            provenance=op.source,
+            profile=_profile(_materializer),
+            source_statute="x/subclass-state",
+        )
+
+    assert materializer_called is False
 
 
 def test_recovery_decision_rejects_unknown_or_incomplete_dispositions() -> None:

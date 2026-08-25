@@ -18,8 +18,8 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple, Any, cast
-from collections.abc import Callable, Iterator, Mapping
+from typing import Literal, NamedTuple
+from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import (
     IRNode,
@@ -154,6 +154,7 @@ from lawvm.core.timeline_results import (
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
 )
+
 from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelineHistoryOrderPolicy,
@@ -247,6 +248,14 @@ TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID = (
     "timeline.target_bound_from_active_ancestor"
 )
 
+class _OperationProductionRoots(NamedTuple):
+    """Three named roots emitted for one operation occurrence."""
+
+    candidate_occurrence_root: str
+    operation_occurrence_root: str
+    execution_terminal_receipt_root: str
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class _TargetVersionProducerCommitment:
     """Exact cited write that must land before one dependent operation."""
@@ -271,7 +280,7 @@ class _ActiveAncestorTargetBinding:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TimelineExecutionSelection:
-    """Q2 pre-write planner carrier consumed by the incumbent timeline fold.
+    """Pre-write planner carrier consumed by the incumbent timeline fold.
 
     This is deliberately private and non-durable.  The temporal selection
     account remains the planner's complete input/accounting owner; this carrier
@@ -488,6 +497,21 @@ def _record_timeline_issue(
         issue_sink.append(issue)
 
 
+def _require_version_execution_issue_kind(value: str) -> TimelineIssueKind:
+    match value:
+        case "unsupported_text_action":
+            return "unsupported_text_action"
+        case "missing_insert_payload":
+            return "missing_insert_payload"
+        case "missing_replace_payload":
+            return "missing_replace_payload"
+        case _:
+            raise ValueError(
+                "timeline version execution emitted unsupported issue kind "
+                f"{value!r}"
+            )
+
+
 def _renumber_destination_payload_matches_root(
     payload: IRNode,
     destination: LegalAddress,
@@ -578,11 +602,8 @@ def select_active_version_ex(
 # ---------------------------------------------------------------------------
 # compile_timelines: ops-first path
 # ---------------------------------------------------------------------------
-# TODO: Removed postcondition (all(k.path for k in result)) — complex lambda
-# was fragile on some call stacks. Reintroduce as explicit typed check if needed.
-# (broke 2017/320 evidence-review with "Expected the module AST" error).
-# The invariant (all timeline keys have non-empty address paths) is enforced by
-# LegalAddress.__post_init__ which validates path elements at construction.
+# Every timeline key has a non-empty address path. ``LegalAddress.__post_init__``
+# enforces that invariant when each key is constructed.
 
 
 def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValue:
@@ -734,7 +755,7 @@ def _build_timeline_compilation_input_account(
     authorizations: tuple[ExecutionAuthorization, ...],
     migration_events: tuple[MigrationEvent, ...],
 ) -> TimelineCompilationInputAccount:
-    """Build TM-1A's input account before timeline filtering/planning."""
+    """Build the complete-history input account before filtering/planning."""
 
     residuals: list[TimelineCompilationInputResidual] = []
     try:
@@ -993,8 +1014,8 @@ def _temporal_event_authority_source(
 
 def _iter_timeline_base_seed_nodes(
     base: IRStatute,
-) -> Iterator[tuple[LegalAddress, IRNode]]:
-    """Yield base-seed nodes with duplicate supplement ordinals at depth zero.
+) -> tuple[tuple[LegalAddress, IRNode], ...]:
+    """Return base-seed nodes with duplicate supplement ordinals at depth zero.
 
     Top-level supplements are walked in isolation by
     ``_iter_statute_nodes_with_address``, so duplicate ``(kind, label)`` families
@@ -1002,7 +1023,7 @@ def _iter_timeline_base_seed_nodes(
     map.
     """
 
-    yield from _iter_nodes_with_address(base.body)
+    seeded_nodes = list(_iter_nodes_with_address(base.body))
     supplement_keys = tuple(
         (_kind_str(supplement.kind), supplement.label or "")
         for supplement in base.supplements
@@ -1013,9 +1034,10 @@ def _iter_timeline_base_seed_nodes(
     seen_supplement_keys: dict[tuple[str, str], int] = {}
     for supplement in base.supplements:
         supplement_key = (_kind_str(supplement.kind), supplement.label or "")
-        seen_supplement_keys[supplement_key] = (
-            seen_supplement_keys.get(supplement_key, 0) + 1
-        )
+        if supplement_key in seen_supplement_keys:
+            seen_supplement_keys[supplement_key] += 1
+        else:
+            seen_supplement_keys[supplement_key] = 1
         top_ordinal = (
             seen_supplement_keys[supplement_key]
             if supplement_key_counts[supplement_key] > 1
@@ -1039,7 +1061,8 @@ def _iter_timeline_base_seed_nodes(
                         ordinals=merged_ordinals,
                         root=address.root,
                     )
-            yield address, node
+            seeded_nodes.append((address, node))
+    return tuple(seeded_nodes)
 
 
 def _timeline_base_seed_rows(
@@ -1049,10 +1072,10 @@ def _timeline_base_seed_rows(
 ) -> list[JsonValue]:
     """Exact per-address base-seed row population in canonical traversal order.
 
-    Shared by :func:`_build_timeline_base_seed_account` (the opt-in
+    Shared by :func:`_build_timeline_base_seed_account` (the optional
     ``include_plan`` account) and :func:`_timeline_base_seed_occurrence_roots`
-    (the Packet B always-live complete version-index owner, `A-34` `B2-3`) so
-    both compute the identical population from one walk shape.
+    (the always-live complete version-index owner), so both compute the
+    identical population from one walk shape.
     """
 
     seeded_rows: list[JsonValue] = []
@@ -1083,9 +1106,9 @@ def _timeline_base_seed_occurrence_roots(
 ) -> tuple[str, ...]:
     """Base-seed identity root population, independent of ``include_plan``.
 
-    Packet B (`A-34` `B2-3`) requires the canonical complete version-index
-    owner to run for every compilation, independent of whether the caller
-    also requests the full opt-in :class:`TimelineBaseSeedAccount`
+    The complete version-index owner runs for every compilation, independent
+    of whether the caller also requests the full optional
+    :class:`TimelineBaseSeedAccount`
     observation.  This computes only the roots that owner needs, from the
     same row shape :func:`_build_timeline_base_seed_account` uses.
     """
@@ -1102,7 +1125,7 @@ def _joined_base_occurrence_roots_from_base_timelines(
     *,
     label_norm: Callable[[str], str] | None,
 ) -> tuple[str, ...]:
-    """Rebuild base-seed occurrence roots in base-walk order and join timelines (`B7-1`).
+    """Rebuild base-seed occurrence roots in base-walk order and join timelines.
 
     The canonical population is the statute traversal, not every timeline map
     entry whose first version happens to carry ``operation_sequence == 0``.
@@ -1139,7 +1162,7 @@ def _joined_base_occurrence_roots_from_base_timelines(
         if timeline is None:
             raise ValueError(
                 "base population address does not join the finalized timelines "
-                f"map (B7-1): {address!r}"
+                f"map: {address!r}"
             )
         base_version = None
         for version in timeline.versions:
@@ -1149,7 +1172,7 @@ def _joined_base_occurrence_roots_from_base_timelines(
         if base_version is None:
             raise ValueError(
                 "base population address does not name a base-seed version in "
-                f"the finalized timelines map (B7-1): {address!r}"
+                f"the finalized timelines map: {address!r}"
             )
         timeline_root = semantic_hash(
             {
@@ -1160,7 +1183,7 @@ def _joined_base_occurrence_roots_from_base_timelines(
         if row_root != timeline_root:
             raise ValueError(
                 "base population occurrence root does not join the timeline "
-                f"map base-seed version at {address!r} (B7-1)"
+                f"map base-seed version at {address!r}"
             )
         roots.append(row_root)
     return tuple(roots)
@@ -1254,8 +1277,8 @@ def build_timeline_absence_admission_context(
 
 def flattened_payload_descendants(
     payload: IRNode, root_address: LegalAddress
-) -> Iterator[tuple[LegalAddress, IRNode]]:
-    """Yield labelled payload descendants at addresses under ``root_address``.
+) -> tuple[tuple[LegalAddress, IRNode], ...]:
+    """Return labelled payload descendants at addresses under ``root_address``.
 
     Transparent structural carriers are flattened and duplicate
     ``(kind, label)`` families receive sparse ordinals via the canonical
@@ -1263,7 +1286,7 @@ def flattened_payload_descendants(
     """
     from lawvm.core.timeline_addresses import iter_flattened_addressed_descendants
 
-    yield from iter_flattened_addressed_descendants(payload, root_address)
+    return iter_flattened_addressed_descendants(payload, root_address)
 
 
 def compile_timelines(
@@ -1275,16 +1298,13 @@ def compile_timelines(
     temporal_events: tuple[TemporalEvent, ...] = (),
     issue_sink: list[TimelineIssue] | None = None,
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
-    # §2.10 overlay-default-False audit (D8): the §2.10 deterministic firewall
-    # asserts every overlay-tagged node defaults to ``effect_execution_authorization=False``
-    # and may mutate legal state only via a typed ``ExecutionAuthorization``
-    # promotion event. ``authorizations`` carries the promotions this
-    # timeline-compilation pass is willing to honour; the audit emits one
-    # ``OVERLAY.UNAUTHORIZED_PROMOTION`` Observation per overlay-tagged node
-    # that claims ``effect_execution_authorization=True`` without a matching promotion. The
-    # default-empty tuple is the conservative "no promotions will be honoured"
-    # case — the audit fires on any overlay-tagged node carrying a node-side
-    # ``effect_execution_authorization=True`` claim.
+    # Overlay-tagged nodes default to
+    # ``effect_execution_authorization=False`` and may affect legal state only
+    # through a typed ``ExecutionAuthorization`` promotion event.
+    # ``authorizations`` supplies the promotions accepted by this compilation
+    # call. A node-side true claim without a matching promotion emits the
+    # ``OVERLAY.UNAUTHORIZED_PROMOTION`` observation; the empty tuple accepts
+    # no promotions.
     authorizations: tuple[ExecutionAuthorization, ...] = (),
     migration_events: tuple[MigrationEvent, ...] = (),
     plan_out: list[TimelineCompilationPlan] | None = None,
@@ -1368,9 +1388,9 @@ def compile_timelines(
                     bound versions.  The index cites landed versions; it
                     does not authorize mutation.
         complete_version_index_account_out:
-                    Optional sink for the Packet B (`A-34` `B2-3`/`B3-2`)
-                    canonical complete version-index owner.  Unlike the other
-                    sinks above, this account is built unconditionally on
+                    Optional sink for the canonical complete version-index
+                    owner. Unlike the other sinks above, this account is built
+                    unconditionally on
                     every call regardless of whether a sink is supplied or
                     ``include_plan`` is set; the sink only observes the
                     already-built owner.  It does not authorize mutation.
@@ -1378,11 +1398,11 @@ def compile_timelines(
                     Optional raw complete-history-input root. When supplied
                     without the typed account, compile rebuilds the typed
                     account and **rejects** a syntactically valid but
-                    mismatched root (`B5-1`). Prefer
+                    mismatched root. Prefer
                     ``complete_history_input_account``.
         complete_history_input_account:
                     Exact typed complete-history-input account the
-                    finalization owner binds (`B5-1`). When supplied, its
+                    finalization owner binds. When supplied, its
                     legacy root must join ``plan_input_account_root`` when
                     that root is also supplied. Finalization binds this
                     account, not a raw root string.
@@ -1407,7 +1427,7 @@ def compile_timelines(
     def _operation_bind_roots(
         *,
         occurrence_coordinate: int,
-    ) -> tuple[str, str, str]:
+    ) -> _OperationProductionRoots:
         bind_root = semantic_hash(
             {
                 "input_account_root": map_workspace._legacy_input_account_root,
@@ -1415,14 +1435,18 @@ def compile_timelines(
                 "population_kind": TimelineInputPopulationKind.OPERATION_ROW.value,
             }
         )
-        return bind_root, bind_root, bind_root
+        return _OperationProductionRoots(
+            candidate_occurrence_root=bind_root,
+            operation_occurrence_root=bind_root,
+            execution_terminal_receipt_root=bind_root,
+        )
 
     def _operation_production_roots(
         *,
         occurrence_coordinate: int,
         address: LegalAddress,
         version: ProvisionVersion,
-    ) -> tuple[str, str, str]:
+    ) -> _OperationProductionRoots:
         del address, version
         return _operation_bind_roots(occurrence_coordinate=occurrence_coordinate)
 
@@ -2470,8 +2494,8 @@ def compile_timelines(
         compile_context_root_out.append(compile_context_root)
     if accepted_operations_out is not None:
         accepted_operations_out.append(tuple(executable_ops))
-    # B6-1: always rebuild the authoritative legacy/complete input account
-    # from the actual base/ops/events/migrations/policies for this invocation.
+    # Always rebuild the legacy and complete input accounts from the actual
+    # base, operations, events, migrations, and policies for this invocation.
     # A caller-supplied typed account must equal that rebuilt account even
     # when no raw root is supplied; foreign-invocation accounts are rejected.
     legacy_input_account_for_roots = _build_timeline_compilation_input_account(
@@ -2503,7 +2527,7 @@ def compile_timelines(
         if complete_history_input_account != rebuilt_complete_history_input_account:
             raise ValueError(
                 "complete_history_input_account does not match the rebuilt "
-                "account for this compile_timelines invocation (B6-1)"
+                "account for this compile_timelines invocation"
             )
     if plan_input_account_root.startswith("sha256:") and (
         plan_input_account_root != legacy_input_account_for_roots.account_root
@@ -2518,7 +2542,7 @@ def compile_timelines(
     ):
         raise ValueError(
             "complete-history-input root does not match the typed "
-            "complete-history-input account (B6-1)"
+            "complete-history-input account"
         )
     bound_complete_history_input_account = rebuilt_complete_history_input_account
     map_workspace._legacy_input_account_root = (
@@ -2595,15 +2619,12 @@ def compile_timelines(
             witness_execution_dates=diagnostic.witness_execution_dates,
             emit_warnings=emit_warnings,
         )
-    # D7 / LS-23 COMMENCEMENT.EFFECT_TOTALITY (audit_impl_D7): assert every
-    # executable op is temporally authorized (matching commence/revive event)
-    # or carries an explicit pending/unresolved/manual-frontier classification
-    # — never a silent default-effective-date. The audit emits Observation
-    # carriers only; we route each one to the issue_sink as a TimelineIssue
-    # (kind mirrored on the TimelineIssueKind closed vocabulary) so consumers
-    # that don't read PhaseResult.Observations still see the gap, plus the
-    # Observations are forwarded to result.observations below (so a strict-
-    # profile consumer can flip the finding to a strict barrier).
+    # LS-23 COMMENCEMENT.EFFECT_TOTALITY: every executable operation must be
+    # temporally authorized by a matching commence/revive event or carry an
+    # explicit pending, unresolved, or manual-frontier classification. The
+    # check emits Observation carriers and mirrors each one as a TimelineIssue
+    # so consumers that do not read PhaseResult.Observations still see the
+    # gap. Observations are also forwarded to the result for strict profiles.
     _commencement_findings = tuple(
         finding
         for selection_row in temporal_selection_account.operation_rows
@@ -2627,19 +2648,11 @@ def compile_timelines(
             ),
             source_statute=_finding.source_statute,
         )
-    # D8 OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE (audit_impl_D8): the §2.10
-    # deterministic firewall. An overlay-tagged node carrying
-    # ``effect_execution_authorization=True`` WITHOUT a matching typed
-    # ExecutionAuthorization promotion breaches the firewall — the audit
-    # emits Observations only; we route each one to the issue_sink as a
-    # TimelineIssue with kind
-    # ``overlay_unauthorized_promotion`` (mirrored on the
-    # TimelineIssueKind closed vocabulary below) so consumers that don't
-    # read PhaseResult.Observations still see the gap. The wire is
-    # position-adjacent to the D7 commencement find to keep the per-phase
-    # totality audits localised at compile_timelines' pre-materialization
-    # checkpoint per audit_impl_D8 §3 (callsite for the existing per-stage
-    # ExecutionAuthorization sequence gathered before PIT materialization).
+    # OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE: an overlay-tagged
+    # node carrying ``effect_execution_authorization=True`` without a
+    # matching typed promotion emits an observation. Mirror each observation
+    # as a TimelineIssue with kind ``overlay_unauthorized_promotion`` so
+    # consumers that do not read PhaseResult.Observations still see the gap.
     _overlay_findings = tuple(
         iter_overlay_default_effect_execution_authorization_false_violations(
             base,
@@ -2717,7 +2730,10 @@ def compile_timelines(
             output_role=output_role,
         )
         updated = map_workspace.get_timeline(timeline.address)
-        assert updated is not None
+        if updated is None:
+            raise RuntimeError(
+                "timeline write did not leave an addressable timeline in the workspace"
+            )
         return updated
 
     def _install_timeline_version(
@@ -3262,9 +3278,9 @@ def compile_timelines(
         residual_code: str,
         owned_operations: tuple[TimelinePlanOperation, ...] = (),
     ) -> TimelineCompilationPlan:
-        # B5-2: when the plan observer fails, retain already-owned producer
-        # identity rows rather than silently emitting an empty operation
-        # population that drops occurrence_id from later receipt roots.
+        # When the plan observer fails, retain already-owned producer identity
+        # rows rather than silently emitting an empty operation population that
+        # drops occurrence_id from later receipt roots.
         identity_statuses = tuple(
             operation.reference.identity.identity_status
             for operation in owned_operations
@@ -4306,7 +4322,10 @@ def compile_timelines(
                     if destination_timeline is None:
                         _ensure_empty_timeline(destination_address)
                         destination_timeline = _get_timeline(destination_address)
-                    assert destination_timeline is not None
+                    if destination_timeline is None:
+                        raise RuntimeError(
+                            "renumber destination timeline could not be installed"
+                        )
                     _write_timeline_version(
                         destination_timeline,
                         destination_version,
@@ -4675,7 +4694,8 @@ def compile_timelines(
             if destination_timeline is None:
                 _ensure_empty_timeline(destination)
                 destination_timeline = _get_timeline(destination)
-            assert destination_timeline is not None
+            if destination_timeline is None:
+                raise RuntimeError("renumber destination timeline could not be installed")
             _write_timeline_version(
                 destination_timeline,
                 destination_version,
@@ -4724,7 +4744,8 @@ def compile_timelines(
             if target_timeline is None:
                 _ensure_empty_timeline(target)
                 target_timeline = _get_timeline(target)
-            assert target_timeline is not None
+            if target_timeline is None:
+                raise RuntimeError("renumber source timeline could not be installed")
             _write_timeline_version(
                 target_timeline,
                 target_vacate_version,
@@ -4765,7 +4786,7 @@ def compile_timelines(
             for issue in execution.issues:
                 _record_timeline_issue(
                     issue_sink,
-                    kind=cast(Any, issue.kind),
+                    kind=_require_version_execution_issue_kind(issue.kind),
                     message=issue.message,
                     address=issue.address,
                     source_statute=issue.source_statute,
@@ -4846,9 +4867,8 @@ def compile_timelines(
     if version_execution_account_out is not None:
         version_execution_account_out.append(version_execution_account)
 
-    # Step 3: sort each timeline chronologically through the named B+
-    # chronological-order successor owner (PY-124 §D; Packet A V2 A-31/A-32)
-    # rather than a caller-visible raw dataclasses.replace.
+    # Finalize chronological order through the successor owner rather than a
+    # caller-visible raw ``dataclasses.replace``.
     map_workspace.reseal_all_chronological_orders()
     finish_bundle = map_workspace.finish()
     version_index_finalization = finalize_timeline_version_index(
@@ -4921,9 +4941,9 @@ def compile_timelines(
     if version_index_account_out is not None:
         version_index_account_out.append(version_index_account)
 
-    # Packet B (`A-34` `B4-2`): one finalization owner emits the timeline map,
-    # all receipts, and both projections; the caller returns that map and does
-    # not retain a pre-existing map beside a partial finalization.
+    # One finalization owner emits the timeline map, all receipts, and both
+    # projections. The caller returns that map rather than retaining a
+    # pre-existing map beside a partial finalization.
     complete_version_index_account = (
         version_index_finalization.complete_index_account
     )
@@ -4934,8 +4954,12 @@ def compile_timelines(
             version_index_finalization.produced_version_ledger
         )
     if join_populations_out is not None:
-        assert version_index_finalization.join_populations is not None
-        join_populations_out.append(version_index_finalization.join_populations)
+        join_populations = version_index_finalization.join_populations
+        if join_populations is None:
+            raise RuntimeError(
+                "completed version-index finalization must carry join populations"
+            )
+        join_populations_out.append(join_populations)
 
     if plan_out is not None:
         plan_out.append(prewrite_plan)
@@ -4943,19 +4967,19 @@ def compile_timelines(
     return dict(version_index_finalization.timelines)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineCompilePhaseOrderEvaluation:
-    """Live compile-phase same-moment dependency ambiguity decision (`A-34` `B2-4`).
+    """Live same-moment dependency ambiguity decision.
 
-    Packet A V2 `A-5`/`Q-2`: a distinct symbol from the legacy
+    This policy is a distinct symbol from the established
     ``TimelineCompilationPlan`` observer, sharing
     :class:`TimelineHistoryOrderPolicy` with the PIT-phase evaluator
     (``evaluate_pit_phase_order`` in ``timeline_selection.py``).
     ``compile_timelines`` calls :func:`evaluate_compile_phase_order` at its
     one same-moment target-version-dependency ambiguity decision point and
     uses ``is_withheld`` to drive both withholding and the byte-identical
-    legacy issue projection (`A-6`, `A-7`) -- it is not a post-hoc scan of
-    an issue population that has already decided its own proposition.
+    legacy issue projection. It does not scan an issue population after that
+    decision has already been made.
     """
 
     policy_id: str
@@ -4973,14 +4997,14 @@ def evaluate_compile_phase_order(
     competing_writer_count: int,
     policy: TimelineHistoryOrderPolicy | None = None,
 ) -> TimelineCompilePhaseOrderEvaluation:
-    """Decide the incumbent compile-phase same-moment dependency ambiguity.
+    """Decide the established same-moment dependency ambiguity.
 
-    This is the live production decision (`B2-4`): ``compile_timelines``
-    calls it at its one target-version-dependency ambiguity check with the
+    ``compile_timelines`` calls this at its one target-version-dependency
+    ambiguity check with the
     already-computed cited/competing-writer counts, and uses the returned
-    ``is_withheld`` to drive both withholding and the legacy issue
-    projection.  It performs no separate recomputation of those counts and
-    changes no withholding outcome (`A-6`, `A-7`).
+    ``is_withheld`` to drive both withholding and the established issue
+    projection. It performs no separate recomputation of those counts and
+    changes no withholding outcome.
     """
 
     active_policy = policy if policy is not None else TimelineHistoryOrderPolicy()
@@ -5030,14 +5054,13 @@ def compile_timelines_ex(
     is the typed index of those already-executed bound versions.  None of
     these accounts authorize mutation.
 
-    The canonical complete history-input account (Packet A V2 `A-34` scope
-    1) and the canonical complete version-index account (scope 2) are both
-    built unconditionally on every call, independent of ``include_plan`` and
-    of whether any sink below is supplied (`B2-2`, `B2-3`): they are always
+    The canonical complete history-input account and complete version-index
+    account are built unconditionally on every call, independent of
+    ``include_plan`` and of whether any sink below is supplied. They are
     attached to the returned ``TimelineCompilationResult`` as
-    ``complete_history_input_account``/``complete_version_index_account``.
-    Packet B never supplies a nonempty contribution population at any call
-    site -- there is no caller-selectable contribution policy (`B2-2`).
+    ``complete_history_input_account`` and ``complete_version_index_account``.
+    The current policy supplies no nonempty contribution population and is not
+    caller-selectable.
     ``complete_history_input_account_out``/``complete_version_index_account_out``
     are additional optional observation sinks; requesting or omitting them
     does not decide whether either owner exists, and callers that do not
@@ -5267,8 +5290,8 @@ def materialize_pit(
     """Materialize a PIT statute or fail when required scope is omitted.
 
     Thin value-only wrapper over :func:`materialize_pit_staged` so the dominant
-    callers stay byte-identical; the staged form carries the coverage account the
-    plain path used to discard (the StageResult-endgame un-sever).
+    callers stay byte-identical; the staged form also carries the coverage
+    account for callers that need the complete result.
     """
     staged = materialize_pit_staged(
         timelines,
@@ -5282,11 +5305,9 @@ def materialize_pit(
         lineage_plan=lineage_plan,
         admission_context=admission_context,
     )
-    # A blocking ``unowned_violation`` residual is the typed carrier of the
-    # degraded-missing-scope condition (see
-    # ``materialization_result_to_stage_account``); the historical hard-error
-    # contract now READS that typed account instead of re-deriving it from the
-    # raw status string.
+    # A blocking ``unowned_violation`` residual carries the
+    # degraded-missing-scope condition. The value-only wrapper reads that
+    # typed account rather than deriving the condition from a raw status.
     for residual in staged.residuals:
         if (
             residual.kind == "unowned_violation"
@@ -5315,9 +5336,8 @@ def materialize_pit_staged(
 ) -> StageResult[IRStatute]:
     """Materialize a PIT statute, carrying the coverage account on a StageResult.
 
-    The StageResult-endgame producer for the timeline/materialization waist. It
-    wraps :func:`materialize_pit_ex` (the coverage-computing path) and projects
-    its rich :class:`MaterializationResult` onto the canonical
+    This wraps :func:`materialize_pit_ex` (the coverage-computing path) and
+    projects its rich :class:`MaterializationResult` onto the canonical
     ``StageResult[IRStatute]`` contract (value + coverage + residuals + findings)
     via :func:`materialization_result_to_stage_account`. Unlike
     :func:`materialize_pit`, this does NOT raise on a degraded materialization —
@@ -5366,7 +5386,7 @@ def materialize_pit_ex(
         territory:    Optional territory filter. When provided, version selection
                       only uses versions whose territory applicability admits the
                       requested scope.
-        query_type:   "governing" (Q2, default) or "in_force" (Q1).
+        query_type:   "governing" (default) or "in_force".
                       See select_active_version() for semantics.
         expires_as_of: Separate expiry horizon for the ``v.expires`` check.
                       When empty, uses ``as_of``.
@@ -5402,8 +5422,6 @@ def materialize_pit_ex(
         else:
             migration_events = lineage_plan.migration_events
     # Validate the query boundary even when the timeline universe is empty.
-    # The previous guard lived inside ``if timelines:``, allowing an empty
-    # materialization to mint a certificate for an invalid date or query rail.
     # Empty input is still a typed PIT decision and must obey the same temporal
     # contract as a populated universe.
     _validate_selection_query(

@@ -6,7 +6,7 @@ does not authorize replay and does not prove source-text cue exhaustiveness.
 """
 
 from dataclasses import dataclass, field
-from typing import Literal, TypedDict, Any, cast
+from typing import Literal, TypedDict
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -43,6 +43,27 @@ _VALID_CLASSIFICATIONS = frozenset(
         POTENTIAL_OPERATION_BLOCKED,
     }
 )
+
+
+def _require_classification(value: str) -> PotentialOperationClassification:
+    """Close a wire string into the declared classification vocabulary."""
+
+    if value == POTENTIAL_OPERATION_COMPILED:
+        return POTENTIAL_OPERATION_COMPILED
+    if value == POTENTIAL_OPERATION_FAILED:
+        return POTENTIAL_OPERATION_FAILED
+    if value == POTENTIAL_OPERATION_SUPPRESSED:
+        return POTENTIAL_OPERATION_SUPPRESSED
+    if value == POTENTIAL_OPERATION_UNCLASSIFIED:
+        return POTENTIAL_OPERATION_UNCLASSIFIED
+    if value == POTENTIAL_OPERATION_BLOCKED:
+        return POTENTIAL_OPERATION_BLOCKED
+    raise ValueError(
+        "PotentialOperation.classification must be one of "
+        f"{sorted(_VALID_CLASSIFICATIONS)}"
+    )
+
+
 _POTENTIAL_OPERATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "potential_operation_as_replay_authorization",
     "potential_operation_as_canonical_operation",
@@ -322,15 +343,14 @@ def _potential_operation_mapping(
         owner_phase=require_mapping_string(
             value.get("owner_phase"), owner="PotentialOperation", field_name="owner_phase", required=True
         ),
-        classification=cast(
-                Any,
-                require_mapping_string(
-                    value.get("classification"),
-                    owner="PotentialOperation",
-                    field_name="classification",
-                    required=True,
-                ),
-            ),
+        classification=_require_classification(
+            require_mapping_string(
+                value.get("classification"),
+                owner="PotentialOperation",
+                field_name="classification",
+                required=True,
+            )
+        ),
         operation_family=require_mapping_string(
             value.get("operation_family"),
             owner="PotentialOperation",

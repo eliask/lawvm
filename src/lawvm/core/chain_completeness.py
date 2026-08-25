@@ -27,7 +27,7 @@ are the authoritative model.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal, Any, cast
+from typing import Literal
 
 from lawvm.core.target_scope import matching_sections_for_scope, resolve_internal_target_scope
 from lawvm.core.projection_rows import require_string_sequence
@@ -37,7 +37,20 @@ SOURCE_INCOMPLETE_BLOCKER = "APPLY.SOURCE_INCOMPLETE"
 EXTRACTION_FALLBACK_BLOCKER = "PARSE.EXTRACTION_FALLBACK"
 FAILED_OPERATION_BLOCKER = "APPLY.FAILED_OPERATION"
 REJECTED_OPERATION_BLOCKER = "ELAB.STRICT_REJECTED_OPERATION"
-BOUNDARY_VIOLATION_BLOCKERS = (
+CompletenessBlockerKind = Literal[
+    "APPLY.SOURCE_INCOMPLETE",
+    "PARSE.EXTRACTION_FALLBACK",
+    "APPLY.FAILED_OPERATION",
+    "ELAB.STRICT_REJECTED_OPERATION",
+    "REPLAY_SKIPPED_OP_MUTATED_TREE",
+    "REPLAY_FAILED_OP_MUTATED_TREE",
+    "REPLAY_MISSING_PRIMARY_TARGET_CONSUMPTION",
+    "REPLAY_APPLY_BOUNDARY_UNRESOLVED",
+    "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET",
+    "TIME.MISSING_EFFECTIVE_DATE",
+]
+
+BOUNDARY_VIOLATION_BLOCKERS: tuple[CompletenessBlockerKind, ...] = (
     "REPLAY_SKIPPED_OP_MUTATED_TREE",
     "REPLAY_FAILED_OP_MUTATED_TREE",
     "REPLAY_MISSING_PRIMARY_TARGET_CONSUMPTION",
@@ -45,6 +58,15 @@ BOUNDARY_VIOLATION_BLOCKERS = (
     "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET",
 )
 MISSING_EFFECTIVE_DATE_BLOCKER = "TIME.MISSING_EFFECTIVE_DATE"
+
+
+def _boundary_violation_kind(value: str) -> CompletenessBlockerKind:
+    """Close a boundary-blocker key from a stringly report mapping."""
+
+    for kind in BOUNDARY_VIOLATION_BLOCKERS:
+        if value == kind:
+            return kind
+    raise ValueError(f"unsupported boundary violation blocker: {value!r}")
 
 def _row_extraction_provenance_tags(row) -> set[str]:
     """Return a compiled-op row's extraction-bag provenance tag strings.
@@ -83,18 +105,6 @@ def _row_extraction_provenance_tags(row) -> set[str]:
     )
 
 
-CompletenessBlockerKind = Literal[
-    "APPLY.SOURCE_INCOMPLETE",
-    "PARSE.EXTRACTION_FALLBACK",
-    "APPLY.FAILED_OPERATION",
-    "ELAB.STRICT_REJECTED_OPERATION",
-    "REPLAY_SKIPPED_OP_MUTATED_TREE",
-    "REPLAY_FAILED_OP_MUTATED_TREE",
-    "REPLAY_MISSING_PRIMARY_TARGET_CONSUMPTION",
-    "REPLAY_APPLY_BOUNDARY_UNRESOLVED",
-    "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET",
-    "TIME.MISSING_EFFECTIVE_DATE",
-]
 _ALL_BLOCKER_KINDS = frozenset(
     (
         SOURCE_INCOMPLETE_BLOCKER,
@@ -208,7 +218,7 @@ def _sources_to_blockers(
         if source_text == "statute_wide":
             blockers.append(
                 CompletenessBlocker(
-                    kind=kind,
+                    kind=_boundary_violation_kind(kind),
                     scope_kind="statute",
                     scope_ref="statute_wide",
                 )
@@ -421,7 +431,7 @@ def compute_chain_completeness(
         for kind, sources in boundary_violation_sources.items():
             blockers.extend(
                 _sources_to_blockers(
-                    kind=cast(Any, kind),
+                    kind=_boundary_violation_kind(kind),
                     section_label=label,
                     sources=sources,
                 )

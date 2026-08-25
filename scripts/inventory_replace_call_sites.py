@@ -9,14 +9,14 @@ Scans **uses**, not carrier definitions:
       -> admit / forbid / unresolved
       -> production vs tests surface
 
-Hard-zero (Wave-2): production ∩ semantic cone ∩ (forbidden ∨ unresolved)
+Hard-zero: production ∩ semantic cone ∩ (forbidden ∨ unresolved)
 must be empty after an optional exact transitional exception bank.
 
 Complements ``scripts/inventory_frozen_carrier_successors.py``, whose
 ``_count_replace_calls`` is file-level and cannot establish KPI B
 (``illegal_generic_replace_call_sites``).
 
-Dual-axis note (Pro SUCCESSOR-4 / ``inventory_replace_register_axes.py``):
+Dual-axis note (successor-replacement contract / ``inventory_replace_register_axes.py``):
 legacy ``REPLACE_SAFE`` mapped to ``reconstruction=SAFE`` is used for the
 **transitional mechanical admit** below. That is **not** full §6.3
 ``RECONSTRUCTION_SAFE + SEMANTIC_SUCCESSOR_ALLOWED`` clearance — successor
@@ -24,12 +24,12 @@ defaults to ``NONE`` and is reported separately. Do not read admitted sites
 as semantic-successor permission.
 
 Evidence only — does not authorize replay or promote the replace-safe
-register.
-and .
+register. See the successor-replacement design contract.
 """
 
 import argparse
 import ast
+import hashlib
 import json
 import sys
 from collections import Counter
@@ -39,34 +39,52 @@ from pathlib import Path
 from typing import cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.inventory_ast_bindings import (  # noqa: E402
-    attr_chain_text,
-    build_binding_map,
-    resolve_callee,
-    resolve_name,
-    resolve_type_label,
-)
-from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
-    ClassRecord,
-    disposition_debt_keys,
-    scan_with_register,
-)
-from scripts.inventory_replace_register_axes import (  # noqa: E402
-    classify_axes,
-    load_successor_policy_register,
-    reconstruction_from_legacy,
-)
+if __package__:
+    from scripts.inventory_ast_bindings import (  # noqa: E402
+        attr_chain_text,
+        build_binding_map,
+        resolve_callee,
+        resolve_name,
+        resolve_type_label,
+    )
+    from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
+        ClassRecord,
+        disposition_debt_keys,
+        scan_with_register,
+    )
+    from scripts.inventory_replace_register_axes import (  # noqa: E402
+        classify_axes,
+        load_successor_policy_register,
+        reconstruction_from_legacy,
+    )
+else:  # Direct ``python scripts/...`` execution keeps the sibling imports local.
+    from inventory_ast_bindings import (  # noqa: E402
+        attr_chain_text,
+        build_binding_map,
+        resolve_callee,
+        resolve_name,
+        resolve_type_label,
+    )
+    from inventory_frozen_carrier_successors import (  # noqa: E402
+        ClassRecord,
+        disposition_debt_keys,
+        scan_with_register,
+    )
+    from inventory_replace_register_axes import (  # noqa: E402
+        classify_axes,
+        load_successor_policy_register,
+        reconstruction_from_legacy,
+    )
 _DEFAULT_PRODUCTION_ROOTS = (
     _REPO_ROOT / "src" / "lawvm" / "core",
     _REPO_ROOT / "src" / "lawvm" / "substrate",
 )
 
 SCHEMA_ID = "lawvm.replace_call_site_inventory"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 TRANSITIONAL_BANK_SCHEMA_ID = "lawvm.replace_call_site_transitional_bank"
+TRANSITIONAL_BANK_SCHEMA_VERSION = 2
 _DEFAULT_TRANSITIONAL_BANK = (
     _REPO_ROOT / "tests" / "data" / "replace_call_site_transitional_bank.json"
 )
@@ -104,11 +122,12 @@ class ReplaceCallSite:
     inside_successor_method: bool = False
     reconstruction: str | None = None
     successor: str | None = None
+    structural_fingerprint: str = ""
 
     @property
     def site_key(self) -> str:
         subject = self.subject_key or "unresolved"
-        return f"{self.path}:{self.line}:{self.verdict}:{subject}"
+        return f"{self.path}:{self.enclosing}:{self.verdict}:{subject}:ast={self.structural_fingerprint}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +162,23 @@ def _build_parents(tree: ast.AST) -> dict[ast.AST, ast.AST]:
         for child in ast.iter_child_nodes(parent):
             parents[child] = parent
     return parents
+
+
+def _stable_ast_fingerprint(node: ast.AST) -> str:
+    shape = ast.dump(node, annotate_fields=True, include_attributes=False)
+    return hashlib.sha256(shape.encode("utf-8")).hexdigest()[:16]
+
+
+def _lexical_scope(
+    node: ast.AST, parents: Mapping[ast.AST, ast.AST]
+) -> str:
+    names: list[str] = []
+    cur = parents.get(node)
+    while cur is not None:
+        if isinstance(cur, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            names.append(cur.name)
+        cur = parents.get(cur)
+    return ".".join(reversed(names)) or "<module>"
 
 
 def _ancestor_function(
@@ -400,13 +436,9 @@ def scan_source_text(
             continue
 
         subject = node.args[0]
-        func = _ancestor_function(node, parents)
         enclosing_class = _ancestor_class(node, parents)
-        enclosing = (
-            f"{enclosing_class.name}.{func.name}"
-            if enclosing_class is not None and func is not None
-            else (func.name if func is not None else "<module>")
-        )
+        func = _ancestor_function(node, parents)
+        enclosing = _lexical_scope(node, parents)
         inside_successor = bool(
             func is not None and _is_successor_method_name(func.name)
         )
@@ -473,6 +505,7 @@ def scan_source_text(
                 inside_successor_method=inside_successor,
                 reconstruction=reconstruction,
                 successor=successor,
+                structural_fingerprint=_stable_ast_fingerprint(node),
             )
         )
         if verdict == "unresolved":
@@ -607,13 +640,19 @@ def kpi_b_hard_zero_numerator(
 @dataclass(frozen=True, slots=True)
 class TransitionalReplaceException:
     path: str
-    line: int
+    enclosing: str
+    verdict: str
     subject_key: str
+    structural_fingerprint: str
     reason: str
+    multiplicity: int = 1
 
     @property
     def bank_key(self) -> str:
-        return f"{self.path}:{self.line}:{self.subject_key}"
+        return (
+            f"{self.path}:{self.enclosing}:{self.verdict}:"
+            f"{self.subject_key}:ast={self.structural_fingerprint}"
+        )
 
 
 def load_transitional_exception_bank(
@@ -627,21 +666,56 @@ def load_transitional_exception_bank(
         raise ValueError(
             f"{bank_path}: expected schema_id={TRANSITIONAL_BANK_SCHEMA_ID!r}"
         )
+    if raw.get("schema_version") != TRANSITIONAL_BANK_SCHEMA_VERSION:
+        raise ValueError(
+            f"{bank_path}: expected schema_version={TRANSITIONAL_BANK_SCHEMA_VERSION}"
+        )
     rows = raw.get("exceptions")
     if not isinstance(rows, list):
         raise TypeError(f"{bank_path}: exceptions must be a list")
     out: list[TransitionalReplaceException] = []
+    seen_bank_keys: set[str] = set()
     for row in rows:
         if not isinstance(row, dict):
             raise TypeError(f"{bank_path}: exception row must be object")
-        out.append(
-            TransitionalReplaceException(
-                path=str(row["path"]),
-                line=int(row["line"]),
-                subject_key=str(row["subject_key"]),
-                reason=str(row["reason"]),
+        expected_fields = {
+            "path",
+            "enclosing",
+            "verdict",
+            "subject_key",
+            "structural_fingerprint",
+            "reason",
+            "multiplicity",
+        }
+        if set(row) != expected_fields:
+            raise ValueError(
+                f"{bank_path}: exception row schema must be exactly "
+                f"{sorted(expected_fields)}"
             )
+        fingerprint = row["structural_fingerprint"]
+        multiplicity = row["multiplicity"]
+        if not isinstance(fingerprint, str) or len(fingerprint) != 16 or any(
+            char not in "0123456789abcdef" for char in fingerprint
+        ):
+            raise ValueError(f"{bank_path}: structural_fingerprint must be 16 lowercase hex chars")
+        if isinstance(multiplicity, bool) or not isinstance(multiplicity, int) or multiplicity <= 0:
+            raise ValueError(f"{bank_path}: multiplicity must be a positive integer")
+        exception = TransitionalReplaceException(
+                path=str(row["path"]),
+                enclosing=str(row["enclosing"]),
+                verdict=str(row["verdict"]),
+                subject_key=str(row["subject_key"]),
+                structural_fingerprint=fingerprint,
+                reason=str(row["reason"]),
+                multiplicity=multiplicity,
         )
+        if exception.bank_key in seen_bank_keys:
+            raise ValueError(
+                f"{bank_path}: duplicate exception identity {exception.bank_key!r}; "
+                "use one row with explicit multiplicity"
+            )
+        seen_bank_keys.add(exception.bank_key)
+        out.append(exception)
     return tuple(out)
 
 
@@ -651,8 +725,10 @@ def site_matches_transitional_exception(
 ) -> bool:
     return (
         site.path == exception.path
-        and site.line == exception.line
+        and site.enclosing == exception.enclosing
+        and site.verdict == exception.verdict
         and (site.subject_key or "") == exception.subject_key
+        and site.structural_fingerprint == exception.structural_fingerprint
     )
 
 
@@ -662,10 +738,11 @@ def hard_zero_violations(
     bank: Sequence[TransitionalReplaceException] = (),
 ) -> list[ReplaceCallSite]:
     """Sites that fail the semantic-production hard-zero after bank filter."""
-    banked = list(bank)
+    remaining = Counter({exception.bank_key: exception.multiplicity for exception in bank})
     violations: list[ReplaceCallSite] = []
     for site in kpi_b_hard_zero_numerator(sites):
-        if any(site_matches_transitional_exception(site, exc) for exc in banked):
+        if remaining[site.site_key] > 0:
+            remaining[site.site_key] -= 1
             continue
         violations.append(site)
     return violations
@@ -676,10 +753,10 @@ def stale_transitional_exceptions(
     bank: Sequence[TransitionalReplaceException],
 ) -> list[TransitionalReplaceException]:
     """Bank entries with no matching live hard-zero numerator site (shrink-only)."""
-    live = kpi_b_hard_zero_numerator(sites)
+    live_counts = Counter(site.site_key for site in kpi_b_hard_zero_numerator(sites))
     stale: list[TransitionalReplaceException] = []
     for exc in bank:
-        if not any(site_matches_transitional_exception(site, exc) for site in live):
+        if live_counts[exc.bank_key] < exc.multiplicity:
             stale.append(exc)
     return stale
 
@@ -730,7 +807,7 @@ def build_payload(
         "_doc": (
             "Type-resolved dataclasses.replace call-site inventory. "
             "Transitional admit uses reconstruction=SAFE only; successor "
-            "defaults NONE and is reported — not full Pro §6.3 dual clearance."
+            "defaults NONE and is reported — not full successor-contract dual clearance."
         ),
         "roots": [
             str(r.relative_to(repo_root)) if r.is_absolute() else str(r) for r in roots
@@ -765,7 +842,7 @@ def build_payload(
             "note": (
                 "Admitted under reconstruction SAFE while successor=NONE is "
                 "mechanical-reconstruction reporting only — not semantic "
-                "successor permission (Pro §6.3 residual)."
+                "successor permission (successor-contract residual)."
             ),
         },
         "verdict_counts": verdict_counts,
@@ -839,7 +916,7 @@ def main(argv: list[str] | None = None) -> int:
         "--transitional-bank",
         type=Path,
         default=None,
-        help="Exact (path,line,subject_key,reason) bank for NAMED transitional seams",
+        help="Exact line-free structural bank for NAMED transitional seams",
     )
     args = parser.parse_args(argv)
     roots = list(args.root) if args.root else list(_DEFAULT_PRODUCTION_ROOTS)

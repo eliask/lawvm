@@ -20,7 +20,7 @@ class UtcClock(Protocol):
 Clock = Callable[[], datetime]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservedUtcInstant:
     """Boundary-observed UTC instant. Not a clock capability."""
 
@@ -47,7 +47,7 @@ class ObservedUtcInstant:
 
 def require_utc_datetime(value: datetime) -> datetime:
     """Validate a timezone-aware UTC datetime (no wall read)."""
-    return ObservedUtcInstant(value).value
+    return ObservedUtcInstant(value=value).value
 
 
 def utc_now_iso(*, clock: Clock, timespec: str = "microseconds") -> str:

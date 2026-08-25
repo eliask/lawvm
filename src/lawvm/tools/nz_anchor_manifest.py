@@ -4,7 +4,7 @@ touch-relation attribution engine (#183/#205, FOURTH jurisdiction).
 This is the NZ analogue of :mod:`lawvm.tools.ee_anchor_manifest` (Estonia),
 :mod:`lawvm.tools.uk_anchor_manifest` (United Kingdom), and
 :mod:`lawvm.tools.fi_anchor_manifest` (Finland), extending the drift-robust #183
-metric to a fourth
+correctness metric (§3 / §5.4) to a fourth
 jurisdiction. It is ADDITIVE: it never mutates the NZ corpus, replay, or the
 existing ``nz-bench`` scoring; the default NZ bench + chain replay stay
 byte-identical (it consumes them read-only).
@@ -110,7 +110,7 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
-from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
+from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
 
 # The touch relation is jurisdiction-neutral: reuse Finland's engine wholesale.
 # These operate on a ``sid`` string + generic replay text/structure maps; none of
@@ -822,7 +822,7 @@ def nz_anchor_corpus_available() -> bool:
     return _default_db().exists()
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=detach_count_score)
 def score_nz_real_corpus(
     sids: Any = None,
 ) -> dict[str, dict[str, int]]:

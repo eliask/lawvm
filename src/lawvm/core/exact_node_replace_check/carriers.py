@@ -13,7 +13,7 @@ PROTOCOL_ID: Final[str] = "lawvm.exact_node_replace_check.v1"
 CHECKER_ID: Final[str] = "lawvm.core.exact_node_replace_check"
 
 
-def _is_sha256_digest(value: object) -> bool:
+def _is_sha256_digest[T](value: T) -> bool:
     return (
         type(value) is str
         and value.startswith("sha256:")
@@ -22,19 +22,19 @@ def _is_sha256_digest(value: object) -> bool:
     )
 
 
-def _require_sha256(value: object, *, field_name: str) -> str:
+def _require_sha256[T](value: T, *, field_name: str) -> str:
     if type(value) is not str or not _is_sha256_digest(value):
         raise ValueError(f"{field_name} must be a lowercase sha256 digest")
     return value
 
 
-def _require_nonempty_text(value: object, *, field_name: str) -> str:
+def _require_nonempty_text[T](value: T, *, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise ValueError(f"{field_name} must be non-empty canonical text")
     return value
 
 
-def _require_address_path(value: object, *, field_name: str) -> AddressPath:
+def _require_address_path[T](value: T, *, field_name: str) -> AddressPath:
     if type(value) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     steps: list[tuple[str, str]] = []
@@ -55,8 +55,8 @@ def _require_address_path(value: object, *, field_name: str) -> AddressPath:
     return tuple(steps)
 
 
-def _require_path_population(
-    value: object,
+def _require_path_population[T](
+    value: T,
     *,
     field_name: str,
 ) -> tuple[AddressPath, ...]:

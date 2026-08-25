@@ -216,7 +216,7 @@ def test_materialization_guard_liveness_rejects_unbound_absence(
     origin: object,
     issue_kind: str,
 ) -> None:
-    """A forged absence must not suppress base text on the production lane."""
+    """A forged absence must not suppress base text on the production path."""
 
     base = _small_statute()
     address = LegalAddress(path=(("section", "1"),))
@@ -996,7 +996,7 @@ def test_materialize_pit_ex_same_day_marked_repeal_is_shell_not_prior_text() -> 
 def test_materialize_pit_ex_complete_parent_keeps_owned_child_at_temporary_expiry() -> None:
     """A named complete parent at a temporary child's expiry keeps its payload.
 
-    Attrs on the parent payload are not a complete-owner proof.  The compile
+    Attrs on the parent payload are not proof that the parent owns the complete
     waist must carry ``snapshot_ownership=complete_subtree`` onto the version
     that materialize_pit_ex consumes.
     """
@@ -1290,12 +1290,50 @@ def test_plain_materialization_only_raises_for_missing_scope_degradation() -> No
     )
 
     assert staged.value == plain
-    assert staged.has_blocking_residual
-    assert any(
-        residual.reason
-        == "timeline.duplicate_same_label_child_carried_continuity"
+    continuity_residuals = tuple(
+        residual
         for residual in staged.residuals
+        if residual.reason == "timeline.duplicate_same_label_child_carried_continuity"
     )
+    assert staged.has_blocking_residual
+    assert len(continuity_residuals) == 1
+    assert tuple(
+        (child.label, child.text)
+        for child in staged.value.body.children
+        if child.kind is IRNodeKind.PART
+    ) == (("2", "First part"), ("2", "Second part"))
+
+
+def test_rooted_supplement_duplicate_continuity_keeps_root_and_both_siblings() -> None:
+    """The production supplements path emits one rooted blocking residual."""
+
+    statute = IRStatute(
+        statute_id="test/rooted-duplicate-schedule-parts",
+        title="Rooted duplicate schedule parts",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(kind=IRNodeKind.PART, label="2", text="First schedule part"),
+            IRNode(kind=IRNodeKind.PART, label="2", text="Second schedule part"),
+        ),
+    )
+    timelines = compile_timelines(statute, [])
+
+    result = materialize_pit_ex(timelines, "2025-01-01", base=statute)
+    continuity_issues = tuple(
+        issue
+        for issue in result.issues
+        if issue.kind == "duplicate_same_label_child_carried_continuity"
+    )
+
+    assert len(continuity_issues) == 1
+    assert continuity_issues[0].blocking
+    assert continuity_issues[0].address == LegalAddress(
+        path=(("part", "2"),),
+        root="supplements",
+    )
+    assert tuple(
+        (child.label, child.text) for child in result.statute.supplements
+    ) == (("2", "First schedule part"), ("2", "Second schedule part"))
 
 
 # ---------------------------------------------------------------------------

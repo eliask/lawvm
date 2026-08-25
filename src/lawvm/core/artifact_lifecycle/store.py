@@ -124,13 +124,17 @@ def observe_dependency_staleness(
     return tuple(observations)
 
 
-@dataclass(slots=True)
 class ArtifactLifecycleStore:
     """Append-only in-memory store; one writer per (family_id, account_id)."""
 
-    _accounts: dict[tuple[ArtifactFamilyId, str], ArtifactLifecycleAccount] = field(
-        default_factory=dict
-    )
+    __slots__ = ("_accounts",)
+
+    def __init__(
+        self,
+        _accounts: dict[tuple[ArtifactFamilyId, str], ArtifactLifecycleAccount]
+        | None = None,
+    ) -> None:
+        self._accounts = {} if _accounts is None else _accounts
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False

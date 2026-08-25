@@ -37,7 +37,7 @@ def test_proof_gate_summary_count_maps_survive_caller_dict_mutation() -> None:
     assert dict(summary.unowned_counts) == expected
     assert isinstance(summary.unowned_counts, FrozenDict)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        summary.unowned_counts["blocked"] = 1
+        FrozenDict.__setitem__(summary.unowned_counts, "blocked", 1)
 
 
 def test_proof_gate_summary_uses_non_positional_semantic_waist() -> None:

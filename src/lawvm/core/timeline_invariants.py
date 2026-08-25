@@ -31,7 +31,7 @@ tests/diagnostics, but not a primary public product API.
 
 from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
-from typing import Literal, NamedTuple, TypedDict, Any, cast
+from typing import Literal, NamedTuple, TypedDict
 from collections.abc import Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -50,6 +50,7 @@ from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.phase_result import Finding
+from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import (
@@ -1878,7 +1879,12 @@ def collect_apply_phase_shadow_paths(
     paths: set[str] = set()
     for finding in findings:
         if isinstance(finding, Mapping):
-            mapping_finding = cast(Mapping[str, Any], finding)
+            mapping_finding = require_string_key_mapping(
+                finding,
+                owner="TimelineInvariant",
+                field_name="finding",
+                rule_id="timeline_invariant.finding_mapping",
+            )
             kind = str(mapping_finding.get("kind") or "")
             detail = mapping_finding.get("detail") or {}
         elif isinstance(finding, Finding):

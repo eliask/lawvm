@@ -56,6 +56,7 @@ from lawvm.core.frontend_contract import (
 )
 from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow, FrontendPhaseSurface
 from lawvm.core.frontier_work_item import FrontierWorkItem
+from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.indexed_tree_snapshot import (
     IndexedTreeSnapshot,
     SiblingFacts,
@@ -67,6 +68,7 @@ from lawvm.core.ir import (
     IRNodeKind,
     IRStatute,
     LegalAddress,
+    ProvisionVersion,
     ScopePredicate,
 )
 from lawvm.core.operation_account import DeclaredFootprint, ObservedFootprint
@@ -321,6 +323,23 @@ from lawvm.core.timeline_results import (
     TimelineCompilationInputAccount,
     TimelineCompilationResult,
 )
+from lawvm.core.timeline_occurrence import (
+    BaseVersionProducer,
+    OperationVersionProducer,
+    TemporalEventVersionProducer,
+    TimelineHistoryCandidateOccurrence,
+    TimelineHistoryOriginKind,
+    TimelineInputOccurrenceRef,
+    TimelineInputPopulationKind,
+    TimelineProducedVersionOutputRole,
+    TimelineProducedVersionOutputSubject,
+    TimelineProducedVersionRow,
+    _MapVersionSlot,
+    _compute_row_identity,
+    _compute_row_root,
+)
+from lawvm.core.timeline_plan import TimelinePlanOperationIdentity
+from lawvm.substrate.canonical_json import semantic_hash
 from lawvm.substrate.transition_graph_interlinks import (
     LawvmInterlinkRow,
 )
@@ -330,6 +349,169 @@ _REGISTER_PATH = _REPO_ROOT / "tests/data/frozen_carrier_replace_safe_register.j
 _DEBT_BASELINE_PATH = (
     _REPO_ROOT / "tests/data/frozen_carrier_successor_disposition_debt_baseline.json"
 )
+
+
+def test_timeline_stored_derived_fields_are_replace_safe() -> None:
+    """Replacing timeline carriers recomputes derived fields and roots."""
+
+    root_a = "sha256:" + ("a" * 64)
+    root_b = "sha256:" + ("b" * 64)
+    operation_ref = TimelineInputOccurrenceRef(
+        input_account_root=root_a,
+        population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+        occurrence_coordinate=0,
+    )
+    event_ref = TimelineInputOccurrenceRef(
+        input_account_root=root_a,
+        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+        occurrence_coordinate=0,
+    )
+
+    base = BaseVersionProducer(
+        input_occurrence_ref=operation_ref,
+        base_occurrence_root=root_a,
+        terminal_receipt_root=root_a,
+        seed_kind="structural",
+    )
+    base_successor = replace(base, seed_kind="title_or_facet")
+    assert base_successor.producer_root != base.producer_root
+    assert base_successor != base
+
+    operation = OperationVersionProducer(
+        input_occurrence_ref=operation_ref,
+        operation_occurrence_root=root_a,
+        execution_terminal_receipt_root=root_a,
+        candidate_occurrence_root=root_a,
+    )
+    operation_successor = replace(operation, candidate_occurrence_root=root_b)
+    assert operation_successor.producer_root != operation.producer_root
+    assert operation_successor != operation
+
+    event = TemporalEventVersionProducer(
+        event_occurrence_ref=event_ref,
+        event_occurrence_root=root_a,
+    )
+    event_successor = replace(event, event_occurrence_root=root_b)
+    assert event_successor.producer_root != event.producer_root
+    assert event_successor != event
+
+    identity_a = TimelinePlanOperationIdentity(
+        effect_id="effect-a",
+        occurrence_id="occ-a",
+        identity_status="resolved",
+    )
+    identity_b = TimelinePlanOperationIdentity(
+        effect_id="effect-b",
+        occurrence_id="occ-b",
+        identity_status="resolved",
+    )
+    candidate = TimelineHistoryCandidateOccurrence(
+        population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
+        subject=None,
+        source_instrument_id=None,
+        source_anchor=None,
+        effective=None,
+        enacted=None,
+        expires=None,
+        variant_kind=None,
+        applicability=(),
+        content_hash=None,
+        snapshot_ownership=None,
+        replay_origin_op_id=None,
+        replay_origin_action=None,
+        replay_origin_original_target=None,
+        replay_origin_landed_target=None,
+        replay_origin_declared_destination=None,
+        replay_origin_resolved_effective=None,
+        producer_identity=identity_a,
+    )
+    candidate_successor = replace(candidate, producer_identity=identity_b)
+    assert candidate.producer_occurrence_id == "occ-a"
+    assert candidate_successor.producer_occurrence_id == "occ-b"
+    assert candidate_successor.occurrence_root() != candidate.occurrence_root()
+    assert candidate_successor != candidate
+
+    version_content = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    version = ProvisionVersion(
+        effective="0000-00-00",
+        content=version_content,
+        content_hash=irnode_content_hash(version_content),
+    )
+    address = LegalAddress(path=(("section", "1"),))
+    subject = TimelineProducedVersionOutputSubject.closed_for_producer(
+        output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+        address=address,
+        handle=0,
+        producer=base,
+    )
+    row_identity = _compute_row_identity(
+        producer=base,
+        output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+        output_subject=subject,
+        address=address,
+        final_version=version,
+    )
+    row = TimelineProducedVersionRow(
+        producer=base,
+        output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+        output_subject=subject,
+        address=address,
+        final_version=version,
+        row_identity=row_identity,
+        row_root=_compute_row_root(
+            row_identity=row_identity,
+            producer=base,
+            output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+            output_subject=subject,
+            address=address,
+            final_version=version,
+            enrichment_chain_root=None,
+        ),
+        population_coordinate=0,
+    )
+    assert row.version is row.final_version
+
+    successor_content = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    version_successor = replace(
+        version,
+        content=successor_content,
+        content_hash=irnode_content_hash(successor_content),
+    )
+    successor_identity = _compute_row_identity(
+        producer=base,
+        output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+        output_subject=subject,
+        address=address,
+        final_version=version_successor,
+    )
+    row_successor = replace(
+        row,
+        final_version=version_successor,
+        row_identity=successor_identity,
+        row_root=_compute_row_root(
+            row_identity=successor_identity,
+            producer=base,
+            output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+            output_subject=subject,
+            address=address,
+            final_version=version_successor,
+            enrichment_chain_root=None,
+        ),
+    )
+    assert row_successor.version is version_successor
+    assert row_successor.row_root != row.row_root
+    assert row_successor != row
+
+    slot = _MapVersionSlot(handle=0, version=version)
+    slot_successor = replace(slot, handle=1)
+    assert slot.handle_root != slot_successor.handle_root
+    assert slot_successor != slot
+
+    # The stored init=False fields are excluded from dataclass equality/hash;
+    # each successor's semantic root still changes when an input changes.
+    assert semantic_hash({"base": base.producer_root}) != semantic_hash(
+        {"base": base_successor.producer_root}
+    )
 
 
 def test_replace_recomputes_init_false_occurrence_id_from_inputs() -> None:
@@ -955,7 +1137,7 @@ class TestFrozenCarrierReplaceSafeRegister:
         )
 
     def test_custom_new_hard_zero_on_frozen_carriers(self) -> None:
-        """C-02: no frozen semantic carrier may define ``__new__`` (thin hard-zero)."""
+        """custom-construction: no frozen semantic carrier may define ``__new__`` (thin hard-zero)."""
         records, _summary, _register = scan_with_register()
         hits = [
             f"{r.key} ({r.path}:{r.line}) disposition={r.disposition}"
@@ -1903,7 +2085,7 @@ class TestNamedSuccessorBatch4WithFields:
             target_url=None,
             candidate_work_ids=None,
             resolution_status="resolved",
-            confidence="exact",
+            resolution_confidence="exact",
             resolver_id="resolver.v1",
             source_artifact_id=None,
             source_span_byte_offset=None,
@@ -3068,7 +3250,7 @@ _SUCCESSOR1_DELETED_KEYS: tuple[str, ...] = (
 
 
 class TestSuccessor1DeletedFalseApis:
-    """Pro review SUCCESSOR-1: highest-risk generic successors deleted."""
+    """Successor contract: highest-risk generic successors deleted."""
 
     def test_inventory_owned_carriers_have_no_with_fields(self) -> None:
         records, _summary, _register = scan_with_register()

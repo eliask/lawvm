@@ -180,14 +180,15 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
 
 
 def test_complete_history_input_account_is_always_live_and_projects_legacy_byte_identically() -> None:
-    """Packet B A-34 AMEND (`B2-2`, `B2-3`): the complete account is the one
+    """The complete-history account is the one
     always-live canonical owner, not an opt-in post-hoc wrapper.
 
     ``compile_timelines_ex`` must build ``complete_history_input_account``
     on every call regardless of whether a caller requests the legacy
     observation sink, and it must not change the exact incumbent
     ``TimelineCompilationInputAccount`` root/wire it wraps. The contribution
-    population must be proved empty by construction (`A-2`, `Q-6`).
+    population is declared empty by construction under the current
+    complete-history policy.
     """
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
 
@@ -225,15 +226,15 @@ def test_complete_history_input_account_is_always_live_and_projects_legacy_byte_
     assert complete_account.contribution_count == 0
     assert complete_account.complete == legacy_account.complete
     assert complete_account.account_root.startswith("sha256:")
-    # A-15/Q-3: the new complete root is a distinct hash domain from the
-    # legacy account root it wraps, even though both project an empty
-    # contribution/base population deterministically.
+    # The complete root uses a distinct hash domain from the legacy account
+    # root it wraps, even though both project empty populations
+    # deterministically.
     assert complete_account.account_root != legacy_account.account_root
     # Byte-identical across independent unconditional builds of the same
     # input (no opt-in-vs-not divergence).
     assert complete_account.account_root == baseline_complete_account.account_root
 
-    # `B2-1`/`B2-6`: no public schema id/rider, no public `to_wire()`.
+    # The private carrier has no public schema id/rider or public `to_wire()`.
     assert not complete_account.schema.startswith("lawvm.")
     assert not hasattr(complete_account, "to_wire")
     assert not hasattr(complete_account, "replay_authorized")
@@ -267,7 +268,9 @@ def test_complete_history_input_account_rejects_nonempty_contribution_claim() ->
     result = compile_timelines_ex(base, [])
     legacy_account = result.input_account
     assert legacy_account is not None
-    with pytest.raises(ValueError, match="proved-empty Packet B contribution"):
+    with pytest.raises(
+        ValueError, match="proved-empty complete-history contribution population"
+    ):
         TimelineCompleteHistoryInputAccount(
             legacy_input_account=legacy_account,
             contribution_policy=TimelineContributionPolicy(),
@@ -277,7 +280,7 @@ def test_complete_history_input_account_rejects_nonempty_contribution_claim() ->
 
 
 def test_complete_history_input_account_from_legacy_has_no_caller_selectable_policy() -> None:
-    """`B2-2`: no call site may choose a nonempty contribution policy.
+    """No call site may choose a nonempty contribution policy.
 
     ``from_legacy`` always instantiates the sole registered empty policy
     internally; it takes no ``contribution_policy`` argument at all.
@@ -361,28 +364,28 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
 def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
-        statute_id="test/q2-execution-selection",
-        title="Q2 execution selection",
+        statute_id="test/effective-date-execution-selection",
+        title="Effective-date execution selection",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
         ),
     )
     operation = LegalOperation(
-        op_id="q2-op",
+        op_id="effective-date-op",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
-        source=OperationSource(statute_id="2024/q2", effective="2024-01-01"),
-        group_id="q2-group",
+        source=OperationSource(statute_id="2024/effective-date", effective="2024-01-01"),
+        group_id="effective-date-group",
     )
     event = TemporalEvent(
-        event_id="q2-event",
+        event_id="effective-date-event",
         kind="commence",
         scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
         effective="2024-01-01",
-        group_id="q2-group",
+        group_id="effective-date-group",
     )
     binding_seed_inputs: list[TimelineBindingSeedInput] = []
     binding_work_accounts: list[TimelineBindingWorkAccount] = []
@@ -418,7 +421,10 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert seed_input.seeds_versions is False
     assert seed_input.replay_authorized is False
     assert seed_input.prewrite_plan.selected_operation_order
-    assert seed_input.prewrite_plan.selected_operation_order[0].operation_id == "q2-op"
+    assert (
+        seed_input.prewrite_plan.selected_operation_order[0].operation_id
+        == "effective-date-op"
+    )
     assert len(seed_input.accepted_operation_refs) == 1
     assert seed_input.accepted_operation_refs[0].occurrence_coordinate == 0
     assert seed_input.withheld_operation_refs == ()
@@ -806,8 +812,8 @@ def test_timeline_plan_retains_input_account_residuals() -> None:
 
 def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> None:
     base = IRStatute(
-        statute_id="test/input-account-v2",
-        title="Input account v2",
+        statute_id="test/input-account-regression",
+        title="Input account regression",
         body=IRNode(kind=IRNodeKind.BODY),
     )
     rooted = compile_timelines_ex(
@@ -822,7 +828,7 @@ def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> N
     assert rooted.input_account.base_enacted_date == "2023-06-01"
     assert rooted.input_account.label_normalization_policy_id == "test.labels.v1"
     assert rooted.input_account.complete
-    promotion_subject = "test/input-account-v2|overlay|section|1"
+    promotion_subject = "test/input-account-regression|overlay|section|1"
     promotion = ExecutionAuthorization(
         assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="promoted",

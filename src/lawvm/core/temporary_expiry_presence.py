@@ -11,11 +11,15 @@ import datetime as dt
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, cast
+from typing import Literal, NamedTuple
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import structural_subtree_hash
-from lawvm.core.timeline_addresses import legal_address_identity_token, legal_address_sort_key
+from lawvm.core.timeline_addresses import (
+    LegalAddressSortKey,
+    legal_address_identity_token,
+    legal_address_sort_key,
+)
 from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root
@@ -252,12 +256,23 @@ class TemporaryExpiryPresenceResidual:
         }
 
 
-def _row_sort_key(row: TemporaryExpiryPresenceRow) -> tuple[str | int, ...]:
+class _TemporaryExpiryPresenceSortKey(NamedTuple):
+    address: LegalAddressSortKey
+    source_address: LegalAddressSortKey
+    version_discriminator: str
+    row_id: str
+
+
+def _row_sort_key(
+    row: TemporaryExpiryPresenceRow,
+) -> _TemporaryExpiryPresenceSortKey:
     address_key = legal_address_sort_key(row.address)
     source_key = legal_address_sort_key(row.source_address)
-    return cast(
-        tuple[str | int, ...],
-        (address_key, source_key, row.version_discriminator, row.row_id),
+    return _TemporaryExpiryPresenceSortKey(
+        address_key,
+        source_key,
+        row.version_discriminator,
+        row.row_id,
     )
 
 

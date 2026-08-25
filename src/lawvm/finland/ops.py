@@ -35,7 +35,7 @@ from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.resolver_binding import ResolverCandidateSet
-from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceProtocol
+from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceContract
 from lawvm.core.semantic_types import (
     FacetKind,
     IRNodeKind,
@@ -484,13 +484,13 @@ class SectionPathResolutionReason(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class ScopeConfidence(_CoreScopeConfidenceProtocol):
+class ScopeConfidence(_CoreScopeConfidenceContract):
     """Finland-local unified witness for chapter-scope resolution provenance.
 
-    Inherits the marker ``lawvm.core.scope_confidence.ScopeConfidence`` protocol
+    Inherits the nominal ``lawvm.core.scope_confidence.ScopeConfidence`` contract
     explicitly so the AST-scan parity check in
-    ``tests/test_scope_confidence_protocol.py`` keeps producer-set ==
-    protocol-implementer-set (AGENTS.md §1.9 typed carriers over dynamic shape,
+    ``tests/test_scope_confidence_contract.py`` keeps producer-set ==
+    contract-implementer-set (AGENTS.md §1.9 typed carriers over dynamic shape,
     §2.3 core does not interpret frontend-local values).
     """
 
@@ -499,6 +499,17 @@ class ScopeConfidence(_CoreScopeConfidenceProtocol):
     confidence: ScopeResolutionConfidence
     resolved_chapter: str | None = None
     fallback_reason: SectionPathResolutionReason | None = None
+
+    def detached_scope_confidence(self) -> "ScopeConfidence":  # pep649-forward-ref: concrete self type
+        """Reconstruct the Finland-local witness for durable core capture."""
+
+        return ScopeConfidence(
+            tag=self.tag,
+            source=self.source,
+            confidence=self.confidence,
+            resolved_chapter=self.resolved_chapter,
+            fallback_reason=self.fallback_reason,
+        )
 
     @property
     def is_explicit(self) -> bool:
@@ -2303,7 +2314,7 @@ def _apply_law_level_text_patches_with_observations(
                 )
 
         _collect(ir, ((ir.kind.value, ir.label or ""),))
-        # D6 exact-selector algebra owns the product path: a zero or
+        # The exact-selector algebra owns the product path: a zero or
         # over-matched selector is a typed observation/residual and must not
         # mutate legal state.  The explicit legacy opt-out is used only by
         # ``_apply_law_level_text_patches`` above and is not reachable from
@@ -2468,7 +2479,7 @@ class ResolvedOp:
     _source_descendant_scope_result: "SourceDescendantScopeResult | None" = None
     # Canonical three-axis typed intent (Step 1 of canonical intent migration).
     # Optional during migration — None means "use legacy fields for dispatch".
-    # See canonical_intent.py and PRO_RESPONSE_CANONICAL_OP_INTENT_TAXONOMY.md.
+    # See canonical_intent.py and the canonical operation-intent taxonomy.
     intent: "CanonicalIntent | None" = None
     # Stored typed op-provenance (storage-collapse, REPLACE-DURABLE). Now an
     # init field with a sentinel default so ``dataclasses.replace`` re-passes
@@ -3922,7 +3933,8 @@ def _build_canonical_intent(rop: ResolvedOp) -> "CanonicalIntent | None":
         # fold + tests (5+ call sites, signature blast). Per ``core/named_swallow.py``
         # docstring's IO/utility-boundary sanctioned use, the swallow stays on
         # log_emitter (stderr WARNING); per-statute evidence-ledger reach for the
-        # intent builder is a Wave-N+1 task for the orchestrator.
+        # intent-builder evidence-ledger integration remains a deferred
+        # follow-up; this boundary reports the typed finding meanwhile.
         from lawvm.core.named_swallow import build_named_swallow_finding, log_emitter
 
         log_emitter()(

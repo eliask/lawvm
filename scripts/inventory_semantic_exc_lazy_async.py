@@ -6,7 +6,8 @@ PY-400–PY-404, PY-204/205, PY-313 delayed-callable escapes, and PY-603
 patterns listed in ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5 / §4.5a and
 ``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`` §3.5–§3.9 / §3.11.
 
-Packet1 #9 extends the lazy curtain beyond generator ``def`` bodies: returning
+The return-escape extension extends the lazy curtain beyond generator ``def``
+bodies: returning
 a genexp / ``map``/``filter`` / lambda, or a nested function whose body raises,
 is hard-zero; returning ``iter``/``zip``/``reversed``/``finditer`` is bankable
 shrink-only.
@@ -17,14 +18,15 @@ harness; AST + bounded source-line inventory only.
 """
 
 import argparse
-from typing import Any, cast
 import ast
+import hashlib
 import json
 import sys
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.inventory_ast_bindings import (
     build_binding_map,
@@ -35,7 +37,9 @@ from scripts.inventory_ast_bindings import (
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.semantic_exc_lazy_async"
-SCHEMA_VERSION = 2
+# Version 3 makes the stable structural fingerprint part of every identity and
+# records exact-duplicate multiplicity in the baseline.
+SCHEMA_VERSION = 3
 
 BASELINE_PATH = Path("tests/data/semantic_exc_lazy_async_baseline.json")
 
@@ -49,7 +53,7 @@ BANKABLE_KINDS = frozenset(
         "lazy_public_generator",
         "lazy_private_generator",
         "lazy_contextmanager_yield",
-        # Packet1 #9: iterator escape across a return (materialized-tuple
+        # Return-escape rule: iterator escape across a return (materialized-tuple
         # ``__iter__`` / operational finditer); shrink-only until paid down.
         "lazy_return_iterator",
     }
@@ -70,7 +74,8 @@ _HARD_ZERO_HIT_KINDS = frozenset(
         "async_with",
         "async_create_task",
         "async_ensure_future",
-        # Packet1 #9: delayed work/failure past the call boundary (PY-204 / PY-313).
+        # Delayed-work rule: delayed work/failure past the call boundary
+        # (PY-204 / PY-313).
         "lazy_return_genexp",
         "lazy_return_map_filter",
         "lazy_return_lambda",
@@ -117,10 +122,19 @@ class PatternHit:
     kind: str
     label: str
     snippet: str = ""
+    # Qualified lexical/structural owner.  This is the semantic identity
+    # anchor; ``line`` is retained only as diagnostic evidence.
+    owner: str = "<module>"
+    # AST shape is part of every semantic identity; exact duplicate
+    # declarations share the key and are counted by the multiplicity ledger.
+    structural_fingerprint: str = ""
+    identity_fingerprint: str = ""
 
     @property
     def site_key(self) -> str:
-        return f"{self.path}:{self.line}:{self.kind}:{self.label}"
+        key = f"{self.path}:{self.owner}:{self.kind}:{self.label}"
+        fingerprint = self.structural_fingerprint or self.identity_fingerprint
+        return f"{key}:ast={fingerprint}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +167,13 @@ def _snippet(source_lines: list[str], lineno: int) -> str:
     if 1 <= lineno <= len(source_lines):
         return source_lines[lineno - 1].strip()[:240]
     return ""
+
+
+def _stable_ast_fingerprint(node: ast.AST) -> str:
+    """Hash syntax shape without source locations or traversal order."""
+
+    shape = ast.dump(node, annotate_fields=True, include_attributes=False)
+    return hashlib.sha256(shape.encode("utf-8")).hexdigest()[:16]
 
 
 def _line_text(source_lines: list[str], lineno: int) -> str:
@@ -269,16 +290,22 @@ class _PatternVisitor(ast.NodeVisitor):
         self.source_lines = source_lines
         self.bindings = bindings
         self.hits: list[PatternHit] = []
-        self._seen: set[tuple[int, str, str]] = set()
         self._fn_stack: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
         self._nested_defs_by_owner: list[dict[str, ast.FunctionDef | ast.AsyncFunctionDef]] = []
+        self._scope_stack: list[str] = []
 
-    def _record(self, kind: str, label: str, node: ast.AST) -> None:
+    def _current_owner(self) -> str:
+        return ".".join(self._scope_stack) if self._scope_stack else "<module>"
+
+    def _record(
+        self,
+        kind: str,
+        label: str,
+        node: ast.AST,
+        *,
+        owner: str | None = None,
+    ) -> None:
         lineno = getattr(node, "lineno", 0)
-        key = (lineno, kind, label)
-        if key in self._seen:
-            return
-        self._seen.add(key)
         self.hits.append(
             PatternHit(
                 path=self.rel_path,
@@ -287,6 +314,8 @@ class _PatternVisitor(ast.NodeVisitor):
                 kind=kind,
                 label=label,
                 snippet=_snippet(self.source_lines, lineno),
+                owner=owner or self._current_owner(),
+                structural_fingerprint=_stable_ast_fingerprint(node),
             )
         )
 
@@ -349,7 +378,8 @@ class _PatternVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self._record("async_def", node.name, node)
+        parent_owner = self._current_owner()
+        self._record("async_def", node.name, node, owner=parent_owner)
         self._visit_function_like(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
@@ -361,22 +391,30 @@ class _PatternVisitor(ast.NodeVisitor):
         for stmt in node.body:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 nested[stmt.name] = stmt
+        self._scope_stack.append(node.name)
         self._fn_stack.append(node)
         self._nested_defs_by_owner.append(nested)
         self.generic_visit(node)
         self._nested_defs_by_owner.pop()
         self._fn_stack.pop()
+        self._scope_stack.pop()
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._scope_stack.append(node.name)
+        self.generic_visit(node)
+        self._scope_stack.pop()
 
     def _record_generator_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         if not _function_has_own_yield(node):
             return
+        owner = self._current_owner()
         if _is_contextmanager_function(node):
-            self._record("lazy_contextmanager_yield", node.name, node)
+            self._record("lazy_contextmanager_yield", node.name, node, owner=owner)
             return
         if node.name.startswith("_"):
-            self._record("lazy_private_generator", node.name, node)
+            self._record("lazy_private_generator", node.name, node, owner=owner)
         else:
-            self._record("lazy_public_generator", node.name, node)
+            self._record("lazy_public_generator", node.name, node, owner=owner)
 
     def visit_Return(self, node: ast.Return) -> None:
         if self._fn_stack and node.value is not None:
@@ -393,11 +431,12 @@ class _PatternVisitor(ast.NodeVisitor):
         if value is None:
             return
         owner_label = owner.name
+        owner_qualified = ".".join(self._scope_stack)
         if isinstance(value, ast.GeneratorExp):
-            self._record("lazy_return_genexp", owner_label, node)
+            self._record("lazy_return_genexp", owner_label, node, owner=owner_qualified)
             return
         if isinstance(value, ast.Lambda):
-            self._record("lazy_return_lambda", owner_label, node)
+            self._record("lazy_return_lambda", owner_label, node, owner=owner_qualified)
             return
         if isinstance(value, ast.Name) and self._nested_defs_by_owner:
             nested = self._nested_defs_by_owner[-1].get(value.id)
@@ -406,15 +445,26 @@ class _PatternVisitor(ast.NodeVisitor):
                     "lazy_return_delayed_failure_closure",
                     f"{owner_label}->{value.id}",
                     node,
+                    owner=owner_qualified,
                 )
                 return
         if isinstance(value, ast.Call):
             short = _call_short_name(value.func)
             if short in {"map", "filter"}:
-                self._record("lazy_return_map_filter", f"{owner_label}->{short}", node)
+                self._record(
+                    "lazy_return_map_filter",
+                    f"{owner_label}->{short}",
+                    node,
+                    owner=owner_qualified,
+                )
                 return
             if short in {"iter", "zip", "reversed", "finditer"}:
-                self._record("lazy_return_iterator", f"{owner_label}->{short}", node)
+                self._record(
+                    "lazy_return_iterator",
+                    f"{owner_label}->{short}",
+                    node,
+                    owner=owner_qualified,
+                )
 
 
 def scan_source(
@@ -442,6 +492,9 @@ def scan_source(
         bindings=bindings,
     )
     visitor.visit(tree)
+    # Exact duplicates share the structural identity and are accounted for by
+    # ``site_multiplicities``; every hit already carries its structural
+    # fingerprint.
     return visitor.hits, None
 
 
@@ -559,16 +612,51 @@ def bankable_site_keys(report: dict[str, object]) -> set[str]:
         if kind not in BANKABLE_KINDS:
             continue
         path = str(row.get("path", ""))
-        line = int(row.get("line", 0))
+        owner = str(row.get("owner", "<module>"))
         label = str(row.get("label", ""))
-        keys.add(f"{path}:{line}:{kind}:{label}")
+        key = f"{path}:{owner}:{kind}:{label}"
+        structural_fingerprint = str(row.get("structural_fingerprint", ""))
+        identity_fingerprint = str(row.get("identity_fingerprint", ""))
+        key += f":ast={structural_fingerprint or identity_fingerprint}"
+        keys.add(key)
     return keys
+
+
+def site_multiplicities(report: dict[str, object]) -> dict[str, int]:
+    """Count exact duplicate hits under their stable site identity."""
+
+    hits = report.get("hits")
+    if not isinstance(hits, list):
+        return {}
+    counts: Counter[str] = Counter()
+    for raw in hits:
+        row = _as_str_object_mapping(raw)
+        if row is None:
+            continue
+        kind = str(row.get("kind", ""))
+        if kind not in BANKABLE_KINDS:
+            continue
+        path = str(row.get("path", ""))
+        owner = str(row.get("owner", "<module>"))
+        label = str(row.get("label", ""))
+        key = f"{path}:{owner}:{kind}:{label}"
+        structural_fingerprint = str(row.get("structural_fingerprint", ""))
+        identity_fingerprint = str(row.get("identity_fingerprint", ""))
+        key += f":ast={structural_fingerprint or identity_fingerprint}"
+        counts[key] += 1
+    return dict(sorted(counts.items()))
 
 
 def load_baseline(path: Path) -> dict[str, object]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise TypeError(f"baseline must be an object: {path}")
+    if payload.get("schema_id") != SCHEMA_ID:
+        raise ValueError(f"baseline schema_id must be exactly {SCHEMA_ID!r}")
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(
+            f"baseline schema_version must be exactly {SCHEMA_VERSION}"
+        )
     return payload
 
 
@@ -598,12 +686,60 @@ def evaluate_against_baseline(
         kind = row.get("kind", "")
         label = row.get("label", "")
         violations.append(f"HARD-ZERO {kind}: {path}:{line}:{kind}:{label}")
+    raw_banked = baseline.get("banked_sites")
+    if isinstance(raw_banked, list):
+        banked_items = [str(item) for item in raw_banked]
+        if len(set(banked_items)) != len(banked_items):
+            violations.append(
+                "baseline banked_sites contains duplicate identities; use "
+                "banked_site_multiplicities for explicit occurrence accounting"
+            )
     banked = baseline_banked_keys(baseline)
     current = bankable_site_keys(report)
     for key in sorted(current - banked):
         violations.append(f"NEW bankable site: {key}")
     for key in sorted(banked - current):
         violations.append(f"STALE banked site (shrink baseline): {key}")
+    expected_raw = baseline.get("banked_site_multiplicities")
+    if expected_raw is None:
+        # v2 baselines had one list entry per identity.  Treat each old entry
+        # as one occurrence while rejecting any newly discovered duplicate.
+        expected = {key: 1 for key in banked}
+    elif not isinstance(expected_raw, dict):
+        violations.append("baseline banked_site_multiplicities must be a dict")
+        expected = {}
+    else:
+        expected = {}
+        for raw_key, raw_count in expected_raw.items():
+            key = str(raw_key)
+            if isinstance(raw_count, bool) or not isinstance(raw_count, int):
+                violations.append(
+                    "baseline banked_site_multiplicities values must be "
+                    f"positive integers: {key}"
+                )
+                continue
+            if raw_count <= 0:
+                violations.append(
+                    "baseline banked_site_multiplicities values must be "
+                    f"positive integers: {key}"
+                )
+                continue
+            expected[key] = raw_count
+        if set(expected) != banked:
+            violations.append(
+                "baseline banked_site_multiplicities must exactly cover "
+                f"banked_sites (missing={sorted(banked - set(expected))}, "
+                f"extra={sorted(set(expected) - banked)})"
+            )
+    current_multiplicities = site_multiplicities(report)
+    for key in sorted(banked):
+        observed = current_multiplicities.get(key, 0)
+        expected_count = expected.get(key, 1)
+        if observed != expected_count:
+            violations.append(
+                "Banked exc/lazy/async identity multiplicity mismatch: "
+                f"{key}: expected {expected_count}, observed {observed}"
+            )
     return violations
 
 
@@ -689,7 +825,7 @@ def _default_site_note(site_key: str) -> str:
         return (
             "Banked PY-204 iterator escape on return; materialize the complete "
             "population before the semantic waist, or confine streaming to an "
-            "owned boundary protocol (Packet1 #9)."
+            "owned boundary protocol (return-escape rule)."
         )
     return (
         "Banked day-one semantic exception/lazy/async site; replace with typed "
@@ -703,8 +839,11 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
     return {
         "_doc": (
             "Shrink-only banked exception/lazy/async sites in semantic-profile "
-            "core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; Packet1 #9 "
-            "return-escape kinds). Hard-zero kinds (parse_failure, unknown_kind, "
+            "core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; return-escape "
+            "curtain kinds). Identity is relative path + qualified lexical/structural "
+            "owner + kind + label + structural fingerprint for every hit; "
+            "exact duplicate declarations are accounted for by multiplicity; source "
+            "line is diagnostic-only. Hard-zero kinds (parse_failure, unknown_kind, "
             "bare/broad except*, ExceptionGroup, finally control flow, async "
             "tokens, return genexp/map/filter/lambda/raise-bearing nested "
             "closure) are never banked. Regenerate with "
@@ -716,6 +855,9 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
         "schema_version": SCHEMA_VERSION,
         "scan_roots": list(SCAN_ROOTS),
         "banked_sites": keys,
+        "banked_site_multiplicities": {
+            key: site_multiplicities(report).get(key, 0) for key in keys
+        },
         "site_notes": site_notes,
     }
 

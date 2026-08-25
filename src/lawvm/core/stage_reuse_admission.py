@@ -63,6 +63,17 @@ def _normalize_root_pairs(
     return tuple(sorted(normalized))
 
 
+def _normalize_roles(name: str, roles_value: Sequence[str]) -> tuple[str, ...]:
+    """Validate one closed, sorted role-list field for a reuse carrier."""
+
+    roles = tuple(roles_value)
+    if roles != tuple(sorted(set(roles))):
+        raise ValueError(f"{name} must be unique and sorted")
+    if any(type(role) is not str or not role.strip() for role in roles):
+        raise ValueError(f"{name} must be non-empty text")
+    return roles
+
+
 def _stage_artifact_types() -> tuple[type, type]:
     from lawvm.core.stage_artifact_store import StageArtifact, StageArtifactIdentity
 
@@ -83,7 +94,7 @@ class StageReuseRequest:
     that universe; omitting a required role fails closed here.
     """
 
-    artifact_identity: "StageArtifactIdentity"
+    artifact_identity: "StageArtifactIdentity"  # pep649-forward-ref: import cycle with stage_artifact_store
     request_root: str
     subject_root: str
     upstream_roots: tuple[tuple[str, str], ...]
@@ -200,21 +211,27 @@ class StageReuseDependencyComparison:
                 self.candidate_roots,
             ),
         )
-        for field_name, roles_value in (
-            ("missing_roles", self.missing_roles),
-            ("stale_roles", self.stale_roles),
-            ("matched_roles", self.matched_roles),
-        ):
-            roles = tuple(roles_value)
-            if roles != tuple(sorted(set(roles))):
-                raise ValueError(
-                    f"StageReuseDependencyComparison.{field_name} must be unique and sorted"
-                )
-            if any(type(role) is not str or not role.strip() for role in roles):
-                raise ValueError(
-                    f"StageReuseDependencyComparison.{field_name} must be non-empty text"
-                )
-            object.__setattr__(self, field_name, roles)
+        object.__setattr__(
+            self,
+            "missing_roles",
+            _normalize_roles(
+                "StageReuseDependencyComparison.missing_roles", self.missing_roles
+            ),
+        )
+        object.__setattr__(
+            self,
+            "stale_roles",
+            _normalize_roles(
+                "StageReuseDependencyComparison.stale_roles", self.stale_roles
+            ),
+        )
+        object.__setattr__(
+            self,
+            "matched_roles",
+            _normalize_roles(
+                "StageReuseDependencyComparison.matched_roles", self.matched_roles
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -289,16 +306,22 @@ class StageReuseDecision:
             "reason_code",
             _require_text("StageReuseDecision.reason_code", self.reason_code),
         )
-        for field_name, roles_value in (
-            ("missing_dependency_roles", self.missing_dependency_roles),
-            ("stale_dependency_roles", self.stale_dependency_roles),
-        ):
-            roles = tuple(roles_value)
-            if roles != tuple(sorted(set(roles))):
-                raise ValueError(
-                    f"StageReuseDecision.{field_name} must be unique and sorted"
-                )
-            object.__setattr__(self, field_name, roles)
+        object.__setattr__(
+            self,
+            "missing_dependency_roles",
+            _normalize_roles(
+                "StageReuseDecision.missing_dependency_roles",
+                self.missing_dependency_roles,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "stale_dependency_roles",
+            _normalize_roles(
+                "StageReuseDecision.stale_dependency_roles",
+                self.stale_dependency_roles,
+            ),
+        )
         if self.disposition == "admitted":
             if self.missing_dependency_roles or self.stale_dependency_roles:
                 raise ValueError(
@@ -345,7 +368,7 @@ class StageReuseAccount:
 
 def build_stage_reuse_request(
     *,
-    artifact_identity: "StageArtifactIdentity",
+    artifact_identity: "StageArtifactIdentity",  # pep649-forward-ref: import cycle with stage_artifact_store
     request_root: str,
     subject_root: str,
     upstream_roots: tuple[tuple[str, str], ...] | Mapping[str, str],
@@ -378,7 +401,7 @@ def build_stage_reuse_request(
 
 def compare_stage_reuse_dependencies(
     request: StageReuseRequest,
-    candidate: "StageArtifact",
+    candidate: "StageArtifact",  # pep649-forward-ref: import cycle with stage_artifact_store
 ) -> StageReuseDependencyComparison:
     """Compare request upstream roots to the candidate identity dependency map."""
 
@@ -414,7 +437,7 @@ def compare_stage_reuse_dependencies(
 
 def decide_stage_reuse(
     request: StageReuseRequest,
-    candidate: "StageArtifact | None",
+    candidate: "StageArtifact | None",  # pep649-forward-ref: import cycle with stage_artifact_store
 ) -> StageReuseDecision:
     """Evaluate reuse. Returns a disposition; does not raise for reject."""
 
@@ -538,7 +561,7 @@ def decision_admits_serve(
 
 def account_stage_reuse(
     request: StageReuseRequest,
-    candidate: "StageArtifact | None",
+    candidate: "StageArtifact | None",  # pep649-forward-ref: import cycle with stage_artifact_store
 ) -> StageReuseAccount:
     """Decide and retain the typed reuse account for one attempt."""
 

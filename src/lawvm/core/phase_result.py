@@ -1,4 +1,4 @@
-"""PhaseResult — typed wrapper for pipeline stage outputs in the PRO_RESPONSE architecture.
+"""PhaseResult — typed wrapper for pipeline stage outputs.
 
 ## Role in the pipeline
 
@@ -72,6 +72,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.observation_registry import (
@@ -93,9 +94,9 @@ VIOLATION_ROLE: FindingRole = "violation"
 
 
 def _assert_merge_preserves_signal_counts[T](
-    left: "PhaseResult[T]",
-    right: "PhaseResult[T]",
-    merged: "PhaseResult[T]",
+    left: "PhaseResult[T]",  # pep649-forward-ref: self-type / icontract
+    right: "PhaseResult[T]",  # pep649-forward-ref: self-type / icontract
+    merged: "PhaseResult[T]",  # pep649-forward-ref: self-type / icontract
 ) -> None:
     for role in (OBSERVATION_ROLE, OBLIGATION_ROLE, VIOLATION_ROLE):
         merged_count = sum(1 for finding in merged.findings() if finding.role == role)
@@ -111,6 +112,7 @@ def _assert_merge_preserves_signal_counts[T](
 PHASE_RESULT_DETAIL_RULE_ID = "phase_result.typed_detail_mapping"
 PHASE_RESULT_STRING_FIELD_RULE_ID = "phase_result.string_field"
 PHASE_RESULT_DETAIL_ACCESS_RULE_ID = "phase_result.typed_detail_access"
+
 
 def _phase_string(
     subject: str,
@@ -185,7 +187,7 @@ def phase_detail_mapping_or_none(
 
     if value is None:
         return None
-    if not isinstance(value, MappingABC):
+    if type(value) is not FrozenDict:
         raise TypeError(
             f"PhaseResult.detail[{field_name!r}] must be a mapping; "
             f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
@@ -222,12 +224,20 @@ def phase_detail_string_tuple(
 
     if value is None:
         return ()
-    if not isinstance(value, tuple) or any(not isinstance(item, str) for item in value):
+    if not isinstance(value, tuple):
         raise TypeError(
             f"PhaseResult.detail[{field_name!r}] must be a string tuple; "
             f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
         )
-    return value
+    result: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise TypeError(
+                f"PhaseResult.detail[{field_name!r}] must be a string tuple; "
+                f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
+            )
+        result.append(item)
+    return tuple(result)
 
 
 def phase_detail_address_path(

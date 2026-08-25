@@ -1,7 +1,7 @@
 """Shared passive source-unit coverage accounting surface."""
 
 from dataclasses import dataclass, field
-from typing import Literal, Any, cast
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -43,6 +43,23 @@ _VALID_STATUSES = frozenset(
         SOURCE_UNIT_BLOCKED,
     }
 )
+_STATUS_BY_VALUE: dict[str, SourceUnitCoverageStatus] = {
+    SOURCE_UNIT_ENUMERATED: SOURCE_UNIT_ENUMERATED,
+    SOURCE_UNIT_LINEAGE_WITNESSED: SOURCE_UNIT_LINEAGE_WITNESSED,
+    SOURCE_UNIT_FRONTIER_WITNESSED: SOURCE_UNIT_FRONTIER_WITNESSED,
+    SOURCE_UNIT_UNCLASSIFIED: SOURCE_UNIT_UNCLASSIFIED,
+    SOURCE_UNIT_BLOCKED: SOURCE_UNIT_BLOCKED,
+}
+
+
+def _coverage_status(value: str) -> SourceUnitCoverageStatus:
+    try:
+        return _STATUS_BY_VALUE[value]
+    except KeyError as exc:
+        raise ValueError(
+            "SourceUnitCoverage.coverage_status must be one of "
+            f"{sorted(_VALID_STATUSES)}"
+        ) from exc
 _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_unit_coverage_as_replay_authorization",
     "source_unit_coverage_as_complete_source_enumeration",
@@ -272,15 +289,14 @@ def _source_unit_coverage_mapping(
         owner_phase=require_mapping_string(
             value.get("owner_phase"), owner="SourceUnitCoverage", field_name="owner_phase", required=True
         ),
-        coverage_status=cast(
-                Any,
-                require_mapping_string(
-                    value.get("coverage_status"),
-                    owner="SourceUnitCoverage",
-                    field_name="coverage_status",
-                    required=True,
-                ),
-            ),
+        coverage_status=_coverage_status(
+            require_mapping_string(
+                value.get("coverage_status"),
+                owner="SourceUnitCoverage",
+                field_name="coverage_status",
+                required=True,
+            )
+        ),
         unit_family=require_mapping_string(
             value.get("unit_family"), owner="SourceUnitCoverage", field_name="unit_family", required=True
         ),

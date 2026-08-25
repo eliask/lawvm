@@ -76,12 +76,11 @@ TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA = (
 TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID = (
     "timeline.complete_history_input_account.v1"
 )
-# Packet B ships exactly one closed, proved-empty policy identity (Q-6).  A
-# later packet may register a further named id under its own reliance
-# review; this frozenset is the closed Packet B admission list and must not
-# silently widen to admit an enabling policy.  This is an internal
-# discriminator, never a public/consumer-visible serialized schema id
-# (`A-34` scope 8/`B2-1`).
+# The complete-history policy admits exactly one closed, proved-empty policy
+# identity. Any additional policy must be added to this registry together
+# with its own validation; the set must never silently widen to admit a policy
+# that enables an unaccounted contribution population. This is an internal
+# discriminator, not a public or consumer-visible serialized schema id.
 _TIMELINE_CONTRIBUTION_POLICY_IDS = frozenset(
     {"timeline.contribution_policy.internal.v0_empty"}
 )
@@ -295,8 +294,8 @@ class TimelineCompilationInputResidual:
 class TimelineCompilationInputAccount:
     """Complete input-population account at the timeline call boundary.
 
-    This is TM-1A only: it commits the inputs presented to the incumbent
-    timeline owner, not the operations it later admits, orders, or executes.
+    This account commits the inputs presented to the incumbent timeline owner,
+    not the operations it later admits, orders, or executes.
     ``replay_authorized`` is fixed false so the carrier cannot become a permit
     or a hidden second execution path.
     """
@@ -463,17 +462,14 @@ TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA = (
 def _ordered_temporal_event_population_root(
     events: tuple[TemporalEvent, ...],
 ) -> str:
-    """Domain-separated, order-sensitive temporal-event population root (`B8-1`).
+    """Compute the domain-separated, order-sensitive event-population root.
 
     The legacy ``TimelineCompilationInputAccount.temporal_event_root`` is a
     deliberately order-independent sorted-row commitment, retained solely as
-    a byte-stable compatibility projection (Sol AMEND
-    ``sol_adjudication_2026-08-22_fi_bplus_packet_b_v7.md``): reordering two
-    distinct events never changes it, so a finalization that only rejoined
-    that root could not detect a reordered-event forge. This root instead
-    hashes the exact projection of each event in the caller's exact tuple
-    order -- reversing two distinct events changes this root even when the
-    set of rows is identical.
+    a byte-stable compatibility projection. Reordering two distinct events
+    therefore leaves that legacy root unchanged. This root instead hashes the
+    exact projection of each event in the caller's tuple order, so reversing
+    two distinct events changes it even when the set of rows is identical.
 
     Both call sites invoke this with the identical ``temporal_events`` tuple
     they also pass to ``_build_timeline_compilation_input_account``, which
@@ -516,21 +512,19 @@ def _ordered_temporal_event_population_root(
 class TimelineContributionPolicy:
     """Minimal frozen policy identity for the committed-contribution population.
 
-    Packet A V2 `Q-6` requires a real minimal frozen internal policy carrier
-    and root for the proved-empty contribution case, with no permission or
-    capability field and no way to enable a nonempty contribution
-    population. Packet B admits exactly one closed policy id -- the
-    proved-empty policy -- via ``_TIMELINE_CONTRIBUTION_POLICY_IDS``. A later
-    packet may register a further named policy id under its own reliance
-    review and Sol ``ACCEPT``; this carrier alone never grants admission.
+    The complete-history account currently has one registered policy: the
+    proved-empty contribution policy. The policy has a root so the account
+    commits which policy was applied, but it has no permission or capability
+    field and cannot enable a nonempty contribution population. The registry
+    ``_TIMELINE_CONTRIBUTION_POLICY_IDS`` is the admission boundary; this
+    carrier alone never grants admission.
 
-    Non-authority is structural (`A-34` `B2-6`): the closed identity set is
-    the only proof this carrier offers.  It deliberately carries no
-    ``admits_nonempty_contribution``/permission/capability boolean -- a
-    fixed-false rider on a closed enum is a permission-shaped surface
-    reproducing incumbent debt (`A-22`), not evidence.  It is also
-    internal: no public schema id and no public ``to_wire()`` projection
-    (`B2-1`).
+    Non-authority is structural: the closed identity set records the only
+    contribution-policy proposition this carrier establishes. It deliberately
+    carries no ``admits_nonempty_contribution``/permission/capability boolean -- a
+    fixed-false rider on a closed enum is a permission-shaped surface, not
+    evidence. It is also internal: it has no
+    public schema id and no public ``to_wire()`` projection.
     """
 
     policy_id: str = "timeline.contribution_policy.internal.v0_empty"
@@ -542,7 +536,7 @@ class TimelineContributionPolicy:
         if self.policy_id not in _TIMELINE_CONTRIBUTION_POLICY_IDS:
             raise ValueError(
                 "TimelineContributionPolicy.policy_id is not a registered "
-                "Packet B contribution policy"
+                "complete-history contribution policy"
             )
 
     @property
@@ -553,28 +547,26 @@ class TimelineContributionPolicy:
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineCompleteHistoryInputAccount:
-    """Canonical complete history-input account (Packet A V2 `A-2`, `A-15`).
+    """Canonical complete history-input account.
 
-    This is the new internal complete account required by `A-34` scope item
-    1: it accounts for every population that can change the returned
-    timelines, including the committed-contribution population and the
-    contribution policy in force, alongside the exact incumbent
-    :class:`TimelineCompilationInputAccount` retained as a named,
-    byte-identical legacy compatibility projection (`legacy_input_account`).
-    Packet B never supplies a nonempty contribution population at any call
-    site: ``contribution_count`` is always zero and
-    ``contribution_population_root`` is always the domain-separated empty
-    root, enforced by construction, not by convention. This carrier is
-    internal, provisional, and unserialized/unpersisted (`A-14`) -- it is
-    never substituted into the legacy ``input_account`` field, root, or
-    wire, and its own ``account_root`` is a distinct hash domain from
-    ``TimelineCompilationInputAccount.account_root`` (`A-15`, `Q-3`).  It is
-    constructed unconditionally on every ``compile_timelines_ex`` call
-    (`A-34` `B2-2`): there is no caller-selectable policy and no sink-gated
-    existence.  It carries no ``replay_authorized``/permission field and no
-    public ``to_wire()`` projection (`B2-1`, `B2-6`) -- non-authority is
-    structural: the zero-population invariant enforced in
-    ``__post_init__`` is the only proof this carrier offers.
+    This internal account covers every population that can change the
+    returned timelines, including the committed-contribution population and
+    the policy in force. It retains the exact incumbent
+    :class:`TimelineCompilationInputAccount` as a named, byte-identical
+    legacy compatibility projection in ``legacy_input_account``. The current
+    policy admits no nonempty contribution at any call site:
+    ``contribution_count`` is zero and ``contribution_population_root`` is the
+    domain-separated empty root, enforced by construction rather than
+    convention.
+
+    The account is constructed on every ``compile_timelines_ex`` call. It is
+    internal and is not serialized or persisted; it is never substituted for
+    the legacy ``input_account`` field, root, or wire representation. Its
+    ``account_root`` uses a distinct hash domain from
+    ``TimelineCompilationInputAccount.account_root``. It has no
+    ``replay_authorized`` or permission field and no public ``to_wire()``
+    projection. The zero-population invariant enforced in ``__post_init__``
+    is the only contribution-population claim this carrier establishes.
     """
 
     legacy_input_account: TimelineCompilationInputAccount
@@ -621,8 +613,8 @@ class TimelineCompleteHistoryInputAccount:
         ):
             raise ValueError(
                 "TimelineCompleteHistoryInputAccount admits only the "
-                "proved-empty Packet B contribution population; a nonempty "
-                "population is Packet C scope, not Packet B"
+                "proved-empty complete-history contribution population; a nonempty "
+                "population is not admitted by the current policy"
             )
 
     @classmethod
@@ -634,13 +626,13 @@ class TimelineCompleteHistoryInputAccount:
     ) -> TimelineCompleteHistoryInputAccount:
         """Compose the canonical complete account from the exact legacy account.
 
-        Packet B never supplies a nonempty contribution population at any
-        call site (`B2-2`): the sole registered Packet B policy is always
-        instantiated internally, never caller-selectable.
+        The proved-empty contribution policy is instantiated internally and is
+        not caller-selectable. The account is therefore constructed with the
+        same policy at every call site.
 
-        ``ordered_temporal_event_root`` (`B8-1`) must be captured
-        independently, by the caller, from the exact temporal-event tuple
-        presented at compile-input construction (via
+        ``ordered_temporal_event_root`` must be captured independently by the
+        caller from the exact temporal-event tuple presented at compile-input
+        construction (via
         :func:`_ordered_temporal_event_population_root`) -- it is
         deliberately NOT re-derived here from ``legacy_input_account``,
         which retains only the order-independent sorted compatibility root
@@ -659,24 +651,23 @@ class TimelineCompleteHistoryInputAccount:
 
     @property
     def complete(self) -> bool:
-        """Whether the legacy projection has no projection residuals.
+        """Whether the compatibility projection has no projection residuals.
 
-        The contribution population itself never contributes a residual in
-        Packet B: it is declared empty by construction, not merely
-        observed empty.
+        The contribution population is declared empty by construction, not
+        merely observed empty.
         """
 
         return self.legacy_input_account.complete
 
     @property
     def account_root(self) -> str:
-        """Domain-separated canonical complete-input root (`A-15`, `Q-3`).
+        """Return the domain-separated root for this complete account.
 
         This root is never substituted for
         ``TimelineCompilationInputAccount.account_root``; it commits the
         legacy account's own root plus the contribution population/policy
-        commitments and the domain-separated ordered temporal-event root
-        (`B8-1`) the legacy account does not carry.
+        commitments and the ordered temporal-event root the legacy account
+        does not carry.
         """
 
         body: dict[str, WireValue] = {
@@ -696,7 +687,7 @@ def _absence_operation_population_root(
     """Recompute the core operation population root independently.
 
     ``scope_confidence`` is a frontend rider deliberately left in the exact
-    TM-1A input account as a residual.  This separate absence-context root
+    compile-input account as a residual.  This separate absence-context root
     commits the core-owned projection while leaving that rider visible on the
     original account.
     """
@@ -1042,7 +1033,7 @@ class TimelineAbsenceAdmissionContext:
         if self.input_account.operation_count < len(self.operations):
             raise ValueError(
                 "TimelineAbsenceAdmissionContext accepted operation population "
-                "cannot exceed the exact TM-1A input population"
+                "cannot exceed the exact compile-input population"
             )
         if type(self.replay_authorized) is not bool or self.replay_authorized:
             raise ValueError(
@@ -1059,11 +1050,12 @@ class TimelineAbsenceAdmissionContext:
 class TimelineBaseSeedAccount:
     """Private account of the exact timeline state seeded before transitions.
 
-    This is an observation-only Q2 prerequisite.  It commits the base forest
+    This is an observation-only pre-execution prerequisite.  It commits the base forest
     and the effective/enacted seed coordinates used by the incumbent owner,
     but it does not carry mutable timelines, select operations, or authorize
     replay.  ``TimelineCompilationResult.to_wire_artifact`` deliberately omits
-    this carrier until an exact production owner composes it with Q1.
+    this carrier until an exact production owner composes it with the selected
+    seed-input account.
     """
 
     input_account_root: str
@@ -1078,12 +1070,10 @@ class TimelineBaseSeedAccount:
     label_normalization_root: str
     seed_status: Literal["complete", "degraded", "unavailable"] = "complete"
     residuals: tuple[TimelineCompilationInputResidual, ...] = ()
-    # Packet B (`A-34` scope 2) addition: the exact per-address base-seed
-    # identity root population in traversal order, used only to build the
-    # new canonical complete version-index base receipts
-    # (``finalize_timeline_version_index``). It is additive: not
-    # included in ``account_root``/``to_wire()`` below, so the legacy
-    # account root and wire stay byte-identical (`A-15`, `Q-3`).
+    # The exact per-address base-seed identity roots in traversal order are
+    # used to build the complete version-index base receipts. This additive
+    # field is not included in ``account_root`` or ``to_wire()`` below, so the
+    # legacy account root and wire remain byte-identical.
     seeded_occurrence_roots: tuple[str, ...] = ()
     schema: str = TIMELINE_BASE_SEED_ACCOUNT_SCHEMA
     replay_authorized: bool = False
@@ -1384,7 +1374,7 @@ class MaterializationLineagePlan:
             raise TypeError(
                 "MaterializationLineagePlan.migration_events must contain MigrationEvent"
             )
-        # D2 APPLY.LINEAGE_DAG_ACYCLICITY (§1.6 unstated migration / §2.8 lineage
+        # Lineage DAG acyclicity (§1.6 unstated migration / §2.8 lineage
         # identity): a cycle in the migration graph breaks materialization
         # convergence (`lineage_segments` would silently traverse it forever, only
         # masked by a visited-set). Reject at typed-carrier construction so the
@@ -1404,8 +1394,8 @@ class LineageCycleError(Exception):
     """Raised when migration events form a directed cycle in the lineage graph.
 
     A back-edge in ``from_address -> to_address`` edges means
-    :func:`lineage_segments` resolution would not terminate. The audit
-    discriminates a true cycle (a directed back-edge through the resolved
+    :func:`lineage_segments` resolution would not terminate. Validation
+    distinguishes a true cycle (a directed back-edge through the resolved
     graph) from reflexive ``from == to`` events, which are benign identity
     no-ops.
     """
@@ -1583,18 +1573,18 @@ TimelineIssueKind = Literal[
     "duplicate_same_label_child_carried_continuity",
     "duplicate_same_label_child_stale_source_shadow",
     "duplicate_same_label_child_unresolved",
-    # D7 / LS-23 COMMENCEMENT.EFFECT_TOTALITY: an op reached compile-timelines
+    # LS-23 COMMENCEMENT.EFFECT_TOTALITY: an op reached compile-timelines
     # without a matching commence/revive TemporalEvent and without a
     # pending/unresolved/manual-frontier classification. Mirrors the
     # registry code COMMENCEMENT.OP_WITHOUT_TEMPORAL_AUTHORIZATION; surfaced
     # as a TimelineIssue here so a compile_timelines consumer that does not
     # route PhaseResult.Observations still sees it on the issue_sink.
     "commencement_op_without_temporal_authorization",
-    # D8 OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE: an overlay-tagged IRNode
+    # OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE: an overlay-tagged IRNode
     # carrying effect_execution_authorization=True reached compile_timelines without a
     # matching typed ExecutionAuthorization promotion event (§2.10
-    # deterministic-firewall breach). Mirrors the D7-commencement TimelineIssue
-    # discipline: the audit emits Observations only; this TimelineIssue value
+    # deterministic-firewall breach). Like the commencement check, the
+    # detector emits Observations only; this TimelineIssue value
     # routes the breach to consumers that don't read PhaseResult.Observations
     # so a strict-profile consumer can flip the strict_fail finding to a
     # strict barrier.
@@ -2132,15 +2122,12 @@ def materialization_result_to_stage_account(
 ) -> StageResult[IRStatute]:
     """Project a :class:`MaterializationResult` onto the canonical stage contract.
 
-    This is the StageResult-endgame adapter for the timeline/materialization
-    waist (program spine ). The PIT
-    materialization already computes the rich account
+    The PIT materialization already computes the rich account
     (:class:`MaterializationCoverage` + typed :class:`TimelineIssue` issues +
     ambiguous addresses); ``compilation_issues`` carries diagnostics emitted
     by the timeline compiler that produced the input timelines. This surfaces
-    that complete account on a
-    ``StageResult[IRStatute]`` instead of discarding everything but
-    ``result.statute``.
+    that complete account alongside the value in
+    ``StageResult[IRStatute]``.
 
     The four-class coverage partition (``unit="addresses"``):
 
@@ -2161,10 +2148,10 @@ def materialization_result_to_stage_account(
     Residuals: one blocking ``unowned_violation`` residual when the status is
     ``degraded_missing_scope`` (so the incompleteness forbids a clean claim, per
     the §LEDGER requirement), plus one non-blocking ``typed_residual`` per
-    ambiguous address (the tag-don't-guess frontier). Findings reuse the ready
+    ambiguous address. Findings reuse the existing
     :func:`timeline_issues_to_findings` projection. Evidence/authority stay at
     the identity defaults — materialization mints no new source identity and
-    carries no replay authority (Pro §3.A / §8 authority firewall).
+    carries no replay authority (the authority firewall).
     """
 
     if any(not isinstance(issue, TimelineIssue) for issue in compilation_issues):
@@ -2276,26 +2263,25 @@ class TimelineCompilationResult:
     # admit a selected ``content=None`` write.  It is intentionally omitted
     # from every durable artifact and never carries replay authority.
     absence_admission_context: TimelineAbsenceAdmissionContext | None = None
-    # Private Q2 prerequisite.  This is retained only for opt-in plan
+    # Private pre-execution prerequisite.  This is retained only for opt-in plan
     # observation and is intentionally omitted from the durable artifact.
     base_seed_account: TimelineBaseSeedAccount | None = None
-    # Joined private Q2 observation; omitted from the durable artifact.
+    # Joined private pre-execution observation; omitted from the durable artifact.
     preexecution_observation: TimelinePreExecutionObservation | None = None
-    # Observation-only TM-1B projection.  The incumbent timeline loop remains
+    # Observation-only plan projection.  The incumbent timeline loop remains
     # the sole planner/executor; this carrier is populated only by an explicit
     # diagnostic observer and is intentionally absent from the durable result
     # artifact below.
     timeline_plan: TimelineCompilationPlan | None = None
     version_index_account: TimelineVersionIndexAccount | None = None
-    # Packet B (`A-34` scopes 1-3) canonical complete owners.  Always
-    # populated by ``compile_timelines_ex`` regardless of ``include_plan``
-    # or which legacy sinks a caller requests (`B2-2`, `B2-3`); internal,
-    # unserialized, and intentionally omitted from the durable artifact
-    # below.
+    # Canonical complete-history owners are always populated by
+    # ``compile_timelines_ex``, regardless of ``include_plan`` or which legacy
+    # sinks a caller requests. They are internal, unserialized, and omitted
+    # from the durable artifact below.
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
     complete_version_index_account: TimelineCompleteVersionIndexAccount | None = None
-    produced_version_ledger: "TimelineProducedVersionLedger | None" = None
-    join_populations: "TimelineProducedVersionJoinPopulations | None" = None
+    produced_version_ledger: "TimelineProducedVersionLedger | None" = None  # pep649-forward-ref: import cycle with timeline_occurrence
+    join_populations: "TimelineProducedVersionJoinPopulations | None" = None  # pep649-forward-ref: import cycle with timeline_occurrence
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))

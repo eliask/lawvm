@@ -1,30 +1,16 @@
 {
-  "_doc": "C-09 / TASK-320: shrink-only bank of ownership-shaped copy.copy / copy.deepcopy sites in semantic cone (core+substrate). Hook bodies and adversarial deepcopy-as-identity probes are non-hits. New ownership sites fail; paid-down sites must shrink this baseline. Prefer hard-zero once named owners project/freeze. Regenerate: uv run python scripts/inventory_copy_deepcopy_ownership.py --update-baseline. Does not authorize replay; does not reopen C-08 replace.",
-  "banked_sites": [
-    "src/lawvm/core/ctsf_corpus_cache.py:61:ownership_return:copy.deepcopy",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:2570:ownership_assign:deepcopy",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:2684:ownership_assign:deepcopy",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:2787:ownership_assign:deepcopy",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:3052:ownership_assign:deepcopy"
-  ],
+"_doc": "ownership-shaped-copy hard-zero curtain: hard-zero bank of ownership-shaped copy.copy / copy.deepcopy sites in semantic cone (core+substrate). Hook bodies and adversarial deepcopy-as-identity probes are non-hits. New ownership sites fail; named owners use typed projection/freeze/reconstruction. Regenerate: uv run python scripts/inventory_copy_deepcopy_ownership.py --update-baseline. Does not authorize replay; does not reopen generic replace migration.",
+  "banked_sites": [],
   "kind_counts": {
-    "hook_internal": 3,
-    "ownership_assign": 4,
-    "ownership_return": 1
+    "hook_internal": 2
   },
-  "observation_count": 3,
-  "ownership_count": 5,
+  "observation_count": 2,
+  "ownership_count": 0,
   "scan_roots": [
     "src/lawvm/core",
     "src/lawvm/substrate"
   ],
   "schema_id": "lawvm.copy_deepcopy_ownership_baseline",
   "schema_version": 1,
-  "site_notes": {
-    "src/lawvm/core/ctsf_corpus_cache.py:61:ownership_return:copy.deepcopy": "boundary memo detach: CTSF default-corpus scorer returns deepcopy of shared _CACHE so callers cannot poison the memo; owner=lawvm.core.ctsf_corpus_cache; prefer owned freeze/projection of the tiny count dict when rewriting",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:2570:ownership_assign:deepcopy": "capture lane: deepcopy(record) for leaf-hash adversarial check AND retained owned MutationBoundaryProofAccountRecord; PY-124 anti-pattern for the retain half \u2014 rewrite to explicit projection/freeze",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:2684:ownership_assign:deepcopy": "capture lane: deepcopy AuthorizedNoOpDisposition for leaf probe + retained owned record; rewrite to explicit projection",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:2787:ownership_assign:deepcopy": "capture lane: deepcopy OccupancyProofRecord for leaf probe + retained owned_record; rewrite to explicit projection",
-    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py:3052:ownership_assign:deepcopy": "capture lane: deepcopy frame.operation retained for closed projection hash; rewrite to explicit operation projection"
-  }
+  "site_notes": {}
 }

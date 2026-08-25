@@ -1,6 +1,6 @@
-"""Monotone FW-08 frozen-residue structural-sensor ratchet (registry row FW-08).
+"""Monotone frozen-residue structural-sensor ratchet.
 
-FW-08 — *frozen-residue structural sensors gated as failing assertions at a frozen
+Frozen-residue structural sensors are gated as failing assertions at a frozen
 baseline.* The §45 enforcement gate (2) names four recurring per-op-parse smell
 shapes that the parser-smell inventory has long surfaced as PROSE (inventory
 categories) but never WIRED as a gate. This ratchet flips them to enforcement:
@@ -26,18 +26,23 @@ preclears excluded):
 
 HONESTY (the generator's stopping rule)
 =======================================
-This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 412
-occurrences of frozen structural debt (per_op_fstring_regex 280,
-multi_finditer_same_src 115, clause_boundary_dup 14, span_overlap_dedup 3).
-FW-08's job is to FENCE that debt: it may only fall, never grow. Each category
-is a STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
+This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 423
+occurrences of frozen structural debt (per_op_fstring_regex 283,
+multi_finditer_same_src 123, clause_boundary_dup 14, span_overlap_dedup 3).
+The committed monotone baseline is 366; the 57 pre-existing over-baseline
+occurrences are recorded in the expiring frontier fixture rather than hidden by
+raising that baseline. The ratchet's job is to FENCE both quantities: the baseline may
+only fall, and the reviewed frontier may not grow. Each category is a
+STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
 boundary differing by one char is NOT caught (verbatim-repeat only), and the
 span/dedup sensor is a co-occurrence heuristic, not a dataflow proof. The lock
-is "no NEW frozen-residue shape without a conscious baseline bump".
+is "no NEW frozen-residue shape without a conscious baseline bump or an exact,
+expiring frontier review".
 """
 import ast
 import importlib.util
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +50,7 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_parser_smells.py"
+_FRONTIER_PATH = _REPO_ROOT / "tests" / "data" / "frozen_residue_sensor_frontier.json"
 
 _CATEGORIES = (
     "per_op_fstring_regex",
@@ -69,11 +75,76 @@ _INV = _load_inventory_module()
 def _load_baseline() -> dict[str, Any]:
     path = _REPO_ROOT / _INV.FROZEN_RESIDUE_SENSOR_BASELINE_PATH
     assert path.exists(), (
-        f"Missing FW-08 frozen-residue baseline at {path}. Generate it with "
+        f"Missing frozen-residue baseline at {path}. Generate it with "
         "`uv run python scripts/inventory_parser_smells.py "
         "--update-frozen-residue-baseline`."
     )
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _load_frontier() -> dict[str, Any]:
+    assert _FRONTIER_PATH.exists(), (
+        f"Missing the reviewed frozen-residue frontier at {_FRONTIER_PATH}. The frontier "
+        "is an explicit, expiring record of pre-existing over-baseline sites."
+    )
+    return json.loads(_FRONTIER_PATH.read_text(encoding="utf-8"))
+
+
+def _overages(
+    baseline: dict[str, Any], state: dict[str, Any]
+) -> dict[str, dict[str, int]]:
+    """Return every live per-file count above the committed baseline."""
+    overages: dict[str, dict[str, int]] = {}
+    baseline_categories = baseline["category_counts"]
+    state_categories = state["category_counts"]
+    for cat in _CATEGORIES:
+        base_files: dict[str, int] = baseline_categories.get(cat, {})
+        cur_files: dict[str, int] = state_categories.get(cat, {})
+        overages[cat] = {
+            rel: count
+            for rel, count in sorted(cur_files.items())
+            if count > base_files.get(rel, 0)
+        }
+    return overages
+
+
+def _frontier_violations(
+    baseline: dict[str, Any],
+    state: dict[str, Any],
+    frontier: dict[str, Any],
+) -> list[str]:
+    """Find live counts that exceed the baseline or their reviewed ceiling."""
+    violations: list[str] = []
+    baseline_categories = baseline["category_counts"]
+    frontier_categories = frontier["category_counts"]
+    state_categories = state["category_counts"]
+    for cat in _CATEGORIES:
+        base_files: dict[str, int] = baseline_categories.get(cat, {})
+        frontier_files: dict[str, int] = frontier_categories.get(cat, {})
+        cur_files: dict[str, int] = state_categories.get(cat, {})
+        for rel, count in sorted(cur_files.items()):
+            allowed = frontier_files.get(rel, base_files.get(rel, 0))
+            if count > allowed:
+                violations.append(
+                    f"  [{cat}] {rel}: {count} (ceiling {allowed}, "
+                    f"+{count - allowed})"
+                )
+    return violations
+
+
+def _assert_within_reviewed_frontier(
+    baseline: dict[str, Any],
+    state: dict[str, Any],
+    frontier: dict[str, Any],
+) -> None:
+    violations = _frontier_violations(baseline, state, frontier)
+    assert not violations, (
+        "\n[FROZEN RESIDUE] live structural-sensor count exceeded the "
+        "committed baseline or its reviewed frontier:\n"
+        + "\n".join(violations)
+        + "\n\nRemove the smell, lower the monotone baseline after a reduction, or "
+        "record an exact expiring frontier review."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -82,40 +153,10 @@ def _load_baseline() -> dict[str, Any]:
 
 
 class TestFrozenResidueSensorsRatchet:
-    @pytest.mark.xfail(
-        reason=(
-            "Reviewed pre-existing cross-frontend FW-08 frontier: current totals "
-            "are per_op_fstring_regex=280, multi_finditer_same_src=115, "
-            "span_overlap_dedup=3, clause_boundary_dup=14; UK/US/FI owner lanes "
-            "expire 2026-09-30 (see "
-            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
-        ),
-        strict=False,
-    )
     def test_no_new_frozen_residue_site(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
-        increases: list[str] = []
-        for cat in _CATEGORIES:
-            base_files: dict[str, int] = baseline["category_counts"].get(cat, {})
-            cur_files: dict[str, int] = state["category_counts"].get(cat, {})
-            for rel, count in sorted(cur_files.items()):
-                allowed = base_files.get(rel, 0)
-                if count > allowed:
-                    increases.append(
-                        f"  [{cat}] {rel}: {count} (baseline {allowed}, "
-                        f"+{count - allowed})"
-                    )
-        if increases:
-            pytest.fail(
-                "\n[FW-08 FROZEN RESIDUE] NEW structural-sensor site(s):\n"
-                + "\n".join(increases)
-                + "\n\nA frozen-residue smell shape grew. Either remove the smell, "
-                "or — if genuinely intentional — consciously bump the baseline:\n"
-                "  uv run python scripts/inventory_parser_smells.py "
-                "--update-frozen-residue-baseline\n"
-                "See notes/LAWVM_AUDIT_INVARIANT_REGISTRY.md row FW-08."
-            )
+        _assert_within_reviewed_frontier(baseline, state, _load_frontier())
 
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
@@ -133,7 +174,7 @@ class TestFrozenResidueSensorsRatchet:
                     )
         if decreases:
             pytest.fail(
-                "\n[FW-08 FROZEN RESIDUE] A sensor count DROPPED — lower the "
+                "\n[FROZEN RESIDUE] A sensor count DROPPED — lower the "
                 "baseline to lock the gain in:\n"
                 + "\n".join(decreases)
                 + "\n\n  uv run python scripts/inventory_parser_smells.py "
@@ -148,24 +189,53 @@ class TestFrozenResidueSensorsRatchet:
             assert baseline["totals"][cat] == sum(files.values()), cat
         assert baseline["grand_total"] == sum(baseline["totals"].values())
 
-    @pytest.mark.xfail(
-        reason=(
-            "Same reviewed FW-08 frontier; current grand total is 412 against a "
-            "baseline of 372, and UK/US/FI owner lanes expire 2026-09-30 (see "
-            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
-        ),
-        strict=False,
-    )
     def test_live_tree_at_or_below_baseline(self) -> None:
+        """Observation-only census: expose the intentional baseline frontier.
+
+        The monotone baseline remains lower than the live tree.  This assertion
+        keeps every over-baseline row visible in the reviewed frontier fixture;
+        the strict enforcement is the adjacent reviewed-ceiling test.
+        """
         baseline = _load_baseline()
         state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
-        over: list[str] = []
+        frontier = _load_frontier()
+        assert _overages(baseline, state) == frontier["category_counts"]
+
+    def test_live_tree_at_or_below_reviewed_frontier(self) -> None:
+        """Strict live-tree gate: reviewed debt may not grow silently."""
+        baseline = _load_baseline()
+        state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
+        _assert_within_reviewed_frontier(baseline, state, _load_frontier())
+
+    def test_reviewed_frontier_accounting_is_explicit(self) -> None:
+        """Every ceiling row is above baseline and its delta is accounted for."""
+        baseline = _load_baseline()
+        frontier = _load_frontier()
+        recorded = frontier["category_counts"]
+        assert frontier["schema_id"] == "lawvm.frozen_residue_sensor_frontier"
+        assert frontier["schema_version"] == 1
+        assert frontier["owner"]
+        assert frontier["source_record"]
+        reviewed_on = date.fromisoformat(frontier["reviewed_on"])
+        expires_on = date.fromisoformat(frontier["expires_on"])
+        assert reviewed_on <= expires_on
+        assert expires_on >= date.today(), "the reviewed frontier has expired"
+        assert set(recorded) == set(_CATEGORIES)
+        delta_totals: dict[str, int] = {}
         for cat in _CATEGORIES:
             base_files: dict[str, int] = baseline["category_counts"].get(cat, {})
-            for rel, count in state["category_counts"].get(cat, {}).items():
-                if count > base_files.get(rel, 0):
-                    over.append(f"{cat}:{rel}")
-        assert not over, f"live tree over baseline: {over}"
+            frontier_files: dict[str, int] = recorded.get(cat, {})
+            for rel, ceiling in frontier_files.items():
+                assert ceiling > base_files.get(rel, 0), (
+                    f"frontier row {cat}:{rel} must be strictly above its "
+                    "monotone baseline"
+                )
+            delta_totals[cat] = sum(
+                ceiling - base_files.get(rel, 0)
+                for rel, ceiling in frontier_files.items()
+            )
+        assert delta_totals == frontier["over_baseline_totals"]
+        assert frontier["grand_total"] == sum(delta_totals.values())
 
     def test_scan_is_not_blind(self) -> None:
         """Liveness: the sensors observe real debt; a zero grand total would mean
@@ -181,6 +251,26 @@ class TestFrozenResidueSensorsRatchet:
 
 class TestFrozenResidueGuardLiveness:
     # ---- per_op_fstring_regex ----
+
+    def test_new_site_fails_strict_frontier_through_production_scan(
+        self, tmp_path: Path
+    ) -> None:
+        """A synthetic live-tree hit must trip the same strict gate as CI."""
+        source_root = tmp_path / "src" / "lawvm" / "core"
+        source_root.mkdir(parents=True)
+        (source_root / "probe.py").write_text(
+            "import re\n"
+            "def probe(value: str):\n"
+            "    return re.compile(f'{value}')\n",
+            encoding="utf-8",
+        )
+        state = _INV.scan_frozen_residue_sensors(tmp_path)
+        assert state["category_counts"]["per_op_fstring_regex"] == {
+            "src/lawvm/core/probe.py": 1
+        }
+        empty = {"category_counts": {cat: {} for cat in _CATEGORIES}}
+        with pytest.raises(AssertionError, match="exceeded"):
+            _assert_within_reviewed_frontier(empty, state, empty)
 
     def test_fstring_pattern_in_re_compile_is_flagged(self) -> None:
         tree = ast.parse('import re\nr = re.compile(f"a{x}b")\n')

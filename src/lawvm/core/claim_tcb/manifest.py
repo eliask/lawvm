@@ -66,7 +66,7 @@ class DiversityStatus(StrEnum):
     FULL = "full"
 
 
-def _text(value: object, field_name: str) -> str:
+def _text[T](value: T, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise ClaimTcbError(f"{field_name} must be canonical NFC text")
     if value != value.strip():
@@ -74,7 +74,7 @@ def _text(value: object, field_name: str) -> str:
     return value
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash[T](value: T, field_name: str) -> str:
     text = _text(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise ClaimTcbError(f"{field_name} must be a sha256 content hash")
@@ -96,7 +96,7 @@ def _sorted_unique_texts(
     return tuple(sorted(normalized))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClaimTcbComponent:
     """One TCB component declared for a sealed claim."""
 
@@ -133,7 +133,7 @@ class ClaimTcbComponent:
         return {**self._body(), "component_root": self.component_root}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CommonCauseEdge:
     """Explicit producer↔checker common-cause edge via a shared dependency."""
 
@@ -176,7 +176,7 @@ class CommonCauseEdge:
         return {**self._body(), "edge_root": self.edge_root}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClaimTcbManifest:
     """Claim-specific TCB / common-cause account (evidence only)."""
 
@@ -322,7 +322,7 @@ class ClaimTcbManifest:
         return {**self._body(), "manifest_root": self.manifest_root}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClaimTcbEvidenceAttachment:
     """Evidence-only binding of a TCB manifest root to a claim/premise ref.
 

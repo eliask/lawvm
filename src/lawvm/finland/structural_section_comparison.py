@@ -265,7 +265,9 @@ def compute_statute_section_comparisons(
                 # mirroring the bench ordering (amb is tried first).
                 sd_payload = item.get("semantic_diff")
                 if isinstance(sd_payload, dict):
-                    sd_events = sd_payload.get("events", [])
+                    sd_events = (
+                        sd_payload["events"] if "events" in sd_payload else []
+                    )
                     if isinstance(sd_events, list) and is_segmentation_displacement_neutralized(
                         sd_payload, sd_events
                     ):
@@ -273,6 +275,9 @@ def compute_statute_section_comparisons(
             from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 
             diff_result = semantic_diff(replay_sem, oracle_sem)
+            semantic_diff_payload = (
+                item["semantic_diff"] if "semantic_diff" in item else None
+            )
             sections[key] = StructuralSectionComparison(
                 key=key,
                 replay=replay_sem,
@@ -281,9 +286,12 @@ def compute_statute_section_comparisons(
                 diff_kind=diff_result.kind,
                 diff_summary=diff_result.summary,
                 support=item,
-                exact_text_relayout=bool(item.get("semantic_diff", {}).get("exact_text_relayout"))
-                if isinstance(item.get("semantic_diff"), dict)
-                else False,
+                exact_text_relayout=bool(
+                    semantic_diff_payload["exact_text_relayout"]
+                    if isinstance(semantic_diff_payload, dict)
+                    and "exact_text_relayout" in semantic_diff_payload
+                    else False
+                ),
                 amb_alternate_match=bool(item.get("amb_alternate_match")),
                 amb_witness=item.get("amb_witness")
                 if isinstance(item.get("amb_witness"), str)

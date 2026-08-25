@@ -1,11 +1,5 @@
 {
   "_doc": "Quoted-annotation debt baseline for src/lawvm/core. Counts unmarked quoted annotations (no same-line # pep649-forward-ref:); may only fall. Regenerate: uv run python tests/test_quoted_annotation_policy_ratchet.py --update-baseline",
-  "quoted_annotation_counts": {
-    "src/lawvm/core/execution_authorization.py": 1,
-    "src/lawvm/core/expression_policy.py": 1,
-    "src/lawvm/core/frozen_values.py": 2,
-    "src/lawvm/core/semantic_types.py": 1,
-    "src/lawvm/core/source_instruction_scope.py": 7
-  },
-  "total_quoted_annotations": 12
+  "quoted_annotation_counts": {},
+  "total_quoted_annotations": 0
 }

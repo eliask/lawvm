@@ -805,7 +805,7 @@ class StageRunResult:
     comparison: "StageArtifactComparison | None"  # pep649-forward-ref: import cycle with stage_artifact_compare
     metrics: StageRunMetrics
     served_result: ServedResult = "reference"
-    reuse_account: "StageReuseAccount | None" = None
+    reuse_account: "StageReuseAccount | None" = None  # pep649-forward-ref: import cycle with stage_reuse_admission
 
     def __post_init__(self) -> None:
         from lawvm.core.stage_reuse_admission import (
@@ -981,7 +981,7 @@ class StageRuntime(Generic[PayloadT]):
         reference_builder: Callable[[], StageArtifact],
         *,
         authority_revalidator: Callable[[StageArtifact], None] | None = None,
-        reuse_request: "StageReuseRequest | None" = None,
+        reuse_request: "StageReuseRequest | None" = None,  # pep649-forward-ref: import cycle with stage_reuse_admission
     ) -> StageRunResult:
         """Run one stage and return a reference or positively admitted cache.
 
@@ -1025,7 +1025,7 @@ class StageRuntime(Generic[PayloadT]):
 
         from lawvm.core.determinism_matrix import stage_cas_ambient_residual_guard
 
-        # Live ambient residual guard (Sol F5): identity exclusions are
+        # Live ambient residual guard (ambient-identity quarantine): identity exclusions are
         # ambient_residual, not proven_irrelevant. Always account them on the
         # production path so the guard cannot stay dead; blocking residuals are
         # retained for assurance consumers and do not silently clear.

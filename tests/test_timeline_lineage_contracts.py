@@ -439,8 +439,8 @@ def test_rekey_timelines_uses_frontend_renumber_source_prefilter_for_native_spli
 
 
 class TestLineageDagAcyclicity:
-    """D2 APPLY.LINEAGE_DAG_ACYCLICITY — cyclic migration_events break materialization
-    convergence. The audit must fire on any back-edge in the directed graph of
+    """Lineage DAG acyclicity — cyclic migration events break materialization
+    convergence. Validation must fire on any back-edge in the directed graph of
     `from_address -> to_address` events; reflexive edges are ignored (renumber
     to self is a benign no-op)."""
 

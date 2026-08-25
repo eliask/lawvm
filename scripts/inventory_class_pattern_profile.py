@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Class-pattern profile curtain (PY-142 / Packet1 #3 DETECTOR_REFINED).
+"""Class-pattern profile curtain (PY-142 / class-pattern hard-zero detector).
 
 Hard-zero in semantic-profile core+substrate:
 
 - positional class patterns
 - mapping / sequence patterns
 - class-pattern keyword binds whose names are ``@property`` on the matched
-  class (Packet1 #2 join — property access is method invocation, not inert
+  class (descriptor-inertness boundary — property access is method invocation, not inert
   field access)
 - ``match`` statements that use any class pattern and terminate with a bare
   wildcard without ``assert_never`` (closed-union class-pattern exhaustiveness)
@@ -23,12 +23,15 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.inventory_descriptor_property_inertness import (  # noqa: E402
-    scan_tree as scan_properties,
-)
+if __package__:
+    from scripts.inventory_descriptor_property_inertness import (  # noqa: E402
+        scan_tree as scan_properties,
+    )
+else:  # Direct ``python scripts/...`` execution keeps the sibling import local.
+    from inventory_descriptor_property_inertness import (  # noqa: E402
+        scan_tree as scan_properties,
+    )
 
 SCHEMA_ID = "lawvm.class_pattern_profile"
 SCHEMA_VERSION = 1
@@ -251,7 +254,7 @@ def hard_zero_residuals(
 def baseline_payload(hits: list[ClassPatternHit]) -> dict[str, object]:
     return {
         "_doc": (
-            "Class-pattern profile curtain (Packet1 #3). Hard-zero kinds are never "
+            "Class-pattern profile curtain (class-pattern curtain). Hard-zero kinds are never "
             "banked; banked_sites is reserved for future shrink-only debt and must "
             "stay empty while production waist has no class/mapping/sequence "
             "patterns. Regenerate: uv run python "
@@ -265,7 +268,14 @@ def baseline_payload(hits: list[ClassPatternHit]) -> dict[str, object]:
 
 
 def load_baseline(path: Path) -> dict[str, object]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise TypeError(f"{path}: baseline root must be an object")
+    if raw.get("schema_id") != SCHEMA_ID:
+        raise ValueError(f"{path}: expected schema_id={SCHEMA_ID!r}")
+    if raw.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"{path}: expected schema_version={SCHEMA_VERSION}")
+    return raw
 
 
 def evaluate_against_baseline(

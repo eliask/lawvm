@@ -1,13 +1,13 @@
 """Pins for the closed 15-leaf expected-transition-account SKELETON
-(sol permit design 2026-07-16 §2.3/§3; readiness note
-``subagent_tailchain_readiness_2026-07-17.md`` Step B).
+(transition-account design 2026-07-16 §2.3/§3; readiness note
+the current transition-account readiness contract, Step B).
 
 These tests cover the legacy SKELETON plus the private RC0 compact commitment:
 the closed
 enum, the new nested records' recomputed leaf hashes, the account's
 deterministic root + every-key-present ``map_root``, and that nothing here
 reads as replay authority. They do NOT exercise the ten cross-category
-invariants sol §3 lines 343-354 require — those are explicitly deferred (see
+invariants transition-account specification §3 lines 343-354 require — those are explicitly deferred (see
 ``DeferredCrossCategoryInvariant`` in the module under test) pending Step-A
 execution-subject member-population inputs and the T3a dry-run's dynamic
 leaves. RC0 is not a self-contained proof and must be deleted or replaced when
@@ -27,6 +27,10 @@ from lawvm.core.promotion_chain_carriers import (
     transition_account_validation as transition_account_validation_module,
 )
 from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
+from lawvm.core.execution_authorization import (
+    AssessmentVerdict,
+    ExecutionAuthorization,
+)
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.mutation_boundary_proof import (
     MutationBoundaryProof,
@@ -44,15 +48,29 @@ from lawvm.core.occupancy import (
     SlotState,
 )
 from lawvm.core.phase_result import Finding
-from lawvm.core.provenance import MigrationEvent, SourceAnchor
+from lawvm.core.provenance import (
+    ExpiryOverride,
+    MigrationEvent,
+    OperationSource,
+    SourceAnchor,
+)
 from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.core.totalization import NoopIdempotent
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    ParameterUpdateSpec,
+    ScopePredicate,
+    TargetVersionDependency,
+    TextPatchSpec,
+    TextSelector,
+)
 from lawvm.core.ir_helpers import structural_subtree_hash
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.commitments import (
@@ -2466,6 +2484,34 @@ def test_v2_preflight_rejects_changed_occupancy_semantics(
     )
 
 
+@pytest.mark.parametrize(
+    "malformed_shape",
+    ("observed_before", "observed_after", "transition_carrier"),
+)
+def test_v2_preflight_rejects_malformed_occupancy_observation_shapes(
+    malformed_shape: str,
+) -> None:
+    """Malformed before/after occupancy observations stay typed at preflight."""
+
+    proof = _occupancy_proofs(_subject())[0]
+    if malformed_shape == "observed_before":
+        object.__setattr__(proof, "observed_before", object())
+    elif malformed_shape == "observed_after":
+        transition = proof.validated_transition
+        assert transition is not None
+        object.__setattr__(transition, "to_state", object())
+    else:
+        object.__setattr__(proof, "validated_transition", object())
+
+    result = _preflight(occupancy_proofs=(proof,))
+    assert type(result) is TransitionAccountPreflightResult
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID
+    )
+    assert result.rejection.carrier_path == "occupancy_proofs[0]"
+    assert result.rejection.actual_commitment in {"TypeError", "AttributeError"}
+
+
 def test_v2_preflight_rejects_occupancy_proof_subclass() -> None:
     class OccupancyProofSubclass(OccupancyProofRecord):
         pass
@@ -3921,6 +3967,114 @@ def test_v2_preflight_does_not_trust_substituted_operation_target() -> None:
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_OPERATION_MISMATCH
     )
+
+
+def test_boundary_capture_detaches_nested_operation_carriers() -> None:
+    """The production capture owns every mutable operation witness it retains."""
+
+    before, after = _landed_states()
+    source = OperationSource(
+        statute_id="act/2025",
+        effective="2026-01-01",
+        raw_text="replace old",
+        expiry_chain=(
+            ExpiryOverride(
+                source_statute_id="act/2025",
+                source_title="Original title",
+                section_labels=frozenset({"1"}),
+            ),
+        ),
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:act/2025",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash="sha256:" + "a" * 64,
+        ),
+    )
+    parse_witness = transition_account_validation_module.ParseWitness(
+        rule_id="parser.replace",
+        source_span=(0, 2),
+        resolution=transition_account_validation_module.ResolutionWitness(
+            resolver_rule_id="resolver.scope",
+            antecedent_span=(2, 4),
+            context={"nested": {"label": "one"}},
+        ),
+    )
+    operation = LegalOperation(
+        op_id="op:fi:detach",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 1),),
+            root="body",
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="after",
+            attrs={"nested": {"values": [1, 2]}},
+        ),
+        source=source,
+        applicability=(ScopePredicate(dimension="branch", includes=frozenset({"main"})),),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old"),
+            replacement="new",
+        ),
+        parse_witness=parse_witness,
+        execution_authorization=ExecutionAuthorization(
+            assessment_verdict=AssessmentVerdict.SATISFIED,
+            authorization_status="assessment_satisfied",
+            authorization_rule_id="rule:detach",
+            owner_phase="capture",
+            strict_disposition="record",
+            safe_default="execute_only_after_authority_is_known",
+            detail={"nested": {"label": "one"}},
+        ),
+        target_version_dependency=TargetVersionDependency(
+            source_statute_id="base/2020",
+            target=LegalAddress(path=(("section", "1"),)),
+            rule_id="citation.target",
+            source_span=(4, 6),
+        ),
+        parameter_update=ParameterUpdateSpec(
+            rule_id="parameter.quantity",
+            kind="quantity",
+            before_value="one",
+            after_value="two",
+            source_clause_digest="sha256:" + "b" * 64,
+        ),
+        move_destination=LegalAddress(path=(("chapter", "2"),)),
+    )
+    operation_hash = canonical_json_hash(closed_legal_operation_projection(operation))
+    frame = MutationBoundaryValidationFrame(
+        member_ordinal=0,
+        apply_sequence_ordinal=0,
+        subject_leaf_hash=_hash("detach-member"),
+        subject_operation_commitment=_hash("detach-subject"),
+        operation=operation,
+        operation_projection_hash=operation_hash,
+        before_state=before,
+        after_state=after,
+    )
+    captured = transition_account_validation_module._capture_mutation_boundary_evidence(
+        AccountLocalMutationBoundaryEvidence(frames=(frame,))
+    )
+    owned = captured.frames[0].operation
+
+    object.__setattr__(operation.payload, "text", "tampered payload")
+    object.__setattr__(operation.target, "path", (("section", "99"),))
+    object.__setattr__(source, "raw_text", "tampered source")
+    object.__setattr__(source.expiry_chain[0], "source_title", "tampered title")
+    object.__setattr__(parse_witness.resolution, "context", {"tampered": True})
+
+    assert owned is not operation
+    assert owned.payload is not operation.payload
+    assert owned.target is not operation.target
+    assert owned.source is not operation.source
+    assert owned.parse_witness is not operation.parse_witness
+    assert canonical_json_hash(closed_legal_operation_projection(owned)) == operation_hash
 
 
 def test_v2_preflight_rejects_adapter_bound_operation_boundary_escape() -> None:

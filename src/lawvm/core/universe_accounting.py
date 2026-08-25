@@ -1,4 +1,4 @@
-"""Narrow universe-accounting protocol (Pro 2026-08-21e Wave B §1 / P0 §1).
+"""Narrow universe-accounting protocol.
 
 This is **not** a universal Result type. It owns three carriers that make a
 population claim checkable:
@@ -69,7 +69,7 @@ class UniverseComparisonDisposition(StrEnum):
     INCOMPARABLE = "incomparable"
 
 
-def _require_non_empty_string(field_name: str, value: object) -> str:
+def _require_non_empty_string[T](field_name: str, value: T) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value.strip():
@@ -113,7 +113,7 @@ def universe_member_set_identity(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UniverseDeclaration:
     """Exact subject + enumeration contract for one population."""
 
@@ -175,7 +175,7 @@ class UniverseDeclaration:
         return leaf_hash(_DECLARATION_DOMAIN, body)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UniverseRejectedRegion:
     """A region the enumerator could not admit into the member set."""
 
@@ -197,7 +197,7 @@ class UniverseRejectedRegion:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UniverseEnumerationReceipt:
     """Result of enumerating a declared population once."""
 
@@ -283,7 +283,7 @@ class UniverseEnumerationReceipt:
         return self.termination_status is EnumerationTermination.COMPLETE
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UniverseComparison:
     """Independent or differently-derived enumeration vs a producer receipt."""
 

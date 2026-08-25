@@ -3,7 +3,9 @@
 Stricter than FW-09 (``tests/test_typed_carrier_boundary_ratchet.py``), which
 scans PUBLIC functions in ``src/lawvm/{core,finland}`` only. This gate scans
 every ``FunctionDef`` / ``AsyncFunctionDef`` in ``src/lawvm/core`` — including
-``_private`` helpers — and bans NEW:
+``_private`` helpers — and bans NEW, while accounting separately for the six
+exact local projection ingress adapters already witnessed by the public
+typed-carrier registry:
 
   * ``dict[str, object]`` / ``dict[str, Any]`` param or return annotations
   * bare ``object`` param or return annotations
@@ -14,10 +16,19 @@ Counts may only fall.
 """
 import ast
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
+
+from tests.typed_projection_exception_account import (
+    ProjectionExceptionIdentity,
+    count_unowned_projection_identities,
+    load_local_projection_identities,
+    select_local_projection_identities,
+    stable_carrier_fingerprint,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/core_private_carrier_ratchet_baseline.json"
@@ -77,6 +88,11 @@ class _CorePrivateCarrierVisitor(ast.NodeVisitor):
             "tuple_return_gt2": 0,
         }
         self.hits: list[dict[str, object]] = []
+        self._symbol_stack: list[str] = []
+
+    @property
+    def _qualified_symbol(self) -> str:
+        return ".".join(self._symbol_stack)
 
     def _visit_func(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         a = node.args
@@ -89,24 +105,58 @@ class _CorePrivateCarrierVisitor(ast.NodeVisitor):
             kind = _ann_carrier_kind(p.annotation)
             if kind is not None:
                 self.counts[kind] += 1
-                self.hits.append({"fn": node.name, "line": node.lineno, "kind": kind})
+                self.hits.append(
+                    {
+                        "fn": self._qualified_symbol,
+                        "line": node.lineno,
+                        "kind": kind,
+                        "fingerprint": stable_carrier_fingerprint(
+                            kind, f"param:{p.arg}", p.annotation
+                        ),
+                    }
+                )
         rk = _ann_carrier_kind(node.returns)
         if rk is not None:
             self.counts[rk] += 1
-            self.hits.append({"fn": node.name, "line": node.lineno, "kind": rk})
+            self.hits.append(
+                {
+                    "fn": self._qualified_symbol,
+                    "line": node.lineno,
+                    "kind": rk,
+                    "fingerprint": stable_carrier_fingerprint(
+                        rk, "return", node.returns
+                    ),
+                }
+            )
         if _return_tuple_arity_gt2(node.returns):
             self.counts["tuple_return_gt2"] += 1
             self.hits.append(
-                {"fn": node.name, "line": node.lineno, "kind": "tuple_return_gt2"}
+                {
+                    "fn": self._qualified_symbol,
+                    "line": node.lineno,
+                    "kind": "tuple_return_gt2",
+                    "fingerprint": stable_carrier_fingerprint(
+                        "tuple_return_gt2", "return", node.returns
+                    ),
+                }
             )
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._symbol_stack.append(node.name)
         self._visit_func(node)
         self.generic_visit(node)
+        self._symbol_stack.pop()
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._symbol_stack.append(node.name)
         self._visit_func(node)
         self.generic_visit(node)
+        self._symbol_stack.pop()
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._symbol_stack.append(node.name)
+        self.generic_visit(node)
+        self._symbol_stack.pop()
 
 
 def scan_core_private_carrier_source(text: str) -> _CarrierScan:
@@ -120,15 +170,47 @@ def scan_core_private_carrier_source(text: str) -> _CarrierScan:
 
 
 def scan_core_private_carriers(repo_root: Path) -> dict[str, int]:
-    """Per-file TOTAL untyped-carrier count under ``src/lawvm/core``."""
+    """Per-file unowned untyped-carrier count under ``src/lawvm/core``.
+
+    The six local projection ingress adapters are already independently
+    witnessed by the public typed-carrier registry.  They are subtracted by
+    exact path/symbol/kind/fingerprint identity only; all private helpers and
+    every additional multiplicity remain in this hard-zero account.
+    """
+    approved_identities = load_local_projection_identities(repo_root)
     per_file: dict[str, int] = {}
     core_root = repo_root / _SCAN_ROOT
     for path in sorted(core_root.rglob("*.py")):
         res = scan_core_private_carrier_source(path.read_text(encoding="utf-8"))
-        total = sum(res["counts"].values())
+        relative_path = str(path.relative_to(repo_root))
+        total = _unowned_hit_count(relative_path, res, approved_identities)
         if total:
-            per_file[str(path.relative_to(repo_root))] = total
+            per_file[relative_path] = total
     return per_file
+
+
+def _unowned_hit_count(
+    relative_path: str,
+    result: _CarrierScan,
+    approved_identities: Mapping[ProjectionExceptionIdentity, int] | None = None,
+) -> int:
+    """Count raw hits after the exact local-adapter identity carve-out."""
+
+    if approved_identities is None:
+        approved_identities = load_local_projection_identities(_REPO_ROOT)
+    observed: list[ProjectionExceptionIdentity] = []
+    for raw_hit in result["hits"]:
+        symbol = str(raw_hit["fn"])
+        kind = str(raw_hit["kind"])
+        observed.append(
+            ProjectionExceptionIdentity(
+                relative_path,
+                symbol,
+                kind,
+                str(raw_hit["fingerprint"]),
+            )
+        )
+    return count_unowned_projection_identities(observed, approved_identities)
 
 
 def _load_baseline() -> dict[str, object]:
@@ -226,6 +308,84 @@ class TestCorePrivateCarrierTripProof:
 
 
 class TestCorePrivateCarrierGuardLiveness:
+    def test_projection_adapter_carveout_is_exact_and_line_free(self) -> None:
+        relative_path = "src/lawvm/core/projection_rows.py"
+        result = scan_core_private_carrier_source(
+            (_REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        )
+        assert sum(result["counts"].values()) == 6
+        assert {
+            (str(hit["fn"]), str(hit["kind"])) for hit in result["hits"]
+        } == {
+            (identity.symbol, identity.kind)
+            for identity in load_local_projection_identities(_REPO_ROOT)
+        }
+        assert _unowned_hit_count(relative_path, result) == 0
+
+    def test_unregistered_projection_hit_still_trips_private_ratchet(self) -> None:
+        relative_path = "src/lawvm/core/projection_rows.py"
+        result = scan_core_private_carrier_source(
+            """
+def require_string_tuple(value: object) -> None:
+    return None
+
+def _new_private_projection_helper(value: object) -> None:
+    return None
+"""
+        )
+        assert sum(result["counts"].values()) == 2
+        assert _unowned_hit_count(relative_path, result) == 1
+
+    def test_projection_registry_is_the_single_exception_owner(self) -> None:
+        relative_path = "src/lawvm/core/projection_rows.py"
+        result = scan_core_private_carrier_source(
+            """
+def require_string_tuple(value: object) -> None:
+    return None
+
+def _new_private_projection_helper(value: object) -> None:
+    return None
+"""
+        )
+        payload = json.loads(
+            (
+                _REPO_ROOT
+                / "tests/data/typed_carrier_boundary_approved_adapters.json"
+            ).read_text(
+                encoding="utf-8"
+            )
+        )
+        assert isinstance(payload, dict)
+        baseline = select_local_projection_identities(payload)
+        assert _unowned_hit_count(relative_path, result, baseline) == 1
+
+        rows = payload.get("rows")
+        assert isinstance(rows, list)
+        added_payload = dict(payload)
+        added_row = dict(rows[0])
+        added_row.update(
+            {
+                "file": relative_path,
+                "symbol": "_new_private_projection_helper",
+                "line": 1,
+                "kind": "bare_object",
+                "fingerprint": str(result["hits"][1]["fingerprint"]),
+                "multiplicity": 1,
+            }
+        )
+        added_payload["rows"] = [
+            *rows,
+            added_row,
+        ]
+        added_payload["max_rows"] = len(added_payload["rows"])
+        added = select_local_projection_identities(added_payload)
+        assert _unowned_hit_count(relative_path, result, added) == 0
+
+        removed_payload = dict(payload)
+        removed_payload["rows"] = rows[1:]
+        removed = select_local_projection_identities(removed_payload)
+        assert _unowned_hit_count(relative_path, result, removed) == 2
+
     def test_private_fn_is_scanned(self) -> None:
         res = scan_core_private_carrier_source(
             "def _hidden(x: dict[str, object]) -> None: ...\n"
@@ -237,6 +397,40 @@ class TestCorePrivateCarrierGuardLiveness:
             "def f() -> tuple[int, str]: ...\n"
         )
         assert sum(res["counts"].values()) == 0
+
+    def test_generic_and_named_carriers_are_not_widened_into_hits(self) -> None:
+        res = scan_core_private_carrier_source(
+            """
+from typing import NamedTuple
+
+class Roots(NamedTuple):
+    candidate: str
+    execution: str
+
+def validate[T](value: T) -> str:
+    return str(value)
+
+def roots() -> Roots:
+    return Roots("candidate", "execution")
+"""
+        )
+        assert sum(res["counts"].values()) == 0
+
+    def test_carrier_rule_matches_exact_forms_without_mapping_widening(self) -> None:
+        res = scan_core_private_carrier_source(
+            """
+from collections.abc import Mapping
+
+def exact(value: object, row: dict[str, object]) -> None:
+    return None
+
+def named(row: Mapping[str, object]) -> None:
+    return None
+"""
+        )
+        assert res["counts"]["bare_object"] == 1
+        assert res["counts"]["dict_str_object"] == 1
+        assert sum(res["counts"].values()) == 2
 
 
 def _update_baseline() -> None:

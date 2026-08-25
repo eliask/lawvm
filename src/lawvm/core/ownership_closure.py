@@ -8,7 +8,6 @@ from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import (
     FrozenDict,
-    freeze_mapping,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.projection_rows import require_typed_sequence
@@ -234,7 +233,7 @@ def _string_mapping(field_name: str, value: JsonValue) -> Mapping[str, str]:
                 f"OwnershipClosureCoverage.{field_name} keys and values must be non-empty"
             )
         normalized[normalized_key] = normalized_item
-    return freeze_mapping(normalized)
+    return FrozenDict[str](normalized)
 
 
 def _string_sequence(value: JsonValue) -> tuple[str, ...]:
@@ -273,10 +272,10 @@ def _int_mapping(field_name: str, value: JsonValue) -> Mapping[str, int]:
         if count < 0:
             raise ValueError(f"OwnershipClosureCoverage.{field_name} values must be non-negative")
         normalized[normalized_key] = count
-    return freeze_mapping(normalized)
+    return FrozenDict[int](normalized)
 
 
-def _admit_exact_count(count: object, *, field: str) -> int:
+def _admit_exact_count[T](count: T, *, field: str) -> int:
     """Count admission: exact ``int`` only (``bool`` rejected)."""
     if type(count) is not int:
         raise TypeError(

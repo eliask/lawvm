@@ -122,7 +122,7 @@ def test_surface_lens_carriers_snapshot_mapping_views() -> None:
     assert isinstance(unit.metadata, FrozenDict)
     assert unit.metadata["nested"]["values"] == (1,)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        unit.metadata["new"] = "blocked"
+        FrozenDict.__setitem__(unit.metadata, "new", "blocked")
 
     options = {"nested": {"values": [1]}}
     context = SurfaceAnalysisContext(options=options)
@@ -130,7 +130,7 @@ def test_surface_lens_carriers_snapshot_mapping_views() -> None:
     assert isinstance(context.options, FrozenDict)
     assert context.options["nested"]["values"] == (1,)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        context.options["new"] = "blocked"
+        FrozenDict.__setitem__(context.options, "new", "blocked")
 
     coverage = {"nested": {"count": 1}}
     result = SurfaceLensResult(
@@ -145,7 +145,7 @@ def test_surface_lens_carriers_snapshot_mapping_views() -> None:
     assert isinstance(result.coverage, FrozenDict)
     assert result.coverage["nested"]["count"] == 1
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        result.coverage["new"] = "blocked"
+        FrozenDict.__setitem__(result.coverage, "new", "blocked")
 
 
 def test_surface_lens_map_defaults_are_frozen_dicts() -> None:

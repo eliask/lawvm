@@ -16,7 +16,7 @@ precedence seeds mirror the offline tier encoding in
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import product
@@ -27,7 +27,7 @@ from lawvm.core.evidence_policy import (
     EvidencePolicyRegistry,
     KNOWN_OPS,
 )
-from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.substrate.canonical_json import JsonValue
 
 POLICY_BUNDLE_CHECK_SCHEMA_ID: Final[str] = "lawvm.policy_bundle_check.internal.v0"
@@ -49,9 +49,26 @@ CLAIM_TIER_DOMAIN: Final[tuple[str, ...]] = tuple(
         CLAIM_TIER_UNRESOLVED,
     )
 )
+_CLAIM_TIER_INDEX_BY_VALUE: Final[dict[str, int]] = {
+    str(CLAIM_TIER_PROVED_HTML_XML_NONCOMMENSURABLE):
+    CLAIM_TIER_PROVED_HTML_XML_NONCOMMENSURABLE,
+    str(CLAIM_TIER_PROVED_SOURCE_PATHOLOGY): CLAIM_TIER_PROVED_SOURCE_PATHOLOGY,
+    str(CLAIM_TIER_PROVED_ORACLE_INCORRECT): CLAIM_TIER_PROVED_ORACLE_INCORRECT,
+    str(CLAIM_TIER_PROVED_REPLAY_BUG): CLAIM_TIER_PROVED_REPLAY_BUG,
+    str(CLAIM_TIER_UNRESOLVED): CLAIM_TIER_UNRESOLVED,
+}
 
 # Evidence-policy DSL ops carried as documentation for seed-atom naming.
 EVIDENCE_POLICY_PREDICATE_OPS: Final[frozenset[str]] = KNOWN_OPS
+
+type _PolicyCanonicalValue = (
+    str
+    | int
+    | bool
+    | None
+    | Sequence["_PolicyCanonicalValue"]
+    | Mapping[str, "_PolicyCanonicalValue"]
+)
 
 
 class PolicyDisposition(StrEnum):
@@ -82,7 +99,7 @@ class PolicyBundleCheckError(ValueError):
     """Malformed policy-bundle carrier."""
 
 
-def _carrier_string(field_name: str, value: object) -> str:
+def _carrier_string[T](field_name: str, value: T) -> str:
     if not isinstance(value, str):
         raise TypeError(
             f"{field_name} must be a string; "
@@ -96,7 +113,7 @@ def _carrier_string(field_name: str, value: object) -> str:
     return value
 
 
-def _carrier_int(field_name: str, value: object) -> int:
+def _carrier_int[T](field_name: str, value: T) -> int:
     if type(value) is not int:
         raise TypeError(
             f"{field_name} must be an int; "
@@ -105,7 +122,18 @@ def _carrier_int(field_name: str, value: object) -> int:
     return value
 
 
-def _freeze_str_frozenset(field_name: str, value: object) -> frozenset[str]:
+def _claim_tier_index(value: str) -> int:
+    """Normalize a closed claim-tier label to its owned integer rank."""
+    try:
+        return _CLAIM_TIER_INDEX_BY_VALUE[value]
+    except KeyError as exc:
+        raise PolicyBundleCheckError(
+            f"unknown claim-tier label {value!r}; "
+            f"rule_id={POLICY_BUNDLE_CARRIER_SHAPE_RULE_ID}"
+        ) from exc
+
+
+def _freeze_str_frozenset[T](field_name: str, value: T) -> frozenset[str]:
     if isinstance(value, str) or not isinstance(value, (set, frozenset, tuple, list)):
         raise TypeError(
             f"{field_name} must be a collection of strings; "
@@ -122,7 +150,7 @@ def _freeze_str_frozenset(field_name: str, value: object) -> frozenset[str]:
     return frozenset(out)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyInputAtom:
     """One finite domain axis of the closed input universe."""
 
@@ -158,11 +186,11 @@ class PolicyInputAtom:
             cleaned.append(item)
         object.__setattr__(self, "values", tuple(cleaned))
 
-    def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
+    def canonical_dict(self) -> dict[str, _PolicyCanonicalValue]:
         return {"name": self.name, "values": list(self.values)}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyInputVector:
     """One concrete assignment over the bundle's input atoms.
 
@@ -197,14 +225,14 @@ class PolicyInputVector:
     def get(self, atom: str) -> str:
         return self.assignments[atom]
 
-    def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
+    def canonical_dict(self) -> dict[str, _PolicyCanonicalValue]:
         return {"assignments": dict(sorted(self.assignments.items()))}
 
     def as_sorted_pairs(self) -> tuple[tuple[str, str], ...]:
         return tuple(sorted(self.assignments.items()))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyRule:
     """One finite matching rule inside a policy bundle.
 
@@ -278,7 +306,7 @@ class PolicyRule:
                 return False
         return True
 
-    def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
+    def canonical_dict(self) -> dict[str, _PolicyCanonicalValue]:
         return {
             "rule_id": self.rule_id,
             "priority": self.priority,
@@ -290,7 +318,7 @@ class PolicyRule:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyBundle:
     """Hashed finite rule family under the internal v0 schema."""
 
@@ -372,7 +400,7 @@ class PolicyBundle:
         return {atom.name: atom.values for atom in self.atoms}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyCounterexample:
     """Exact witness that a policy bundle is incoherent."""
 
@@ -409,7 +437,7 @@ class PolicyCounterexample:
             self, "detail", _carrier_string("PolicyCounterexample.detail", self.detail)
         )
 
-    def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
+    def canonical_dict(self) -> dict[str, _PolicyCanonicalValue]:
         return {
             "kind": self.kind.value,
             "rule_ids": list(self.rule_ids),
@@ -422,7 +450,7 @@ class PolicyCounterexample:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyBundleCheckResult:
     """Outcome of exhaustive finite-domain coherence checking."""
 
@@ -529,16 +557,26 @@ def build_policy_bundle(
     return bundle
 
 
-def iter_input_vectors(bundle: PolicyBundle) -> Iterable[PolicyInputVector]:
-    """Cartesian product of the bundle's finite atom domains."""
+def iter_input_vectors(bundle: PolicyBundle) -> tuple[PolicyInputVector, ...]:
+    """Return the Cartesian product of the bundle's finite atom domains."""
 
     if not bundle.atoms:
-        yield PolicyInputVector(assignments={})
-        return
+        return (PolicyInputVector(assignments={}),)
     names = [atom.name for atom in bundle.atoms]
     domains = [atom.values for atom in bundle.atoms]
+    vectors: list[PolicyInputVector] = []
     for values in product(*domains):
-        yield PolicyInputVector(assignments=dict(zip(names, values, strict=True)))
+        if len(values) != len(names):
+            raise RuntimeError(
+                "policy input product yielded a value tuple with the wrong cardinality"
+            )
+        assignments: dict[str, str] = {}
+        for index, name in enumerate(names):
+            if name in assignments:
+                raise ValueError(f"duplicate policy input atom name {name!r}")
+            assignments[name] = values[index]
+        vectors.append(PolicyInputVector(assignments=assignments))
+    return tuple(vectors)
 
 
 def _matching_rules(
@@ -595,6 +633,7 @@ def check_policy_bundle(bundle: PolicyBundle) -> PolicyBundleCheckResult:
 
             dispositions = {rule.disposition for rule in winners}
             if len(dispositions) > 1:
+                first_winner, *_ = winners
                 counterexamples.append(
                     PolicyCounterexample(
                         kind=PolicyCounterexampleKind.EQUAL_PRIORITY_CONFLICT,
@@ -602,14 +641,15 @@ def check_policy_bundle(bundle: PolicyBundle) -> PolicyBundleCheckResult:
                         input_vector=vector,
                         detail=(
                             f"profile={profile.value}; priority="
-                            f"{winners[0].priority}; dispositions="
+                            f"{first_winner.priority}; dispositions="
                             f"{sorted(d.value for d in dispositions)}"
                         ),
                     )
                 )
                 resolved: PolicyDisposition | None = None
             elif len(winners) == 1:
-                resolved = winners[0].disposition
+                winner, = winners
+                resolved = winner.disposition
             elif not winners:
                 resolved = None
             else:
@@ -731,8 +771,8 @@ def claim_tier_precedence_seed_bundle() -> PolicyBundle:
     rules: list[PolicyRule] = []
     for current in CLAIM_TIER_DOMAIN:
         for candidate in CLAIM_TIER_DOMAIN:
-            cur_i = int(current)
-            cand_i = int(candidate)
+            cur_i = _claim_tier_index(current)
+            cand_i = _claim_tier_index(candidate)
             if cand_i < cur_i:
                 disposition = PolicyDisposition.ACCEPT
                 rule_id = f"claim_tier.displace.{candidate}_over_{current}"
@@ -790,7 +830,10 @@ def evidence_predicate_presence_seed_bundle(
     rules: list[PolicyRule] = []
     for predicate in registry.predicates:
         _ = predicate  # typed iteration; fields used below via predicate_id
-        assert isinstance(predicate, EvidenceGraphPredicate)
+        if not isinstance(predicate, EvidenceGraphPredicate):
+            raise TypeError(
+                "EvidencePolicyRegistry predicates must be EvidenceGraphPredicate values"
+            )
         pid = predicate.predicate_id
         rules.append(
             PolicyRule(

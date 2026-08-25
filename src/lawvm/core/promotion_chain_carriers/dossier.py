@@ -1641,7 +1641,9 @@ def _frozen_json_shape_mismatch(
         stack.append((True, current_path, current))
         if type(current) is FrozenDict:
             children: list[tuple[str, JsonValue]] = []
-            for key, inner in dict.items(current):
+            # FrozenDict is a closed carrier, so its mapping API is the only
+            # reachable item owner at this boundary.
+            for key, inner in current.items():
                 if type(key) is not str:
                     return f"{current_path}.key", "str", _UNEXPECTED_RUNTIME_TYPE
                 children.append((f"{current_path}[{key}]", inner))
@@ -1696,9 +1698,9 @@ def _source_primitive_mismatch(
             return None
         return path, expected.__name__, _UNEXPECTED_RUNTIME_TYPE
 
-    def _registered_enum_member(
+    def _registered_enum_member[T](
         path: str,
-        value: object,
+        value: T,
         enum_type: type[Availability] | type[LogicalKind] | type[SourceRole] | type[QuirksDisposition],
     ) -> tuple[str, str, str] | None:
         if not isinstance(value, enum_type):

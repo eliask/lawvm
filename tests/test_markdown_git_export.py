@@ -44,7 +44,7 @@ def _row_with_rendered_link(*, text: str, start: int, end: int) -> LawvmInterlin
         target_url="https://www.finlex.fi/fi/lainsaadanto/2023/9#chp_1__sec_2",
         candidate_work_ids=None,
         resolution_status="resolved",
-        confidence="exact",
+        resolution_confidence="exact",
         resolver_id="test",
         source_artifact_id=None,
         source_span_byte_offset=None,

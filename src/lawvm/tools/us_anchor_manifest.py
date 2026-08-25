@@ -3,8 +3,8 @@ replay-attribution engine (#205, the EIGHTH jurisdiction).
 
 This is the US analogue of :mod:`lawvm.tools.eu_anchor_manifest` (European Union),
 :mod:`lawvm.tools.se_anchor_manifest` (Sweden), :mod:`lawvm.tools.no_anchor_manifest`
-(Norway) and the FI/EE/UK/NZ manifests, extending the drift-robust #183 CTSF metric
- to the US federal frontend.
+(Norway) and the FI/EE/UK/NZ manifests, extending the drift-robust #183 CTSF correctness metric
+(§3 / §5.4) to the US federal frontend.
 It is ADDITIVE: it never mutates the US corpus, the US dry-run replay pipeline, or the
 existing ``us_bench_unit_result`` scoring path; the US frontend stays byte-identical.
 
@@ -114,7 +114,7 @@ from lawvm.core.agreement_residual import (
     AgreementResidualFamily,
     AgreementResidualStatus,
 )
-from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
+from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
 
 MANIFEST_SCHEMA = "lawvm.us_anchor_manifest.v1"
 
@@ -391,7 +391,7 @@ REAL_ANCHOR_US_JURISDICTION = "us_federal"
 # mirroring FI/EE/UK/EU/NZ/SE/NO. US windows whose replay surfaces a GENUINE
 # ``lawvm_wrong`` (a section LawVM materializes wrong vs the contemporaneous oracle) are
 # DELIBERATELY EXCLUDED — those are real defects to fix, not to freeze. See the
-# deliverable report / notes_internal for the itemized excluded-billable list; the
+# maintained deliverable report for the itemized excluded-billable list; the
 # exclusion is proven convicting by ``test_us_excluded_billable_windows_convict``.
 #
 # The corpus spans positive-law + non-positive titles and exercises every non-billable
@@ -419,7 +419,7 @@ REAL_ANCHOR_US_CORPUS_WINDOWS: tuple[str, ...] = (
 GATE_US_BASELINE_PATH = Path("tests/data/ctsf_gate_us_residual_baseline.json")
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=detach_count_score)
 def score_us_real_corpus(
     windows: Any | None = None,
 ) -> dict[str, dict[str, int]]:

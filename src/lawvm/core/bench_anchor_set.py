@@ -4,7 +4,7 @@
 
     **EXPERIMENTAL — REPORT-ONLY. NOT A CORRECTNESS/MERGE GATE.**
 
-    This module is quarantined as experimental *reporting* only (Sol wave review
+    This module is quarantined as experimental *reporting* only (adversarial measurement review
     2026-07-16 §T7). It can produce **false benign passes**, and its "benign" /
     state-loss exceptions are **not proof-carrying** (see ``REPAIRS_NEEDED``
     below). Every scalar it emits is **telemetry-only**. A green /
@@ -25,9 +25,9 @@
     "regression" / "convict" throughout this module name experimental *report
     signals*, never certified verdicts.
 
-This is the first executable slice of
-§3 (drift-invariant anchors) and §5 (unified residual verdict). It renders the
-Fable metric as an experimental report over typed residuals:
+This is the first executable slice of the correctness-metric contract §3
+(drift-invariant anchors) and §5 (unified residual verdict). It renders the
+metric as an experimental report over typed residuals:
 
     An experimental "regression" signal is a NEW ``replay_bug`` or ``unknown``
     residual, or a disappearance of legal state (over-repeal) — NOT scalar
@@ -42,7 +42,7 @@ Two objects live here.
     inputs (code AND oracle), the exact confusion FABLE §0/§3.2 names. The
     anchor set therefore content-addresses everything that could move the
     measurement out from under the code: source bundle, oracle manifestation,
-    the statute + PIT query populations, the scorer profile, and (Sol §C
+    the statute + PIT query populations, the scorer profile, and (adversarial merge contract
     rescope) the code revision, source snapshot, selection horizon, authority
     regime, policy/profile fingerprints, denominators, exclusions, and the
     diagnostic-registry root. ``anchor_set_id()`` is the sha256 over all of it;
@@ -66,7 +66,7 @@ Two objects live here.
       a source-witnessed ``MovementAdjudication`` -> typed MOVEMENT, non-billable
       to replay;
     * a benign-family increase WITHOUT a source witness -> reclassified to
-      ``unknown`` -> reported FAILURE signal. (Sol §C: a movement label inferred
+      ``unknown`` -> reported FAILURE signal. (adversarial merge contract: a movement label inferred
       from scalar movement ALONE is still ``unknown`` — the label is earned by a
       source witness, never by the number moving.)
 
@@ -79,7 +79,7 @@ Two objects live here.
 The module is jurisdiction-agnostic and reuses the residual-verdict family
 vocabulary from ``ctsf_residual_report`` (single unified taxonomy, FABLE §5.2).
 
-REPAIRS_NEEDED (Sol wave review 2026-07-16 §T7) — the typed residual defects that
+REPAIRS_NEEDED (adversarial measurement review 2026-07-16 §T7) — the typed residual defects that
 keep this module report-only. See the ``REPAIRS_NEEDED`` module constant below
 for the machine-readable list.
 """
@@ -97,12 +97,12 @@ from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
 FAILURE_FAMILIES: frozenset[str] = frozenset({"replay_bug", "unknown"})
 
 # Everything else is a benign, non-billable-to-replay movement family — but an
-# INCREASE in one still needs a source witness to pass (Sol §C), else it is
+# INCREASE in one still needs a source witness to pass (adversarial merge contract), else it is
 # reclassified to ``unknown``.
 MOVEMENT_FAMILIES: frozenset[str] = frozenset(RESIDUAL_VERDICT_FAMILIES) - FAILURE_FAMILIES
 
 # The finer labels a source-witnessed adjudication may assign to a benign
-# movement (task §7 / Sol §C). These are DESCRIPTIVE of the witnessed cause;
+# movement (task §7 / adversarial merge contract). These are DESCRIPTIVE of the witnessed cause;
 # they never gate on their own.
 MOVEMENT_LABELS: tuple[str, ...] = (
     "oracle_newer",
@@ -124,7 +124,7 @@ FAILURE_REASONS: tuple[str, ...] = (
 
 # ---------------------------------------------------------------------------
 # REPAIRS_NEEDED — the typed-residual defect ledger that keeps this module
-# EXPERIMENTAL / report-only (Sol wave review 2026-07-16 §T7). Each entry is a
+# EXPERIMENTAL / report-only (adversarial measurement review 2026-07-16 §T7). Each entry is a
 # concrete binding that must be repaired before a PASS from this module could be
 # read as a benign-change certification or a merge/replay authority. Until then a
 # green result is telemetry, not proof (see the module docstring warning).
@@ -197,7 +197,7 @@ REPAIRS_NEEDED: tuple[dict[str, str], ...] = (
 # ---------------------------------------------------------------------------
 
 
-def _admit_exact_count(value: object, name: str) -> int:
+def _admit_exact_count[T](value: T, name: str) -> int:
     """Admit a count/ordinal only when ``type(value) is int`` (bool rejected)."""
     if type(value) is not int:
         raise TypeError(
@@ -227,7 +227,7 @@ class BenchAnchorSet:
     pit_queries: tuple[str, ...]  # the frozen point-in-time query set
     scorer_profile: str
 
-    # -- Sol §C rescope: everything else that can move the measurement --
+    # -- adversarial merge contract rescope: everything else that can move the measurement --
     code_revision: str
     source_snapshot: str
     selection_horizon: str
@@ -340,7 +340,9 @@ class UnitResidualRecord:
             raise ValueError(f"UnitResidualRecord {self.sid!r} has negative live_state_count")
 
     def count(self, family: str) -> int:
-        value = self.verdict.get(family, 0)
+        if family not in self.verdict:
+            return 0
+        value = self.verdict[family]
         return _admit_exact_count(value, f"verdict[{family!r}]")
 
 
@@ -370,7 +372,7 @@ class MovementAdjudication:
     """A source-witnessed ruling promoting a benign-family movement to a label.
 
     Without one of these, an increase in a benign family is still ``unknown``
-    (Sol §C). ``source_witness`` *should* be a real, auditable pointer (a source
+    (adversarial merge contract). ``source_witness`` *should* be a real, auditable pointer (a source
     span, an amendment id, an oracle-erratum tag) — NOT a restatement of the
     scalar movement.
 
@@ -477,7 +479,7 @@ class ScalarTelemetry:
 class ResidualSetDiff:
     """The EXPERIMENTAL report of a residual-set diff over a frozen anchor set.
 
-    REPORT-ONLY (Sol wave review §T7). ``passed`` is a telemetry signal, NOT a
+    REPORT-ONLY (adversarial measurement review §T7). ``passed`` is a telemetry signal, NOT a
     benign-change certification, saved-run proof, or merge/replay authority; it
     can be a false benign pass (see ``REPAIRS_NEEDED``).
     """

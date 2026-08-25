@@ -111,7 +111,7 @@ def project_state(
     current_status: str | None = None
     current_review_status = ReviewStatus.PROPOSED
     current_validator_status = ValidatorStatus.UNVALIDATED
-    current_confidence = initial_confidence
+    current_claim_confidence = initial_confidence
     last_updated: datetime | None = None
 
     for event in events:
@@ -160,6 +160,6 @@ def project_state(
         claim_state_status=ClaimStatus(current_status),
         review_status=current_review_status,
         validator_status=current_validator_status,
-        confidence=current_confidence,
+        claim_confidence=current_claim_confidence,
         last_updated=last_updated,
     )

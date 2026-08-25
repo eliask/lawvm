@@ -1,6 +1,7 @@
 """lawvm eu-replay -- EU CELEX replay with adjudication summary."""
 import json
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -22,7 +23,7 @@ class _AdjudicationLike(Protocol):
 
 def _serialize_adjudication(adj: "CompileAdjudication | _AdjudicationLike") -> dict[str, Any]:
     detail = adj.detail
-    if isinstance(detail, dict):
+    if isinstance(detail, Mapping):
         detail_payload = dict(detail)
     elif detail is None:
         detail_payload = {}
@@ -106,7 +107,7 @@ def main(args: "argparse.Namespace") -> None:
             str(adj.detail.get("phase"))
             for adj in result.adjudications
             if adj.kind == "text_duplication_warning"
-            and isinstance(adj.detail, dict)
+            and isinstance(adj.detail, Mapping)
             and adj.detail.get("phase")
         }
     )
@@ -158,7 +159,7 @@ def main(args: "argparse.Namespace") -> None:
                 f" op={adj.op_id or '-'}"
             )
             detail = getattr(adj, "detail", None)
-            if isinstance(detail, dict):
+            if isinstance(detail, Mapping):
                 phase = detail.get("phase")
                 if phase:
                     line += f" phase={phase}"

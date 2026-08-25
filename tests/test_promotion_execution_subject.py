@@ -2,7 +2,7 @@
 
 `ExecutionSubjectDescriptor` binds the exact operation(s) a later ExecutionPermit
 may execute, as ONE closed jurisdiction-neutral projection of the late execution
-waist (sol reconcile 2026-07-16 + adversarial review closing HIGH 1-4). EVIDENCE
+waist (after adversarial closure of its carrier invariants). EVIDENCE
 ONLY. These tests pin: immutable identity (no member→descriptor tamper window);
 deep grammar closure (degenerate address / malformed IR / partial subrecords
 rejected); claim⟂projection denotation (a claim cannot bind an unrelated operation);
@@ -685,7 +685,7 @@ def test_text_family_with_facet_mirror_is_internal_contradiction():
 
 
 def test_mixed_defect_contradiction_wins_over_rich_address():
-    # sol pass-5: a record that is BOTH family/facet-contradictory AND v1-rich must report
+    # A record that is both family/facet-contradictory and address-rich must report
     # the internal contradiction first (coherence is checked before richness).
     closed = _closed_op(
         target_special="heading",  # rich target address
@@ -914,7 +914,7 @@ def test_claim_target_path_mismatch_rejected():
 
 
 def test_action_family_reconciliation_deferred_to_adapter():
-    # sol MEDIUM 5: `.lower()` string equality is neither necessary nor sufficient as
+    # `.lower()` string equality is neither necessary nor sufficient as
     # action lowering, so it is NOT enforced in neutral core — a claim family that
     # differs from the routing kind spelling is accepted here (the FI adapter proves the
     # typed action mapping at step 3.2b). This pins the intentional non-enforcement.
@@ -1084,15 +1084,15 @@ def test_member_projection_is_immutable():
         member.closed_executable_operation["operation_identity"]["op_id"] = "op:forged"
 
 
-def test_adversarial_dict_bypass_does_not_change_identity():
-    # MEDIUM 4: FrozenDict subclasses dict, so dict.__setitem__ bypasses its overrides.
-    # Identity is anchored to immutable canonical bytes, so even that bypass cannot move
-    # the committed member leaf.
+def test_adversarial_dict_descriptor_is_inapplicable():
+    # FrozenDict is a closed Mapping carrier rather than a dict subclass, so the
+    # raw dict descriptor cannot reach its immutable storage.
     member = _member()
     stored = member.member_leaf_hash
     inner = member.closed_executable_operation["operation_identity"]
-    dict.__setitem__(inner, "op_id", "op:forged")
-    assert member.closed_executable_operation["operation_identity"]["op_id"] == "op:forged"
+    with pytest.raises(TypeError):
+        dict.__setitem__(inner, "op_id", "op:forged")
+    assert member.closed_executable_operation["operation_identity"]["op_id"] == "op:fi:1"
     assert member.operation_id == "op:fi:1"
     assert member.recompute_leaf_hash() == stored
 

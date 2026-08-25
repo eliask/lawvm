@@ -1,7 +1,7 @@
 """Tests for manual claims primitive types and enums.
 
 Covers:
-  - test_review_status_mutation_preserves_claim_id (LOAD-BEARING per ChatGPT Pro)
+  - test_review_status_mutation_preserves_claim_id (load-bearing)
   - test_claim_id_includes_schema_version_in_hash_domain
   - test_load_time_hash_mismatch_rejected
   - test_event_log_is_append_only
@@ -157,7 +157,7 @@ def _make_event(
 def test_review_status_mutation_preserves_claim_id():
     """Creating a new ClaimState with different review_status MUST NOT change claim_id.
 
-    This is the structural load-bearing test per ChatGPT Pro. The claim_id is
+    This is the structural load-bearing test. The claim_id is
     derived from ManualCompilationClaim fields only. ClaimState is a separate
     record. Changing review_status writes a new ClaimState row, not a new claim.
     """
@@ -170,7 +170,7 @@ def test_review_status_mutation_preserves_claim_id():
         claim_state_status=ClaimStatus.PROPOSED,
         review_status=ReviewStatus.PROPOSED,
         validator_status=ValidatorStatus.UNVALIDATED,
-        confidence=ClaimConfidence.MEDIUM,
+        claim_confidence=ClaimConfidence.MEDIUM,
         last_updated=datetime(2026, 6, 4, 12, 0, 0, tzinfo=timezone.utc),
     )
 
@@ -179,7 +179,7 @@ def test_review_status_mutation_preserves_claim_id():
         claim_state_status=ClaimStatus.ACCEPTED,
         review_status=ReviewStatus.VERIFIED_MANUAL,
         validator_status=ValidatorStatus.UNVALIDATED,
-        confidence=ClaimConfidence.MEDIUM,
+        claim_confidence=ClaimConfidence.MEDIUM,
         last_updated=datetime(2026, 6, 4, 13, 0, 0, tzinfo=timezone.utc),
     )
 
@@ -357,7 +357,7 @@ def test_state_is_frozen():
         claim_state_status=ClaimStatus.PROPOSED,
         review_status=ReviewStatus.PROPOSED,
         validator_status=ValidatorStatus.UNVALIDATED,
-        confidence=ClaimConfidence.MEDIUM,
+        claim_confidence=ClaimConfidence.MEDIUM,
         last_updated=datetime(2026, 6, 4, tzinfo=timezone.utc),
     )
     with pytest.raises((AttributeError, TypeError)):

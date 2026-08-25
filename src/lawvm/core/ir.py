@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from lawvm.contracts import WireValue
-from lawvm.core.frozen_values import FrozenDict, _freeze_value, _jsonable_value
+from lawvm.core.frozen_values import FrozenDict, _jsonable_value, freeze_mapping
 from lawvm.core.insert_order import InsertOrder
 from lawvm.core.provenance import OperationSource
 from lawvm.core.scope_confidence import ScopeConfidence, coerce_scope_confidence
@@ -506,12 +506,13 @@ class LegalOperation:
     parse_witness: "ParseWitness | None" = None  # pep649-forward-ref: import cycle with execution_authorization via phase_result
     # Frontend-owned typed riders. Core stores these carriers but does not
     # interpret jurisdiction-local values; ``scope_confidence`` is typed as
-    # ``Optional[ScopeConfidence]`` (a marker protocol, see
+    # ``Optional[ScopeConfidence]`` (a nominal detached contract, see
     # ``lawvm.core.scope_confidence``) so bare strings fail loud at the
     # ``__post_init__`` boundary (AGENTS.md §1.9 typed carriers over dynamic
     # shape, §1.10 fail loud; §2.3 core does not interpret frontend-local
-    # values). Frontends inherit the protocol explicitly so an AST scan can
-    # keep producer-set == protocol-implementer-set.
+    # values). Frontend carriers explicitly subclass the nominal ABC and
+    # implement its detachment method; an AST scan keeps the producer set and
+    # contract-implementer set equal.
     scope_confidence: ScopeConfidence | None = None
     # Neutral MOVE-scope destination address (§2.1 O5 / §5.3). Replaces the
     # former FI-specific ``move_clause_target_unit_kind`` string rider: instead
@@ -737,8 +738,8 @@ def build_legal_operation_retargeting_scope(
 ) -> LegalOperation:
     """Exact factory: re-apply chapter/act scope onto target and optional anchor.
 
-    ``LegalOperation`` is FACTORY_ONLY (PY-124): generic ``dataclasses.replace``
-    is forbidden. Constructor validation re-runs on the rebuilt carrier.
+    ``LegalOperation`` is factory-owned: generic ``dataclasses.replace`` is
+    forbidden. Constructor validation re-runs on the rebuilt carrier.
     """
     return LegalOperation(
         op_id=operation.op_id,
@@ -773,7 +774,7 @@ def build_legal_operation_for_statute_audit_roots(
     *,
     target: LegalAddress,
     destination: LegalAddress | None,
-    range_migration: "RangeMigrationSpec | None",
+    range_migration: "RangeMigrationSpec | None",  # pep649-forward-ref: range_migration imports core.ir
 ) -> LegalOperation:
     """Exact factory: root address fields used by statute-audit path projection."""
     return LegalOperation(
@@ -1159,7 +1160,8 @@ class ProvisionTimeline:
     Immutability of an incumbent instance is not the same as permission to
     mint a successor. Semantic append/sort/history transitions belong to a
     named Core owner (exact ``ProvisionTimeline(...)`` construction or a
-    dual-cleared owner-internal patch under PY-124). Do not treat raw
+    owner-internal patch under the Python carrier-construction contract). Do
+    not treat raw
     ``dataclasses.replace`` as the architecture for serving-history merge.
     Callers may ergonomically pass either a list or tuple literal at
     construction.
@@ -1198,16 +1200,15 @@ class ProvisionTimeline:
 def reseal_provision_timeline_chronological_order(
     timeline: ProvisionTimeline,
 ) -> ProvisionTimeline:
-    """Named B+ owner for the incumbent chronological-order successor.
+    """Named owner for the incumbent chronological successor.
 
-    PY-124 §D (``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md``) and
-    Packet A V2 ``A-31``/``A-32``
-
+    The Python carrier-construction contract (``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md``)
+    and the current complete-history input-account specification
     require a named owner -- never a caller-visible raw
     ``dataclasses.replace`` -- for any proposition that merges, appends, or
     reorders an ordered ``ProvisionTimeline.versions`` history. This owner
     covers exactly the incumbent chronological ``(effective, enacted)``
-    resort recorded as Q-8 incumbent debt: it preserves the exact subject
+    resort recorded as an existing migration debt: it preserves the exact subject
     ``address``, computes the complete ordered successor version tuple
     under that declared order relation, and constructs one fresh
     ``ProvisionTimeline`` through the exact two-field constructor. It
@@ -1245,7 +1246,9 @@ class IRNode:
         if not self.kind:
             raise ValueError("IRNode.kind must be non-empty")
         object.__setattr__(
-            self, "attrs", FrozenDict({key: _freeze_value(value) for key, value in dict(self.attrs).items()})
+            self,
+            "attrs",
+            freeze_mapping(self.attrs, path="IRNode.attrs"),
         )
         object.__setattr__(self, "children", tuple(self.children))
 
@@ -1285,7 +1288,7 @@ class IRStatute:
         object.__setattr__(
             self,
             "metadata",
-            FrozenDict({key: _freeze_value(value) for key, value in dict(metadata or {}).items()}),
+            freeze_mapping(metadata or {}, path="IRStatute.metadata"),
         )
 
     def to_jsonable_dict(self) -> dict[str, WireValue]:

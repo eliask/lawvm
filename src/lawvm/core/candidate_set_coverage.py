@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from lawvm.substrate.canonical_json import JsonValue
-from typing import Literal, Any, cast
+from typing import Literal
 from collections.abc import Mapping, Iterable
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -11,7 +11,6 @@ from lawvm.core.frozen_values import (
     FrozenDict,
     FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
-    freeze_mapping,
 )
 from lawvm.core.projection_rows import (
     require_string_sequence,
@@ -265,7 +264,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, JsonValue]
         phase=_required_string("phase", value.get("phase")),
         rule_id=_required_string("rule_id", value.get("rule_id")),
         reason=_required_string("reason", value.get("reason")),
-        completeness_status=cast(Any, value.get("completeness_status")),
+        completeness_status=_mapping_completeness_status(value),
         candidate_count=_required_nonnegative_int_value("candidate_count", value.get("candidate_count")),
         candidate_ids=require_string_sequence(
             value.get("candidate_ids"),
@@ -348,7 +347,7 @@ def _int_mapping(field_name: str, value: JsonValue | None) -> Mapping[str, int]:
         if count < 0:
             raise ValueError(f"CandidateSetCoverage.{field_name} values must be non-negative")
         normalized[key] = count
-    return freeze_mapping(normalized)
+    return FrozenDict[int](normalized)
 
 
 def _mapping_str_int(value: JsonValue | None) -> Mapping[str, int]:
@@ -382,7 +381,29 @@ def _required_nonnegative_int_value(field_name: str, value: JsonValue | None) ->
     return value
 
 
-def _admit_summary_count(value: object) -> int:
+def _mapping_completeness_status(
+    row: Mapping[str, JsonValue],
+) -> CandidateSetCompletenessStatus:
+    """Admit the closed status vocabulary at the mapping projection waist."""
+
+    value = row.get("completeness_status")
+    if value == CANDIDATE_SET_COMPLETE:
+        return CANDIDATE_SET_COMPLETE
+    if value == CANDIDATE_SET_PARTIAL:
+        return CANDIDATE_SET_PARTIAL
+    if value == CANDIDATE_SET_TRUNCATED:
+        return CANDIDATE_SET_TRUNCATED
+    if value == CANDIDATE_SET_UNAVAILABLE:
+        return CANDIDATE_SET_UNAVAILABLE
+    if value == CANDIDATE_SET_REJECTED:
+        return CANDIDATE_SET_REJECTED
+    raise ValueError(
+        "CandidateSetCoverage.completeness_status must be one of "
+        f"{sorted(_VALID_COMPLETENESS_STATUSES)}"
+    )
+
+
+def _admit_summary_count[T](value: T) -> int:
     """Admit an exact count for report aggregation (``bool`` rejected)."""
     if value is None:
         return 0

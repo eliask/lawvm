@@ -5,13 +5,7 @@ import json
 import re
 from enum import StrEnum
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
-
-JsonScalar = str | int | bool | None
-# Static checker waist: ty collapses recursive JSON aliases into Divergent
-# (astral-sh/ty#3699). Mirror the substrate Any annotation; runtime
-# ``_reject_non_canonical`` remains the recursive shape gate.
-JsonValue = Any
+from lawvm.substrate.canonical_json import JsonValue
 
 _HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -50,7 +44,7 @@ _DOMAIN_OPERATION_MATERIALITY = "promotion_operation_materiality"
 _DOMAIN_PREDICTED_RECEIPT_SET = "promotion_predicted_receipt_set"
 
 # First-link carrier domains (consumed with the substrate root algebra
-# ``leaf_hash`` / ``set_root`` / ``map_root`` per the sol permit design 2026-07-16
+# ``leaf_hash`` / ``set_root`` / ``map_root`` per the transition-account design 2026-07-16
 # §0, not the promotion-local ``content_address``). Kept here so every
 # promotion-chain domain tag has one owner.
 _DOMAIN_SOURCE_WITNESS_RECORD = "promotion_source_witness_record"
@@ -77,7 +71,7 @@ _DOMAIN_EXECUTION_SUBJECT = "promotion_execution_subject"
 # The subject builder recomputes these two commitments FROM the closed executable
 # projection and requires equality with the bound CandidateClaim's stored values,
 # so claim materiality and the executable operation cannot be parallel unchecked
-# authorities (sol execution-subject review 2026-07-16 HIGH 3). An adapter/claim
+# authorities (execution-subject review 2026-07-16 HIGH 3). An adapter/claim
 # producer MUST mint the claim's payload/extent commitments with these same domains.
 _DOMAIN_ELABORATED_PAYLOAD = "promotion_execution_subject_elaborated_payload"
 _DOMAIN_APPLICABILITY_EXTENT = "promotion_execution_subject_applicability_extent"
@@ -86,7 +80,7 @@ class CanonicalJsonError(ValueError):
     """A value cannot be encoded by the promotion-chain canonical JSON profile."""
 
 
-def _reject_non_canonical(value: object, path: str = "<root>") -> None:
+def _reject_non_canonical[T](value: T, path: str = "<root>") -> None:
     """Reject values whose JSON encoding is ambiguous or non-portable."""
 
     if value is None or isinstance(value, (str, bool)):
@@ -98,7 +92,7 @@ def _reject_non_canonical(value: object, path: str = "<root>") -> None:
     if isinstance(value, int):
         return
     if isinstance(value, Mapping):
-        for key, inner in cast(Mapping[object, object], value).items():
+        for key, inner in value.items():
             if not isinstance(key, str):
                 raise CanonicalJsonError(
                     f"canonical JSON mapping key at {path} must be a string, "
@@ -107,7 +101,7 @@ def _reject_non_canonical(value: object, path: str = "<root>") -> None:
             _reject_non_canonical(inner, f"{path}.{key}")
         return
     if isinstance(value, list | tuple):
-        for index, inner in enumerate(cast(Sequence[object], value)):
+        for index, inner in enumerate(value):
             _reject_non_canonical(inner, f"{path}[{index}]")
         return
     raise CanonicalJsonError(
@@ -124,8 +118,23 @@ def canonical_json_bytes(value: JsonValue) -> bytes:
     """
 
     _reject_non_canonical(value)
+
+    def _json_encoder_value(candidate: JsonValue) -> JsonValue:
+        """Materialize accepted read-only mappings for ``json.dumps``."""
+
+        if isinstance(candidate, Mapping):
+            return {
+                key: _json_encoder_value(inner)
+                for key, inner in candidate.items()
+            }
+        if type(candidate) is list:
+            return [_json_encoder_value(inner) for inner in candidate]
+        if type(candidate) is tuple:
+            return [_json_encoder_value(inner) for inner in candidate]
+        return candidate
+
     return json.dumps(
-        value,
+        _json_encoder_value(value),
         ensure_ascii=True,
         sort_keys=True,
         separators=(",", ":"),
@@ -152,8 +161,8 @@ def content_address(domain: str, value: JsonValue) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def _canonicalize_detail(
-    value: object,
+def _canonicalize_detail[T](
+    value: T,
     _ancestors: tuple[int, ...] = (),
 ) -> JsonValue:
     """Deterministically fold an arbitrary value into a canonical-JSON-safe shape.
@@ -222,7 +231,7 @@ def _canonicalize_detail(
     return "type:" + type(value).__module__ + "." + type(value).__qualname__
 
 
-def detail_commitment(domain: str, detail: Mapping[str, JsonValue]) -> str:
+def detail_commitment[T](domain: str, detail: Mapping[str, T]) -> str:
     """Domain-separated commitment to an unnormalized ``detail`` mapping.
 
     The promotion waist requires such detail empty after named normalization; when

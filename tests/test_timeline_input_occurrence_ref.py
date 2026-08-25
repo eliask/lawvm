@@ -195,7 +195,7 @@ def _require_join_populations(compiled: object):
         return join_populations
     raise AssertionError("compile result must carry join populations")
 
-_PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
+_TIMELINE_CARRIER_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
     {
         "admits_nonempty_contribution",
         "authorizes_operation_execution",
@@ -214,15 +214,15 @@ _PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
 )
 
 
-def _assert_packet_b_carrier_has_no_authority_surface(carrier: object) -> None:
-    """B4-3: new Packet B carriers expose no permission/capability surface."""
+def _assert_timeline_carrier_has_no_authority_surface(carrier: object) -> None:
+    """Timeline carriers expose no permission or capability surface."""
 
-    for name in _PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS:
+    for name in _TIMELINE_CARRIER_FORBIDDEN_AUTHORITY_MEMBERS:
         assert not hasattr(carrier, name), name
 
 
-def _packet_b_carrier_samples() -> tuple[object, ...]:
-    """Every new Packet B carrier Sol requires under the exhaustive gate."""
+def _timeline_carrier_samples() -> tuple[object, ...]:
+    """Build samples for each newly introduced timeline carrier."""
 
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
@@ -231,8 +231,8 @@ def _packet_b_carrier_samples() -> tuple[object, ...]:
 
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
-        statute_id="test/packet-b-authority-gate",
-        title="Packet B authority gate",
+        statute_id="test/timeline-authority-gate",
+        title="Timeline authority-surface gate",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
@@ -843,7 +843,7 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
 
 
 def test_complete_version_index_conserves_base_operation_and_event_receipts() -> None:
-    """Packet B (`A-34` scope 2 / `B3-2`): one finalization owner.
+    """Complete version-index finalization has one owner.
 
     The canonical complete index conserves the base-seed population
     (declared, not fabricated), conserves the exact legacy operation/event
@@ -927,13 +927,14 @@ def test_complete_version_index_conserves_base_operation_and_event_receipts() ->
         complete_account.complete_index_root
         != compiled.complete_history_input_account.account_root
     )
-    # `B2-1`/`B2-6`/`B3-3`: no permission-shaped surface, no public schema/`to_wire`.
-    _assert_packet_b_carrier_has_no_authority_surface(complete_account)
+    # The carrier has no permission-shaped surface and no public schema or
+    # ``to_wire`` projection.
+    _assert_timeline_carrier_has_no_authority_surface(complete_account)
     assert not complete_account.schema.startswith("lawvm.")
 
 
 def test_complete_version_index_rejects_nonempty_migration_or_contribution_receipts() -> None:
-    """A-34 scope 8: migration/contribution populations must stay empty."""
+    """The current policy rejects nonempty migration/contribution populations."""
     from lawvm.core.ir import IRNode, IRStatute
     from lawvm.core.semantic_types import IRNodeKind
     from lawvm.core.timeline import compile_timelines_ex
@@ -965,7 +966,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
         sequence=0,
         occurrence_root=_ROOT_B,
     )
-    with pytest.raises(ValueError, match="proved empty in Packet B"):
+    with pytest.raises(ValueError, match="declared but proved empty by the current policy"):
         TimelineCompleteVersionIndexAccount(
             legacy_index_account=legacy_account,
             complete_history_input_root=complete_root,
@@ -978,7 +979,7 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
         sequence=0,
         occurrence_root=_ROOT_B,
     )
-    with pytest.raises(ValueError, match="A-34 scope 8"):
+    with pytest.raises(ValueError, match="declared but must be empty under the current policy"):
         TimelineCompleteVersionIndexAccount(
             legacy_index_account=legacy_account,
             complete_history_input_root=complete_root,
@@ -988,12 +989,12 @@ def test_complete_version_index_rejects_nonempty_migration_or_contribution_recei
 
 
 def test_occurrence_root_distinguishes_cross_source_equal_content_rows() -> None:
-    """`A-34` `B2-5`: cross-source equal-content occurrences never collide.
+    """Cross-source equal-content occurrences never collide.
 
     Two operations from distinct source instruments that land equal
     effective/enacted/content at the same address must still receive
     distinct occurrence roots (source/instrument identity is part of the
-    root), even though they remain live PIT conflicts (`A-20`).
+    root), even though they remain live PIT conflicts.
     """
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
@@ -1052,7 +1053,7 @@ def test_occurrence_root_distinguishes_cross_source_equal_content_rows() -> None
     assert len(complete_account.operation_receipts) == 2
     roots = {receipt.occurrence_root for receipt in complete_account.operation_receipts}
     assert len(roots) == 2, "cross-source equal-content rows collided on one root"
-    # Cross-source equal-content rows remain live PIT conflicts (`A-20`).
+    # Cross-source equal-content rows remain live PIT conflicts.
     from lawvm.core.timeline_selection import select_active_version_ex
 
     selection = select_active_version_ex(compiled.timelines[address], "2024-06-01")
@@ -1064,7 +1065,7 @@ def test_occurrence_root_distinguishes_cross_source_equal_content_rows() -> None
 
 
 def test_occurrence_root_distinguishes_skipped_unbound_cross_source_rows() -> None:
-    """`B3-4`/`PB-5`: skipped rows keep distinct A-20 identity.
+    """Skipped rows retain distinct intrinsic identity.
 
     Two operations with distinct source instruments and distinct missing
     subjects that both land as ``skipped_unbound`` must receive distinct
@@ -1132,7 +1133,7 @@ def test_occurrence_root_distinguishes_skipped_unbound_cross_source_rows() -> No
 
 
 def test_complete_version_index_is_live_with_include_plan_false_and_no_sink() -> None:
-    """`B4-5`/`B3-5`: unconditional complete-index production-liveness sentinel.
+    """Complete-index production remains live without optional observers.
 
     ``include_plan=False`` and omitting every observation sink must still
     attach the always-live complete version-index owner on the result.
@@ -1167,10 +1168,10 @@ def test_complete_version_index_is_live_with_include_plan_false_and_no_sink() ->
         compiled.complete_version_index_account.complete_history_input_root
         == compiled.complete_history_input_account.account_root
     )
-    _assert_packet_b_carrier_has_no_authority_surface(
+    _assert_timeline_carrier_has_no_authority_surface(
         compiled.complete_version_index_account
     )
-    _assert_packet_b_carrier_has_no_authority_surface(
+    _assert_timeline_carrier_has_no_authority_surface(
         compiled.complete_history_input_account
     )
 
@@ -1190,18 +1191,18 @@ def test_complete_version_index_is_live_with_include_plan_false_and_no_sink() ->
         "version_index_finalization",
     ],
 )
-def test_packet_b_carriers_have_no_forbidden_authority_members(
+def test_timeline_carriers_have_no_forbidden_authority_members(
     carrier_index: int,
 ) -> None:
-    """`B4-3`: exhaustive forbidden-member gate over every new Packet B carrier."""
+    """Exhaustive forbidden-member gate over every new timeline carrier."""
 
-    carriers = _packet_b_carrier_samples()
+    carriers = _timeline_carrier_samples()
     assert len(carriers) == 9
-    _assert_packet_b_carrier_has_no_authority_surface(carriers[carrier_index])
-    assert "authorizes_operation_execution" in _PACKET_B_FORBIDDEN_AUTHORITY_MEMBERS
+    _assert_timeline_carrier_has_no_authority_surface(carriers[carrier_index])
+    assert "authorizes_operation_execution" in _TIMELINE_CARRIER_FORBIDDEN_AUTHORITY_MEMBERS
 
 
-def _project_frozen_parity_surfaces(compiled, pit):
+def _project_timeline_regression_surfaces(compiled, pit):
     from lawvm.core.ir_helpers import irnode_content_hash
 
     def timeline_projection(timelines):
@@ -1240,7 +1241,12 @@ def _project_frozen_parity_surfaces(compiled, pit):
 
     vi = compiled.version_index_account
     body = {
-        "freeze_commit": "e8a737db9",
+        "fixture_provenance": {
+            "accounting": "timelines_issues_accounts_wire_artifact_pit",
+            "kind": "current_regression_witness",
+            "source": "compile_timelines_ex+materialize_pit_ex",
+            "surface": "timeline_projection",
+        },
         "timelines": timeline_projection(compiled.timelines),
         "issues": [
             {"kind": i.kind, "blocking": i.blocking, "message": i.message}
@@ -1289,16 +1295,12 @@ def _project_frozen_parity_surfaces(compiled, pit):
         },
     }
     # Canonical JSON round-trip collapses tuple/list empty containers so the
-    # live projection compares exactly to the e8a737db9 frozen fixture bytes.
+    # The live projection compares exactly to the current regression witness.
     return json.loads(canonical_json_bytes(body).decode("utf-8"))
 
 
-def test_packet_b_frozen_pre_packet_b_legacy_projection_parity() -> None:
-    """`B4-5`: exact frozen pre-Packet-B comparisons for the six listed outputs.
-
-    Fixtures were frozen from tip ``e8a737db9`` for timelines, issues, legacy
-    input root/wire, legacy index projection, ``to_wire_artifact``, and PIT.
-    """
+def test_timeline_projection_regression_witness() -> None:
+    """Current regression witness for the timeline projection surfaces."""
     import json
     from pathlib import Path
 
@@ -1312,34 +1314,36 @@ def test_packet_b_frozen_pre_packet_b_legacy_projection_parity() -> None:
     fixture_path = (
         Path(__file__).resolve().parent
         / "data"
-        / "packet_b_pre_packet_b_frozen_parity_e8a737db9.json"
+        / "timeline_projection_regression_current.json"
     )
     frozen = json.loads(fixture_path.read_text(encoding="utf-8"))
-    assert frozen["freeze_commit"] == "e8a737db9"
+    assert frozen["fixture_provenance"]["kind"] == "current_regression_witness"
 
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
-        statute_id="test/packet-b-parity",
-        title="Packet B parity",
+        statute_id="test/timeline-projection-regression",
+        title="Timeline projection regression witness",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
         ),
     )
     operation = LegalOperation(
-        op_id="parity-op",
+        op_id="timeline-projection-op",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
-        source=OperationSource(statute_id="2024/parity", effective="2024-01-01"),
-        group_id="g:parity",
+        source=OperationSource(
+            statute_id="2024/timeline-projection", effective="2024-01-01"
+        ),
+        group_id="g:timeline-projection",
     )
     events = (
         TemporalEvent(
-            event_id="g:parity:commence",
+            event_id="g:timeline-projection:commence",
             kind="commence",
-            group_id="g:parity",
+            group_id="g:timeline-projection",
             effective="2024-01-01",
             scope=TemporalScope(target_statute=base.statute_id),
             source=operation.source,
@@ -1349,7 +1353,7 @@ def test_packet_b_frozen_pre_packet_b_legacy_projection_parity() -> None:
         base, [operation], temporal_events=events, include_plan=True
     )
     pit = materialize_pit_ex(compiled.timelines, "2024-06-01", base=base)
-    observed = _project_frozen_parity_surfaces(compiled, pit)
+    observed = _project_timeline_regression_surfaces(compiled, pit)
     assert canonical_json_bytes(observed) == canonical_json_bytes(frozen)
     for key in (
         "timelines",
@@ -1364,7 +1368,7 @@ def test_packet_b_frozen_pre_packet_b_legacy_projection_parity() -> None:
 
 
 def test_finalize_rejects_missing_or_mismatched_complete_history_input_account() -> None:
-    """`B6-1`/`B5-1`: finalizer binds typed account; rejects missing/mismatched root."""
+    """Finalization binds the typed account and rejects missing or mismatched roots."""
     from typing import cast
 
     from lawvm.core.ir import IRNode, IRStatute
@@ -1470,7 +1474,7 @@ def test_finalize_rejects_missing_or_mismatched_complete_history_input_account()
 
 
 def test_compile_rejects_foreign_typed_complete_history_input_account() -> None:
-    """`B6-1`: foreign typed account is rejected even without raw roots."""
+    """A foreign typed account is rejected even without raw roots."""
     from lawvm.core.ir import IRNode, IRStatute
     from lawvm.core.semantic_types import IRNodeKind
     from lawvm.core.timeline import compile_timelines, compile_timelines_ex
@@ -1496,7 +1500,7 @@ def test_compile_rejects_foreign_typed_complete_history_input_account() -> None:
 
 
 def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
-    """`B6-1`: empty/wrong base or event populations are rejected at finalize."""
+    """Empty or wrong base/event populations are rejected at finalization."""
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -1623,8 +1627,8 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
 
 
 
-def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None:
-    """`B7-1`: foreign same-count events, reordered base, event-index map joins."""
+def test_event_index_join_rejects_foreign_reordered_base() -> None:
+    """Foreign same-count events and reordered bases use event-index joins."""
     from lawvm.core.branch_authority import BranchContext
     from lawvm.core.ir import (
         IRNode,
@@ -1672,8 +1676,8 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
     address = LegalAddress(path=(("section", "1"),))
     second = LegalAddress(path=(("section", "2"),))
     base = IRStatute(
-        statute_id="test/b7-1-joins",
-        title="B7-1 joins",
+        statute_id="test/event-index-joins",
+        title="Event-index joins",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -1683,18 +1687,18 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         ),
     )
     operation = LegalOperation(
-        op_id="b7-1-op",
+        op_id="event-index-join-op",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
-        source=OperationSource(statute_id="2024/b7-1", effective="2024-01-01"),
-        group_id="g:b7-1",
+        source=OperationSource(statute_id="2024/event-index", effective="2024-01-01"),
+        group_id="g:event-index",
     )
     event = TemporalEvent(
-        event_id="g:b7-1:commence",
+        event_id="g:event-index:commence",
         kind="commence",
-        group_id="g:b7-1",
+        group_id="g:event-index",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation.source,
@@ -1771,7 +1775,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         )
 
     # Indexed event-item map joins: missing / mutated / wrong-with-extra address.
-    root = "sha256:" + ("b7" * 32)
+    root = "sha256:" + ("71" * 32)
     content = IRNode(kind=IRNodeKind.SECTION, label="1", text="indexed-event")
     version = ProvisionVersion(
         effective="2024-01-01",
@@ -1916,7 +1920,7 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
             join_populations=joined_joins,
         )
 
-    # `B8-2`: pure-extra-map -- every required indexed entry is correct, but
+    # Pure-extra-map case: every required indexed entry is correct, but
     # the map also carries one additional address/version owned by no base,
     # operation, event, migration, or contribution receipt. Reverse coverage
     # must reject even though the forward per-item joins above all pass.
@@ -1959,12 +1963,11 @@ def test_b7_1_rejects_foreign_event_reordered_base_and_event_index_map() -> None
         )
 
 
-def test_b8_1_rejects_reordered_two_distinct_events() -> None:
-    """`B8-1`: reversing two distinct events must reject and leave the
+def test_event_population_rejects_reordered_distinct_events() -> None:
+    """Reversing two distinct events must reject and leave the
     sealed complete-index root unchanged.
 
-    Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v7.md``)
-    found that the purported ordered-event helper delegated to a sorted,
+    A regression found that the purported ordered-event helper delegated to a sorted,
     order-independent root, so a fresh ``(A,B) -> (B,A)`` probe was
     accepted with an unchanged complete-index root. The domain-separated
     ordered root closes this: swapping two distinct events changes
@@ -1990,8 +1993,8 @@ def test_b8_1_rejects_reordered_two_distinct_events() -> None:
     first_address = LegalAddress(path=(("section", "1"),))
     second_address = LegalAddress(path=(("section", "2"),))
     base = IRStatute(
-        statute_id="test/b8-1-reorder",
-        title="B8-1 reorder",
+        statute_id="test/event-order-reorder",
+        title="Event-order reorder",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -2001,35 +2004,35 @@ def test_b8_1_rejects_reordered_two_distinct_events() -> None:
         ),
     )
     operation_a = LegalOperation(
-        op_id="b8-1-op-a",
+        op_id="event-order-op-a",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=first_address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new-a"),
-        source=OperationSource(statute_id="2024/b8-1-a", effective="2024-01-01"),
-        group_id="g:b8-1-a",
+        source=OperationSource(statute_id="2024/event-order-a", effective="2024-01-01"),
+        group_id="g:event-order-a",
     )
     operation_b = LegalOperation(
-        op_id="b8-1-op-b",
+        op_id="event-order-op-b",
         sequence=1,
         action=StructuralAction.REPLACE,
         target=second_address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="new-b"),
-        source=OperationSource(statute_id="2024/b8-1-b", effective="2024-02-01"),
-        group_id="g:b8-1-b",
+        source=OperationSource(statute_id="2024/event-order-b", effective="2024-02-01"),
+        group_id="g:event-order-b",
     )
     event_a = TemporalEvent(
-        event_id="g:b8-1-a:commence",
+        event_id="g:event-order-a:commence",
         kind="commence",
-        group_id="g:b8-1-a",
+        group_id="g:event-order-a",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation_a.source,
     )
     event_b = TemporalEvent(
-        event_id="g:b8-1-b:commence",
+        event_id="g:event-order-b:commence",
         kind="commence",
-        group_id="g:b8-1-b",
+        group_id="g:event-order-b",
         effective="2024-02-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation_b.source,
@@ -2079,12 +2082,11 @@ def test_b8_1_rejects_reordered_two_distinct_events() -> None:
     )
 
 
-def test_b9_1_rejects_plan_event_drifted_from_its_coordinate() -> None:
-    """`B9-1`: a plan event that drifts from its coordinate's canonical event
+def test_plan_event_join_rejects_coordinate_drift() -> None:
+    """A plan event that drifts from its coordinate's canonical event
     must reject at finalization, with the prior sealed root unchanged.
 
-    Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v8.md``)
-    found that production dropped the exact event occurrence coordinate
+    A regression found that production dropped the exact event occurrence coordinate
     when constructing ``TimelinePlanEvent``, so finalization selected a
     plan row by ``event_id`` alone and incorporated it without comparing
     its kind, effective date, or source to the canonical event at that
@@ -2116,26 +2118,26 @@ def test_b9_1_rejects_plan_event_drifted_from_its_coordinate() -> None:
 
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
-        statute_id="test/b9-1-event-drift",
-        title="B9-1 event drift",
+        statute_id="test/event-join-drift",
+        title="Event-join drift",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
         ),
     )
     operation = LegalOperation(
-        op_id="b9-1-op",
+        op_id="event-join-op",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
-        source=OperationSource(statute_id="2024/b9-1", effective="2024-01-01"),
-        group_id="g:b9-1",
+        source=OperationSource(statute_id="2024/event-join", effective="2024-01-01"),
+        group_id="g:event-join",
     )
     event = TemporalEvent(
-        event_id="g:b9-1:commence",
+        event_id="g:event-join:commence",
         kind="commence",
-        group_id="g:b9-1",
+        group_id="g:event-join",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation.source,
@@ -2216,8 +2218,8 @@ def test_b9_1_rejects_plan_event_drifted_from_its_coordinate() -> None:
     )
 
 
-def test_b9_1_rejects_reordered_plan_event_rows() -> None:
-    """`B9-1`: swapping two plan event rows' occurrence coordinates must
+def test_plan_event_population_rejects_reordered_rows() -> None:
+    """Swapping two plan event rows' occurrence coordinates must
     reject at finalization, with the prior sealed root unchanged.
 
     Distinct from the single-row fact-drift probe above: here every plan
@@ -2249,8 +2251,8 @@ def test_b9_1_rejects_reordered_plan_event_rows() -> None:
     first_address = LegalAddress(path=(("section", "1"),))
     second_address = LegalAddress(path=(("section", "2"),))
     base = IRStatute(
-        statute_id="test/b9-1-reorder",
-        title="B9-1 reorder",
+        statute_id="test/event-join-reorder",
+        title="Event-join reorder",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -2260,35 +2262,35 @@ def test_b9_1_rejects_reordered_plan_event_rows() -> None:
         ),
     )
     operation_a = LegalOperation(
-        op_id="b9-1-op-a",
+        op_id="event-join-op-a",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=first_address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new-a"),
-        source=OperationSource(statute_id="2024/b9-1-a", effective="2024-01-01"),
-        group_id="g:b9-1-a",
+        source=OperationSource(statute_id="2024/event-join-a", effective="2024-01-01"),
+        group_id="g:event-join-a",
     )
     operation_b = LegalOperation(
-        op_id="b9-1-op-b",
+        op_id="event-join-op-b",
         sequence=1,
         action=StructuralAction.REPLACE,
         target=second_address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="new-b"),
-        source=OperationSource(statute_id="2024/b9-1-b", effective="2024-02-01"),
-        group_id="g:b9-1-b",
+        source=OperationSource(statute_id="2024/event-join-b", effective="2024-02-01"),
+        group_id="g:event-join-b",
     )
     event_a = TemporalEvent(
-        event_id="g:b9-1-a:commence",
+        event_id="g:event-join-a:commence",
         kind="commence",
-        group_id="g:b9-1-a",
+        group_id="g:event-join-a",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation_a.source,
     )
     event_b = TemporalEvent(
-        event_id="g:b9-1-b:commence",
+        event_id="g:event-join-b:commence",
         kind="commence",
-        group_id="g:b9-1-b",
+        group_id="g:event-join-b",
         effective="2024-02-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation_b.source,
@@ -2373,11 +2375,11 @@ def test_b9_1_rejects_reordered_plan_event_rows() -> None:
     )
 
 
-def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> None:
-    """`B9-2`: altering non-enrichment fields must fail the forward join.
+def test_indexed_join_rejects_altered_non_enrichment_field() -> None:
+    """Altering non-enrichment fields must fail the forward join.
 
     ``expires``/``variant_kind`` drift with preserved write identity is
-    permitted for post-execution temporal enrichment (`B7-1`). This case
+    permitted for post-execution temporal enrichment. This case
     alters ``effective`` so both the full projection and the write-identity
     join reject the forged map row.
     """
@@ -2396,7 +2398,7 @@ def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> No
 
     address = LegalAddress(path=(("section", "1"),))
     second = LegalAddress(path=(("section", "2"),))
-    root = "sha256:" + ("b8" * 32)
+    root = "sha256:" + ("81" * 32)
     content = IRNode(kind=IRNodeKind.SECTION, label="1", text="indexed-event")
     version = ProvisionVersion(
         effective="2024-01-01",
@@ -2518,11 +2520,11 @@ def test_b9_2_rejects_indexed_join_altered_in_a_previously_omitted_field() -> No
         )
 
 
-def test_b9_2_rejects_identical_duplicate_version_beyond_its_receipt_count() -> None:
-    """`B9-2`: an identical duplicate occurrence consumes a receipt unit that
+def test_duplicate_version_rejects_receipt_surplus() -> None:
+    """An identical duplicate occurrence consumes a receipt unit that
     does not exist and must be rejected.
 
-    Sol AMEND found the reverse-coverage check used a bare ``set`` of
+    A regression found the reverse-coverage check used a bare ``set`` of
     receipted (address, version) keys, so a second, wholly identical
     ``ProvisionVersion`` at the same address was silently treated as owned
     by the same single receipt as the first. The multiplicity-preserving
@@ -2543,7 +2545,7 @@ def test_b9_2_rejects_identical_duplicate_version_beyond_its_receipt_count() -> 
     from lawvm.core.timeline_plan import TimelineCompilationPlan, TimelinePlanEvent
 
     address = LegalAddress(path=(("section", "1"),))
-    root = "sha256:" + ("b9" * 32)
+    root = "sha256:" + ("91" * 32)
     content = IRNode(kind=IRNodeKind.SECTION, label="1", text="indexed-event")
     version = ProvisionVersion(
         effective="2024-01-01",
@@ -2664,11 +2666,11 @@ def test_b9_2_rejects_identical_duplicate_version_beyond_its_receipt_count() -> 
         )
 
 
-def test_b9_2_rejects_copied_renumber_replay_origin_at_extra_address() -> None:
-    """`B9-2`: a real accepted RENUMBER's replay-origin copied onto an
+def test_renumber_replay_origin_rejects_unrelated_extra_address() -> None:
+    """A real accepted RENUMBER's replay-origin copied onto an
     unrelated extra address must reject, even though the op_id is legitimate.
 
-    Sol AMEND found the reverse-coverage check accepted any version whose
+    A regression found the reverse-coverage check accepted any version whose
     ``replay_origin.op_id`` was merely truthy -- a bare bypass that let a
     forged origin naming a real op_id "corroborate" an arbitrary extra map
     row. The typed ledger now requires a sealed RENUMBER-family origin's
@@ -2700,27 +2702,27 @@ def test_b9_2_rejects_copied_renumber_replay_origin_at_extra_address() -> None:
     destination = LegalAddress(path=(("section", "2"),))
     forged_address = LegalAddress(path=(("section", "99"),))
     base = IRStatute(
-        statute_id="test/b9-2-renumber-forge",
-        title="B9-2 renumber forge",
+        statute_id="test/renumber-forge",
+        title="Renumber forge",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
         ),
     )
     operation = LegalOperation(
-        op_id="b9-2-renumber-op",
+        op_id="renumber-forge-op",
         sequence=0,
         action=StructuralAction.RENUMBER,
         target=address,
         payload=None,
         destination=destination,
-        source=OperationSource(statute_id="2024/b9-2-renumber", effective="2024-01-01"),
-        group_id="g:b9-2-renumber",
+        source=OperationSource(statute_id="2024/renumber-forge", effective="2024-01-01"),
+        group_id="g:renumber-forge",
     )
     event = TemporalEvent(
-        event_id="g:b9-2-renumber:commence",
+        event_id="g:renumber-forge:commence",
         kind="commence",
-        group_id="g:b9-2-renumber",
+        group_id="g:renumber-forge",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation.source,
@@ -2734,7 +2736,7 @@ def test_b9_2_rejects_copied_renumber_replay_origin_at_extra_address() -> None:
     real_version = real_destination_timeline.versions[-1]
     real_origin = real_version.replay_origin
     assert real_origin is not None
-    assert real_origin.op_id == "b9-2-renumber-op"
+    assert real_origin.op_id == "renumber-forge-op"
     assert real_origin.action is StructuralAction.RENUMBER
     assert real_origin.landed_target == destination
 
@@ -2780,8 +2782,8 @@ def test_b9_2_rejects_copied_renumber_replay_origin_at_extra_address() -> None:
         )
 
 
-def test_b9_2_accepts_genuine_renumber_family_primary_and_descendant_writes() -> None:
-    """`B9-2` positive witness: a genuine RENUMBER, including a descendant
+def test_renumber_family_accepts_primary_and_descendant_writes() -> None:
+    """Positive witness: a genuine RENUMBER, including a descendant
     payload carried under the renumbered destination, finalizes cleanly.
 
     This is the required positive counterpart to the forgery-rejection
@@ -2800,8 +2802,8 @@ def test_b9_2_accepts_genuine_renumber_family_primary_and_descendant_writes() ->
     address = LegalAddress(path=(("section", "1"),))
     destination = LegalAddress(path=(("section", "2"),))
     base = IRStatute(
-        statute_id="test/b9-2-renumber-positive",
-        title="B9-2 renumber positive",
+        statute_id="test/renumber-positive",
+        title="Renumber positive",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -2817,21 +2819,21 @@ def test_b9_2_accepts_genuine_renumber_family_primary_and_descendant_writes() ->
         ),
     )
     operation = LegalOperation(
-        op_id="b9-2-renumber-positive-op",
+        op_id="renumber-positive-op",
         sequence=0,
         action=StructuralAction.RENUMBER,
         target=address,
         payload=None,
         destination=destination,
         source=OperationSource(
-            statute_id="2024/b9-2-renumber-positive", effective="2024-01-01"
+            statute_id="2024/renumber-positive", effective="2024-01-01"
         ),
-        group_id="g:b9-2-renumber-positive",
+        group_id="g:renumber-positive",
     )
     event = TemporalEvent(
-        event_id="g:b9-2-renumber-positive:commence",
+            event_id="g:renumber-positive:commence",
         kind="commence",
-        group_id="g:b9-2-renumber-positive",
+            group_id="g:renumber-positive",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation.source,
@@ -2848,7 +2850,7 @@ def test_b9_2_accepts_genuine_renumber_family_primary_and_descendant_writes() ->
 
 
 def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> None:
-    """`A-34` `B2-5`: same-source rows with distinct op identity don't collide.
+    """Same-source rows with distinct operation identity do not collide.
 
     Two operations sharing one source statute/effective/enacted but with
     distinct ``op_id``/replay-origin identity must receive distinct
@@ -2918,7 +2920,7 @@ def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> Non
 
 
 def test_occurrence_root_conserves_multiplicity_of_an_exact_repeated_input() -> None:
-    """`A-34` `B2-5`: an exact repeated operation retains two terminal receipts.
+    """An exact repeated operation retains two terminal receipts.
 
     Repeating the identical ``LegalOperation`` twice must produce two
     distinct receipts with deterministic sequence multiplicity, not a
@@ -2978,7 +2980,7 @@ def test_occurrence_root_conserves_multiplicity_of_an_exact_repeated_input() -> 
 
 
 def test_occurrence_root_reordering_input_list_carries_no_legal_precedence() -> None:
-    """`A-34` `B2-5`/`B3-4`: reordering changes accounting, not precedence.
+    """Reordering changes accounting, not legal precedence.
 
     Swapping the *input list* order of two non-conflicting operations
     (distinct addresses) changes receipt accounting order while preserving
@@ -3103,10 +3105,10 @@ def test_occurrence_root_reordering_input_list_carries_no_legal_precedence() -> 
 
 
 def test_occurrence_root_excludes_operation_sequence_from_identity() -> None:
-    """`B3-4`: operation_sequence is accounting, never occurrence identity.
+    """Operation sequence is accounting, never occurrence identity.
 
     Two indexed rows that differ only in ``operation_sequence`` while sharing
-    every owned A-20 fact must share one occurrence root.
+    every owned identity fact must share one occurrence root.
     """
     from lawvm.core.ir import (
         IRNode,
@@ -3206,7 +3208,7 @@ def test_occurrence_root_excludes_operation_sequence_from_identity() -> None:
 
 
 def test_candidate_occurrence_root_is_disposition_invariant() -> None:
-    """`B4-4`: terminal disposition is receipt accounting, not candidate identity."""
+    """Terminal disposition is receipt accounting, not candidate identity."""
     from lawvm.core.timeline_occurrence import (
         TimelineHistoryCandidateOccurrence,
         TimelineHistoryOriginKind,
@@ -3263,7 +3265,7 @@ def test_candidate_occurrence_root_is_disposition_invariant() -> None:
 
 
 def test_candidate_occurrence_root_distinguishes_ordinal_addresses() -> None:
-    """`B4-4`: lossless address projection retains ordinal identity."""
+    """Lossless address projection retains ordinal identity."""
     from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion, ProvisionWriteOrigin
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -3357,7 +3359,7 @@ def test_candidate_occurrence_root_distinguishes_ordinal_addresses() -> None:
 
 
 def test_candidate_occurrence_root_retains_producer_occurrence_and_source_anchor() -> None:
-    """`B4-4`: producer occurrence_id and source_anchor participate in identity."""
+    """Producer occurrence_id and source_anchor participate in identity."""
     from lawvm.core.ir import LegalAddress
     from lawvm.core.provenance import SourceAnchor
     from lawvm.core.timeline_occurrence import TimelineHistoryCandidateOccurrence
@@ -3520,7 +3522,7 @@ def test_candidate_occurrence_root_retains_producer_occurrence_and_source_anchor
 def test_plan_unavailable_production_path_retains_producer_occurrence_identity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`B5-2`: plan-observer failure retains owned occurrence_id on receipt roots."""
+    """Plan-observer failure retains owned occurrence_id on receipt roots."""
     import lawvm.core.timeline as timeline_module
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource, SourceAnchor
@@ -3625,7 +3627,7 @@ def test_plan_unavailable_production_path_retains_producer_occurrence_identity(
 def test_producer_identity_join_is_total_for_every_disposition(
     disposition_name: str,
 ) -> None:
-    """`B5-2`: every disposition commits a total producer-identity join."""
+    """Every disposition commits a total producer-identity join."""
     from lawvm.core.ir import LegalAddress
     from lawvm.core.timeline_occurrence import (
         TimelineBindingWorkDisposition,
@@ -3741,7 +3743,7 @@ def test_producer_identity_join_is_total_for_every_disposition(
 
 
 def test_producer_identity_join_is_total_for_indexed_disposition() -> None:
-    """`B5-2`: indexed disposition also commits the total producer-identity join."""
+    """Indexed disposition also commits the total producer-identity join."""
     from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import IRNodeKind
@@ -3864,7 +3866,7 @@ def test_producer_identity_join_is_total_for_indexed_disposition() -> None:
 
 
 def test_occurrence_root_schema_bumped_with_no_consumer_disposition() -> None:
-    """`B5-2`: occurrence-root schema bumps; internal-only, no crosswalk needed."""
+    """Occurrence-root schema bumps remain internal without a crosswalk."""
     from lawvm.core import timeline_occurrence as occurrence_module
 
     assert (
@@ -4506,12 +4508,12 @@ def _assert_event_receipt_commits_plan_event(compiled, *, item_index: int = 0) -
         ("SKIPPED_RENUMBER_FAMILY", "renumber_family"),
     ],
 )
-def test_b6_2_production_dispositions_commit_full_producer_identity(
+def test_production_dispositions_commit_full_producer_identity(
     label: str,
     builder: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`B7-2`/`B6-2`: compile→finalize commits full identity per op disposition."""
+    """Compile-to-finalize commits full identity per operation disposition."""
     import lawvm.core.timeline as timeline_module
     from lawvm.core.branch_authority import DRAFT_AUTHORITY
     from lawvm.core.ir import (
@@ -4530,8 +4532,8 @@ def test_b6_2_production_dispositions_commit_full_producer_identity(
     address = LegalAddress(path=(("section", "1"),))
     second = LegalAddress(path=(("section", "2"),))
     base = IRStatute(
-        statute_id=f"test/b6-2-{builder}",
-        title="B6-2 disposition",
+        statute_id=f"test/operation-disposition-{builder}",
+        title="Operation disposition",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -4729,8 +4731,8 @@ def test_b6_2_production_dispositions_commit_full_producer_identity(
     _assert_receipt_commits_full_plan_identity(compiled, item_index=item_index)
 
 
-def test_b7_2_event_only_skipped_not_required_commits_plan_event_receipt() -> None:
-    """`B7-2`: event-only SKIPPED_NOT_REQUIRED commits exact plan-event receipt."""
+def test_event_only_skipped_not_required_commits_plan_event_receipt() -> None:
+    """Event-only SKIPPED_NOT_REQUIRED commits an exact plan-event receipt."""
     from pathlib import Path
 
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -4746,7 +4748,7 @@ def test_b7_2_event_only_skipped_not_required_commits_plan_event_receipt() -> No
 
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
-        statute_id="test/b7-2-event-not-required",
+        statute_id="test/event-not-required",
         title="Event not required",
         body=IRNode(
             kind=IRNodeKind.BODY,
@@ -4804,8 +4806,8 @@ def test_b7_2_event_only_skipped_not_required_commits_plan_event_receipt() -> No
     assert "NOT_REQUIRED" in event_fn
 
 
-def test_b6_2_production_absent_occurrence_id_statuses_and_residuals() -> None:
-    """`B6-2`: absent occurrence_id covers partial/unresolved/unavailable + residuals."""
+def test_absent_occurrence_id_statuses_and_residuals() -> None:
+    """Absent occurrence_id covers partial/unresolved/unavailable states and residuals."""
     import lawvm.core.timeline as timeline_module
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
@@ -4815,7 +4817,7 @@ def test_b6_2_production_absent_occurrence_id_statuses_and_residuals() -> None:
 
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
-        statute_id="test/b6-2-absent-occurrence",
+        statute_id="test/absent-occurrence",
         title="Absent occurrence",
         body=IRNode(
             kind=IRNodeKind.BODY,
@@ -4931,12 +4933,11 @@ def test_b6_2_production_absent_occurrence_id_statuses_and_residuals() -> None:
         monkeypatch.undo()
 
 
-def test_b10_1_plan_construction_rejects_out_of_population_event_coordinate() -> None:
-    """`A-34` `B10-1`: a plan's sole event row must own coordinate 0, not an
+def test_plan_construction_rejects_out_of_population_event_coordinate() -> None:
+    """A plan's sole event row must own coordinate 0, not an
     arbitrary unique value.
 
-    Sol AMEND (``sol_adjudication_2026-08-22_fi_bplus_packet_b_v9.md``)
-    found the prior check tested only coordinate *uniqueness*
+    A regression found the prior check tested only coordinate *uniqueness*
     (``len(coordinates) != len(set(coordinates))``), so a plan declaring
     exactly one event could carry coordinate 99 -- unique, but outside the
     dense 0..len(events)-1 range the plan itself declares. Every event row
@@ -4976,7 +4977,7 @@ def test_b10_1_plan_construction_rejects_out_of_population_event_coordinate() ->
         )
 
 
-def _b10_1_canonical_event_and_plan_event(
+def _canonical_event_and_plan_event(
     *, occurrence_coordinate: int, standalone: bool = True
 ) -> tuple[Any, Any]:
     """Build a matching (canonical TemporalEvent, TimelinePlanEvent) pair."""
@@ -4986,19 +4987,19 @@ def _b10_1_canonical_event_and_plan_event(
     from lawvm.core.temporal import TemporalEvent, TemporalScope
     from lawvm.core.timeline_plan import TimelinePlanEvent
 
-    source = OperationSource(statute_id="2024/b10-1-event", effective="2024-01-01")
+    source = OperationSource(statute_id="2024/plan-event", effective="2024-01-01")
     event = TemporalEvent(
-        event_id="b10-1-event",
+        event_id="plan-event",
         kind="commence",
-        group_id="g:b10-1-event",
+        group_id="g:plan-event",
         effective="2024-01-01",
-        scope=TemporalScope(target_statute="test/b10-1"),
+        scope=TemporalScope(target_statute="test/plan-event"),
         source=source,
     )
     # `event.group_id` is non-empty, so `TemporalEvent.__post_init__`
     # canonicalizes the absent `binding_mode` to `OPERATION_GROUP`
     # ("operation_group") -- match that exactly so the pre-existing
-    # B9-1 canonical-event join (checked before this helper's own B10-1
+    # The canonical-event join (checked before this helper's own plan-status
     # plan-status facts) does not spuriously fail first.
     assert event.binding_mode is not None
     plan_event = TimelinePlanEvent(
@@ -5017,12 +5018,12 @@ def _b10_1_canonical_event_and_plan_event(
     return event, plan_event
 
 
-def test_b10_1_finalizer_rejects_plan_missing_requested_event_coordinate() -> None:
-    """`A-34` `B10-1`: a plan that omits a coordinate execution actually
+def test_finalizer_rejects_plan_missing_requested_event_coordinate() -> None:
+    """A plan that omits a coordinate execution actually
     requests must be rejected outright, never treated as an absent (``None``)
     row admissible into a receipt.
 
-    Sol AMEND found that when execution requests coordinate 1 but the
+    A regression found that when execution requests coordinate 1 but the
     complete plan carries only coordinate 0, ``_plan_event_by_coordinate``
     returned ``None`` rather than rejecting, and that ``None`` was then
     admitted into receipt construction by its caller.
@@ -5037,8 +5038,8 @@ def test_b10_1_finalizer_rejects_plan_missing_requested_event_coordinate() -> No
     from lawvm.core.timeline_plan import TimelineCompilationPlan
 
     root = "sha256:" + ("d2" * 32)
-    event0, plan_event0 = _b10_1_canonical_event_and_plan_event(occurrence_coordinate=0)
-    event1, plan_event1 = _b10_1_canonical_event_and_plan_event(occurrence_coordinate=1)
+    event0, plan_event0 = _canonical_event_and_plan_event(occurrence_coordinate=0)
+    event1, plan_event1 = _canonical_event_and_plan_event(occurrence_coordinate=1)
     # Execution's own typed event population declares two occurrences...
     population = TimelineHistoryEventOccurrencePopulation.build(
         events=(event0, event1),
@@ -5057,7 +5058,7 @@ def test_b10_1_finalizer_rejects_plan_missing_requested_event_coordinate() -> No
         events=(plan_event0,),
         migrations=(),
         selected_operation_order=(),
-        standalone_event_ids=("b10-1-event",),
+        standalone_event_ids=("plan-event",),
         dependencies=(),
     )
     event_ref = TimelineInputOccurrenceRef(
@@ -5082,14 +5083,14 @@ def test_b10_1_finalizer_rejects_plan_missing_requested_event_coordinate() -> No
         )
 
 
-def test_b10_1_finalizer_rejects_drifted_plan_status_facts() -> None:
-    """`A-34` `B10-1`: a plan-status fact (``selected``/``standalone``/
+def test_finalizer_rejects_drifted_plan_status_facts() -> None:
+    """A plan-status fact (``selected``/``standalone``/
     ``excluded_authority_context``/``authority_context``) that drifts
     between binding time and finalization must be rejected, not only
     ``event_id``/``kind``/``effective``/``expires``/``source_statute``/
     ``binding_mode``.
 
-    Sol AMEND found the claimed "full equality" join stopped at
+    A regression found the claimed "full equality" join stopped at
     ``binding_mode`` and never compared the plan's selection/exclusion/
     authority facts at all. ``matched_plan_event`` freezes what binding
     actually saw; a freshly re-read plan event that differs from that
@@ -5106,10 +5107,10 @@ def test_b10_1_finalizer_rejects_drifted_plan_status_facts() -> None:
     from lawvm.core.timeline_plan import TimelineCompilationPlan
 
     root = "sha256:" + ("d3" * 32)
-    event0, plan_event_at_binding = _b10_1_canonical_event_and_plan_event(
+    event0, plan_event_at_binding = _canonical_event_and_plan_event(
         occurrence_coordinate=0, standalone=True
     )
-    _, drifted_plan_event = _b10_1_canonical_event_and_plan_event(
+    _, drifted_plan_event = _canonical_event_and_plan_event(
         occurrence_coordinate=0, standalone=False
     )
     population = TimelineHistoryEventOccurrencePopulation.build(
@@ -5157,11 +5158,11 @@ def test_b10_1_finalizer_rejects_drifted_plan_status_facts() -> None:
         )
 
 
-def test_b10_2_rejects_altered_content_with_stale_retained_hash() -> None:
-    """`A-34` `B10-2`: altered ``content`` with a retained (now-stale)
+def test_rejects_altered_content_with_stale_retained_hash() -> None:
+    """Altered ``content`` with a retained (now-stale)
     ``content_hash`` must still move the finalized-map root and be rejected.
 
-    Sol AMEND found ``_full_provision_version_projection`` committed the
+    A regression found ``_full_provision_version_projection`` committed the
     caller-carried ``content_hash`` verbatim, and ``ProvisionVersion``
     never proves that field matches ``content`` -- so a version whose
     content was altered while its old hash was retained left
@@ -5303,11 +5304,11 @@ def test_b10_2_rejects_altered_content_with_stale_retained_hash() -> None:
         )
 
 
-def test_b10_2_rejects_altered_source_field_beyond_statute_id() -> None:
-    """`A-34` `B10-2`: an ``OperationSource`` field other than ``statute_id``
+def test_rejects_altered_source_field_beyond_statute_id() -> None:
+    """An ``OperationSource`` field other than ``statute_id``
     (for example ``raw_text``) must move the finalized-map root.
 
-    Sol AMEND found the projection committed only ``source.statute_id``,
+    A regression found the projection committed only ``source.statute_id``,
     leaving every other ``OperationSource`` field free to drift. The
     projection now reuses timeline.py's one canonical full source
     projection.
@@ -5474,8 +5475,8 @@ def _compile_replace_with_descendant():
         path=(("section", "1"), ("subsection", "a"))
     )
     base = IRStatute(
-        statute_id="test/b10-2-replace-descendant",
-        title="B10-2 replace descendant",
+        statute_id="test/replace-descendant",
+        title="Replace descendant",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
@@ -5487,18 +5488,18 @@ def _compile_replace_with_descendant():
         children=(IRNode(kind=IRNodeKind.SUBSECTION, label="a", text="child"),),
     )
     operation = LegalOperation(
-        op_id="b10-2-replace-op",
+        op_id="replace-descendant-op",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=address,
         payload=payload,
-        source=OperationSource(statute_id="2024/b10-2-replace", effective="2024-01-01"),
-        group_id="g:b10-2-replace",
+        source=OperationSource(statute_id="2024/replace-descendant", effective="2024-01-01"),
+        group_id="g:replace-descendant",
     )
     event = TemporalEvent(
-        event_id="g:b10-2-replace:commence",
+        event_id="g:replace-descendant:commence",
         kind="commence",
-        group_id="g:b10-2-replace",
+        group_id="g:replace-descendant",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation.source,
@@ -5532,7 +5533,7 @@ def test_finalization_rejects_forged_descendant_with_arbitrary_fields() -> None:
     real_origin = real_descendant_version.replay_origin
     assert real_origin is not None
     assert real_origin._seal is None  # descendant writes are never sealed
-    assert real_origin.op_id == "b10-2-replace-op"
+    assert real_origin.op_id == "replace-descendant-op"
     assert real_origin.landed_target == descendant_address
 
     forged_content = IRNode(kind=IRNodeKind.SECTION, label="a", text="forged")
@@ -5722,7 +5723,7 @@ def test_rejects_forged_descendant_with_altered_replay_origin() -> None:
 def test_preserves_genuine_descendant_acceptance() -> None:
     """Negative companion to the forged-descendant regression: the real,
     compile-owned descendant row for the same REPLACE must still be
-    accepted unmodified (B10-2 must not have overtightened the genuine
+    accepted unmodified (the validation must not have overtightened the genuine
     lane it hardens)."""
 
     from lawvm.core.timeline_occurrence import (
@@ -5782,27 +5783,27 @@ def test_finalization_rejects_duplicate_renumber_primary() -> None:
     address = LegalAddress(path=(("section", "1"),))
     destination = LegalAddress(path=(("section", "2"),))
     base = IRStatute(
-        statute_id="test/b10-2-renumber-duplicate",
-        title="B10-2 renumber duplicate",
+        statute_id="test/renumber-duplicate",
+        title="Renumber duplicate",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
         ),
     )
     operation = LegalOperation(
-        op_id="b10-2-renumber-op",
+        op_id="renumber-duplicate-op",
         sequence=0,
         action=StructuralAction.RENUMBER,
         target=address,
         payload=None,
         destination=destination,
-        source=OperationSource(statute_id="2024/b10-2-renumber", effective="2024-01-01"),
-        group_id="g:b10-2-renumber",
+        source=OperationSource(statute_id="2024/renumber-duplicate", effective="2024-01-01"),
+        group_id="g:renumber-duplicate",
     )
     event = TemporalEvent(
-        event_id="g:b10-2-renumber:commence",
+        event_id="g:renumber-duplicate:commence",
         kind="commence",
-        group_id="g:b10-2-renumber",
+        group_id="g:renumber-duplicate",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation.source,
@@ -5877,27 +5878,27 @@ def test_finalization_rejects_altered_content_derived_row() -> None:
     destination = LegalAddress(path=(("section", "2"),))
     sibling = LegalAddress(path=(("section", "3"),))
     base = IRStatute(
-        statute_id="test/b10-2-derived-row",
-        title="B10-2 derived row",
+        statute_id="test/derived-row",
+        title="Derived row",
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
         ),
     )
     operation = LegalOperation(
-        op_id="b10-2-derived-renumber-op",
+        op_id="derived-renumber-op",
         sequence=0,
         action=StructuralAction.RENUMBER,
         target=address,
         payload=None,
         destination=destination,
-        source=OperationSource(statute_id="2024/b10-2-derived", effective="2024-01-01"),
-        group_id="g:b10-2-derived",
+        source=OperationSource(statute_id="2024/derived-row", effective="2024-01-01"),
+        group_id="g:derived-row",
     )
     event = TemporalEvent(
-        event_id="g:b10-2-derived:commence",
+        event_id="g:derived-row:commence",
         kind="commence",
-        group_id="g:b10-2-derived",
+        group_id="g:derived-row",
         effective="2024-01-01",
         scope=TemporalScope(target_statute=base.statute_id),
         source=operation.source,

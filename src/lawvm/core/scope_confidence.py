@@ -1,6 +1,6 @@
-"""Typed ``ScopeConfidence`` carrier protocol for the ``LegalOperation`` boundary.
+"""Typed ``ScopeConfidence`` carrier contract for the ``LegalOperation`` boundary.
 
-``ScopeConfidence`` is the typed marker for the frontend-owned rider stored on
+``ScopeConfidence`` is the typed contract for the frontend-owned rider stored on
 ``LegalOperation.scope_confidence`` (formerly ``Any``). Core stores the carrier
 but does NOT interpret jurisdiction-local fields (AGENTS.md §2.3 "core does not
 interpret frontend-local values"). Promoting the field from ``Any`` to
@@ -11,50 +11,60 @@ string to ``LegalOperation.scope_confidence`` raises
 ``UnregisteredScopeConfidence`` instead of silently cohabiting with the typed
 dataclass instances another frontend already writes.
 
-The protocol is intentionally a marker (no required members). It exists to
-gate the ``LegalOperation`` boundary against bare ``str`` values, not to
-impose a one-shape-fits-all dataclass layout: each frontend keeps its own
-``ScopeConfidence``/``NOScopeConfidence``/... dataclass with the
-jurisdiction-local fields it already carries, and explicitly inherits this
-protocol so the AST scan in ``tests/test_scope_confidence_protocol.py`` can
-verify producer-set == protocol-implementer-set. Frontends SHOULD also surface
+The contract is nominal and requires an explicit ownership-detachment method.
+It gates the ``LegalOperation`` boundary against arbitrary objects as well as
+bare ``str`` values without imposing a one-shape-fits-all dataclass layout:
+each frontend keeps its own ``ScopeConfidence``/``NOScopeConfidence``/...
+dataclass with the jurisdiction-local fields it already carries, explicitly
+inherits this base, and reconstructs its own fields for durable capture. The
+AST scan in ``tests/test_scope_confidence_contract.py`` verifies producer-set
+== implementer-set. Frontends SHOULD also surface
 the AGENTS.md §2.2 ``rung_id`` vocabulary (``explicit_source``,
 ``explicit_source_with_context``, ``inferred_from_group``,
 ``inferred_from_payload``, ``inferred_from_live_unique``, ``fallback``) for
 cross-jurisdiction comparability, but core does not branch on that value
 today — anything a frontend needs core to act on must cross its own typed
-waist, not ride on this marker.
+waist, not ride on this opaque carrier.
 
 Mirrors the ``coerce_recovery_kind`` / ``coerce_quirks_disposition`` precedent
 (AGENTS.md §1.10 fail-loud, AGENTS.md §2.1 stable rule ID). Unlike those, this
-is a marker protocol for an opaque carrier, not a closed ``StrEnum``: a
-free-form string is rejected because it is not a typed instance, not because
-it is not a registered member of a closed vocabulary.
+is a nominal opaque-carrier contract, not a closed ``StrEnum``: core checks
+membership and invokes ownership detachment but does not interpret the
+frontend-local payload.
 """
 
-from typing import Protocol, runtime_checkable
+from abc import ABC, abstractmethod
+from typing import Self
 
-@runtime_checkable
-class ScopeConfidence(Protocol):
-    """Marker protocol for the frontend-owned typed ``scope_confidence`` rider.
+
+class ScopeConfidence(ABC):
+    """Nominal contract for the frontend-owned ``scope_confidence`` rider.
 
     Stored on ``LegalOperation.scope_confidence``. Core does NOT interpret
-    jurisdiction-local fields; the protocol is a typed boundary so bare-string
-    smuggling fails loud at the ``LegalOperation.__post_init__`` waist.
+    jurisdiction-local fields; the contract is a typed boundary so arbitrary
+    object and bare-string smuggling fail loud at ``LegalOperation.__post_init__``.
 
-    Inheriting this protocol explicitly:
-      * is structurally a no-op (the protocol has no required members), AND
-      * registers the frontend dataclass as a producer in the AST-scan parity
-        check (``tests/test_scope_confidence_protocol.py``), keeping the
+    Inheriting this base explicitly:
+      * prevents an arbitrary object from crossing the semantic waist,
+      * requires the frontend owner to detach its jurisdiction-local fields,
+        and
+      * registers the frontend dataclass in the AST-scan parity
+        check (``tests/test_scope_confidence_contract.py``), keeping the
         producer set (frontend dataclasses that emit instances) equal to the
-        protocol-implementer set (frontend dataclasses that inherit).
+        contract-implementer set (frontend dataclasses that inherit).
 
     Frontends SHOULD additionally expose a ``rung_id`` property emitting the
     AGENTS.md §2.2 vocabulary so a future core consumer can read a stable
     cross-jurisdiction ladder value; core does not branch on it today.
     """
 
-    pass  # Marker protocol: any typed instance structurally conforms.
+    __slots__ = ()
+
+    @abstractmethod
+    def detached_scope_confidence(self) -> Self:
+        """Return a newly owned carrier of the same frontend-specific type."""
+
+        raise NotImplementedError
 
 
 class UnregisteredScopeConfidence(TypeError):
@@ -72,10 +82,10 @@ class UnregisteredScopeConfidence(TypeError):
     def __init__(self, value: ScopeConfidence | str | None) -> None:
         self.value = value
         super().__init__(
-            f"LegalOperation.scope_confidence must be a typed ScopeConfidence "
+            f"LegalOperation.scope_confidence must be a registered ScopeConfidence "
             f"instance, got {type(value).__name__}: {value!r}; construct a "
-            f"frontend-local ScopeConfidence dataclass inheriting "
-            f"lawvm.core.scope_confidence.ScopeConfidence and pass that instead"
+            f"frontend-local ScopeConfidence dataclass inheriting and implementing "
+            f"lawvm.core.scope_confidence.ScopeConfidence"
         )
 
 
@@ -89,15 +99,21 @@ def coerce_scope_confidence(value: ScopeConfidence | str | None) -> ScopeConfide
     ``UnregisteredScopeConfidence``. ``None`` is the legitimate "no witness"
     sentinel and is passed through unchanged.
 
-    A non-string, non-``None`` value is presumed to be a frontend-local typed
-    instance that structurally conforms to the marker ``ScopeConfidence``
-    protocol. Core does NOT inspect jurisdiction-local fields here (AGENTS.md
-    §2.3 "core does not interpret frontend-local values"); structural protocol
-    membership is sufficient at this boundary.
+    A non-``None`` value must nominally inherit the core contract. Core does
+    NOT inspect jurisdiction-local fields here (AGENTS.md §2.3); its only
+    obligations are membership and, at durable capture, invoking the
+    frontend-owned detachment method.
     """
     if value is None:
         return None
     if isinstance(value, str):
+        raise UnregisteredScopeConfidence(value)
+    # ``ABC.register`` deliberately cannot grant semantic membership.  A
+    # third-party class may be virtually registered with this ABC while being
+    # unrelated in its nominal MRO and lacking the required detachment owner.
+    # Inspect the concrete MRO instead of ``isinstance`` so registration is
+    # explicit, local, and order-independent.
+    if ScopeConfidence not in type(value).__mro__:
         raise UnregisteredScopeConfidence(value)
     return value
 

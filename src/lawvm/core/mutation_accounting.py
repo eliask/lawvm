@@ -214,7 +214,7 @@ class MutationInvariantReport:
                 "MutationInvariantReport.operation_parse_witness must be "
                 "ParseWitness when provided"
             )
-        def _normalize_report_paths(field_name: str, paths: object) -> TreePaths:
+        def _normalize_report_paths[T](field_name: str, paths: T) -> TreePaths:
             return _normalize_tree_paths(f"MutationInvariantReport.{field_name}", paths)
 
         object.__setattr__(
@@ -321,7 +321,7 @@ class MutationInvariantReport:
         object.__setattr__(self, "results", results)
 
 
-def _normalize_tree_paths(field_name: str, paths: object) -> TreePaths:
+def _normalize_tree_paths[T](field_name: str, paths: T) -> TreePaths:
     if not isinstance(paths, IterableABC):
         raise ValueError(f"{field_name} must be an iterable of tree paths")
     normalized: list[TreePath] = []

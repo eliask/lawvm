@@ -20,13 +20,13 @@ REFERENCE_ID: Final[str] = "lawvm.core.exact_node_replace_translation.reference"
 VALIDATOR_ID: Final[str] = "lawvm.core.exact_node_replace_translation.validate"
 
 
-def _require_nonempty_text(value: object, *, field_name: str) -> str:
+def _require_nonempty_text[T](value: T, *, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise ValueError(f"{field_name} must be non-empty canonical text")
     return value
 
 
-def _require_address_path(value: object, *, field_name: str) -> AddressPath:
+def _require_address_path[T](value: T, *, field_name: str) -> AddressPath:
     if type(value) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     steps: list[tuple[str, str]] = []

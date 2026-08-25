@@ -28,6 +28,7 @@ from lawvm.core.regex_safety import (
     Or,
     PrefilteredPattern,
     RegexPrefilterStats,
+    _is_sre_int,
     _subpattern_data,
     assert_prefilter_no_false_negatives,
     build_regex_prefilter,
@@ -60,6 +61,13 @@ def test_private_parser_adapter_supports_subpattern_and_list_shapes() -> None:
 
     assert parser_tokens
     assert list_tokens == parser_tokens
+
+
+def test_private_parser_numeric_adapter_preserves_named_int_constants() -> None:
+    """SRE opcode subclasses pass while bool remains rejected explicitly."""
+    constants = importlib.import_module("re._constants")
+    assert _is_sre_int(constants.LITERAL)
+    assert not _is_sre_int(True)
 
 
 # ---------------------------------------------------------------------------
@@ -756,7 +764,7 @@ class TestAssertNoFalseNegatives:
 
 
 # ---------------------------------------------------------------------------
-# 8. Soundness hardening of the lint (2026-05-30; ChatGPT Pro review C/D/E/G)
+# 8. Soundness hardening of the lint (2026-05-30; adversarial lint review)
 #
 # In a safety gate, false negatives are the dangerous direction: a pattern that
 # slips through the lint can reach a hot path and blow up.  These pin the five

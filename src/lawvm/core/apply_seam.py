@@ -52,7 +52,7 @@ materialized state or findings changing.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Protocol, TypeVar, cast
+from typing import Generic, Literal, Protocol, TypeVar
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -241,7 +241,7 @@ OPERATION_FOOTPRINT_REQUIRED_FINDING_CODE = "APPLY.OPERATION_FOOTPRINT_REQUIRED"
 #: The non-blocking observation code the seam emits per mutating op lacking an
 #: ExecutionAuthorization proof. Its strict-blocking twin (FI-only today) is
 #: ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED``; promoting this observe gate to
-#: that block per-profile is increment-2 work (see notes/B_ENFORCEMENT_STATUS.md).
+#: promoting this observe gate to a blocking profile policy remains staged work.
 REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE = (
     "EVID.REPLAY_AUTHORIZATION_PROOF_OBSERVED"
 )
@@ -315,8 +315,7 @@ def read_op_execution_authorization(
 #: The non-blocking observation code the seam emits for a mutating op whose
 #: (action, from-occupancy) pair is an invalid occupancy transition. Its
 #: strict-blocking twin (FI-only today) is ``APPLY.OCCUPANCY_TRANSITION_BLOCKED``;
-#: promoting this observe gate to that block per-profile is staged work (see
-#: notes/B_ENFORCEMENT_STATUS.md).
+#: promoting this observe gate to that block per-profile is staged work.
 OCCUPANCY_TRANSITION_OBSERVED_FINDING_CODE = "APPLY.OCCUPANCY_TRANSITION_OBSERVED"
 
 #: The strict-blocking violation code the seam emits for an invalid occupancy
@@ -362,6 +361,56 @@ State = TypeVar("State")
 
 OccupancyResolver = Callable[[LegalOperation, State, State], OccupancyClass | None
 ]
+
+
+def _require_exact_tree_state(state: State, *, role: str) -> None:
+    """Reject subclass-shaped tree carriers before evidence can be skipped.
+
+    The structural observation and mutation-audit owners require the exact
+    immutable IR carriers.  Letting an ``IRNode`` subclass reach them would
+    make the candidate look like an ordinary tree for metrics, then silently
+    omit the observation/audit because the exact-carrier narrowing cannot
+    admit it.  Reject that shape at the apply seam instead.
+    """
+
+    if isinstance(state, IRNode) and type(state) is not IRNode:
+        raise TypeError(
+            f"apply seam {role} must be exactly IRNode; "
+            "IRNode subclasses are not admissible"
+        )
+    if isinstance(state, IRStatute) and type(state) is not IRStatute:
+        raise TypeError(
+            f"apply seam {role} must be exactly IRStatute; "
+            "IRStatute subclasses are not admissible"
+        )
+
+
+def _exact_ir_statute_pair(
+    before: State,
+    after: State,
+) -> tuple[IRStatute, IRStatute] | None:
+    """Narrow a generic seam pair to the exact statute carrier."""
+
+    _require_exact_tree_state(before, role="before state")
+    _require_exact_tree_state(after, role="after state")
+    if not isinstance(before, IRStatute) or not isinstance(after, IRStatute):
+        return None
+    return before, after
+
+
+def _exact_tree_pair(
+    before: State,
+    after: State,
+) -> tuple[IRNode | IRStatute, IRNode | IRStatute] | None:
+    """Narrow a generic seam pair to one exact tree carrier family."""
+
+    _require_exact_tree_state(before, role="before state")
+    _require_exact_tree_state(after, role="after state")
+    if isinstance(before, IRNode) and isinstance(after, IRNode):
+        return before, after
+    if isinstance(before, IRStatute) and isinstance(after, IRStatute):
+        return before, after
+    return None
 
 
 def _operation_state_carrier(state: State) -> OperationStateCarrier:
@@ -415,7 +464,7 @@ def no_op_occupancy(
 #: provenance is NOT admitted under its profile's acceptance mode. Its
 #: strict-blocking twin (FI-only today) is
 #: ``APPLY.RECOVERED_OP_REJECTED_IN_STRICT``; promoting this observe gate to that
-#: block per-profile is staged work (see notes/B_ENFORCEMENT_STATUS.md).
+#: block per-profile is staged work.
 RECOVERED_OP_OBSERVED_FINDING_CODE = "APPLY.RECOVERED_OP_OBSERVED"
 
 
@@ -1094,7 +1143,7 @@ class ApplyProfile(Generic[State]):
     #: 0-delta). FI is the reference for the table semantics; the kernel does
     #: NOT import ``finland/``.
     occupancy_resolver: OccupancyResolver = no_op_occupancy
-    #: LS-03 occupancy-transition gate disposition (B-enforcement increment 4).
+    #: LS-03 occupancy-transition gate disposition.
     #: ``"observe"`` (default) routes an invalid (action, from-occupancy)
     #: transition to the non-blocking :attr:`AppliedOp.observations` lane (the
     #: inc-3 observe code); ``"block"`` rejects the candidate mutation and
@@ -1577,7 +1626,7 @@ class AppliedOp(Generic[State]):
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
     declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
-    #: The SEPARATE observe lane (B-enforcement increments 1+2+3+4). Carries the
+    #: The SEPARATE observe lane. Carries the
     #: universal apply-seam OBSERVE-mode findings: (1) the
     #: ``EVID.REPLAY_AUTHORIZATION_PROOF_OBSERVED`` firewall-hole witness emitted
     #: per mutating op lacking an ExecutionAuthorization proof (inc 1); (2)
@@ -2012,6 +2061,7 @@ def apply_op(
         raise ValueError("footprint mode must be off, observe, or block")
     if type(typed_op) is not LegalOperation:
         raise TypeError("typed_op must be exactly LegalOperation")
+    _require_exact_tree_state(base_state, role="base state")
     if (
         state_head_cache is not None
         and _state_head_cache is not None
@@ -2059,6 +2109,7 @@ def apply_op(
     result = profile.materializer(base_state, typed_op)
     if not isinstance(result, MaterializeResult):
         raise TypeError("profile.materializer must return MaterializeResult")
+    _require_exact_tree_state(result.new_state, role="materialized state")
     recovery_disposition: RecoveryDisposition = "not_invoked"
     recovery_reason_code = ""
     failed_candidate_write = False
@@ -2126,6 +2177,10 @@ def apply_op(
             result = profile.materializer(base_state, rewritten_op)
             if not isinstance(result, MaterializeResult):
                 raise TypeError("profile.materializer must return MaterializeResult")
+            _require_exact_tree_state(
+                result.new_state,
+                role="rewritten materialized state",
+            )
             typed_op = rewritten_op
             recovery_disposition = "rewritten"
             if result.failure is not None:
@@ -2290,13 +2345,13 @@ def apply_op(
     ):
         observed_paths = diff_ir_paths_identity_pruned(base_state, new_state)
         observed_region = frozenset(observed_paths)
-    elif (
-        isinstance(profile.region_metric, _IRStatutePathMetric)
-        and type(base_state) is IRStatute
-        and type(new_state) is IRStatute
-    ):
-        statute_base = cast(IRStatute, base_state)
-        statute_new = cast(IRStatute, new_state)
+    elif isinstance(profile.region_metric, _IRStatutePathMetric):
+        statute_pair = _exact_ir_statute_pair(base_state, new_state)
+        if statute_pair is None:
+            raise TypeError(
+                "IR statute metric requires exact IRStatute before/after state"
+            )
+        statute_base, statute_new = statute_pair
         observed_paths = diff_ir_statute_paths_identity_pruned(
             statute_base,
             statute_new,
@@ -2511,7 +2566,7 @@ def apply_op(
         if profile.boundary_mode != "off":
             findings.extend(boundary_findings)
         elif boundary_findings:
-            # ── B-enforcement increment 2 (LS-01): the UNIVERSAL always-on
+            # ── LS-01: the UNIVERSAL always-on
             # mutation-boundary observer. ``boundary_mode="off"`` means the
             # profile does NOT want the boundary in its PRODUCTION ``findings``
             # (byte-identity), but the seam still runs the SAME core audit
@@ -2761,14 +2816,13 @@ def apply_op(
     # char-span profile remains outside this bounded structural owner and
     # carries an explicit ``None`` rather than receiving a guessed path frame.
     operation_observation = None
-    if isinstance(base_state, (IRNode, IRStatute)) and type(new_state) is type(
-        base_state
-    ):
-        after_state = cast(IRNode | IRStatute, new_state)
+    tree_pair = _exact_tree_pair(base_state, new_state)
+    if tree_pair is not None:
+        before_tree, after_tree = tree_pair
         operation_observation = capture_operation_observation(
             typed_op,
-            base_state,
-            after_state,
+            before_tree,
+            after_tree,
             receipt=write_receipt,
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
@@ -2784,12 +2838,12 @@ def apply_op(
     if (
         write_receipt is not None
         and observed_paths is not None
-        and isinstance(base_state, (IRNode, IRStatute))
-        and type(new_state) is type(base_state)
+        and tree_pair is not None
     ):
+        before_tree, after_tree = tree_pair
         observed_audit = build_observed_write_audit(
-            base_state,
-            cast(IRNode | IRStatute, new_state),
+            before_tree,
+            after_tree,
             write_receipt,
             observed_paths=observed_paths,
         )
@@ -2939,11 +2993,8 @@ def _tree_mutation_boundary_audit(
             declared_recovery_prefixes=declared_recovery_prefixes,
             observed_paths=observed_paths,
         )
-    if (
-        isinstance(profile.region_metric, _IRStatutePathMetric)
-        and type(before_state) is IRStatute
-        and type(after_state) is IRStatute
-    ):
+    statute_pair = _exact_ir_statute_pair(before_state, after_state)
+    if isinstance(profile.region_metric, _IRStatutePathMetric) and statute_pair is not None:
         # A full-statute recovery declaration must carry a named rule. Keep the
         # raw paths in the result for diagnosis, but do not admit them into the
         # legal mutation boundary when the ownership carrier is absent.
@@ -2953,8 +3004,7 @@ def _tree_mutation_boundary_audit(
             else ()
         )
         rooted_op = rooted_operation_for_statute_audit(op)
-        before_statute = cast(IRStatute, before_state)
-        after_statute = cast(IRStatute, after_state)
+        before_statute, after_statute = statute_pair
         if observed_paths is None:
             observed_paths = diff_ir_statute_paths_identity_pruned(
                 before_statute,

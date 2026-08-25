@@ -102,7 +102,7 @@ def _require_text(name: str, value: str) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class BoundInputRole:
     """One declared input role that must be held fixed for path determinism."""
 
@@ -116,7 +116,7 @@ class BoundInputRole:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MetamorphicWitness:
     """Registered proof that a dimension does not affect a path's identity.
 
@@ -149,7 +149,7 @@ class MetamorphicWitness:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProductionPathDeterminismRow:
     """Determinism contract for one supported production path."""
 
@@ -237,7 +237,7 @@ class DeterminismMatrixError(ValueError):
     """Matrix incomplete, open, or missing a required metamorphic witness."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DeterminismMatrix:
     """Closed registry of production-path determinism rows + witnesses."""
 
@@ -328,7 +328,7 @@ def _sorted_roles(*roles: str) -> tuple[BoundInputRole, ...]:
 
 
 def _stage_cas_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
-    # Quarantine (Sol F5): string-registered metamorphic witnesses are not
+    # Quarantine (ambient-identity quarantine): string-registered metamorphic witnesses are not
     # executed probes. Demote former proven_irrelevant claims to ambient
     # residual until a live perturbation+output witness exists. Interpreter
     # ABI remains BOUND via StageSpec.identity_for.
@@ -631,8 +631,8 @@ def run_metamorphic_identity_probe(
     *,
     path_id: str,
     dimension: AmbientDimension,
-    build: Callable[[], object],
-    perturb: Callable[[], object],
+    build: Callable[[], _MetamorphicValueT],
+    perturb: Callable[[], _MetamorphicValueT],
 ) -> None:
     """Build baseline and perturbed surfaces; require identity equality."""
 

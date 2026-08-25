@@ -3565,7 +3565,7 @@ def test_mutation_boundary_report_projects_to_proof_surface_rows() -> None:
 
 
 def test_mutation_boundary_report_rejects_invalid_mapping_rows() -> None:
-    with pytest.raises(ValueError, match="MutationBoundaryProof.status"):
+    with pytest.raises(ValueError, match="MutationBoundaryProof.boundary_proof_status"):
         mutation_boundary_evidence_report(
             {
                 "proof_id": "bad-proof",
@@ -4011,7 +4011,7 @@ def test_evidence_surface_report_rows_are_immutable_snapshots() -> None:
     assert report.rows[0]["witness"]["source_units"] == ("section:1",)
     assert isinstance(report.rows[0], FrozenDict)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        report.rows[0]["effect_id"] = "rewritten"
+        FrozenDict.__setitem__(report.rows[0], "effect_id", "rewritten")
 
 
 def test_proof_surface_rows_are_queryable_without_replay_authority() -> None:

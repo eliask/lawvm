@@ -1,7 +1,7 @@
 """Query surfaces for current / stale / historical / withdrawn reliance.
 
 This module owns reliance-certificate lifecycle queries only.  It is not the
-artifact-family lifecycle ledger (Wave D item D3) and does not mint portable
+artifact-family lifecycle ledger and does not mint portable
 mutation authority.
 """
 
@@ -40,7 +40,7 @@ class RelianceLifecycleKind(StrEnum):
 
 
 class RelianceQueryClass(StrEnum):
-    """Closed query classes required by Wave D item 7."""
+    """Closed query classes required by the reliance lifecycle contract."""
 
     CURRENT = "current"
     STALE = "stale"
@@ -48,7 +48,7 @@ class RelianceQueryClass(StrEnum):
     WITHDRAWN = "withdrawn"
 
 
-def _text(value: object, field_name: str) -> str:
+def _text[T](value: T, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise PublicRelianceQueryError(f"{field_name} must be canonical NFC text")
     if value != value.strip():
@@ -58,7 +58,7 @@ def _text(value: object, field_name: str) -> str:
     return value
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash[T](value: T, field_name: str) -> str:
     text = _text(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise PublicRelianceQueryError(f"{field_name} must be a sha256 content hash")
@@ -69,7 +69,7 @@ def _hash(value: object, field_name: str) -> str:
     return text
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RelianceLifecycleEvent:
     """One append-only lifecycle fact about a reliance certificate."""
 
@@ -118,7 +118,7 @@ class RelianceLifecycleEvent:
         return {**self._body(), "event_id": self.event_id}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RelianceQueryResult:
     """Projection of one query class over a reliance lifecycle ledger."""
 
@@ -158,7 +158,7 @@ class RelianceQueryResult:
         return {**self._body(), "result_id": self.result_id}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicRelianceLedger:
     """In-memory append-only ledger for reliance-certificate lifecycle queries."""
 
@@ -192,7 +192,7 @@ class PublicRelianceLedger:
             head = seq_root(_DOMAIN_LEDGER, [e.event_id for e in self.events])
         object.__setattr__(self, "ledger_head", head)
 
-    def append(self, event: RelianceLifecycleEvent) -> "PublicRelianceLedger":
+    def append(self, event: RelianceLifecycleEvent) -> PublicRelianceLedger:
         return PublicRelianceLedger(events=(*self.events, event))
 
 

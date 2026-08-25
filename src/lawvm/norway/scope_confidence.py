@@ -9,10 +9,10 @@ silent-failure smell AGENTS.md §1.9 (typed carriers over dynamic shape) and
 §1.10 (fail loud, never silent-fallback) warn against.
 
 ``NOScopeConfidence`` is the typed instance Norway now passes in place of those
-bare strings. It inherits the marker ``lawvm.core.scope_confidence.ScopeConfidence``
-protocol so the AST-scan parity check in
-``tests/test_scope_confidence_protocol.py`` keeps producer-set ==
-protocol-implementer-set across frontends. Carrying the rung as a typed
+bare strings. It inherits the nominal ``lawvm.core.scope_confidence.ScopeConfidence``
+contract so the AST-scan parity check in
+``tests/test_scope_confidence_contract.py`` keeps producer-set ==
+contract-implementer-set across frontends. Carrying the rung as a typed
 instance means it cannot be silently smuggled past the
 ``LegalOperation.__post_init__`` waist — a bare string raises
 ``UnregisteredScopeConfidence`` there.
@@ -26,7 +26,7 @@ rather than the rich Finland-local ``ScopeResolutionSource`` /
 
 from dataclasses import dataclass
 
-from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceProtocol
+from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceContract
 from lawvm.core.target_resolution import (
     SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
     SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
@@ -54,7 +54,7 @@ _VALID_NO_SCOPE_CONFIDENCE_RUNGS: frozenset[str] = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class NOScopeConfidence(_CoreScopeConfidenceProtocol):
+class NOScopeConfidence(_CoreScopeConfidenceContract):
     """Norway-local typed witness for scope-resolution provenance.
 
     Stores the §2.2 ladder rung directly (``"inferred_from_payload"``,
@@ -73,6 +73,11 @@ class NOScopeConfidence(_CoreScopeConfidenceProtocol):
                 f"{sorted(_VALID_NO_SCOPE_CONFIDENCE_RUNGS)}; "
                 f"got {self.rung_id!r}"
             )
+
+    def detached_scope_confidence(self) -> "NOScopeConfidence":  # pep649-forward-ref: concrete self type
+        """Reconstruct the Norway-local witness for durable core capture."""
+
+        return NOScopeConfidence(rung_id=self.rung_id)
 
 
 __all__ = ["NOScopeConfidence"]

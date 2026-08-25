@@ -476,6 +476,39 @@ class TestMatchLookups:
         )
         assert contexts["1"].cross_chapter_oracle_match == ccm
 
+    @pytest.mark.parametrize(
+        "malformed_match",
+        [
+            {"oracle_section_score": 1.0},
+            {"oracle_section": "chapter:2/section:1", "oracle_section_score": float("inf")},
+            {"oracle_section": "chapter:2/section:1", "oracle_section_score": 2.0},
+            {"oracle_section": "chapter:2/section:1", "oracle_section_score": -0.1},
+            {
+                "oracle_section": "chapter:2/section:1",
+                "oracle_section_score": 0.97,
+                "runner_up_oracle_section": "chapter:3/section:1",
+            },
+        ],
+    )
+    def test_cross_chapter_oracle_match_rejects_malformed_claim_evidence(
+        self,
+        malformed_match: dict[str, Any],
+    ) -> None:
+        """The production context builder rejects evidence that could promote."""
+
+        with pytest.raises(TypeError, match=r"rule_id=evidence\.section_match\.shape"):
+            build_section_contexts(
+                section_results=[
+                    {
+                        "section": "1",
+                        "diagnosis": "REPLAY_MISSING",
+                        "oracle_text": "oracle",
+                        "replay_text": "replay",
+                    },
+                ],
+                cross_chapter_oracle_matches={"1": malformed_match},
+            )
+
     def test_missing_matches_give_none(self) -> None:
         contexts = build_section_contexts(
             section_results=[

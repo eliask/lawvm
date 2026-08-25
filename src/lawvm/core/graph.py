@@ -94,7 +94,7 @@ def _citation_sort_key(edge: CitationEdgeLike) -> tuple[str | int | float | None
     )
 
 
-def _admit_edge_count(value: object) -> int:
+def _admit_edge_count[T](value: T) -> int:
     """Admit an edge occurrence count: exact int, or owned digit-string parse."""
     if type(value) is int:
         return value

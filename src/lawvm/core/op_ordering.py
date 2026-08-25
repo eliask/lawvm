@@ -1,10 +1,9 @@
-"""Unified op-ordering kernel (Wave 0 of the pipeline-unification plan).
+"""Unified op-ordering kernel.
 
 Design reference: ``notes/CORE_PIPELINE_UNIFICATION_DESIGN.md`` §3.2 (ordering
-kernel interface) and §4 Wave 0. This module is the single composition point for
-the per-op ordering algebra that today lives — divergently — across the
-frontends (matrix divergences #1 same-moment detector, #2 temporal key, #11
-renumber vacate-ordering).
+kernel interface). This module is the single composition point for the per-op
+ordering algebra that today lives — divergently — across the frontends (same-
+moment detection, temporal keys, and renumber vacate-ordering).
 
 ``order_ops`` is an **orchestrator, not a reimplementation**: the same-moment
 cross-act conflict step DELEGATES verbatim to
@@ -12,8 +11,8 @@ cross-act conflict step DELEGATES verbatim to
 existing shared detector EE/NO/SE already consume). This module composes that
 detector with a configurable temporal key and a small set of tiebreaks, and
 exposes optional hooks (``prospective_gate`` / ``renumber_vacate``) that are
-no-ops today and will be implemented in later waves (UK PIT gating / NO
-topological vacate) without breaking the SE contract.
+no-ops today and can be enabled for UK PIT gating / NO topological vacate
+without breaking the SE contract.
 
 v1 algebra composition (fixed precedence):
 
@@ -35,7 +34,7 @@ v1 algebra composition (fixed precedence):
   4. **lex posterior** — affecting-act lexical tiebreak, applied ONLY when
      ``profile.lex_posterior`` is set (UK; off for SE/EE/NO today).
   5. **structural vacate ordering** — optional hook
-     (``profile.renumber_vacate``); ``False`` = no-op. (NO/UK, later waves.)
+     (``profile.renumber_vacate``); ``False`` = no-op. (NO/UK integration.)
   6. **same-moment admission** — unresolved participants are withheld; validated
      precedence is imposed after generic ordering so no later tiebreak can undo it.
 
@@ -48,7 +47,7 @@ proof; see ``tests/test_se_order_ops_parallel_run.py``.
 """
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
-from typing import Literal, NamedTuple, Any, cast
+from typing import Literal, NamedTuple, TypeVar
 from collections.abc import Callable, Sequence
 
 from lawvm.core.cross_act_same_moment import (
@@ -99,6 +98,8 @@ DUPLICATE_RENUMBER_TARGET_REASON_CODE = "duplicate_renumber_target_ambiguous"
 # The opaque key the temporal sort orders by. It must be a stable, comparable
 # value (any tuple of comparables). The kernel never interprets its internals.
 TemporalKey = str | int | tuple[str | int, ...]
+OrderingTieKey = tuple[TemporalKey, str, int] | tuple[TemporalKey, int]
+_TieKeyT = TypeVar("_TieKeyT")
 ProspectiveGate = Callable[
     [tuple[LegalOperation, ...], str], FilterResult[LegalOperation]
 ]
@@ -112,7 +113,7 @@ def default_temporal_key(op: LegalOperation) -> TemporalKey:
     temporal sort is *stable* and uses ``op.sequence`` as its secondary, a
     constant-per-op-relative key reduces the whole sort to "input order" — so
     such a frontend's ops come back byte-identical. Frontends that DO date their
-    ordering (UK/NO, later waves) supply a key fn returning, e.g.,
+    ordering (UK/NO integration) supply a key fn returning, e.g.,
     ``(effective_date, enacted_date, ...)``.
     """
     return op.sequence
@@ -133,7 +134,7 @@ class OrderingProfile:
       empty for the rest).
     - ``temporal_key``: :func:`default_temporal_key` (sequence-identity).
     - ``lex_posterior``: ``False`` -> no affecting-act lexical tiebreak (SE/EE/
-      NO). UK sets ``True`` in a later wave.
+      NO). UK can set ``True`` when its structural ordering contract is enabled.
     - ``unproven_resolution_label``: the detector's ``resolution`` label for the
       no-claim case; default ``"sequence_order_unproven"`` (UK overrides).
     - ``prospective_gate`` / ``renumber_vacate``: optional hooks for PIT-in-force
@@ -157,7 +158,7 @@ class OrderingProfile:
     # application order already buckets by). Only consulted by stage 3; it never
     # affects the temporal sort (stage 1 uses ``temporal_key``).
     same_moment_effective_date_of: Callable[[LegalOperation], str] | None = None
-    # ── Later-wave hooks (no-ops today; design §3.2 steps 2 and 5). ──────────
+    # ── Optional future hooks (no-ops today; design §3.2 steps 2 and 5). ─────
     # PIT/in-force commencement partition.  A configured gate consumes the
     # complete ordered tuple and MUST return a conserved ``FilterResult``;
     # rejected/pending operations remain first-class.  The former per-op bool
@@ -167,8 +168,8 @@ class OrderingProfile:
     # NO topological renumber vacate-ordering / UK text-patch chain ordering.
     # False today = no structural reordering. ``True`` enables the §3.2 step 5
     # structural-vacate stage (REPEAL-first, then topological RENUMBER so a
-    # destination is vacated before it is occupied). NO opts in (Wave 0); SE/EE
-    # leave it off (byte-unaffected). UK reuses it in a later wave.
+    # destination is vacated before it is occupied). NO opts in; SE/EE leave it
+    # off (byte-unaffected). UK can reuse it when its contract enables it.
     renumber_vacate: bool = False
     # The structural-vacate stage operates *within groups*: ops are partitioned
     # by ``renumber_group_key(op)`` (preserving the temporal order between
@@ -380,8 +381,8 @@ def order_ops(
     # ── Stage 4: lex-posterior tiebreak (only when the profile opts in). ─────
     # Affecting-act lexical order as a STABLE tiebreak on top of the temporal
     # order: a same-(temporal_key, sequence) tie is broken by affecting act id.
-    # Off for SE/EE/NO (so byte output is unchanged); UK sets it in a later
-    # wave. Applied as a stable sort keyed on the affecting act id so it only
+    # Off for SE/EE/NO (so byte output is unchanged); UK can opt in. Applied as
+    # a stable sort keyed on the affecting act id so it only
     # reorders genuine ties.
     if profile.lex_posterior:  # pragma: no cover — exercised by UK + synthetic test
         ordered = sorted(
@@ -393,13 +394,24 @@ def order_ops(
             ),
         )
 
-    ordering_key = (
-        (lambda op: (temporal_key(op), _affecting_act_id(op), op.sequence))
-        if profile.lex_posterior
-        else (lambda op: (temporal_key(op), op.sequence))
-    )
+    ordering_key: Callable[[LegalOperation], OrderingTieKey]
+
+    def lex_ordering_key(op: LegalOperation) -> OrderingTieKey:
+        return (
+            temporal_key(op),
+            _affecting_act_id(op),
+            op.sequence,
+        )
+
+    def sequence_ordering_key(op: LegalOperation) -> OrderingTieKey:
+        return (temporal_key(op), op.sequence)
+
+    if profile.lex_posterior:
+        ordering_key = lex_ordering_key
+    else:
+        ordering_key = sequence_ordering_key
     input_order_tie_op_ids = _adjacent_equal_key_op_id_groups(
-        ordered, key=cast(Any, ordering_key)
+        ordered, key=ordering_key
     )
 
     # ── Stage 5: structural vacate ordering (optional hook). ─────────────────
@@ -659,7 +671,7 @@ def _affecting_act_id(op: LegalOperation) -> str:
 def _adjacent_equal_key_op_id_groups(
     ordered: Sequence[LegalOperation],
     *,
-    key: Callable[[LegalOperation], TemporalKey],
+    key: Callable[[LegalOperation], _TieKeyT],
 ) -> tuple[tuple[str, ...], ...]:
     """Witness stable-sort ties without inventing a legal tiebreak.
 

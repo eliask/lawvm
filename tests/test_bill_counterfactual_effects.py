@@ -78,7 +78,7 @@ def _row(
         target_url=None,
         candidate_work_ids=None,
         resolution_status=resolution_status,
-        confidence="exact",
+        resolution_confidence="exact",
         resolver_id="fi.reference_mention",
         source_artifact_id=None,
         source_span_byte_offset=None,

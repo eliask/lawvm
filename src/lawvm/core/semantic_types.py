@@ -34,7 +34,7 @@ class _TextActionOpCarrier(Protocol):
     """
 
     @property
-    def action(self) -> "StructuralAction | str": ...
+    def action(self) -> StructuralAction | str: ...
 
     @property
     def text_patch(self) -> _TextPatchKindCarrier | None: ...
@@ -489,7 +489,7 @@ class IRNodeKind(Enum):
 
 
 # ---------------------------------------------------------------------------
-# BodyNodeRole -- omission-aware payload claim role (PRO_RESPONSE_5_1 §5)
+# BodyNodeRole -- omission-aware payload claim role
 # ---------------------------------------------------------------------------
 
 

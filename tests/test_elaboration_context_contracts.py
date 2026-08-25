@@ -202,7 +202,7 @@ def test_payload_elaboration_context_row_anchor_aliases_survive_caller_mutation(
     assert ctx.row_anchor_aliases == expected
     assert isinstance(ctx.row_anchor_aliases, FrozenDict)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        ctx.row_anchor_aliases["payload"] = "rewritten"
+        FrozenDict.__setitem__(ctx.row_anchor_aliases, "payload", "rewritten")
 
 
 def test_replay_lookups_index_maps_survive_caller_mutation() -> None:
@@ -233,4 +233,3 @@ def test_replay_lookups_index_maps_survive_caller_mutation() -> None:
         cast(Any, lookups.chapter_members)["1"] = frozenset({"x"})
     with pytest.raises(TypeError):
         cast(Any, lookups.part_members)["A"] = frozenset({"x"})
-

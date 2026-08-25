@@ -13,7 +13,7 @@ claim.  Unknown/missing proof stays an explicit residual or disclosed atom.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, TYPE_CHECKING
+from typing import ClassVar
 from collections.abc import Sequence
 
 from lawvm.core.claim_surface_manifest import ClaimSurfaceManifest
@@ -25,11 +25,9 @@ from lawvm.core.public_claim_evaluation import (
     PublicClaimLifecycleStatus,
 )
 from lawvm.core.public_claim_lifecycle import PublicClaimLifecycleProjection
+from lawvm.core.public_schema_ratification import PublicSchemaBoundaryRatification
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, map_root
-
-if TYPE_CHECKING:
-    from lawvm.core.public_schema_ratification import PublicSchemaBoundaryRatification
 
 class PublicClaimSurfaceError(ValueError):
     """A public-claim registry, implication, or projection violation."""
@@ -505,7 +503,7 @@ def build_public_claim_projection_ratification(
     registry: PublicSchemaRegistry,
     *,
     owner_id: str | None = None,
-) -> "PublicSchemaBoundaryRatification":
+) -> PublicSchemaBoundaryRatification:
     """Build a *candidate* public-claim projection ratification carrier.
 
     The census is copied from the descriptor's declared consumers.  This helper
@@ -569,7 +567,7 @@ def build_public_claim_projection_ratification(
 
 
 def check_public_schema_boundary_ratification(
-    ratification: "PublicSchemaBoundaryRatification",
+    ratification: PublicSchemaBoundaryRatification,
     registry: PublicSchemaRegistry,
     descriptor: PublicSchemaDescriptor | None,
     *,
@@ -759,7 +757,7 @@ def qualify_public_schema_projection(
     *,
     crosswalk: PublicSchemaConsumerCrosswalk | None = None,
     rebuilt_projection_root: str | None = None,
-    ratification: "PublicSchemaBoundaryRatification | None" = None,
+    ratification: PublicSchemaBoundaryRatification | None = None,
 ) -> PublicSchemaQualificationReport:
     """Audit one real projection consumer against registry and optional owner.
 

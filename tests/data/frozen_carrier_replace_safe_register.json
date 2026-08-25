@@ -1,12 +1,18 @@
 {
-  "_doc": "Machine replace-safe register for PY-124 (Packet1 #1 DETECTOR_REFINED). replace_safe keys must appear in the frozen-carrier census with effective disposition REPLACE_SAFE. disposition_overrides correct heuristic FACTORY_ONLY marks when post_init setattr is validation/normalization only (exam illustrative list). Evidence only \u2014 not a claim that every heuristic REPLACE_SAFE class was manually reviewed. Dual-axis split (Pro SUCCESSOR-4): REPLACE_SAFE here answers mechanical reconstruction only; it does NOT mint semantic successor permission (default successor=NONE via scripts/inventory_replace_register_axes.py + tests/data/frozen_carrier_successor_policy_register.json). Regenerate debt via: uv run python scripts/inventory_frozen_carrier_successors.py --update-debt-baseline",
+  "_doc": "Machine replace-safe register for PY-124 (replace-safety detector). replace_safe keys must appear in the frozen-carrier census with effective disposition REPLACE_SAFE. disposition_overrides correct heuristic FACTORY_ONLY marks when post_init setattr is validation/normalization only (exam illustrative list). Evidence only \u2014 not a claim that every heuristic REPLACE_SAFE class was manually reviewed. The successor axis answers semantic successor permission separately (default successor=NONE via scripts/inventory_replace_register_axes.py + tests/data/frozen_carrier_successor_policy_register.json). Regenerate debt via: uv run python scripts/inventory_frozen_carrier_successors.py --update-debt-baseline",
   "disposition_override_notes": {
     "lawvm.core.immutable_source_snapshot.snapshot:ImmutableSourceSnapshot": "post_init validation/normalization + identity root derivation; replace re-runs validation",
     "lawvm.core.immutable_source_snapshot.snapshot:ImmutableSourceSnapshotResidual": "post_init validation/normalization + identity root derivation; replace re-runs validation",
     "lawvm.core.immutable_source_snapshot.snapshot:SnapshotSupportDecision": "post_init validation/normalization + identity root derivation; replace re-runs validation",
     "lawvm.core.projection_loss.receipt:CollapsedDistinction": "post_init validation/normalization + identity root derivation; replace re-runs validation",
     "lawvm.core.projection_loss.receipt:ProjectionLossReceipt": "post_init validation/normalization + identity root derivation; replace re-runs validation",
-    "lawvm.core.projection_loss.receipt:ProjectionLossResidual": "post_init validation/normalization + identity root derivation; replace re-runs validation"
+    "lawvm.core.projection_loss.receipt:ProjectionLossResidual": "post_init validation/normalization + identity root derivation; replace re-runs validation",
+    "lawvm.core.timeline_occurrence:BaseVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with seed input",
+    "lawvm.core.timeline_occurrence:OperationVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with operation input",
+    "lawvm.core.timeline_occurrence:TemporalEventVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with event input",
+    "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence": "successor witness: replace re-runs producer_occurrence_id and occurrence_root from the typed producer identity; semantic root changes with identity input",
+    "lawvm.core.timeline_occurrence:TimelineProducedVersionRow": "successor witness: replace re-runs version alias and row_root after supplied row identity recomputation; semantic root changes with final-version input",
+    "lawvm.core.timeline_occurrence:_MapVersionSlot": "successor witness: replace re-runs handle_root from the typed handle; semantic handle root changes with handle input"
   },
   "disposition_overrides": {
     "lawvm.core.actor_mention:AmbiguousActorMention": "REPLACE_SAFE",
@@ -384,6 +390,12 @@
     "lawvm.core.public_reliance.queries:PublicRelianceLedger": "REPLACE_SAFE",
     "lawvm.core.public_reliance.queries:RelianceLifecycleEvent": "REPLACE_SAFE",
     "lawvm.core.public_reliance.queries:RelianceQueryResult": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:_MapVersionSlot": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:BaseVersionProducer": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:OperationVersionProducer": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:TemporalEventVersionProducer": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:TimelineProducedVersionRow": "REPLACE_SAFE",
     "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization": "REPLACE_SAFE"
   },
   "override_reasons": {
@@ -494,9 +506,9 @@
     "lawvm.core.interlinks:InterlinkTarget": "post_init candidate_work_ids tuple coerce only; replace re-runs coerce",
     "lawvm.core.invariant_detectors:InvariantDetectorResult": "post_init non-empty field checks + detail freeze_mapping; replace re-runs validation",
     "lawvm.core.ir:IRNode": "post_init attrs FrozenDict freeze + children tuple coerce; replace re-runs normalize",
-    "lawvm.core.ir:LegalAddress": "Exam Packet1#1: post_init validation/normalization only; replace re-runs path validation",
-    "lawvm.core.ir:ProvisionTimeline": "Exam Packet1#1: post_init type checks + versions tuple coerce; replace is the documented successor",
-    "lawvm.core.ir:ProvisionVersion": "Exam Packet1#1: post_init validation + tuple coerce of applicability; replace re-runs validation",
+    "lawvm.core.ir:LegalAddress": "Replace-safety evidence: post_init validation/normalization only; replace re-runs path validation",
+    "lawvm.core.ir:ProvisionTimeline": "Replace-safety evidence: post_init type checks + versions tuple coerce; replace is the documented successor",
+    "lawvm.core.ir:ProvisionVersion": "Replace-safety evidence: post_init validation + tuple coerce of applicability; replace re-runs validation",
     "lawvm.core.ir:ScopePredicate": "post_init non-empty dimension + includes frozenset coerce; replace re-runs coerce",
     "lawvm.core.ir:TextSplitSpec": "post_init children tuple coerce + kind/label uniqueness validation; replace re-runs validation",
     "lawvm.core.know_invariants:KnowFinding": "post_init detail freeze_mapping only; replace re-runs freeze",
@@ -762,6 +774,12 @@
     "lawvm.core.public_reliance.queries:PublicRelianceLedger": "post_init event-chain validation + init=False ledger head recompute; replace re-runs validation",
     "lawvm.core.public_reliance.queries:RelianceLifecycleEvent": "post_init validation + init=False event id recompute; replace re-runs validation",
     "lawvm.core.public_reliance.queries:RelianceQueryResult": "post_init validation + init=False result id recompute; replace re-runs validation",
+    "lawvm.core.timeline_occurrence:_MapVersionSlot": "successor witness: replace re-runs handle_root from the typed handle; semantic handle root changes with handle input",
+    "lawvm.core.timeline_occurrence:BaseVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with seed input",
+    "lawvm.core.timeline_occurrence:OperationVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with operation input",
+    "lawvm.core.timeline_occurrence:TemporalEventVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with event input",
+    "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence": "successor witness: replace re-runs producer_occurrence_id and occurrence_root from the typed producer identity; semantic root changes with identity input",
+    "lawvm.core.timeline_occurrence:TimelineProducedVersionRow": "successor witness: replace re-runs version alias and row_root after supplied row identity recomputation; semantic root changes with final-version input",
     "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization": "post_init map freeze and typed-join validation only; replace re-runs validation"
   },
   "replace_safe": [
@@ -1140,6 +1158,12 @@
     "lawvm.core.public_reliance.queries:PublicRelianceLedger",
     "lawvm.core.public_reliance.queries:RelianceLifecycleEvent",
     "lawvm.core.public_reliance.queries:RelianceQueryResult",
+    "lawvm.core.timeline_occurrence:_MapVersionSlot",
+    "lawvm.core.timeline_occurrence:BaseVersionProducer",
+    "lawvm.core.timeline_occurrence:OperationVersionProducer",
+    "lawvm.core.timeline_occurrence:TemporalEventVersionProducer",
+    "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence",
+    "lawvm.core.timeline_occurrence:TimelineProducedVersionRow",
     "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization"
   ],
   "schema_id": "lawvm.frozen_carrier_replace_safe_register",

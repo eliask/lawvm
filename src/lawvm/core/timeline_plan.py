@@ -4,7 +4,8 @@ This module deliberately does not contain a planner or an executor.  The
 ``compile_timelines`` loop remains the sole owner of temporal selection,
 same-moment dependency ordering, withholding, and version execution.  The
 carriers here are a typed, deterministic projection of that owner for the
-diagnostic surface only (TM-1B).
+diagnostic surface only.  They expose observation and residual accounting;
+they do not introduce a second planner or execution authority.
 """
 
 from dataclasses import dataclass, field
@@ -37,21 +38,18 @@ TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE = (
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineHistoryOrderPolicy:
-    """Shared order/conflict policy identity (Packet A V2 `A-5`, `A-6`, `Q-2`).
+    """Shared order/conflict policy identity.
 
-    Packet A V2 requires an authoritative plan/order/conflict owner that is
-    a **distinct symbol** from this module's legacy
-    :class:`TimelineCompilationPlan` observer, with one shared policy
-    identity consulted by two named phase-local evaluators: compile
-    planning owns dependency/membership conflicts
+    The timeline has one named policy identity, distinct from this module's
+    :class:`TimelineCompilationPlan` observer, consulted by two phase-local
+    evaluators: compile planning owns dependency/membership conflicts
     (``evaluate_compile_phase_order`` in ``timeline.py``), and PIT selection
     owns active-frontier conflicts (``evaluate_pit_phase_order`` in
-    ``timeline_selection.py``). Packet B changes neither evaluator's
-    algorithm nor outcome (`Q-2`): this carrier only names the one policy
-    identity both evaluators already implicitly share today, so a later
-    packet can version it explicitly instead of reintroducing the same two
-    order relations under two unnamed defaults. It carries no permission,
-    capability, or authority field.
+    ``timeline_selection.py``). This carrier names the policy both evaluators
+    share; it does not alter either evaluator's algorithm or outcome. A future
+    policy revision can therefore be versioned explicitly instead of
+    reintroducing the same order relations under unnamed defaults. It carries
+    no permission, capability, or authority field.
     """
 
     policy_id: str = TIMELINE_HISTORY_ORDER_POLICY_ID
@@ -63,7 +61,7 @@ class TimelineHistoryOrderPolicy:
         if self.policy_id != TIMELINE_HISTORY_ORDER_POLICY_ID:
             raise ValueError(
                 "TimelineHistoryOrderPolicy.policy_id is not a registered "
-                "Packet B order policy"
+                "registered timeline order policy"
             )
 
     @property
@@ -223,7 +221,7 @@ def _branch_context_wire(context: BranchContext) -> dict[str, WireValue]:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelinePlanInputResidual:
-    """Exact TM-1A residual retained by the TM-1B plan account."""
+    """Exact compile-input residual retained by the plan observation account."""
 
     code: str
     detail: str
@@ -442,12 +440,12 @@ class TimelinePlanEvent:
     """One supplied temporal event and its selection/accounting status.
 
     ``occurrence_coordinate`` is the exact input-account occurrence
-    coordinate this row reports on (`A-34` `B9-1`): the accounting index
-    into the same typed temporal-event population the finalizer's
+    coordinate this row reports on: the accounting index into the same typed
+    temporal-event population the finalizer's
     ``TimelineHistoryEventOccurrencePopulation`` carries. It lets the
-    finalizer join a plan row to its canonical event by coordinate instead
-    of by ``event_id`` alone, so a plan row cannot silently drift from the
-    event it claims to report on while keeping the same id.
+    finalizer join a plan row to its canonical event by coordinate instead of
+    by ``event_id`` alone, so a plan row cannot silently drift from the event
+    it claims to report on while keeping the same id.
     """
 
     event_id: str
@@ -667,11 +665,11 @@ class TimelineCompilationPlan:
         if len(event_occurrence_coordinates) != len(set(event_occurrence_coordinates)):
             raise ValueError(
                 "TimelineCompilationPlan.events must retain one row per "
-                "input occurrence coordinate (B9-1)"
+                "input occurrence coordinate"
             )
         if set(event_occurrence_coordinates) != set(range(len(self.events))):
-            # `A-34` `B10-1`: uniqueness alone lets a complete plan carry an
-            # out-of-population coordinate (e.g. its sole row claims
+            # Uniqueness alone lets a complete plan carry an out-of-population
+            # coordinate (e.g. its sole row claims
             # coordinate 99 while it declares exactly one event) while a
             # real coordinate silently has no row at all. Every declared
             # event row must own exactly one coordinate in the dense
@@ -680,7 +678,7 @@ class TimelineCompilationPlan:
             raise ValueError(
                 "TimelineCompilationPlan.events occurrence coordinates must "
                 "form the exact dense population range 0..len(events)-1 "
-                "with no out-of-population or missing coordinate (B10-1)"
+                "with no out-of-population or missing coordinate"
             )
         for name, values, value_type in (
             ("input_residuals", self.input_residuals, TimelinePlanInputResidual),
@@ -769,7 +767,7 @@ class TimelineCompilationPlan:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineDiagnosticExplanation:
-    """Typed diagnose-phase projection of TM-1A and TM-1B observations.
+    """Typed diagnose-phase projection of compile-input and plan observations.
 
     This carrier is deliberately a report, not a replay input.  Empty or
     partial capture is explicit: a diagnostic call cannot turn missing sinks

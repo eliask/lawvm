@@ -44,9 +44,9 @@ from lawvm.core.utc_clock import ObservedUtcInstant
 importlib.import_module("lawvm.finland.claim_kinds")
 
 _FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
-_OBSERVED_AT = ObservedUtcInstant(_FIXED_NOW)
+_OBSERVED_AT = ObservedUtcInstant(value=_FIXED_NOW)
 _OTHER_OBSERVED_AT = ObservedUtcInstant(
-    datetime(2026, 8, 21, 9, 0, 0, tzinfo=UTC)
+    value=datetime(2026, 8, 21, 9, 0, 0, tzinfo=UTC)
 )
 
 
@@ -288,7 +288,7 @@ def test_composer_event_is_stable_with_fixed_clock() -> None:
         claim_state_status=ClaimStatus.ACCEPTED,
         review_status=ReviewStatus.VERIFIED_MANUAL,
         validator_status=ValidatorStatus.SPAN_VERIFIED,
-        confidence=ClaimConfidence.HIGH,
+        claim_confidence=ClaimConfidence.HIGH,
         last_updated=datetime(2026, 6, 4, 12, 0, tzinfo=UTC),
     )
     registry = PrecedenceRegistry(
@@ -377,7 +377,7 @@ def test_omit_observed_at_fails_closed_for_hash_affecting_apis(tmp_path: Path) -
         claim_state_status=ClaimStatus.ACCEPTED,
         review_status=ReviewStatus.VERIFIED_MANUAL,
         validator_status=ValidatorStatus.SPAN_VERIFIED,
-        confidence=ClaimConfidence.HIGH,
+        claim_confidence=ClaimConfidence.HIGH,
         last_updated=datetime(2026, 6, 4, 12, 0, tzinfo=UTC),
     )
     registry = PrecedenceRegistry(

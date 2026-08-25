@@ -230,7 +230,10 @@ class TargetResolutionCoverage:
     def to_diagnostic_detail(self) -> dict[str, FrozenDiagnosticValue]:
         # ``diagnostic_detail`` is the legacy in-memory evidence envelope and
         # accepts frontend-local values before the exact wire projection below.
-        target_fields: dict[str, FrozenDiagnosticValue] = {
+        # ``diagnostic_detail`` is the legacy JSON/projection builder.  Keep
+        # this late additive field map on the authoritative substrate waist;
+        # the carrier's own frozen diagnostic detail remains validated above.
+        target_fields: dict[str, JsonValue] = {
             "target_resolution_status": self.resolution_status,
             "source_target": self.source_target,
             "candidate_count": self.candidate_count,

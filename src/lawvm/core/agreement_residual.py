@@ -1,7 +1,7 @@
 """Shared agreement residual projection contract."""
 
 from dataclasses import dataclass, field
-from typing import Literal, cast
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -58,6 +58,36 @@ MaterializationKind = Literal[
 _VALID_FAMILIES = frozenset(AgreementResidualFamily.__args__)
 _VALID_STATUSES = frozenset(AgreementResidualStatus.__args__)
 _VALID_MATERIALIZATION_KINDS = frozenset(MaterializationKind.__args__)
+_FAMILY_BY_VALUE: dict[str, AgreementResidualFamily] = {
+    "agreement": "agreement",
+    "accepted_non_executable_frontier": "accepted_non_executable_frontier",
+    "error": "error",
+    "extent_branch_mismatch": "extent_branch_mismatch",
+    "non_commensurable_surface": "non_commensurable_surface",
+    "oracle_editorial_pathology": "oracle_editorial_pathology",
+    "replay_bug": "replay_bug",
+    "source_footing_gap": "source_footing_gap",
+    "source_pathology": "source_pathology",
+    "target_recovery_mismatch": "target_recovery_mismatch",
+    "temporal_mismatch": "temporal_mismatch",
+    "topology_granularity_mismatch": "topology_granularity_mismatch",
+    "unknown": "unknown",
+}
+_STATUS_BY_VALUE: dict[str, AgreementResidualStatus] = {
+    "agrees": "agrees",
+    "blocked": "blocked",
+    "frontier": "frontier",
+    "residual": "residual",
+    "error": "error",
+}
+_MATERIALIZATION_KIND_BY_VALUE: dict[str, MaterializationKind] = {
+    "legal_text_state": "legal_text_state",
+    "official_consolidation_view": "official_consolidation_view",
+    "editorial_display_view": "editorial_display_view",
+    "proposed_future_branch": "proposed_future_branch",
+    "source_as_enacted": "source_as_enacted",
+    "unknown": "unknown",
+}
 AGREEMENT_RESIDUAL_DETAIL_RULE_ID = "agreement_residual.typed_detail_mapping"
 AGREEMENT_RESIDUAL_STRING_TUPLE_RULE_ID = "agreement_residual.string_tuple"
 
@@ -118,18 +148,10 @@ class AgreementResidual:
             "agreement_surface",
             _required_string("agreement_surface", self.agreement_surface),
         )
-        family = _required_string("family", self.family)
-        if family not in _VALID_FAMILIES:
-            raise ValueError(
-                "AgreementResidual.family must be one of "
-                f"{sorted(_VALID_FAMILIES)}"
-            )
-        agreement_residual_status = _required_string("agreement_residual_status", self.agreement_residual_status)
-        if agreement_residual_status not in _VALID_STATUSES:
-            raise ValueError(
-                "AgreementResidual.agreement_residual_status must be one of "
-                f"{sorted(_VALID_STATUSES)}"
-            )
+        family = _required_family(_required_string("family", self.family))
+        agreement_residual_status = _required_status(
+            _required_string("agreement_residual_status", self.agreement_residual_status)
+        )
         object.__setattr__(self, "family", family)
         object.__setattr__(self, "agreement_residual_status", agreement_residual_status)
         object.__setattr__(
@@ -524,24 +546,22 @@ def _residual(row: AgreementResidual | Mapping[str, JsonValue]) -> AgreementResi
             field_name="agreement_surface",
             required=True,
         ),
-        family=cast(
-                AgreementResidualFamily,
-                require_mapping_string(
-                    row.get("family"),
-                    owner="AgreementResidual",
-                    field_name="family",
-                    required=True,
-                ),
-            ),
-        agreement_residual_status=cast(
-                AgreementResidualStatus,
-                require_mapping_string(
-                    row.get("agreement_residual_status"),
-                    owner="AgreementResidual",
-                    field_name="agreement_residual_status",
-                    required=True,
-                ),
-            ),
+        family=_required_family(
+            require_mapping_string(
+                row.get("family"),
+                owner="AgreementResidual",
+                field_name="family",
+                required=True,
+            )
+        ),
+        agreement_residual_status=_required_status(
+            require_mapping_string(
+                row.get("agreement_residual_status"),
+                owner="AgreementResidual",
+                field_name="agreement_residual_status",
+                required=True,
+            )
+        ),
         owner_phase=require_mapping_string(
             row.get("owner_phase"),
             owner="AgreementResidual",
@@ -608,6 +628,26 @@ def _required_string(
     return text
 
 
+def _required_family(value: str) -> AgreementResidualFamily:
+    try:
+        return _FAMILY_BY_VALUE[value]
+    except KeyError as exc:
+        raise ValueError(
+            "AgreementResidual.family must be one of "
+            f"{sorted(_VALID_FAMILIES)}"
+        ) from exc
+
+
+def _required_status(value: str) -> AgreementResidualStatus:
+    try:
+        return _STATUS_BY_VALUE[value]
+    except KeyError as exc:
+        raise ValueError(
+            "AgreementResidual.agreement_residual_status must be one of "
+            f"{sorted(_VALID_STATUSES)}"
+        ) from exc
+
+
 def _optional_string(
     field_name: str,
     value,
@@ -621,12 +661,13 @@ def _optional_string(
 
 def _materialization_kind(field_name: str, value) -> MaterializationKind:
     text = _required_string(field_name, value, owner="AgreementSurface")
-    if text not in _VALID_MATERIALIZATION_KINDS:
+    try:
+        return _MATERIALIZATION_KIND_BY_VALUE[text]
+    except KeyError as exc:
         raise ValueError(
             "AgreementSurface.materialization kind must be one of "
             f"{sorted(_VALID_MATERIALIZATION_KINDS)}"
-        )
-    return cast(MaterializationKind, text)
+        ) from exc
 
 
 def _require_nonnegative_int(field_name: str, value) -> None:

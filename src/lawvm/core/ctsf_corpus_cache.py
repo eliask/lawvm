@@ -18,50 +18,124 @@ is tiny (a nested count dict), so retaining it across the process costs a few KB
 collapsing N repeated multi-GB replays into ONE — the redundant replays (and their
 transient IR peaks) simply never happen.
 
-A ``copy.deepcopy`` is returned on every call so a caller that mutates the returned
-dict cannot poison the shared cache; the result is byte-identical to a fresh replay.
+The decorator receives an explicit typed detacher for each result carrier. A
+detached result is returned on every call so a caller that mutates a returned
+projection cannot poison the shared cache; the result is byte-identical to a
+fresh replay.
 """
-import copy
 import functools
-from typing import Any, TypeVar
 from collections.abc import Callable
+from typing import ParamSpec, TypeVar
 
+_Parameters = ParamSpec("_Parameters")
 _Result = TypeVar("_Result")
+_Detacher = Callable[[_Result], _Result]
 
-# Shared memo of default-corpus results, keyed by the wrapped scorer function.
-# ``clear_all_corpus_caches()`` drops it for tests/tooling wanting a cold replay.
-_CACHE: dict[Callable[..., Any], Any] = {}
+
+def _invoke(
+    func: Callable[_Parameters, _Result],
+    *args: _Parameters.args,
+    **kwargs: _Parameters.kwargs,
+) -> _Result:
+    """Invoke a decorated scorer without retaining a delayed local closure."""
+
+    return func(*args, **kwargs)
+
+
+class _CacheMissing:
+    """Private cache state distinct from a legitimate cached ``None``."""
+
+    __slots__ = ()
+
+
+_CACHE_MISSING = _CacheMissing()
+
+# Each wrapper owns its result type.  The clear callbacks are the only shared
+# state, so the cache never needs an untyped function→value heterogeneous map.
+_CACHE_CLEARERS: list[Callable[[], None]] = []
+
+
+def _require_cached_result(value: _Result | _CacheMissing) -> _Result:
+    """Return a cached carrier or fail immediately on impossible cache state."""
+
+    if isinstance(value, _CacheMissing):
+        raise RuntimeError("memoized corpus result disappeared")
+    return value
 
 def memoize_default_corpus(
-    func: Callable[..., _Result],
-) -> Callable[..., _Result]:
-    """Memoize ``func`` for the argument-less (frozen-default-corpus) call only.
+    *,
+    detach: _Detacher[_Result],
+) -> Callable[[Callable[_Parameters, _Result]], Callable[_Parameters, _Result]]:
+    """Build a memoizer for one explicitly detachable result carrier.
 
-    ``func`` must accept a single optional positional/keyword argument (the corpus
-    selector, e.g. ``sids`` or ``windows``) that defaults to ``None``. The default
-    (``None``/omitted) call is memoized; any explicit non-``None`` selector bypasses
-    the cache and calls ``func`` live.
+    ``func`` must accept a single optional positional/keyword argument (the
+    corpus selector, e.g. ``sids`` or ``windows``) that defaults to ``None``.
+    The default (``None``/omitted) call is memoized; any explicit non-``None``
+    selector bypasses the cache and calls ``func`` live. ``detach`` is part of
+    the owner contract: it must explicitly reconstruct a caller-owned result
+    from the typed cached carrier. There is no generic object copier at this
+    semantic boundary.
     """
 
-    @functools.wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> _Result:
-        # Only the pure default call (no positional selector, no keyword overrides,
-        # or an explicit ``None`` selector) is memoized. Any explicit argument —
-        # a corpus subset or an alternate ``data_dir`` — bypasses the cache and
-        # runs the live replay, preserving exact call semantics.
-        default_call = (not kwargs) and (
-            not args or (len(args) == 1 and args[0] is None)
-        )
-        if not default_call:
-            return func(*args, **kwargs)
-        if func not in _CACHE:
-            _CACHE[func] = func()
-        # Defensive copy: callers must not be able to mutate the shared snapshot.
-        return copy.deepcopy(_CACHE[func])
+    def decorate(
+        func: Callable[_Parameters, _Result],
+    ) -> Callable[_Parameters, _Result]:
+        cached_result: _Result | _CacheMissing = _CACHE_MISSING
+        has_cached_result = False
 
-    return wrapper
+        def clear_cache() -> None:
+            nonlocal cached_result, has_cached_result
+            cached_result = _CACHE_MISSING
+            has_cached_result = False
+
+        _CACHE_CLEARERS.append(clear_cache)
+
+        @functools.wraps(func)
+        def wrapper(*args: _Parameters.args, **kwargs: _Parameters.kwargs) -> _Result:
+            nonlocal cached_result, has_cached_result
+
+            # Only the pure default call (no positional selector, no keyword
+            # overrides, or an explicit ``None`` selector) is memoized. Any
+            # explicit argument — a corpus subset or an alternate ``data_dir``
+            # — bypasses the cache and runs the live replay, preserving exact
+            # call semantics.
+            default_call = (not kwargs) and (
+                not args or (len(args) == 1 and args[0] is None)
+            )
+            if not default_call:
+                return _invoke(func, *args, **kwargs)
+            if not has_cached_result:
+                fresh_result = _invoke(func, *args)
+                cached_result = fresh_result
+                has_cached_result = True
+            return detach(_require_cached_result(cached_result))
+
+        return wrapper
+
+    return decorate
+
+
+def detach_count_score(
+    result: dict[str, dict[str, int]],
+) -> dict[str, dict[str, int]]:
+    """Reconstruct the mutable count-map projection owned by CTSF scorers."""
+
+    if type(result) is not dict:
+        raise TypeError("CTSF score result must be exactly a dict")
+    detached: dict[str, dict[str, int]] = {}
+    for statute_id, families in result.items():
+        if type(statute_id) is not str or type(families) is not dict:
+            raise TypeError("CTSF score result has a non-canonical count-map shape")
+        detached_families: dict[str, int] = {}
+        for family, count in families.items():
+            if type(family) is not str or type(count) is not int:
+                raise TypeError("CTSF score result has a non-canonical count entry")
+            detached_families[family] = count
+        detached[statute_id] = detached_families
+    return detached
 
 
 def clear_all_corpus_caches() -> None:
     """Drop every memoized default-corpus result (forces a cold replay next call)."""
-    _CACHE.clear()
+    for clear_cache in _CACHE_CLEARERS:
+        clear_cache()

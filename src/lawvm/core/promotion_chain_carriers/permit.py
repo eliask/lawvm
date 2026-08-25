@@ -25,7 +25,6 @@ exist yet; a landed write never mints authority.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import cast
 
 from .hashing import (
     JsonValue,
@@ -389,7 +388,7 @@ class LegacyExecutionPermitRejected(ValueError):
     """
 
 
-# P5-S0-01 WHITELIST leaf set. A decoded-JSON permit envelope legitimately contains
+# Exact scalar whitelist. A decoded-JSON permit envelope legitimately contains
 # EXACTLY these scalar leaf values: ``str`` text, ``int`` / ``float`` numbers,
 # ``bool``, and ``None`` (``json.loads`` yields no other scalar). ``bytes`` /
 # ``bytearray`` are not JSON-native but the boundary also treats them as opaque scalar
@@ -404,7 +403,7 @@ _WHITELISTED_SCALAR_LEAF_TYPES: frozenset[type] = frozenset(
 
 
 def _is_whitelisted_scalar_leaf(value: JsonValue) -> bool:
-    """True iff ``value`` is an EXACT-typed whitelisted scalar leaf (P5-S0-01).
+    """True iff ``value`` is an EXACT-typed whitelisted scalar leaf.
 
     A scalar leaf carries no nested decoded-JSON container, so it cannot hide a legacy
     permit shape and passes through untouched. Exact-type membership (not ``isinstance``)
@@ -427,10 +426,10 @@ def reject_legacy_execution_permit(
     when such a lane is built it can guarantee it never consumes the legacy permit as
     authority.
 
-    WHITELIST-TOTAL POLICY (P5-S0-01, P6-S0-01). This helper is a WHITELIST, not a
+    WHITELIST-TOTAL POLICY (exact scalar and key-type gates). This helper is a WHITELIST, not a
     blacklist. It traverses EXACT ``dict`` and EXACT ``list`` only; on an exact ``dict``
     it additionally requires EVERY KEY to be an EXACT ``str`` (``type(k) is str``) and
-    rejects every other key type FAIL-CLOSED before traversing values (P6-S0-01 — decoded
+    rejects every other key type FAIL-CLOSED before traversing values (key-type gate — decoded
     JSON has only str keys, so a tuple key or a hashable hostile ``Mapping`` key exposing
     the legacy schema is out of contract); it PASSES an EXACT-typed scalar leaf (``str`` /
     ``bytes`` / ``bytearray`` / ``int`` / ``float`` / ``bool`` / ``None`` — the closed
@@ -460,7 +459,7 @@ def reject_legacy_execution_permit(
     no/other ``schema``. NESTED ENVELOPES are IN contract and RECURSIVELY handled THROUGH
     EVERY exact-``dict`` / exact-``list`` container: a ``{"payload": {"schema": legacy}}``
     wrapper and a ``{"payload": [{"schema": legacy}]}`` list-envelope wrapper are both
-    rejected via the recursion (P2/P3-S0-04). An exact dict/list carrying neither the
+    rejected via the recursion (nested-envelope rejection). An exact dict/list carrying neither the
     legacy schema nor any legacy capability field at any nesting depth — and an
     exact-typed scalar leaf — passes through untouched. Decode a non-whitelisted envelope
     (a ``dict_values`` view, a generator, a ``tuple`` / ``set`` / list-subclass, or any
@@ -483,16 +482,18 @@ def reject_legacy_execution_permit(
                 "the legacy shape); decode into an exact dict / closed typed carrier "
                 "before this check"
             )
-        _reject_legacy_shape_recursively(cast(dict[str, JsonValue], candidate))
+        _reject_legacy_shape_recursively(
+            {key: value for key, value in candidate.items()}
+        )
         return
     if type(candidate) is list:
         # A top-level exact-list envelope is IN contract: traverse each element
         # through the same container recursion so a legacy shape hidden in a list
-        # (``[{"schema": legacy}]``) cannot slip past (P2-S0-04).
+        # (``[{"schema": legacy}]``) cannot slip past the nested-envelope rejection.
         for element in candidate:
             _reject_legacy_in_nested_value(element)
         return
-    # P5-S0-01 WHITELIST TAIL (top level). The exact-``dict`` (Mapping arm) and
+    # Exact scalar whitelist tail (top level). The exact-``dict`` (Mapping arm) and
     # exact-``list`` arms above are the ONLY trusted top-level decoded-JSON containers;
     # everything reaching here is a non-Mapping, non-exact-``list`` object. PASS only an
     # EXACT-typed scalar leaf (which carries no nested legacy shape); REJECT every OTHER
@@ -525,7 +526,7 @@ def _reject_legacy_shape_recursively(snapshot: dict[str, JsonValue]) -> None:
     container (a non-exact-``dict`` Mapping, a non-exact-``list`` Sequence, or a set)
     is rejected fail-closed like the top level.
 
-    P6-S0-01 KEY-TYPE GATE. An exact dict's KEYS are objects too: a non-``str`` key (a
+    KEY-TYPE GATE. An exact dict's KEYS are objects too: a non-``str`` key (a
     ``tuple`` key, or a hashable hostile ``Mapping`` key that itself exposes the legacy
     schema) is outside the decoded-JSON contract (``json.loads`` yields ONLY ``str``
     keys) and, left unchecked by a values-only traversal, could smuggle the legacy shape
@@ -564,7 +565,7 @@ def _reject_legacy_shape_recursively(snapshot: dict[str, JsonValue]) -> None:
 
 
 def _reject_legacy_in_nested_value(value: JsonValue) -> None:
-    """Recurse into a nested decoded value under the WHITELIST policy (P5-S0-01).
+    """Recurse into a nested decoded value under the exact whitelist policy.
 
     Exact ``dict`` and exact ``list`` are traversed (a legacy shape hidden under ANY key
     or list index at ANY depth — including THROUGH a list envelope — is rejected). An
@@ -594,7 +595,7 @@ def _reject_legacy_in_nested_value(value: JsonValue) -> None:
         for element in value:
             _reject_legacy_in_nested_value(element)
         return
-    # P5-S0-01 WHITELIST TAIL (nested). Exact dict / exact list are traversed above; a
+    # Exact scalar whitelist tail (nested). Exact dict / exact list are traversed above; a
     # typed permit is rejected by identity above. PASS only an EXACT-typed scalar leaf;
     # REJECT every OTHER nested object FAIL-CLOSED (a dict_values/dict_keys view, a
     # generator/iterator, a generic Collection, a non-exact Mapping, a tuple/set/

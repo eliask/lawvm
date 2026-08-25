@@ -4,12 +4,12 @@ import hashlib
 from lawvm.substrate.canonical_json import JsonValue
 from dataclasses import dataclass, field
 from collections.abc import Iterable as IterableABC
-from typing import final, cast
+from typing import final
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, require_frozen_diagnostic_mapping
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
@@ -51,7 +51,7 @@ class DigestWitness:
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceWitness:
-    """Typed source footing for non-executable evidence and proof packets."""
+    """Typed source footing for non-executable evidence and proof records."""
 
     source_role: str
     artifact_id: str = ""
@@ -307,17 +307,47 @@ def source_witness_evidence_report(
     )
 
 
-def _witness_sequence(value: JsonValue | SourceWitness | Mapping[str, JsonValue] | Sequence[SourceWitness | Mapping[str, JsonValue]]) -> tuple[SourceWitness | Mapping[str, JsonValue], ...]:
-    if isinstance(value, SourceWitness) or isinstance(value, Mapping):
-        return (cast(SourceWitness | Mapping[str, JsonValue], value),)
+def _witness_sequence(
+    value: SourceWitness
+    | Mapping[str, JsonValue]
+    | Sequence[SourceWitness | Mapping[str, JsonValue]],
+) -> tuple[SourceWitness | Mapping[str, JsonValue], ...]:
+    if isinstance(value, SourceWitness):
+        return (value,)
+    if isinstance(value, Mapping):
+        return (
+            require_string_key_mapping(
+                value,
+                owner="SourceWitness",
+                field_name="witness",
+                rule_id=SOURCE_WITNESS_METADATA_RULE_ID,
+            ),
+        )
     if isinstance(value, str | bytes):
         raise ValueError("source witness report requires witness mappings")
     if not isinstance(value, IterableABC):
         raise ValueError("source witness report requires witness mappings")
     items = tuple(value)
-    if not all(isinstance(item, SourceWitness) or isinstance(item, Mapping) for item in items):
-        raise ValueError("source witness report requires witness mappings")
-    return cast(tuple[SourceWitness | Mapping[str, JsonValue], ...], items)
+    validated: list[SourceWitness | Mapping[str, JsonValue]] = []
+    for index, item in enumerate(items):
+        if isinstance(item, SourceWitness):
+            validated.append(item)
+            continue
+        if isinstance(item, Mapping):
+            validated.append(
+                require_string_key_mapping(
+                    item,
+                    owner="SourceWitness",
+                    field_name=f"witness[{index}]",
+                    rule_id=SOURCE_WITNESS_METADATA_RULE_ID,
+                )
+            )
+            continue
+        raise ValueError(
+            "source witness report requires witness mappings; "
+            f"item {index} has type {type(item).__name__}"
+        )
+    return tuple(validated)
 
 
 def _source_witness_mapping(
@@ -492,13 +522,16 @@ def _freeze_metadata(value: JsonValue | None) -> FrozenDict:
         rule_id=SOURCE_WITNESS_METADATA_RULE_ID,
     )
     _validate_metadata_keys(metadata, path="SourceWitness.metadata")
-    return freeze_mapping(metadata)
+    return require_frozen_diagnostic_mapping(
+        metadata,
+        path="SourceWitness.metadata",
+    )
 
 
 def _validate_metadata_keys(value: JsonValue, *, path: str) -> None:
     if isinstance(value, Mapping):
         for key, inner in value.items():
-            if not isinstance(key, str):
+            if type(key) is not str:
                 raise TypeError(
                     f"{path} keys must be strings; "
                     f"rule_id={SOURCE_WITNESS_METADATA_RULE_ID}"

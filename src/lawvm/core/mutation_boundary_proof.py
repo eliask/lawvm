@@ -8,7 +8,7 @@ required before promoting evidence to execution.
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Literal, final, Any, cast
+from typing import Literal, final
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -153,7 +153,7 @@ class MutationBoundaryProof:
                 f"{sorted(_VALID_STATUSES)}"
             )
         object.__setattr__(self, "boundary_proof_status", status)
-        def _normalize_proof_paths(field_name: str, paths: object) -> TreePaths:
+        def _normalize_proof_paths[T](field_name: str, paths: T) -> TreePaths:
             return _validated_tree_paths(f"MutationBoundaryProof.{field_name}", paths)
 
         object.__setattr__(
@@ -1069,7 +1069,7 @@ def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, JsonVal
         operation_id=_mapping_required_string(value, "operation_id"),
         owner_phase=_mapping_required_string(value, "owner_phase"),
         rule_id=_mapping_required_string(value, "rule_id"),
-        boundary_proof_status=cast(Any, _mapping_required_string(value, "boundary_proof_status")),
+        boundary_proof_status=_mapping_status(value),
         source_artifact_id=_mapping_optional_string(value, "source_artifact_id"),
         action=_mapping_optional_string(value, "action"),
         intrinsic_operation_id=_mapping_optional_string(value, "intrinsic_operation_id"),
@@ -1252,6 +1252,24 @@ def _mapping_required_string(row: Mapping[str, JsonValue], field_name: str) -> s
         owner="MutationBoundaryProof",
         field_name=field_name,
         required=True,
+    )
+
+
+def _mapping_status(row: Mapping[str, JsonValue]) -> MutationBoundaryProofStatus:
+    """Admit the closed proof-status vocabulary at the mapping waist."""
+
+    status = _mapping_required_string(row, "boundary_proof_status")
+    if status == "proved":
+        return "proved"
+    if status == "proved_with_allowance":
+        return "proved_with_allowance"
+    if status == "unresolved":
+        return "unresolved"
+    if status == "violated":
+        return "violated"
+    raise ValueError(
+        "MutationBoundaryProof.boundary_proof_status must be one of "
+        f"{sorted(_VALID_STATUSES)}"
     )
 
 

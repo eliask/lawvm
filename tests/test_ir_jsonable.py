@@ -1,4 +1,4 @@
-from enum import StrEnum
+from enum import Enum, StrEnum
 import pickle
 from operator import setitem
 from typing import Any, cast
@@ -6,7 +6,11 @@ from typing import Any, cast
 import pytest
 from lxml import etree
 
-from lawvm.core.frozen_values import _jsonable_value, freeze_mapping
+from lawvm.core.frozen_values import (
+    _jsonable_value,
+    freeze_mapping,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.ir import FrozenDict, IRNode, IRStatute
 from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.contracts import WireEncodingError, to_wire_jsonable
@@ -120,6 +124,68 @@ def test_frozen_dict_in_place_union_does_not_mutate() -> None:
     assert frozen == {"items": ("a",)}
 
 
+def test_frozen_dict_is_mapping_and_dict_base_descriptors_are_inapplicable() -> None:
+    """A frozen carrier cannot be reopened through ``dict``'s C methods."""
+
+    from collections.abc import Mapping
+
+    frozen = FrozenDict({"items": ("a",)})
+    assert isinstance(frozen, Mapping)
+    assert not isinstance(frozen, dict)
+
+    with pytest.raises(TypeError):
+        dict.__setitem__(frozen, "injected", True)
+    with pytest.raises(TypeError):
+        dict.update(frozen, {"injected": True})
+    with pytest.raises(TypeError):
+        dict.clear(frozen)
+    with pytest.raises(TypeError):
+        dict.__ior__(frozen, {"injected": True})
+
+    assert frozen == {"items": ("a",)}
+
+
+def test_frozen_dict_copy_and_unions_never_escape_immutable_attrs() -> None:
+    """Production IR attrs keep their frozen owner through every mapping API."""
+
+    nested = {"values": [1]}
+    node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"nested": nested},
+    )
+    frozen = cast(FrozenDict, node.attrs)
+    additions = {"extra": {"values": [2]}}
+    prefix = {"prefix": {"values": [0]}}
+
+    copied = frozen.copy()
+    forward = frozen | additions
+    reverse = prefix | frozen
+
+    assert type(copied) is FrozenDict
+    assert type(forward) is FrozenDict
+    assert type(reverse) is FrozenDict
+    assert copied is not frozen
+    for result in (copied, forward, reverse):
+        with pytest.raises(TypeError, match="immutable"):
+            cast(Any, result)["injected"] = True
+
+    # The source and union operands remain caller-owned; output carriers must
+    # not retain their mutable nested containers.
+    nested["values"].append(99)
+    additions["extra"]["values"].append(98)
+    prefix["prefix"]["values"].append(97)
+    assert frozen["nested"]["values"] == (1,)
+    assert copied["nested"]["values"] == (1,)
+    assert forward["extra"]["values"] == (2,)
+    assert reverse["prefix"]["values"] == (0,)
+
+    with pytest.raises(TypeError, match="union operand"):
+        frozen | cast(Any, [])
+    with pytest.raises(TypeError, match="union operand"):
+        cast(Any, []) | frozen
+
+
 def test_frozen_dict_round_trips_through_pickle_without_losing_immutability() -> None:
     original = FrozenDict({"items": (FrozenDict({"inner": ("a", "b")}),)})
 
@@ -134,10 +200,26 @@ def test_frozen_dict_round_trips_through_pickle_without_losing_immutability() ->
         setitem(restored["items"][0], "inner", ())
 
 
+def test_direct_frozen_dict_construction_closes_nested_mutable_containers() -> None:
+    """The public constructor is an ownership boundary, not a shallow wrapper."""
+
+    nested = {"values": [1]}
+    frozen = FrozenDict({"outer": nested})
+
+    nested["values"].append(2)
+
+    assert frozen == {"outer": {"values": (1,)}}
+    with pytest.raises(AttributeError):
+        frozen["outer"]["values"].append(3)
+
+
 def test_irnode_to_jsonable_dict_rejects_non_jsonable_values() -> None:
     node = IRNode(kind=IRNodeKind.SECTION, label="1", attrs={"bad": object()})
 
-    with pytest.raises(TypeError, match="not JSON-serializable"):
+    with pytest.raises(
+        TypeError,
+        match=r"not JSON-serializable: object;.*rule_id=frozen_values\.json_projection_v1",
+    ):
         node.to_jsonable_dict()
 
 
@@ -152,20 +234,81 @@ def test_irnode_json_projection_rejects_scalar_subclass_without_repr() -> None:
         attrs={"tags": frozenset({ReprBomb("x")})},
     )
 
-    with pytest.raises(TypeError, match="not JSON-serializable"):
+    # Rejection happens at the projection boundary; naming the type never
+    # calls the hostile value's repr().
+    with pytest.raises(
+        TypeError,
+        match=r"not JSON-serializable: ReprBomb;.*rule_id=frozen_values\.json_projection_v1",
+    ):
         node.to_jsonable_dict()
 
 
 def test_ir_statute_to_jsonable_dict_rejects_non_string_metadata_keys() -> None:
-    statute = IRStatute(
-        statute_id="1/2000",
-        title="Test",
-        body=IRNode(kind=IRNodeKind.BODY),
-        metadata=cast(Any, {1: "bad"}),
-    )
+    with pytest.raises(
+        TypeError,
+        match=r"non-string key of type int.*rule_id=frozen_values\.string_key",
+    ):
+        IRStatute(
+            statute_id="1/2000",
+            title="Test",
+            body=IRNode(kind=IRNodeKind.BODY),
+            metadata=cast(Any, {1: "bad"}),
+        )
 
-    with pytest.raises(TypeError, match="Non-string key"):
-        statute.to_jsonable_dict()
+
+def test_irnode_freeze_rejects_nested_non_string_keys() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"IRNode\.attrs\.nested has a non-string key of type int.*"
+        r"rule_id=frozen_values\.string_key",
+    ):
+        IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            attrs={"nested": cast(Any, {1: "bad"})},
+        )
+
+
+def test_diagnostic_detail_propagates_nested_exact_key_path() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"diagnostic_detail\.nested has a non-string key of type int.*"
+        r"rule_id=frozen_values\.string_key",
+    ):
+        require_frozen_diagnostic_mapping(
+            {"nested": cast(Any, {1: "bad"})},
+            path="diagnostic_detail",
+        )
+
+
+def test_irnode_json_projection_rejects_ordinary_enum_values() -> None:
+    class DetailCode(Enum):
+        RECOVERED = "recovered"
+
+    node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"code": DetailCode.RECOVERED},
+    )
+    with pytest.raises(
+        TypeError,
+        match=r"unsupported Enum type DetailCode.*rule_id=frozen_values\.json_projection_v1",
+    ):
+        node.to_jsonable_dict()
+
+
+def test_diagnostic_freeze_rejects_non_string_enum_values() -> None:
+    class DetailCode(Enum):
+        RECOVERED = 1
+
+    with pytest.raises(
+        TypeError,
+        match=r"contains an Enum with a non-string value.*rule_id=frozen_values\.diagnostic_value",
+    ):
+        require_frozen_diagnostic_mapping(
+            {"code": DetailCode.RECOVERED},
+            path="IRNode.attrs",
+        )
 
 
 def test_ir_statute_freezes_nested_metadata_recursively() -> None:

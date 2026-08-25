@@ -38,7 +38,7 @@ class _DictCompatMixin:
         return len(self.to_dict())
 
 
-def _freeze_rows(rows: tuple[dict[str, Any], ...]) -> tuple[dict[str, Any], ...]:
+def _freeze_rows(rows: tuple[dict[str, Any], ...]) -> tuple[Mapping[str, Any], ...]:
     return tuple(freeze_mapping(row) for row in rows)
 
 

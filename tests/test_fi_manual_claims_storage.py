@@ -34,6 +34,7 @@ from lawvm.core.manual_claims.storage import (
     MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID,
     MANUAL_CLAIM_PAIR_SHAPE_RULE_ID,
     MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID,
+    MANUAL_CLAIM_STATE_CONFIDENCE_FIELD,
     ClaimStore,
     ManualClaimStorageCodec,
 )
@@ -124,7 +125,7 @@ def _make_state(claim_id: str, status: ClaimStatus = ClaimStatus.PROPOSED) -> Cl
         claim_state_status=status,
         review_status=ReviewStatus.PROPOSED,
         validator_status=ValidatorStatus.UNVALIDATED,
-        confidence=ClaimConfidence.MEDIUM,
+        claim_confidence=ClaimConfidence.MEDIUM,
         last_updated=datetime(2026, 6, 4, 12, 0, 0, tzinfo=timezone.utc),
     )
 
@@ -359,6 +360,28 @@ class TestClaimStore:
         assert loaded is not None
         assert loaded.claim_id == claim.claim_id
         assert loaded.claim_state_status == ClaimStatus.PROPOSED
+        assert loaded.claim_confidence == ClaimConfidence.MEDIUM
+
+    def test_read_state_accepts_namespaced_confidence_projection(
+        self, tmp_path: Path
+    ) -> None:
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        state = _make_state(claim.claim_id)
+        store.write_state(state)
+        path = store._states_dir / f"{claim.claim_id}.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload[MANUAL_CLAIM_STATE_CONFIDENCE_FIELD] = payload.pop("confidence")
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        loaded = store.read_state(claim.claim_id)
+        assert loaded is not None
+        assert loaded.claim_confidence == ClaimConfidence.MEDIUM
+
+        payload["confidence"] = "high"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(ValueError, match="conflicting canonical and legacy"):
+            store.read_state(claim.claim_id)
 
     def test_state_read_returns_none_when_absent(self, tmp_path: Path):
         store = ClaimStore(tmp_path / "mc")

@@ -1,9 +1,7 @@
 {
   "_doc": "Monotone core typing budget ratchet (Any/bare object + cast). Counts inventory features typing_any_or_object and cast in src/lawvm/core via scripts/inventory_python_language_features.py. Per-file counts may only FALL. Regenerate: uv run python tests/test_core_typing_budget_ratchet.py --update-baseline or uv run python scripts/inventory_python_language_features.py --write-budget tests/data/core_typing_budget_ratchet_baseline.json",
-  "cast_counts": {
-    "src/lawvm/core/frozen_values.py": 2
-  },
-  "total_cast": 2,
+  "cast_counts": {},
+  "total_cast": 0,
   "total_typing_any_or_object": 0,
   "typing_any_or_object_counts": {}
 }

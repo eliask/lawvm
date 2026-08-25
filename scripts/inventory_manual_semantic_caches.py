@@ -16,6 +16,7 @@ not replace the decorator curtain (``inventory_semantic_decorator_caches.py``).
 
 import argparse
 import ast
+import hashlib
 import json
 import re
 import sys
@@ -26,7 +27,12 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.manual_semantic_caches"
-SCHEMA_VERSION = 1
+# Version 2 removes source line numbers from cache identities.  Lines remain
+# attached to hits as diagnostic evidence only.
+# Version 3 records multiplicity for each banked structural identity.  A
+# duplicate declaration must remain visible even when its line-free site key
+# is the same as another declaration's key.
+SCHEMA_VERSION = 3
 
 BASELINE_PATH = Path("tests/data/manual_semantic_caches_baseline.json")
 
@@ -59,10 +65,22 @@ class ManualCacheHit:
     key_type_hint: str
     invalidation_hint: str
     snippet: str = ""
+    # Dotted lexical owner (for example ``Outer.Inner.method``).  A module
+    # declaration uses ``<module>``; the path already supplies module identity.
+    owner: str = "<module>"
+    # Stable AST-shape evidence is part of every semantic identity. Exact
+    # duplicates share this key and are accounted for by multiplicity.
+    structural_fingerprint: str = ""
+    occurrence_fingerprint: str = ""
 
     @property
     def site_key(self) -> str:
-        return f"{self.path}:{self.line}:{self.scope}:{self.symbol}"
+        # ``line`` is diagnostic evidence, never identity.  ``kind`` is part
+        # of the key so a symbol changing cache representation cannot silently
+        # collide with its former declaration.
+        base = f"{self.path}:{self.owner}:{self.scope}:{self.symbol}:{self.kind}"
+        fingerprint = self.structural_fingerprint or self.occurrence_fingerprint
+        return f"{base}:ast={fingerprint}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +190,30 @@ def _scope_for_stack(stack: list[ast.AST]) -> str:
     return "module"
 
 
+def _lexical_owner(stack: list[ast.AST], *, current: ast.AST | None = None) -> str:
+    """Return a source-structural dotted lexical owner.
+
+    AST declaration names, unlike source line numbers or visitor ordinals, do
+    not change when blank lines/comments are inserted.  The current declaration
+    is included for service-class hits, whose visitor emits before descending.
+    """
+
+    parts: list[str] = []
+    for node in stack:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            parts.append(node.name)
+    if isinstance(current, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+        parts.append(current.name)
+    return ".".join(parts) if parts else "<module>"
+
+
+def _stable_ast_fingerprint(node: ast.AST) -> str:
+    """Hash syntax shape without source locations or traversal ordinals."""
+
+    shape = ast.dump(node, annotate_fields=True, include_attributes=False)
+    return hashlib.sha256(shape.encode("utf-8")).hexdigest()[:16]
+
+
 def scan_source(
     *, rel_path: str, module: str, text: str
 ) -> tuple[list[ManualCacheHit], ManualCacheResidual | None]:
@@ -187,8 +229,6 @@ def scan_source(
         )
 
     invalidation = _collect_invalidation_hints(tree)
-    seen: set[str] = set()
-
     def _emit(
         *,
         name: str,
@@ -198,11 +238,9 @@ def scan_source(
         ann: ast.AST | None,
         value: ast.AST | None,
         snippet: str,
+        owner: str,
+        structure: ast.AST,
     ) -> None:
-        site = f"{rel_path}:{line}:{scope}:{name}"
-        if site in seen:
-            return
-        seen.add(site)
         hint = invalidation.get(name, "")
         if not hint and isinstance(value, ast.Call):
             # Local/instance construction of a known service inherits its clear.
@@ -223,6 +261,8 @@ def scan_source(
                 key_type_hint=_key_type_hint(ann, value),
                 invalidation_hint=hint,
                 snippet=snippet[:200],
+                owner=owner,
+                structural_fingerprint=_stable_ast_fingerprint(structure),
             )
         )
 
@@ -244,6 +284,8 @@ def scan_source(
                     ann=None,
                     value=None,
                     snippet=f"class {node.name}",
+                    owner=_lexical_owner(stack, current=node),
+                    structure=node,
                 )
             self.generic_visit(node)
 
@@ -271,6 +313,8 @@ def scan_source(
                             ann=node.annotation,
                             value=node.value,
                             snippet=snippet,
+                            owner=_lexical_owner(stack),
+                            structure=node,
                         )
             self.generic_visit(node)
 
@@ -305,10 +349,16 @@ def scan_source(
                         ann=None,
                         value=node.value,
                         snippet=snippet,
+                        owner=_lexical_owner(stack),
+                        structure=node,
                     )
             self.generic_visit(node)
 
     Visitor().visit(tree)
+
+    # Exact duplicates share the structural identity and are accounted for by
+    # ``site_multiplicities``; distinct declarations already differ by their
+    # always-present structural fingerprint.
     return hits, None
 
 
@@ -344,6 +394,92 @@ def all_site_keys(hits: list[ManualCacheHit]) -> set[str]:
     return {h.site_key for h in hits}
 
 
+def site_multiplicities(hits: list[ManualCacheHit]) -> dict[str, int]:
+    """Count every hit by its stable identity without laundering duplicates.
+
+    ``site_key`` deliberately has no source-line or traversal-ordinal component.
+    Exact duplicate declarations therefore share an identity, and their count
+    is the required accounting for distinguishing one declaration from two.
+    """
+
+    return dict(sorted(Counter(hit.site_key for hit in hits).items()))
+
+
+_LEGACY_SITE_KEY_RE = re.compile(
+    r"^(?P<path>.+):(?P<line>[0-9]+):(?P<scope>module|instance|local|known_type):"
+    r"(?P<symbol>[^:]+)$"
+)
+_PRE_FINGERPRINT_SITE_KEY_RE = re.compile(
+    r"^(?P<path>.+):(?P<owner>[^:]+):(?P<scope>module|instance|local|known_type):"
+    r"(?P<symbol>[^:]+):(?P<kind>[^:]+)$"
+)
+
+
+def migrate_site_keys(
+    keys: list[str], hits: list[ManualCacheHit]
+) -> list[str]:
+    """Map v1 line-based keys to v2 structural keys during one baseline update.
+
+    The source line is consulted only as migration evidence when an old key is
+    ambiguous (for example, repeated symbols in one file).  Returned keys are
+    always the v2 path/owner/scope/symbol/kind identities; unresolved old sites
+    are treated as paid-down and omitted by the shrink-only updater.
+    """
+
+    by_current = {hit.site_key: hit for hit in hits}
+    migrated: list[str] = []
+    for raw in keys:
+        if raw in by_current:
+            migrated.append(raw)
+            continue
+        match = _LEGACY_SITE_KEY_RE.fullmatch(raw)
+        if match is None:
+            old = _PRE_FINGERPRINT_SITE_KEY_RE.fullmatch(raw)
+            if old is None:
+                continue
+            candidates = [
+                hit
+                for hit in hits
+                if hit.path == old.group("path")
+                and hit.owner == old.group("owner")
+                and hit.scope == old.group("scope")
+                and hit.symbol == old.group("symbol")
+                and hit.kind == old.group("kind")
+            ]
+            if len(candidates) == 1:
+                migrated.append(candidates[0].site_key)
+                continue
+            if len(candidates) > 1:
+                raise ManualCacheCurtainError(
+                    "Cannot migrate ambiguous pre-fingerprint cache key; "
+                    f"provide an explicit owner/fingerprint mapping: {raw}"
+                )
+            continue
+        path = match.group("path")
+        scope = match.group("scope")
+        symbol = match.group("symbol")
+        candidates = [
+            hit
+            for hit in hits
+            if hit.path == path and hit.scope == scope and hit.symbol == symbol
+        ]
+        if len(candidates) == 1:
+            migrated.append(candidates[0].site_key)
+            continue
+        if len(candidates) > 1:
+            line = int(match.group("line"))
+            exact = [candidate for candidate in candidates if candidate.line == line]
+            if len(exact) == 1:
+                migrated.append(exact[0].site_key)
+                continue
+            raise ManualCacheCurtainError(
+                "Cannot migrate ambiguous legacy cache key; provide an explicit "
+                f"owner mapping (path={path}, line={line}, scope={scope}, "
+                f"symbol={symbol})"
+            )
+    return sorted(set(migrated))
+
+
 def default_site_note(hit: ManualCacheHit) -> str:
     return (
         f"owner={hit.module}; scope={hit.scope}; kind={hit.kind}; "
@@ -362,6 +498,7 @@ def baseline_payload(
     module_keys = bankable_site_keys(hits)
     elevated = sorted(elevated_sites or [])
     banked = sorted(set(module_keys) | set(elevated))
+    current_multiplicities = site_multiplicities(hits)
     hit_by_key = {h.site_key: h for h in hits}
     notes = dict(site_notes or {})
     for key in banked:
@@ -371,7 +508,9 @@ def baseline_payload(
     return {
         "_doc": (
             "Shrink-only banked manual caches in semantic-profile core+substrate "
-            "(PY-320). Module-global *_cache / _CACHE dicts must stay banked. "
+            "(PY-320). Identity is path + qualified lexical owner + scope + "
+            "symbol + cache kind; hit line numbers are diagnostic evidence only. "
+            "Module-global *_cache / _CACHE dicts must stay banked. "
             "Lifecycle-owned instance/local/known_type sites are elevated into "
             "banked_sites with site_notes (named invalidation/owner). Locals "
             "without an explicit clear/pop use call_scope_drop; request/bundle "
@@ -385,6 +524,9 @@ def baseline_payload(
         "schema_id": SCHEMA_ID,
         "schema_version": SCHEMA_VERSION,
         "banked_sites": banked,
+        "banked_site_multiplicities": {
+            key: current_multiplicities.get(key, 0) for key in banked
+        },
         "elevated_sites": elevated,
         "scope_counts": dict(sorted(Counter(h.scope for h in hits).items())),
         "module_global_count": len(module_hits),
@@ -393,7 +535,18 @@ def baseline_payload(
 
 
 def load_baseline(path: Path) -> dict[str, object]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ManualCacheCurtainError("baseline must be a JSON object")
+    if payload.get("schema_id") != SCHEMA_ID:
+        raise ManualCacheCurtainError(
+            f"baseline schema_id must be exactly {SCHEMA_ID!r}"
+        )
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise ManualCacheCurtainError(
+            f"baseline schema_version must be exactly {SCHEMA_VERSION}"
+        )
+    return payload
 
 
 def hard_zero_residuals(residuals: list[ManualCacheResidual]) -> list[ManualCacheResidual]:
@@ -414,7 +567,13 @@ def evaluate_against_baseline(
     banked_raw = baseline.get("banked_sites", [])
     if not isinstance(banked_raw, list):
         raise ManualCacheCurtainError("baseline banked_sites must be a list")
-    banked = {str(item) for item in banked_raw}
+    banked_items = [str(item) for item in banked_raw]
+    if len(set(banked_items)) != len(banked_items):
+        raise ManualCacheCurtainError(
+            "baseline banked_sites contains duplicate identities; use "
+            "banked_site_multiplicities for explicit occurrence accounting"
+        )
+    banked = set(banked_items)
     current_module = set(bankable_site_keys(hits))
     current_all = all_site_keys(hits)
     new_module = sorted(current_module - banked)
@@ -423,6 +582,51 @@ def evaluate_against_baseline(
             "New unbanked manual module-global caches "
             "(route to session/service or bank with a named lifecycle owner):\n  "
             + "\n  ".join(new_module)
+        )
+    expected_raw = baseline.get("banked_site_multiplicities")
+    if expected_raw is None:
+        # v2 baselines had one list entry per identity.  Treat each old entry
+        # as one occurrence, but still reject a newly discovered duplicate.
+        expected = {key: 1 for key in banked}
+    elif not isinstance(expected_raw, dict):
+        raise ManualCacheCurtainError(
+            "baseline banked_site_multiplicities must be a dict"
+        )
+    else:
+        expected = {}
+        for raw_key, raw_count in expected_raw.items():
+            key = str(raw_key)
+            if isinstance(raw_count, bool) or not isinstance(raw_count, int):
+                raise ManualCacheCurtainError(
+                    "baseline banked_site_multiplicities values must be "
+                    f"positive integers: {key}"
+                )
+            if raw_count <= 0:
+                raise ManualCacheCurtainError(
+                    "baseline banked_site_multiplicities values must be "
+                    f"positive integers: {key}"
+                )
+            expected[key] = raw_count
+        if set(expected) != banked:
+            missing = sorted(banked - set(expected))
+            extra = sorted(set(expected) - banked)
+            raise ManualCacheCurtainError(
+                "baseline banked_site_multiplicities must exactly cover "
+                f"banked_sites (missing={missing}, extra={extra})"
+            )
+    current_multiplicities = site_multiplicities(hits)
+    mismatched = [
+        (key, expected[key], current_multiplicities.get(key, 0))
+        for key in sorted(banked)
+        if current_multiplicities.get(key, 0) != expected[key]
+    ]
+    if mismatched:
+        detail = "\n".join(
+            f"  {key}: expected {expected_count}, observed {observed_count}"
+            for key, expected_count, observed_count in mismatched
+        )
+        raise ManualCacheCurtainError(
+            "Banked manual-cache identity multiplicity mismatch:\n" + detail
         )
     stale = sorted(banked - current_all)
     if stale:
@@ -458,23 +662,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     hits, residuals = scan_tree(_REPO_ROOT)
     module_hits = module_global_hits(hits)
-    current_all = all_site_keys(hits)
     existing_elevated: list[str] = []
     existing_notes: dict[str, str] = {}
     if args.baseline.exists():
         existing = load_baseline(args.baseline)
         elev_raw = existing.get("elevated_sites", [])
         if isinstance(elev_raw, list):
-            existing_elevated = [
-                str(item) for item in elev_raw if str(item) in current_all
-            ]
+            existing_elevated = migrate_site_keys(
+                [str(item) for item in elev_raw], hits
+            )
         notes_raw = existing.get("site_notes", {})
         if isinstance(notes_raw, dict):
-            existing_notes = {
-                str(k): str(v)
-                for k, v in notes_raw.items()
-                if str(k) in current_all
-            }
+            for raw_key, raw_value in notes_raw.items():
+                migrated = migrate_site_keys([str(raw_key)], hits)
+                if migrated:
+                    existing_notes[migrated[0]] = str(raw_value)
     notes = dict(existing_notes)
     for h in hits:
         if h.scope == "module" or h.site_key in existing_elevated:
@@ -505,6 +707,7 @@ def main(argv: list[str] | None = None) -> int:
         "module_global_count": len(module_hits),
         "scope_counts": dict(sorted(Counter(h.scope for h in hits).items())),
         "hits": [asdict(h) for h in hits],
+        "site_multiplicities": site_multiplicities(hits),
         "residuals": [asdict(r) for r in residuals],
         "bankable_sites": bankable_site_keys(hits),
         "elevated_sites": existing_elevated,

@@ -11,22 +11,26 @@ legitimacy (no signature/store-receipt layer).
 import argparse
 import ast
 import json
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.inventory_ast_bindings import (  # noqa: E402
-    build_binding_map,
-    resolve_callee,
-)
+if __package__:
+    from scripts.inventory_ast_bindings import (  # noqa: E402
+        build_binding_map,
+        resolve_callee,
+    )
+else:  # Direct ``python scripts/...`` execution keeps the sibling import local.
+    from inventory_ast_bindings import (  # noqa: E402
+        build_binding_map,
+        resolve_callee,
+    )
 
 SCHEMA_ID = "lawvm.producer_closed_constructor_owners"
+SCHEMA_VERSION = 1
 REGISTER_PATH = (
     _REPO_ROOT / "tests" / "data" / "producer_closed_constructor_owners.json"
 )
@@ -65,8 +69,12 @@ class ConstructorSite:
 
 def load_register(path: Path = REGISTER_PATH) -> ConstructorOwnerRegister:
     raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise TypeError(f"{path}: register root must be an object")
     if raw.get("schema_id") != SCHEMA_ID:
         raise ValueError(f"unexpected schema_id in {path}")
+    if raw.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"unexpected schema_version in {path}")
     carriers = tuple(
         CarrierOwnerSpec(
             class_name=str(row["class_name"]),

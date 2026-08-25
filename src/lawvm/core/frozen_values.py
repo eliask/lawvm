@@ -4,99 +4,230 @@ from copy import deepcopy
 from enum import Enum, StrEnum
 import json
 from math import isfinite
-from typing import Any, Self, SupportsIndex, TypeAlias, cast, override
-from collections.abc import Mapping
+from typing import Protocol, Self, SupportsIndex, TypeVar, overload, override
+from collections.abc import Iterable, Iterator, Mapping
+from types import MappingProxyType
+from lawvm.substrate.canonical_json import JsonValue
 
-# Structural mirror of lawvm.substrate.canonical_json.JsonValue — local copy so
-# this module never imports substrate (avoids substrate→core.source_document cycle).
-JsonScalar: TypeAlias = str | int | bool | None
-# Mirror substrate.canonical_json: Any for ty; runtime freeze still recursive.
-JsonValue: TypeAlias = Any
+# ``JsonValue`` is the authoritative substrate JSON/projection waist.  The
+# recursive in-memory detail algebra is validated by the walkers below, not by
+# a second recursive static alias: ``ty`` collapses such aliases into a broad
+# divergent union at every consumer (astral-sh/ty#3699).  Keep the historical
+# name as a compatibility spelling of the canonical substrate dynamic JSON
+# exception; it must not become a second local value algebra.
+FrozenDiagnosticValue = JsonValue
+_FrozenValueT = TypeVar(
+    "_FrozenValueT",
+    bound=FrozenDiagnosticValue,
+    default=FrozenDiagnosticValue,
+)
+_UpdateValueT = TypeVar("_UpdateValueT")
 
 
-_SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))
+class _SupportsGetItem(Protocol[_UpdateValueT]):
+    def __getitem__(self, key: str, /) -> _UpdateValueT: ...
+
+
+class _SupportsKeysAndGetItem(_SupportsGetItem[_UpdateValueT], Protocol[_UpdateValueT]):
+    def keys(self) -> Iterable[str]: ...
+
+
 FROZEN_JSON_PROJECTION_RULE_ID = "frozen_values.json_projection_v1"
 
-class FrozenDict(dict[str, JsonValue]):
-    """A deepcopy-friendly immutable dict for kernel IR attrs/metadata."""
+class FrozenDict(Mapping[str, _FrozenValueT]):
+    """A closed, immutable mapping for kernel IR attrs/metadata.
 
-    @override
-    def __setitem__(self, key: str, value: JsonValue) -> None:
+    This is deliberately *not* a ``dict`` subclass.  Overriding the mutator
+    methods on a dict subclass does not close the carrier: callers can invoke
+    ``dict.__setitem__``/``dict.update``/``dict.clear``/``dict.__ior__``
+    directly and mutate the supposedly frozen state.  A mapping-style carrier
+    has no dict storage for those descriptors to operate on.  The private
+    mapping proxy also prevents mutation through the carrier's own storage.
+    """
+
+    __slots__ = ("_data",)
+    _data: Mapping[str, FrozenDiagnosticValue]
+
+    def __init_subclass__(cls, **kwargs: JsonValue) -> None:
+        raise TypeError("FrozenDict is a closed carrier and cannot be subclassed")
+
+    def __init__(
+        self,
+        mapping: Mapping[str, _FrozenValueT] | Iterable[tuple[str, _FrozenValueT]] = (),
+        /,
+        **kwargs: _FrozenValueT,
+    ) -> None:
+        raw = dict(mapping, **kwargs)
+        closed: dict[str, FrozenDiagnosticValue] = {}
+        for key, value in raw.items():
+            normalized_key = _require_exact_string_key(key, path="FrozenDict")
+            closed[normalized_key] = _freeze_value(
+                value,
+                path=f"FrozenDict.{normalized_key}",
+            )
+        object.__setattr__(self, "_data", MappingProxyType(closed))
+
+    def __setattr__(self, name: str, value: FrozenDiagnosticValue) -> None:
         raise TypeError("FrozenDict is immutable")
 
     @override
+    def __getitem__(self, key: str, /) -> _FrozenValueT:
+        return self._data[key]
+
+    @override
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._data)
+
+    @override
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __setitem__(self, key: str, value: _FrozenValueT) -> None:
+        raise TypeError("FrozenDict is immutable")
+
     def __delitem__(self, key: str) -> None:
         raise TypeError("FrozenDict is immutable")
 
-    @override
     def clear(self) -> None:
         raise TypeError("FrozenDict is immutable")
 
-    @override
-    def pop(self, key: str, default: JsonValue = None) -> JsonValue:
+    @overload
+    def pop(self, key: str, /) -> _FrozenValueT: ...
+
+    @overload
+    def pop(self, key: str, default: _FrozenValueT, /) -> _FrozenValueT: ...
+
+    def pop(self, key: str, *args: _FrozenValueT) -> _FrozenValueT:
         raise TypeError("FrozenDict is immutable")
 
-    @override
-    def popitem(self) -> tuple[str, JsonValue]:
+    def popitem(self) -> tuple[str, _FrozenValueT]:
         raise TypeError("FrozenDict is immutable")
 
-    @override
-    def setdefault(self, key: str, default: JsonValue = None) -> JsonValue:
+    def setdefault(
+        self,
+        key: str,
+        default: FrozenDiagnosticValue = None,
+        /,
+    ) -> _FrozenValueT:
         raise TypeError("FrozenDict is immutable")
 
-    @override
-    def update(self, *args: JsonValue, **kwargs: JsonValue) -> None:
+    def update(
+        self,
+        other: _SupportsGetItem[_FrozenValueT]
+        | Iterable[tuple[str, _FrozenValueT]] = (),
+        /,
+        **kwargs: _FrozenValueT,
+    ) -> None:
         raise TypeError("FrozenDict is immutable")
 
-    @override
-    def __ior__(self, other: JsonValue) -> Self:
-        raise TypeError("FrozenDict is immutable")
+    def copy(self) -> FrozenDict:
+        """Return a fresh immutable snapshot, never a plain ``dict``."""
 
-    def __copy__(self) -> "FrozenDict":
         return FrozenDict(self)
 
-    def __deepcopy__(self, memo: dict[int, JsonValue]) -> "FrozenDict":
-        # FrozenDict is a boundary type: preserve the immutable wrapper and
-        # deep-copy nested payloads so copied core objects remain safe.
-        frozen = FrozenDict({deepcopy(k, memo): _freeze_value(deepcopy(v, memo)) for k, v in self.items()})
+    def __or__(
+        self,
+        other: Mapping[str, _FrozenValueT],
+    ) -> FrozenDict:
+        """Merge into a fresh frozen carrier without retaining mutable values."""
+
+        if not isinstance(other, Mapping):
+            raise TypeError("FrozenDict union operand must be a mapping")
+        merged = dict(self)
+        merged.update(other)
+        return FrozenDict(merged)
+
+    def __ror__(
+        self,
+        other: Mapping[str, _FrozenValueT],
+    ) -> FrozenDict:
+        """Support ``mapping | FrozenDict`` with the same frozen result."""
+
+        if not isinstance(other, Mapping):
+            raise TypeError("FrozenDict union operand must be a mapping")
+        merged = dict(other)
+        merged.update(self)
+        return FrozenDict(merged)
+
+    def __ior__(
+        self,
+        other: _SupportsKeysAndGetItem[_FrozenValueT]
+        | Iterable[tuple[str, _FrozenValueT]],
+    ) -> Self:
+        raise TypeError("FrozenDict is immutable")
+
+    def __deepcopy__(self, memo: dict[int, JsonValue]) -> FrozenDict:
+        """Deep-copy and re-close raw nested containers at this boundary."""
+
+        frozen = FrozenDict({
+            key: _freeze_value(deepcopy(value, memo), path=f"FrozenDict.{key}")
+            for key, value in self.items()
+        })
         memo[id(self)] = frozen
         return frozen
 
     @override
-    def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[type["FrozenDict"], tuple[dict[str, JsonValue]]]:
+    def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[type["FrozenDict"], tuple[dict[str, _FrozenValueT]]]:
+        """Provide the sole copy/pickle reconstruction boundary.
+
+        ``dict``'s default reducer rebuilds through the overridden mutators,
+        which correctly fail for this immutable subclass.  Copy and pickle
+        therefore share this constructor-shaped owner; nested values are
+        deep-copied by the standard copy machinery before reconstruction.
+        """
         return (FrozenDict, (dict(self),))
 
-
-# Static checker waist: ty collapses recursive diagnostic aliases into Divergent
-# (same class as JsonValue / astral-sh/ty#3699). Annotate as Any for the type
-# checker; ``require_frozen_diagnostic_mapping`` / freeze walks remain the
-# runtime recursive shape gate.
-type FrozenDiagnosticValue = Any
-
 FROZEN_DIAGNOSTIC_VALUE_RULE_ID = "frozen_values.diagnostic_value"
+FROZEN_VALUE_KEY_RULE_ID = "frozen_values.string_key"
+
+
+def _require_exact_string_key(value: JsonValue, *, path: str) -> str:
+    """Admit only exact string keys at every frozen-value boundary."""
+
+    if type(value) is not str:
+        raise TypeError(
+            f"{path} has a non-string key of type {type(value).__name__}; "
+            f"rule_id={FROZEN_VALUE_KEY_RULE_ID}"
+        )
+    return value
 
 
 def _require_frozen_diagnostic_value(value: JsonValue, *, path: str) -> FrozenDiagnosticValue:
     """Validate one recursively frozen, tuple-preserving diagnostic value.
 
-    String-enum values are normalized to their string representation because
-    diagnostic projections historically accept string-valued enum members
-    anywhere a string status is accepted.  Other unsupported object values
-    fail loudly.
+    ``StrEnum`` values and ordinary string-valued enum members are normalized
+    to their string representation at this diagnostic-carrier boundary.  The
+    latter remains an in-memory compatibility case for existing finding
+    details; the raw IR JSON projection is deliberately stricter and accepts
+    only ``StrEnum`` values.  Other unsupported object values fail loudly.
     """
 
     if type(value) is str:
         return value
+    if isinstance(value, StrEnum):
+        enum_value = value.value
+        if type(enum_value) is str:
+            return enum_value
+        raise TypeError(
+            f"{path} contains a non-string StrEnum value; "
+            f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+        )
     if isinstance(value, Enum):
         enum_value = value.value
         if type(enum_value) is str:
             return enum_value
         raise TypeError(
-            f"{path} contains a non-string enum value; "
+            f"{path} contains an Enum with a non-string value; "
             f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
         )
-    if type(value) in _SCALAR_VALUE_TYPES:
-        return cast(FrozenDiagnosticValue, value)
+    if value is None:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float:
+        return value
+    if type(value) is bool:
+        return value
     if type(value) is tuple:
         return tuple(
             _require_frozen_diagnostic_value(item, path=f"{path}[{index}]")
@@ -110,11 +241,7 @@ def _require_frozen_diagnostic_value(value: JsonValue, *, path: str) -> FrozenDi
     if type(value) is FrozenDict:
         result: dict[str, FrozenDiagnosticValue] = {}
         for key, item in value.items():
-            if type(key) is not str:
-                raise TypeError(
-                    f"{path} has a non-string key; "
-                    f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
-                )
+            _require_exact_string_key(key, path=path)
             result[key] = _require_frozen_diagnostic_value(item, path=f"{path}.{key}")
         return FrozenDict(result)
     raise TypeError(
@@ -134,7 +261,7 @@ def require_frozen_diagnostic_mapping(
         raise TypeError(
             f"{path} must be a mapping; rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
         )
-    frozen = freeze_mapping(values)
+    frozen = freeze_mapping(values, path=path)
     result = _require_frozen_diagnostic_value(frozen, path=path)
     if type(result) is not FrozenDict:
         raise TypeError(
@@ -144,36 +271,79 @@ def require_frozen_diagnostic_mapping(
     return result
 
 
-def _freeze_value(value: JsonValue) -> JsonValue:
-    """Recursively freeze mutable container values used inside kernel payloads."""
-    value_type = type(value)
-    if value_type in _SCALAR_VALUE_TYPES:
+def _freeze_value(value: JsonValue, *, path: str = "<root>") -> FrozenDiagnosticValue:
+    """Recursively freeze known containers without erasing typed values.
+
+    ``freeze_mapping`` is also the immutable carrier boundary for typed
+    non-JSON payloads such as ``SurfaceNode``.  It therefore preserves values
+    outside this walk's known scalar/container algebra; diagnostic owners call
+    :func:`require_frozen_diagnostic_mapping` when they need the stricter
+    JSON-like closure.
+    """
+    if value is None:
+        return None
+    if type(value) is str:
         return value
-    if value_type is FrozenDict:
+    if type(value) is int:
         return value
-    if value_type is dict:
-        return FrozenDict({key: _freeze_value(inner) for key, inner in value.items()})
-    if value_type is list or value_type is tuple:
-        return tuple(_freeze_value(inner) for inner in value)
-    if value_type is set or value_type is frozenset:
-        return frozenset(_freeze_value(inner) for inner in value)
-    if isinstance(value, FrozenDict):
+    if type(value) is float:
+        return value
+    if type(value) is bool:
+        return value
+    if type(value) is FrozenDict:
         return value
     if isinstance(value, dict):
-        return FrozenDict({key: _freeze_value(inner) for key, inner in value.items()})
-    if isinstance(value, list | tuple):
-        return tuple(_freeze_value(inner) for inner in value)
-    if isinstance(value, set | frozenset):
-        return frozenset(_freeze_value(inner) for inner in value)
+        frozen: dict[str, FrozenDiagnosticValue] = {}
+        for key, inner in dict.items(value):
+            normalized_key = _require_exact_string_key(key, path=path)
+            frozen[normalized_key] = _freeze_value(
+                inner,
+                path=f"{path}.{normalized_key}",
+            )
+        return FrozenDict(frozen)
+    if isinstance(value, list):
+        return tuple(
+            _freeze_value(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(list.__iter__(value))
+        )
+    if isinstance(value, tuple):
+        return tuple(
+            _freeze_value(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(tuple.__iter__(value))
+        )
+    if isinstance(value, set):
+        return frozenset(
+            _freeze_value(inner, path=f"{path}[]")
+            for inner in set.__iter__(value)
+        )
+    if isinstance(value, frozenset):
+        return frozenset(
+            _freeze_value(inner, path=f"{path}[]")
+            for inner in frozenset.__iter__(value)
+        )
+    # This is deliberately not a diagnostic rejection.  Typed carrier maps
+    # use the same immutable boundary for values that are not JSON values;
+    # strict diagnostic owners reject them in ``_require_frozen_diagnostic_value``.
     return value
 
 
-def freeze_mapping(values: Mapping[str, JsonValue]) -> FrozenDict:
+def freeze_mapping(
+    values: Mapping[str, JsonValue],
+    *,
+    path: str = "freeze_mapping",
+) -> FrozenDict:
     """Freeze a string-keyed mapping and all nested container values."""
 
     if not isinstance(values, Mapping):
         raise ValueError("values must be a mapping")
-    return FrozenDict({key: _freeze_value(value) for key, value in values.items()})
+    frozen: dict[str, FrozenDiagnosticValue] = {}
+    for key, value in values.items():
+        normalized_key = _require_exact_string_key(key, path=path)
+        frozen[normalized_key] = _freeze_value(
+            value,
+            path=f"{path}.{normalized_key}",
+        )
+    return FrozenDict(frozen)
 
 
 def _jsonable_value(value: JsonValue, *, path: str) -> JsonValue:
@@ -188,12 +358,20 @@ def _jsonable_value(value: JsonValue, *, path: str) -> JsonValue:
     normalized JSON bytes rather than ambient iteration or ``repr``.
     """
     value_type = type(value)
-    if value is None or value_type in (str, int, float, bool):
-        if value_type is float and not isfinite(cast(float, value)):
+    if value is None:
+        return None
+    if type(value) is str:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float:
+        if not isfinite(value):
             raise TypeError(
                 f"Value at {path} is not JSON-serializable: non-finite float; "
                 f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
             )
+        return value
+    if type(value) is bool:
         return value
     if isinstance(value, StrEnum):
         enum_value = value.value
@@ -203,6 +381,21 @@ def _jsonable_value(value: JsonValue, *, path: str) -> JsonValue:
                 f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
             )
         return enum_value
+    if isinstance(value, Enum):
+        raise TypeError(
+            f"Value at {path} is not JSON-serializable: unsupported Enum type "
+            f"{type(value).__name__}; rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+        )
+    if type(value) is FrozenDict:
+        out: dict[str, JsonValue] = {}
+        for key, inner in value.items():
+            if type(key) is not str:
+                raise TypeError(
+                    f"Non-string key at {path}: type {type(key).__name__}; "
+                    f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+                )
+            out[key] = _jsonable_value(inner, path=f"{path}.{key}")
+        return out
     if isinstance(value, dict):
         out: dict[str, JsonValue] = {}
         # Call the built-in descriptor directly so a container subclass cannot

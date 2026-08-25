@@ -71,13 +71,13 @@ def _require_text(value: JsonValue, field_name: str, *, allow_empty: bool = Fals
     return value
 
 
-def _require_nonneg_int(value: object, field_name: str) -> int:
+def _require_nonneg_int[T](value: T, field_name: str) -> int:
     if type(value) is not int or value < 0:
         raise ResourceBudgetError(f"{field_name} must be a non-negative int")
     return value
 
 
-def _require_positive_int(value: object, field_name: str) -> int:
+def _require_positive_int[T](value: T, field_name: str) -> int:
     if type(value) is not int or value <= 0:
         raise ResourceBudgetError(f"{field_name} must be a positive int")
     return value
@@ -371,19 +371,40 @@ class IngressAccount:
                 raise ResourceBudgetError("members must IngressMemberRecord")
         if not isinstance(self.ingress_status, IngressAccountStatus):
             raise ResourceBudgetError("ingress_status must IngressAccountStatus")
-        for field_name, value in (
-            ("expanded_bytes_used", self.expanded_bytes_used),
-            ("streamed_bytes_used", self.streamed_bytes_used),
-            ("wall_time_ms_used", self.wall_time_ms_used),
-            ("memory_bytes_high_water", self.memory_bytes_high_water),
-            ("duplicate_name_count", self.duplicate_name_count),
-            ("pathological_name_count", self.pathological_name_count),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _require_nonneg_int(value, field_name),
-            )
+        object.__setattr__(
+            self,
+            "expanded_bytes_used",
+            _require_nonneg_int(self.expanded_bytes_used, "expanded_bytes_used"),
+        )
+        object.__setattr__(
+            self,
+            "streamed_bytes_used",
+            _require_nonneg_int(self.streamed_bytes_used, "streamed_bytes_used"),
+        )
+        object.__setattr__(
+            self,
+            "wall_time_ms_used",
+            _require_nonneg_int(self.wall_time_ms_used, "wall_time_ms_used"),
+        )
+        object.__setattr__(
+            self,
+            "memory_bytes_high_water",
+            _require_nonneg_int(
+                self.memory_bytes_high_water, "memory_bytes_high_water"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "duplicate_name_count",
+            _require_nonneg_int(self.duplicate_name_count, "duplicate_name_count"),
+        )
+        object.__setattr__(
+            self,
+            "pathological_name_count",
+            _require_nonneg_int(
+                self.pathological_name_count, "pathological_name_count"
+            ),
+        )
         if type(self.exhaustions) is not tuple:
             raise ResourceBudgetError("exhaustions must be exactly tuple")
         for exhaustion in self.exhaustions:

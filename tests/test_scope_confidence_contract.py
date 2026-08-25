@@ -4,16 +4,16 @@ Pins the AGENTS.md §1.9 (typed carriers over dynamic shape) and §2.2
 (scope confidence must be tracked, not erased) fix for
 ``LegalOperation.scope_confidence`` (formerly ``Any``): the field now accepts
 only ``None`` (the legitimate "no witness" sentinel) or a typed instance of a
-frontend dataclass that explicitly inherits the marker
-``lawvm.core.scope_confidence.ScopeConfidence`` protocol. A bare ``str``
+frontend dataclass that explicitly inherits the nominal
+``lawvm.core.scope_confidence.ScopeConfidence`` contract. A bare ``str``
 smuggled across the ``LegalOperation.__post_init__`` waist fails loud as
 ``UnregisteredScopeConfidence`` (AGENTS.md §1.10 — never silent-fallback),
 which is the typed rebuttal to the historical "frontend-owned typed rider"
 justifying ``Any``.
 
 Mirrors ``tests/test_fi_recovery_kind_enum.py``: AST-scan producer-set ==
-protocol-implementer-set across frontends; ``coerce_scope_confidence`` raises
-on bare string; production-lane fire-drill driving a bare-string
+contract-implementer-set across frontends; ``coerce_scope_confidence`` raises
+on unregistered values; production-path fire-drill driving a bare-string
 ``scope_confidence`` through the ``LegalOperation`` constructor and asserting
 the typed diagnostic fires.
 """
@@ -26,8 +26,12 @@ import pytest
 
 from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.scope_confidence import (
+    ScopeConfidence,
     UnregisteredScopeConfidence,
     coerce_scope_confidence,
+)
+from lawvm.core.promotion_chain_carriers import (
+    transition_account_validation as transition_account_validation_module,
 )
 from lawvm.finland import ops as _fi_ops
 from lawvm.finland.ops import (
@@ -43,7 +47,7 @@ _SRC_ROOT = _REPO_ROOT / "src" / "lawvm"
 # Frontend source roots that may declare ``ScopeConfidence`` producers (typed
 # dataclasses that ride on ``LegalOperation.scope_confidence``) or pass
 # ``scope_confidence=...`` to ``LegalOperation(...)``. ``core`` is excluded
-# from the AST scan because it owns the marker protocol, not a frontend
+# from the AST scan because it owns the nominal contract, not a frontend
 # implementation.
 _FRONTEND_DIRS = tuple(
     sorted(
@@ -71,7 +75,7 @@ def _parse_ast_safely(path: Path) -> ast.AST | None:
     so they are safe to skip: the syntax error itself is caught by the ruff /
     ty / pytest gates and surfaced by those gates, not by this parity scan.
     The skip lets this scan stay green in a dirty working tree where a
-    concurrent agent's file is mid-edit (AGENTS.md §3.6 -- the gate is the
+    concurrent source file is mid-edit (AGENTS.md §3.6 -- the gate is the
     canonical artifact; this AST scan is the parity invariant).
     """
     try:
@@ -83,7 +87,7 @@ def _parse_ast_safely(path: Path) -> ast.AST | None:
 def _legal_operation_bare_string_scope_confidence_producers() -> list[str]:
     """AST-scan frontends for any ``LegalOperation(..., scope_confidence="<str>", ...)`` callsite.
 
-    A bare string at this callsite is exactly the §1.9 leak the protocol closes:
+    A bare string at this callsite is exactly the §1.9 leak the contract closes:
     even one such callsite would let a free-form ``str`` cohabit with
     Finland's typed dataclass on the canonical core carrier. Producers MUST
     pass ``None`` (the sentinel) or a typed ``ScopeConfidence`` instance.
@@ -111,13 +115,13 @@ def _legal_operation_bare_string_scope_confidence_producers() -> list[str]:
     return offenders
 
 
-def _scope_confidence_protocol_implementers() -> set[tuple[str, str]]:
-    """AST-scan frontend class definitions for explicit ``ScopeConfidence`` protocol inheritors.
+def _scope_confidence_contract_implementers() -> set[tuple[str, str]]:
+    """AST-scan frontend classes for explicit ``ScopeConfidence`` inheritors.
 
     Returns a set of ``(file_path, ClassName)`` tuples for dataclasses whose
-    bases include a name resolving to the core ``ScopeConfidence`` protocol
-    (matched by name -- the marker protocol has no members, so explicit
-    inheritance is the only registration signal an AST scan can verify).
+    bases include a name resolving to the core ``ScopeConfidence`` contract.
+    Explicit inheritance is the registration signal this AST scan verifies;
+    construction tests below prove that the abstract detachment method exists.
     """
     implementers: set[tuple[str, str]] = set()
     for path in _ast_files():
@@ -130,9 +134,9 @@ def _scope_confidence_protocol_implementers() -> set[tuple[str, str]]:
             for base in node.bases:
                 base_name = _attribute_name(base)
                 # Match either the bare ``ScopeConfidence`` import or an
-                # alias like ``_CoreScopeConfidenceProtocol`` resolved to the
+                # alias like ``_CoreScopeConfidenceContract`` resolved to the
                 # ``ScopeConfidence`` member of ``lawvm.core.scope_confidence``
-                if base_name in ("ScopeConfidence", "_CoreScopeConfidenceProtocol"):
+                if base_name in ("ScopeConfidence", "_CoreScopeConfidenceContract"):
                     implementers.add((str(path.relative_to(_REPO_ROOT)), node.name))
     return implementers
 
@@ -151,8 +155,8 @@ def _known_frontend_scope_confidence_dataclasses() -> set[tuple[str, str]]:
 
     Hand-curated registry of producers that concretely construct instances handed to
     ``LegalOperation.scope_confidence``. The AST scan above verifies each shows
-    up in the implementer set (i.e. explicitly inherits the marker protocol),
-    keeping producer-set == protocol-implementer-set checkable.
+    up in the implementer set (i.e. explicitly inherits the nominal contract),
+    keeping producer-set == contract-implementer-set checkable.
     """
     return {
         ("src/lawvm/finland/ops.py", "ScopeConfidence"),
@@ -162,7 +166,7 @@ def _known_frontend_scope_confidence_dataclasses() -> set[tuple[str, str]]:
 
 
 # --------------------------------------------------------------------------- #
-# Protocol parity: producer-set == protocol-implementer-set
+# Contract parity: producer-set == contract-implementer-set
 # --------------------------------------------------------------------------- #
 
 
@@ -176,22 +180,22 @@ def test_no_bare_string_scope_confidence_at_legal_operation_callsite() -> None:
     )
 
 
-def test_frontend_scope_confidence_dataclasses_inherit_core_protocol() -> None:
-    """Every registered frontend ``ScopeConfidence`` dataclass inherits the core protocol.
+def test_frontend_scope_confidence_dataclasses_inherit_core_contract() -> None:
+    """Every registered frontend ``ScopeConfidence`` inherits the core contract.
 
-    The parity check verifies producer-set == protocol-implementer-set: a
+    The parity check verifies producer-set == contract-implementer-set: a
     frontend that ships a scope_confidence dataclass but forgets to inherit the
-    marker protocol is a registration gap (AGENTS.md §1.9). Adding a new
-    frontend producer requires both listing it here AND inheriting the protocol
+    nominal contract is a registration gap (AGENTS.md §1.9). Adding a new
+    frontend producer requires both listing it here and inheriting the contract
     in the dataclass declaration.
     """
     expected = _known_frontend_scope_confidence_dataclasses()
-    actual = _scope_confidence_protocol_implementers()
+    actual = _scope_confidence_contract_implementers()
     missing = expected - actual
     assert not missing, (
-        "frontend ScopeConfidence producers not registered as protocol "
+        "frontend ScopeConfidence producers not registered as contract "
         f"implementers: {sorted(missing)}; mark them as "
-        "``class <Name>(CoreScopeConfidenceProtocol):`` inheriting "
+        "``class <Name>(CoreScopeConfidenceContract):`` inheriting "
         "lawvm.core.scope_confidence.ScopeConfidence"
     )
 
@@ -203,10 +207,10 @@ def test_no_uncatalogued_scope_confidence_dataclass_appears() -> None:
     check is silently incomplete. Either remove the orphan class or list it.
     """
     expected = _known_frontend_scope_confidence_dataclasses()
-    actual = _scope_confidence_protocol_implementers()
+    actual = _scope_confidence_contract_implementers()
     unexpected = actual - expected
     assert not unexpected, (
-        "uncatalogued ScopeConfidence protocol implementers appeared; if these "
+        "uncatalogued ScopeConfidence contract implementers appeared; if these "
         "are real producers they must be added to "
         "_known_frontend_scope_confidence_dataclasses() so the parity check "
         f"covers them: {sorted(unexpected)}"
@@ -235,6 +239,50 @@ def test_coerce_scope_confidence_raises_on_unregistered_vocab_member() -> None:
         coerce_scope_confidence("inferred_from_context")  # close but not registered
 
 
+def test_coerce_scope_confidence_rejects_arbitrary_mutable_object() -> None:
+    """An empty structural marker must not admit an arbitrary mutable value."""
+
+    class MutableScopeLookalike:
+        rung_id = "inferred_from_payload"
+
+    with pytest.raises(UnregisteredScopeConfidence):
+        coerce_scope_confidence(MutableScopeLookalike())  # ty: ignore[invalid-argument-type]
+
+
+def test_virtual_abc_registration_does_not_cross_the_production_waist() -> None:
+    """ABC virtual membership cannot replace explicit nominal inheritance."""
+
+    class VirtuallyRegisteredScope:
+        pass
+
+    # Keep the registration local to this adversarial class.  The production
+    # check intentionally uses the concrete MRO, so the test remains
+    # order-independent even if this weak ABC registry entry is observed later.
+    ScopeConfidence.register(VirtuallyRegisteredScope)
+    candidate = VirtuallyRegisteredScope()
+
+    assert isinstance(candidate, ScopeConfidence)
+    with pytest.raises(UnregisteredScopeConfidence):
+        coerce_scope_confidence(candidate)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(UnregisteredScopeConfidence):
+        _make_legal_operation(scope_confidence=candidate)
+    with pytest.raises(UnregisteredScopeConfidence):
+        transition_account_validation_module._detach_scope_confidence(candidate)  # ty: ignore[invalid-argument-type]
+
+
+def test_scope_confidence_capture_detaches_frontend_owned_witness() -> None:
+    """The account capture seam must not retain the producer's object identity."""
+
+    witness = NOScopeConfidence(rung_id="inferred_from_payload")
+    detached = transition_account_validation_module._detach_scope_confidence(witness)
+
+    object.__setattr__(witness, "rung_id", "fallback")
+
+    assert isinstance(detached, NOScopeConfidence)
+    assert detached is not witness
+    assert detached.rung_id == "inferred_from_payload"
+
+
 def test_coerce_scope_confidence_passes_through_typed_instance() -> None:
     """A frontend typed instance is presumed conformant; core does not inspect fields."""
     instance = NOScopeConfidence(rung_id="inferred_from_payload")
@@ -242,7 +290,7 @@ def test_coerce_scope_confidence_passes_through_typed_instance() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Production-lane fire-drill: LegalOperation.__post_init__ waist
+# Production-path fire-drill: LegalOperation.__post_init__ waist
 # --------------------------------------------------------------------------- #
 
 
@@ -266,7 +314,7 @@ def _make_legal_operation(**overrides: Any) -> LegalOperation:
 
 
 def test_legal_operation_rejects_bare_string_scope_confidence() -> None:
-    """Production-lane fire-drill: a bare string fails loud at the boundary."""
+    """Production-path fire-drill: a bare string fails loud at the boundary."""
     with pytest.raises(UnregisteredScopeConfidence) as info:
         _make_legal_operation(scope_confidence="inferred_from_payload")
     assert "inferred_from_payload" in str(info.value)
@@ -417,8 +465,8 @@ def test_norway_grafter_no_longer_passes_bare_string_scope_confidence() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_fi_scope_confidence_inherits_core_marker_protocol() -> None:
-    """Finland ``ScopeConfidence`` resolves to the marker protocol class explicitly."""
+def test_fi_scope_confidence_inherits_core_contract() -> None:
+    """Finland ``ScopeConfidence`` resolves to the core contract explicitly."""
     # Explicit inheritance; not virtual.
     bases = FiScopeConfidence.__mro__
     assert any(getattr(b, "__name__", "") == "ScopeConfidence" and b is not FiScopeConfidence for b in bases), [
@@ -426,8 +474,8 @@ def test_fi_scope_confidence_inherits_core_marker_protocol() -> None:
     ]
 
 
-def test_no_scope_confidence_inherits_core_marker_protocol() -> None:
-    """Norway ``NOScopeConfidence`` resolves to the marker protocol class explicitly."""
+def test_no_scope_confidence_inherits_core_contract() -> None:
+    """Norway ``NOScopeConfidence`` resolves to the core contract explicitly."""
     bases = NOScopeConfidence.__mro__
     assert any(getattr(b, "__name__", "") == "ScopeConfidence" and b is not NOScopeConfidence for b in bases), [
         getattr(b, "__name__", "") for b in bases

@@ -134,8 +134,34 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
     a generic ``TypeError`` without a substrate-named diagnostic).
     """
     _reject_non_canonical(obj)
+    def _json_encoder_value(value: JsonValue) -> JsonValue:
+        """Materialize accepted Mapping carriers for the stdlib encoder.
+
+        ``json.dumps`` knows about concrete ``dict``/``list`` containers but
+        not read-only ``Mapping`` carriers such as core ``FrozenDict``.  The
+        validation above already owns the recursive grammar; this projection
+        only converts that validated shape to the encoder's concrete JSON
+        containers and does not infer or discard semantic values.
+        """
+
+        if isinstance(value, Mapping):
+            return {
+                key: _json_encoder_value(inner)
+                for key, inner in value.items()
+            }
+        if type(value) is list:
+            return [_json_encoder_value(inner) for inner in value]
+        if type(value) is tuple:
+            return [_json_encoder_value(inner) for inner in value]
+        return value
+
     try:
-        encoded = json.dumps(obj, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+        encoded = json.dumps(
+            _json_encoder_value(obj),
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
     except ValueError as exc:
         # After the forbidden-type guard, the only remaining `json.dumps` failure is an integer
         # whose decimal rendering exceeds ``sys.get_int_max_str_digits()`` — a normally constructible

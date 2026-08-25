@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from lawvm.core.ir import IRNode
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate import exporter as exporter_mod
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash, wrap_row
@@ -1854,6 +1855,23 @@ def test_q4_distinct_pathologies_not_silently_dropped(
     assert coverage[0]["count"] == len(residual_objs), (
         "coverage residual count diverges from emitted residual object count"
     )
+
+
+def test_replay_finding_detail_fields_remain_distinguishing() -> None:
+    """Frozen replay detail retains target and reason identity in the substrate."""
+    finding = Finding(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        role="observation",
+        stage="replay",
+        source_statute="2024/1",
+        detail={"target_section": "7", "reason": "target missing"},
+    )
+
+    fields = exporter_mod._finding_fields(finding)
+
+    assert fields["target_section"] == "7"
+    assert fields["reason"] == "target missing"
+    assert fields["source_statute"] == "2024/1"
 
 
 def test_blocking_pathology_surfaces(

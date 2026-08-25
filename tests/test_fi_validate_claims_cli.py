@@ -15,7 +15,7 @@ from lawvm.core.provenance_graph import Producer
 from lawvm.core.provenance_graph_storage import GraphStore
 
 _TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
-_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+_TEST_OBSERVED_AT = ObservedUtcInstant(value=_TEST_FIXED_NOW)
 
 
 def _test_fixed_clock():
@@ -225,7 +225,7 @@ class TestValidateClaimsCLI:
             {"accepted": True},
             producer,
             observed_at=ObservedUtcInstant(
-                datetime(2026, 8, 20, 15, 0, 0, tzinfo=UTC)
+                value=datetime(2026, 8, 20, 15, 0, 0, tzinfo=UTC)
             ),
         )
 

@@ -6898,6 +6898,30 @@ def test_duplicate_child_classifier_marks_explicit_temporal_overlay() -> None:
     assert finding.classification == "valid_temporal_overlay"
 
 
+def test_duplicate_child_finding_preserves_root_ordinals_and_facet() -> None:
+    parent = LegalAddress(
+        path=(("part", "2"),),
+        special=FacetKind.HEADING,
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+    finding = classify_duplicate_child_family(
+        parent,
+        (
+            IRNode(kind=IRNodeKind.SECTION, label="4", text="first"),
+            IRNode(kind=IRNodeKind.SECTION, label="4", text="second"),
+        ),
+    )
+
+    assert finding is not None
+    assert finding.child_address == LegalAddress(
+        path=(("part", "2"), ("section", "4")),
+        special=FacetKind.HEADING,
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+
+
 def test_duplicate_child_classifier_skips_blank_label_children_without_crashing() -> None:
     """Empty-string-labelled siblings (e.g. EE subdivision headings whose ordinal
     lives in ``.text``) must not collapse into a single duplicate family and

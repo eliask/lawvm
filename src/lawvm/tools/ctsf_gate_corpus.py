@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
+from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
 from lawvm.core.ctsf_gate import (
     FAIL_FAMILIES,
     GATE_BASELINE_PATH,
@@ -105,7 +105,7 @@ def canonical_billable_replay_defect_rule_ids() -> frozenset[str]:
 # conserved-apply fallback lane for the one zero-consolidation base) each have their
 # own analogue and participate as the SECOND / THIRD / FOURTH
 # jurisdiction corpora below.
-# See
+# See the current real-anchor corpus gate contract.
 REAL_ANCHOR_JURISDICTION = "finland"
 
 # The frozen, content-pinned statute-id corpus. Sorted, explicit — the corpus
@@ -145,7 +145,7 @@ REAL_ANCHOR_CORPUS_SIDS: tuple[str, ...] = (
 # „…" quote handling in the EE amendment-instruction parser and the omnibus intro-
 # fragment title matcher), proved byte-exact against the oracle across every window,
 # and PROMOTED them into this frozen 0-billable corpus — the metric convicted, the
-# fix cleared the conviction. See the #208 deliverable report / notes_internal.
+# fix cleared the conviction. See the maintained #208 deliverable report.
 # ---------------------------------------------------------------------------
 
 REAL_ANCHOR_EE_JURISDICTION = "estonia"
@@ -203,8 +203,8 @@ GATE_EE_BASELINE_PATH = Path("tests/data/ctsf_gate_ee_residual_baseline.json")
 # mirroring FI/EE. UK acts whose enacted→current replay surfaces GENUINE billable
 # residuals (a replay-touched eId the oracle carries that replay drops) are
 # DELIBERATELY EXCLUDED from the baseline: those are real defects to fix, not to freeze
-# — leaving them convicting is the point of the metric. See the deliverable report /
-# notes_internal for the itemized excluded-bug list.
+# — leaving them convicting is the point of the metric. See the maintained
+# deliverable report for the itemized excluded-bug list.
 # ---------------------------------------------------------------------------
 
 REAL_ANCHOR_UK_JURISDICTION = "united_kingdom"
@@ -316,6 +316,17 @@ class EUCorpusScore:
     typed_skip_bucket_counts: dict[str, dict[str, int]]
 
 
+def _detach_eu_corpus_score(result: EUCorpusScore) -> EUCorpusScore:
+    """Reconstruct both mutable diagnostic maps of the EU score carrier."""
+
+    if type(result) is not EUCorpusScore:
+        raise TypeError("EU corpus score must be exactly EUCorpusScore")
+    return EUCorpusScore(
+        residuals=detach_count_score(result.residuals),
+        typed_skip_bucket_counts=detach_count_score(result.typed_skip_bucket_counts),
+    )
+
+
 def eu_anchor_corpus_available() -> bool:
     """True iff the EU Cellar Farchive backing the EU real corpus is present.
 
@@ -344,7 +355,7 @@ def _eu_bucket_summary_dict(summaries: Iterable[Any]) -> dict[str, int]:
     }
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=_detach_eu_corpus_score)
 def score_eu_real_corpus_account(
     chains: Iterable[tuple[str, str]] | None = None,
 ) -> EUCorpusScore:
@@ -462,7 +473,7 @@ def _eu_baseline_payload(
             "0-BILLABLE at freeze: the flip itself convicted two genuine replay bugs "
             "(omnibus cross-target misapplication + quoted-payload boundary defects "
             "on 32022R2309@20230216) which were fixed at root in "
-            "fmx4_amendment_grammar before freezing. #9 EU-AMENDER-ACQUISITION wave: "
+            "fmx4_amendment_grammar before freezing. The EU amender-acquisition lane: "
             "the 3 truly-missing amenders + 34 wrong-manifestation-item stores (a DOC "
             "envelope / ANNEX member / TIFF stored in lieu of the ACT body) were "
             "durably re-acquired ACT-rooted via eu_acquire.resolve_act_body's sibling-"
@@ -822,7 +833,7 @@ def ee_anchor_corpus_available() -> bool:
         return False
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=detach_count_score)
 def score_ee_real_corpus(
     sids: Iterable[str] | None = None,
 ) -> dict[str, dict[str, int]]:
@@ -884,7 +895,7 @@ def real_anchor_corpus_available() -> bool:
         return False
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=detach_count_score)
 def score_real_corpus(
     sids: Iterable[str] | None = None,
 ) -> dict[str, dict[str, int]]:
@@ -1070,7 +1081,7 @@ def uk_anchor_corpus_available() -> bool:
         return False
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=detach_count_score)
 def score_uk_real_corpus(
     sids: Iterable[str] | None = None,
 ) -> dict[str, dict[str, int]]:

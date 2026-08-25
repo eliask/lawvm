@@ -1638,7 +1638,7 @@ def _selected_diagnostic_dedupe_key(row: Mapping[str, Any]) -> str:
                 "uncovered_count": detail.get("uncovered_count"),
                 "total_units": detail.get("total_units"),
                 "uncov_ratio": detail.get("uncov_ratio"),
-                "confidence": detail.get("confidence"),
+                "coverage_confidence": detail.get("confidence"),
                 "signals": detail.get("signals"),
             }
             return _sha256_canonical(semantic_key)

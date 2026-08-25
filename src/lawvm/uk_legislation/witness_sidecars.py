@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace as dc_replace
 from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import (
@@ -114,7 +115,7 @@ def _lowered_witness_to_payload_data(witness: UKLoweredOperationWitness) -> dict
     }
 
 
-def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperationWitness:
+def _lowered_witness_from_payload_data(data: Mapping[str, Any]) -> UKLoweredOperationWitness:
     """Rehydrate a lowered witness from the JSON-safe payload sidecar."""
     target_data = dict(data.get("target", {}) or {})
     source_data = dict(data.get("source", {}) or {})
@@ -239,9 +240,9 @@ def _witness_for_op(op: LegalOperation) -> UKLoweredOperationWitness | None:
     # falling through to a less authoritative representation.
     if _malformed_rewrite_witness_note(op) is not None:
         return None
-    if op.payload is not None and isinstance(op.payload.attrs, dict):
+    if op.payload is not None and isinstance(op.payload.attrs, Mapping):
         witness_data = op.payload.attrs.get("rewrite_witness")
-        if isinstance(witness_data, dict) and _WITNESS_REQUIRED_KEYS <= set(witness_data):
+        if isinstance(witness_data, Mapping) and _WITNESS_REQUIRED_KEYS <= set(witness_data):
             return _lowered_witness_from_payload_data(witness_data)
     for note in op.provenance_tags:
         note_str = str(note)
@@ -249,7 +250,7 @@ def _witness_for_op(op: LegalOperation) -> UKLoweredOperationWitness | None:
             continue
         raw = note_str[len(NOTE_REWRITE_WITNESS):]
         parsed = json.loads(raw) if raw else None
-        if isinstance(parsed, dict) and _WITNESS_REQUIRED_KEYS <= set(parsed):
+        if isinstance(parsed, Mapping) and _WITNESS_REQUIRED_KEYS <= set(parsed):
             return _lowered_witness_from_payload_data(parsed)
     return None
 

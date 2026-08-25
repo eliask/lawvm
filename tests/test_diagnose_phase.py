@@ -143,7 +143,7 @@ def test_build_diagnose_phase_bundle_emits_captured_timeline_plan(monkeypatch) -
 
 @pytest.mark.skipif(
     not os.environ.get("LAWVM_CANONICAL_DATA_ROOT"),
-    reason="canonical Finlex archive is required for the real TM-1B diagnostic witness",
+    reason="canonical Finlex archive is required for the timeline diagnostic witness",
 )
 def test_real_diagnose_phase_qualifies_timeline_plan_observation() -> None:
     """Drive the opt-in plan through a real FI replay/product capture."""

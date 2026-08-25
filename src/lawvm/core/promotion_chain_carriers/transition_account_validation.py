@@ -10,29 +10,53 @@ selection join first; later account-local checks extend the same fail-closed
 result.
 """
 
-from copy import deepcopy
 from datetime import date
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
-from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.canonical_intent import ExecutionContract
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    ParameterUpdateSpec,
+    ScopePredicate,
+    TargetVersionDependency,
+    TextPatchSpec,
+    TextSelector,
+    TextSplitChildSpec,
+    TextSplitSpec,
+)
 from lawvm.core.mutation_boundary import (
     TreePath,
     tree_path_to_diagnostic_string,
     validate_tree_path,
 )
 from lawvm.core.mutation_boundary_proof import (
+    MutationBoundaryProof,
     build_per_op_transition_boundary_proof,
 )
 from lawvm.core.observed_write_audit import build_observed_write_audit
-from lawvm.core.occupancy import SlotIdentity
+from lawvm.core.occupancy import (
+    OccupancyPolicy,
+    OccupancyTransition,
+    SlotIdentity,
+    SlotState,
+)
+from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.phase_result import Finding
+from lawvm.core.provenance import ExpiryOverride, OperationSource, SourceAnchor
 from lawvm.core.provenance_graph import ArtifactRef
+from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
+from lawvm.core.scope_confidence import (
+    ScopeConfidence,
+    UnregisteredScopeConfidence,
+)
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.substrate.canonical_json import canonical_json_bytes, nfc
 from lawvm.substrate.roots import leaf_hash
@@ -93,6 +117,10 @@ from .types import (
     ProofCheckStatus,
     PromotionResidual,
 )
+from lawvm.core.totalization import NoopIdempotent
+
+if TYPE_CHECKING:
+    from lawvm.core.execution_authorization import ExecutionAuthorization
 
 _DOMAIN_TRANSITION_ACCOUNT_PREFLIGHT_REJECTION = (
     "promotion_transition_account_preflight_rejection.v1"
@@ -360,7 +388,7 @@ class AccountLocalSubjectPopulation:
     This evidence-plane carrier has no public schema or authority-bearing root.
     The preflight independently reconstructs every nested value before using it.
     Its coverage denominator is ONLY the already-supplied execution subject. It
-    does not prove source-occurrence, CandidateSet, D2, or corpus completeness.
+    does not prove source-occurrence, CandidateSet, or corpus completeness.
     """
 
     dispositions: FilterResult[ClosedOperationSubjectRecord]
@@ -2561,6 +2589,432 @@ def _capture_write_audit_lane(
     return tuple(captured)
 
 
+def _detach_parse_witness(witness: ParseWitness | None) -> ParseWitness | None:
+    """Rebuild parse provenance without retaining caller-owned mappings."""
+
+    if witness is None:
+        return None
+    resolution = witness.resolution
+    owned_resolution = (
+        None
+        if resolution is None
+        else ResolutionWitness(
+            resolver_rule_id=resolution.resolver_rule_id,
+            antecedent_span=resolution.antecedent_span,
+            context=(
+                dict(resolution.context)
+                if resolution.context is not None
+                else None
+            ),
+        )
+    )
+    return ParseWitness(
+        rule_id=witness.rule_id,
+        source_span=witness.source_span,
+        resolution=owned_resolution,
+    )
+
+
+def _detach_mutation_boundary_proof(proof: MutationBoundaryProof) -> MutationBoundaryProof:
+    """Reconstruct the immutable proof waist and re-freeze its detail map."""
+
+    if type(proof) is not MutationBoundaryProof:
+        raise TypeError("proof must be exactly MutationBoundaryProof")
+    return MutationBoundaryProof(
+        proof_id=proof.proof_id,
+        jurisdiction=proof.jurisdiction,
+        materialization_surface=proof.materialization_surface,
+        operation_id=proof.operation_id,
+        owner_phase=proof.owner_phase,
+        rule_id=proof.rule_id,
+        boundary_proof_status=proof.boundary_proof_status,
+        source_artifact_id=proof.source_artifact_id,
+        action=proof.action,
+        intrinsic_operation_id=proof.intrinsic_operation_id,
+        operation_parse_witness=_detach_parse_witness(proof.operation_parse_witness),
+        helper=proof.helper,
+        outcome=proof.outcome,
+        selected_target_paths=proof.selected_target_paths,
+        allowed_mutation_regions=proof.allowed_mutation_regions,
+        changed_paths=proof.changed_paths,
+        covered_changed_paths=proof.covered_changed_paths,
+        unexplained_changed_paths=proof.unexplained_changed_paths,
+        declared_allowance_paths=proof.declared_allowance_paths,
+        declared_recovery_paths=proof.declared_recovery_paths,
+        declared_recovery_rule_ids=proof.declared_recovery_rule_ids,
+        declared_migration_paths=proof.declared_migration_paths,
+        declared_migration_rule_ids=proof.declared_migration_rule_ids,
+        matched_allowance_rule_ids=proof.matched_allowance_rule_ids,
+        result_codes=proof.result_codes,
+        path_set_invariant_holds=proof.path_set_invariant_holds,
+        safe_default=proof.safe_default,
+        forbidden_shortcuts=proof.forbidden_shortcuts,
+        detail=dict(proof.detail),
+    )
+
+
+def _detach_occupancy_proof_record(record: OccupancyProofRecord) -> OccupancyProofRecord:
+    """Reconstruct an occupancy proof from its typed fields."""
+
+    if type(record) is not OccupancyProofRecord:
+        raise TypeError("record must be exactly OccupancyProofRecord")
+    if type(record.observed_before) is not SlotState:
+        raise TypeError("observed_before must be exactly SlotState")
+    slot_identity = SlotIdentity(
+        parent_path=tuple(record.slot_identity.parent_path),
+        kind=record.slot_identity.kind,
+        label=record.slot_identity.label,
+    )
+    observed_before = SlotState(
+        identity=slot_identity,
+        occupancy=record.observed_before.occupancy,
+        last_modified_by=record.observed_before.last_modified_by,
+        tombstone_text=record.observed_before.tombstone_text,
+    )
+    transition = record.validated_transition
+    if transition is not None and type(transition) is not OccupancyTransition:
+        raise TypeError(
+            "validated_transition (observed-after state) must be exactly "
+            "OccupancyTransition or None"
+        )
+    owned_transition = (
+        None
+        if transition is None
+        else OccupancyTransition(
+            from_state=transition.from_state,
+            to_state=transition.to_state,
+            action=transition.action,
+        )
+    )
+    policy = record.contract.occupancy
+    owned_contract = ExecutionContract(
+        occupancy=OccupancyPolicy(
+            primary_expected_from=frozenset(policy.primary_expected_from),
+            allowed_from=frozenset(policy.allowed_from),
+            result=policy.result,
+        ),
+        coverage=record.contract.coverage,
+        insert_order=record.contract.insert_order,
+        placeholder=record.contract.placeholder,
+    )
+    return OccupancyProofRecord(
+        member_ordinal=record.member_ordinal,
+        subject_leaf_hash=record.subject_leaf_hash,
+        slot_identity=slot_identity,
+        observed_before=observed_before,
+        intended_action=record.intended_action,
+        contract=owned_contract,
+        validated_transition=owned_transition,
+        disposition=record.disposition,
+        reason_code=record.reason_code,
+    )
+
+
+def _detach_authorized_noop(record: AuthorizedNoOpDisposition) -> AuthorizedNoOpDisposition:
+    """Reconstruct the no-op disposition and its typed no-op code."""
+
+    if type(record) is not AuthorizedNoOpDisposition:
+        raise TypeError("record must be exactly AuthorizedNoOpDisposition")
+    return AuthorizedNoOpDisposition(
+        member_ordinal=record.member_ordinal,
+        subject_leaf_hash=record.subject_leaf_hash,
+        noop=NoopIdempotent(code=record.noop.code),
+        authorization_rule_id=record.authorization_rule_id,
+        resolver_binding_id=record.resolver_binding_id,
+        mutation_boundary_proof_id=record.mutation_boundary_proof_id,
+        occupancy_reason_code=record.occupancy_reason_code,
+    )
+
+
+def _detach_legal_address(address: LegalAddress) -> LegalAddress:
+    """Rebuild an address so even post-construction tampering cannot alias."""
+
+    if type(address) is not LegalAddress:
+        raise TypeError("address must be exactly LegalAddress")
+    return LegalAddress(
+        path=tuple(tuple(step) for step in address.path),
+        special=address.special,
+        ordinals=tuple(tuple(pair) for pair in address.ordinals),
+        root=address.root,
+    )
+
+
+def _detach_ir_node(node: IRNode) -> IRNode:
+    """Rebuild an IR subtree and re-freeze every attribute value."""
+
+    if type(node) is not IRNode:
+        raise TypeError("node must be exactly IRNode")
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=node.text,
+        attrs=dict(node.attrs),
+        children=tuple(_detach_ir_node(child) for child in node.children),
+    )
+
+
+def _detach_scope_predicate(predicate: ScopePredicate) -> ScopePredicate:
+    if type(predicate) is not ScopePredicate:
+        raise TypeError("scope predicate must be exactly ScopePredicate")
+    return ScopePredicate(
+        dimension=predicate.dimension,
+        includes=frozenset(predicate.includes),
+    )
+
+
+def _detach_text_selector(selector: TextSelector) -> TextSelector:
+    if type(selector) is not TextSelector:
+        raise TypeError("text selector must be exactly TextSelector")
+    return TextSelector(
+        match_text=selector.match_text,
+        occurrence=selector.occurrence,
+        end_occurrence=selector.end_occurrence,
+        end_match_text=selector.end_match_text,
+        occurrence_mode=selector.occurrence_mode,
+    )
+
+
+def _detach_text_patch(patch: TextPatchSpec) -> TextPatchSpec:
+    if type(patch) is not TextPatchSpec:
+        raise TypeError("text patch must be exactly TextPatchSpec")
+    return TextPatchSpec(
+        kind=patch.kind,
+        selector=_detach_text_selector(patch.selector),
+        replacement=patch.replacement,
+    )
+
+
+def _detach_text_split(split: TextSplitSpec) -> TextSplitSpec:
+    if type(split) is not TextSplitSpec:
+        raise TypeError("text split must be exactly TextSplitSpec")
+    children = tuple(
+        TextSplitChildSpec(
+            kind=child.kind,
+            label=child.label,
+            end_selector=(
+                _detach_text_selector(child.end_selector)
+                if child.end_selector is not None
+                else None
+            ),
+        )
+        for child in split.children
+    )
+    return TextSplitSpec(
+        prefix_selector=_detach_text_selector(split.prefix_selector),
+        children=children,
+        source_rule_id=split.source_rule_id,
+    )
+
+
+def _detach_target_version_dependency(
+    dependency: TargetVersionDependency,
+) -> TargetVersionDependency:
+    if type(dependency) is not TargetVersionDependency:
+        raise TypeError("target version dependency must be exactly TargetVersionDependency")
+    return TargetVersionDependency(
+        source_statute_id=dependency.source_statute_id,
+        target=_detach_legal_address(dependency.target),
+        rule_id=dependency.rule_id,
+        source_span=tuple(dependency.source_span),
+    )
+
+
+def _detach_operation_source(source: OperationSource) -> OperationSource:
+    if type(source) is not OperationSource:
+        raise TypeError("operation source must be exactly OperationSource")
+    expiry_chain = tuple(
+        ExpiryOverride(
+            source_statute_id=override.source_statute_id,
+            source_title=override.source_title,
+            enacted=override.enacted,
+            effective=override.effective,
+            new_expires=override.new_expires,
+            section_labels=frozenset(override.section_labels),
+        )
+        for override in source.expiry_chain
+    )
+    source_anchor = source.source_anchor
+    owned_anchor = (
+        None
+        if source_anchor is None
+        else SourceAnchor(
+            source_artifact_id=source_anchor.source_artifact_id,
+            byte_offset=source_anchor.byte_offset,
+            byte_len=source_anchor.byte_len,
+            quote_hash=source_anchor.quote_hash,
+        )
+    )
+    return OperationSource(
+        statute_id=source.statute_id,
+        title=source.title,
+        enacted=source.enacted,
+        effective=source.effective,
+        expires=source.expires,
+        expires_original=source.expires_original,
+        expiry_chain=expiry_chain,
+        raw_text=source.raw_text,
+        source_anchor=owned_anchor,
+        corrected_by=source.corrected_by,
+        commencement_source=source.commencement_source,
+        commencement_title=source.commencement_title,
+        authority_layer=source.authority_layer,
+        legal_status=source.legal_status,
+        branch_id=source.branch_id,
+        scenario_id=source.scenario_id,
+        expected_apply_count=source.expected_apply_count,
+    )
+
+
+def _detach_parameter_update(update: ParameterUpdateSpec) -> ParameterUpdateSpec:
+    if type(update) is not ParameterUpdateSpec:
+        raise TypeError("parameter update must be exactly ParameterUpdateSpec")
+    return ParameterUpdateSpec(
+        rule_id=update.rule_id,
+        kind=update.kind,
+        before_value=update.before_value,
+        after_value=update.after_value,
+        source_clause_digest=update.source_clause_digest,
+    )
+
+
+def _detach_range_migration(
+    migration: RangeMigrationSpec,
+) -> RangeMigrationSpec:
+    if type(migration) is not RangeMigrationSpec:
+        raise TypeError("range migration must be exactly RangeMigrationSpec")
+    return RangeMigrationSpec(
+        steps=tuple(
+            RangeMigrationStep(
+                source=_detach_legal_address(step.source),
+                destination=_detach_legal_address(step.destination),
+            )
+            for step in migration.steps
+        ),
+        rule_id=migration.rule_id,
+    )
+
+
+def _detach_execution_authorization(  # pep649-forward-ref: import cycle with execution_authorization
+    value: "ExecutionAuthorization | None",  # pep649-forward-ref: import cycle with execution_authorization
+) -> "ExecutionAuthorization | None":
+    """Rebuild the evidence carrier without importing it at module load time."""
+
+    if value is None:
+        return None
+    from lawvm.core.execution_authorization import ExecutionAuthorization
+
+    if type(value) is not ExecutionAuthorization:
+        raise TypeError("execution authorization must be exactly ExecutionAuthorization")
+    return ExecutionAuthorization(
+        assessment_verdict=value.assessment_verdict,
+        authorization_status=value.authorization_status,
+        authorization_rule_id=value.authorization_rule_id,
+        owner_phase=value.owner_phase,
+        strict_disposition=value.strict_disposition,
+        quirks_disposition=value.quirks_disposition,
+        validator_status=value.validator_status,
+        required_proofs=tuple(value.required_proofs),
+        safe_default=value.safe_default,
+        forbidden_shortcuts=tuple(value.forbidden_shortcuts),
+        detail=dict(value.detail),
+    )
+
+
+def _detach_scope_confidence(
+    value: ScopeConfidence | None,
+) -> ScopeConfidence | None:
+    """Invoke frontend-owned detachment without interpreting local fields."""
+
+    if value is None:
+        return None
+    if ScopeConfidence not in type(value).__mro__:
+        raise UnregisteredScopeConfidence(value)
+    detached = value.detached_scope_confidence()
+    if type(detached) is not type(value):
+        raise TypeError("scope confidence detachment must preserve its exact type")
+    if detached is value:
+        raise TypeError("scope confidence detachment must return a newly owned value")
+    return detached
+
+
+def _detach_legal_operation(operation: LegalOperation) -> LegalOperation:
+    """Reconstruct the complete typed operation carrier for account capture."""
+
+    if type(operation) is not LegalOperation:
+        raise TypeError("operation must be exactly LegalOperation")
+    return LegalOperation(
+        op_id=operation.op_id,
+        sequence=operation.sequence,
+        action=operation.action,
+        target=_detach_legal_address(operation.target),
+        payload=(
+            _detach_ir_node(operation.payload)
+            if operation.payload is not None
+            else None
+        ),
+        anchor=(
+            _detach_legal_address(operation.anchor)
+            if operation.anchor is not None
+            else None
+        ),
+        destination=(
+            _detach_legal_address(operation.destination)
+            if operation.destination is not None
+            else None
+        ),
+        source=(
+            _detach_operation_source(operation.source)
+            if operation.source is not None
+            else None
+        ),
+        applicability=tuple(
+            _detach_scope_predicate(predicate)
+            for predicate in operation.applicability
+        ),
+        provenance_tags=tuple(operation.provenance_tags),
+        text_patch=(
+            _detach_text_patch(operation.text_patch)
+            if operation.text_patch is not None
+            else None
+        ),
+        group_id=operation.group_id,
+        witness_rule_id=operation.witness_rule_id,
+        parse_witness=_detach_parse_witness(operation.parse_witness),
+        scope_confidence=_detach_scope_confidence(operation.scope_confidence),
+        move_destination=(
+            _detach_legal_address(operation.move_destination)
+            if operation.move_destination is not None
+            else None
+        ),
+        raw_text=operation.raw_text,
+        execution_authorization=_detach_execution_authorization(
+            operation.execution_authorization
+        ),
+        target_version_dependency=(
+            _detach_target_version_dependency(operation.target_version_dependency)
+            if operation.target_version_dependency is not None
+            else None
+        ),
+        text_split=(
+            _detach_text_split(operation.text_split)
+            if operation.text_split is not None
+            else None
+        ),
+        parameter_update=(
+            _detach_parameter_update(operation.parameter_update)
+            if operation.parameter_update is not None
+            else None
+        ),
+        insert_order=operation.insert_order,
+        range_migration=(
+            _detach_range_migration(operation.range_migration)
+            if operation.range_migration is not None
+            else None
+        ),
+        snapshot_ownership=operation.snapshot_ownership,
+    )
+
+
 def _capture_mutation_boundary_proof_lane(
     records: tuple[MutationBoundaryProofAccountRecord, ...],
 ) -> tuple[_MutationBoundaryProofLaneCapture, ...]:
@@ -2581,7 +3035,12 @@ def _capture_mutation_boundary_proof_lane(
             )
         try:
             live_leaf = record.recompute_leaf_hash()
-            owned = deepcopy(record)
+            owned = MutationBoundaryProofAccountRecord(
+                member_ordinal=record.member_ordinal,
+                apply_sequence_ordinal=record.apply_sequence_ordinal,
+                subject_leaf_hash=record.subject_leaf_hash,
+                proof=_detach_mutation_boundary_proof(record.proof),
+            )
             owned_leaf = owned.recompute_leaf_hash()
         except (AttributeError, RecursionError, TypeError, ValueError) as exc:
             raise _CaptureRejected(
@@ -2695,7 +3154,7 @@ def _capture_authorized_noop_lane(
             )
         try:
             live_leaf = record.recompute_leaf_hash()
-            owned = deepcopy(record)
+            owned = _detach_authorized_noop(record)
             owned_leaf = owned.recompute_leaf_hash()
         except (AttributeError, RecursionError, TypeError, ValueError) as exc:
             raise _CaptureRejected(
@@ -2798,15 +3257,24 @@ def _capture_occupancy_proofs(
                 carrier_path=path,
             )
         try:
-            owned_record = deepcopy(record)
+            owned_record = _detach_occupancy_proof_record(record)
             live_leaf = record.recompute_leaf_hash()
             owned_leaf = owned_record.recompute_leaf_hash()
             slot_identity = owned_record.slot_identity
+        except AttributeError as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
+                "occupancy proof has an inaccessible observed-before or "
+                "observed-after field",
+                carrier_path=path,
+                actual=type(exc).__name__,
+            ) from exc
         except (RecursionError, TypeError, ValueError) as exc:
             raise _CaptureRejected(
                 TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
                 "occupancy proof violates its closed carrier grammar",
                 carrier_path=path,
+                actual=type(exc).__name__,
             ) from exc
         if (
             type(record.occupancy_proof_leaf_hash) is not str
@@ -3063,7 +3531,7 @@ def _capture_mutation_boundary_evidence(
                 carrier_path=path,
             )
         try:
-            operation = deepcopy(frame.operation)
+            operation = _detach_legal_operation(frame.operation)
             operation_projection_hash = canonical_json_hash(
                 closed_legal_operation_projection(operation)
             )

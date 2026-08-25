@@ -1,0 +1,133 @@
+{
+  "fixture_provenance": {
+    "accounting": "timelines_issues_accounts_wire_artifact_pit",
+    "kind": "current_regression_witness",
+    "source": "compile_timelines_ex+materialize_pit_ex",
+    "surface": "timeline_projection"
+  },
+  "issues": [],
+  "legacy_index_projection": {
+    "event_dispositions": [
+      "skipped_not_required"
+    ],
+    "event_item_count": 1,
+    "input_account_root": "sha256:e5c59636334e76b2611f785da560babeba6d8041210b8cd28f0258d3355ae00a",
+    "operation_dispositions": [
+      "indexed"
+    ],
+    "operation_item_count": 1
+  },
+  "legacy_input_root": "sha256:e5c59636334e76b2611f785da560babeba6d8041210b8cd28f0258d3355ae00a",
+  "legacy_input_wire": {
+    "account_root": "sha256:e5c59636334e76b2611f785da560babeba6d8041210b8cd28f0258d3355ae00a",
+    "authority_context_root": "sha256:2baa083bcc327f7d59e1020f6fbb1b3c2ae38a7e11e3aa2ded36777c5ce08c03",
+    "authorization_count": 0,
+    "authorization_root": "sha256:ac1e988ebaa0d72ec93fb4b221a48574472cc42fa7e45b03ec988f06b74d39f7",
+    "base_date": "",
+    "base_enacted_date": "",
+    "base_root": "sha256:626feb0430d68c261ee2e0b098342a76f298c16044f08e49c598eec3c0724dbd",
+    "base_statute_id": "test/timeline-projection-regression",
+    "label_normalization_policy_id": null,
+    "label_normalization_root": "sha256:398b676e47d03a29016ee92fe378b8b4f1b3e965390c4c64ce78d27f79df74d1",
+    "migration_event_count": 0,
+    "migration_event_root": "sha256:9eaff45afc20ffbc528628d7d2a8601a42f07e8ae727874700122798b60d8b8f",
+    "operation_count": 1,
+    "operation_root": "sha256:1b4e29fcb32de873e7e2a528164b95bf932cf528901e50d9fa18c389f0d3a4f0",
+    "replay_authorized": false,
+    "residuals": [],
+    "rule_id": "timeline.compilation_input_account.v1",
+    "schema": "lawvm.timeline_compilation_input_account.v3",
+    "temporal_event_count": 1,
+    "temporal_event_root": "sha256:c0ab33be43d8c0dc6797c1811d1898337f21b9e782c00251fc48a589eefcc982"
+  },
+  "pit": {
+    "body_hash": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
+    "issues": [],
+    "pit_body_text": [
+      {
+        "label": "1",
+        "text": "new"
+      }
+    ]
+  },
+  "timelines": [
+    {
+      "address": {
+        "ordinals": [],
+        "path": [],
+        "root": null,
+        "special": "heading"
+      },
+      "versions": [
+        {
+          "content_hash": "4b1f3c879532ceae175d8e608bb25112c962646d2052fe6d0948c55099239ff2",
+          "effective": "0000-00-00",
+          "enacted": "0000-00-00",
+          "expires": "",
+          "operation_sequence": 0,
+          "source_statute_id": null,
+          "variant_kind": "permanent"
+        }
+      ]
+    },
+    {
+      "address": {
+        "ordinals": [],
+        "path": [
+          [
+            "section",
+            "1"
+          ]
+        ],
+        "root": null,
+        "special": null
+      },
+      "versions": [
+        {
+          "content_hash": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
+          "effective": "0000-00-00",
+          "enacted": "0000-00-00",
+          "expires": "",
+          "operation_sequence": 0,
+          "source_statute_id": null,
+          "variant_kind": "permanent"
+        },
+        {
+          "content_hash": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
+          "effective": "2024-01-01",
+          "enacted": "",
+          "expires": "",
+          "operation_sequence": 0,
+          "source_statute_id": "2024/timeline-projection",
+          "variant_kind": "permanent"
+        }
+      ]
+    }
+  ],
+  "wire_artifact_payload": {
+    "input_account": {
+      "account_root": "sha256:e5c59636334e76b2611f785da560babeba6d8041210b8cd28f0258d3355ae00a",
+      "authority_context_root": "sha256:2baa083bcc327f7d59e1020f6fbb1b3c2ae38a7e11e3aa2ded36777c5ce08c03",
+      "authorization_count": 0,
+      "authorization_root": "sha256:ac1e988ebaa0d72ec93fb4b221a48574472cc42fa7e45b03ec988f06b74d39f7",
+      "base_date": "",
+      "base_enacted_date": "",
+      "base_root": "sha256:626feb0430d68c261ee2e0b098342a76f298c16044f08e49c598eec3c0724dbd",
+      "base_statute_id": "test/timeline-projection-regression",
+      "label_normalization_policy_id": null,
+      "label_normalization_root": "sha256:398b676e47d03a29016ee92fe378b8b4f1b3e965390c4c64ce78d27f79df74d1",
+      "migration_event_count": 0,
+      "migration_event_root": "sha256:9eaff45afc20ffbc528628d7d2a8601a42f07e8ae727874700122798b60d8b8f",
+      "operation_count": 1,
+      "operation_root": "sha256:1b4e29fcb32de873e7e2a528164b95bf932cf528901e50d9fa18c389f0d3a4f0",
+      "replay_authorized": false,
+      "residuals": [],
+      "rule_id": "timeline.compilation_input_account.v1",
+      "schema": "lawvm.timeline_compilation_input_account.v3",
+      "temporal_event_count": 1,
+      "temporal_event_root": "sha256:c0ab33be43d8c0dc6797c1811d1898337f21b9e782c00251fc48a589eefcc982"
+    },
+    "issues": [],
+    "timelines_count": 2
+  }
+}

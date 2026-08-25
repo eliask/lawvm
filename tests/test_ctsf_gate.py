@@ -16,9 +16,10 @@ Covers the gate as the PRIMARY / load-bearing correctness surface:
 """
 
 import json
+from operator import setitem
+from collections.abc import Mapping
 
 import pytest
-from typing import Any, cast
 
 from lawvm.core.ctsf_corpus_cache import (
     clear_all_corpus_caches,
@@ -52,7 +53,14 @@ from lawvm.tools.ctsf_gate import (
     write_baseline,
 )
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.tools.fi_anchor_manifest import attribute_statute
+
+
+def _require_frozen_dict[T](value: Mapping[str, T]) -> FrozenDict[T]:
+    if not isinstance(value, FrozenDict):
+        raise AssertionError("expected an exact frozen mapping snapshot")
+    return value
 
 # The real #183 corpus is scored via replay over the Finlex archive; skip the
 # real-corpus tests cleanly when the corpus is absent (a corpus-free CI checkout).
@@ -68,7 +76,10 @@ def test_default_corpus_cache_contract_is_hermetic() -> None:
 
     calls: list[object] = []
 
-    @memoize_default_corpus
+    def detach_fake_score(value: dict[str, list[int]]) -> dict[str, list[int]]:
+        return {key: list(values) for key, values in value.items()}
+
+    @memoize_default_corpus(detach=detach_fake_score)
     def fake_score(selector: object | None = None) -> dict[str, list[int]]:
         calls.append(selector)
         return {"calls": [len(calls)]}
@@ -90,6 +101,30 @@ def test_default_corpus_cache_contract_is_hermetic() -> None:
         clear_all_corpus_caches()
         assert fake_score() == {"calls": [4]}
         assert calls[-1] is None
+    finally:
+        clear_all_corpus_caches()
+
+
+def test_default_corpus_cache_preserves_legitimate_none_result() -> None:
+    """The cache's missing state must not collide with a typed ``None`` value."""
+
+    calls = 0
+
+    def detach_none(value: None) -> None:
+        assert value is None
+        return None
+
+    @memoize_default_corpus(detach=detach_none)
+    def fake_none() -> None:
+        nonlocal calls
+        calls += 1
+        return None
+
+    clear_all_corpus_caches()
+    try:
+        assert fake_none() is None
+        assert fake_none() is None
+        assert calls == 1
     finally:
         clear_all_corpus_caches()
 
@@ -148,8 +183,6 @@ def test_gate_passes_on_identical_set():
 
 
 def test_gate_result_freezes_current_and_baseline_snapshots():
-    from lawvm.core.frozen_values import FrozenDict
-
     baseline: dict[str, dict[str, int]] = {"s1": {"state_index": 1}}
     current: dict[str, dict[str, int]] = {
         "s1": {"state_index": 1},
@@ -170,11 +203,20 @@ def test_gate_result_freezes_current_and_baseline_snapshots():
     assert result.current["s2"]["cnf_unsupported"] == 2
     assert result.baseline["s1"]["state_index"] == 1
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        cast(Any, result.current)["injected"] = {"replay_bug": 1}
+        setitem(
+            _require_frozen_dict(result.current),
+            "injected",
+            {"replay_bug": 1},
+        )
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        cast(Any, result.baseline)["s1"] = {"state_index": 9}
+        setitem(
+            _require_frozen_dict(result.baseline),
+            "s1",
+            {"state_index": 9},
+        )
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        result.current["s2"]["cnf_unsupported"] = 9  # type: ignore[index]
+        nested_current_snapshot = _require_frozen_dict(result.current["s2"])
+        setitem(nested_current_snapshot, "cnf_unsupported", 9)
 
 
 def test_gate_fails_on_new_replay_bug_residual():

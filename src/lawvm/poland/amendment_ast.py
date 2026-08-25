@@ -135,6 +135,11 @@ class PLScopeConfidence(ScopeConfidence):
         }:
             raise ValueError(f"unsupported Polish scope-confidence rung: {self.rung_id!r}")
 
+    def detached_scope_confidence(self) -> "PLScopeConfidence":  # pep649-forward-ref: concrete self type
+        """Reconstruct the Polish witness for durable core capture."""
+
+        return PLScopeConfidence(rung_id=self.rung_id, reason=self.reason)
+
     def to_jsonable(self) -> dict[str, object]:
         return {"rung_id": self.rung_id, "reason": self.reason}
 

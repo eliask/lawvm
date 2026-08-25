@@ -60,7 +60,7 @@ class PublicationScope(StrEnum):
     NOT_DECLARED = "not_declared"
 
 
-def _text(value: object, field_name: str) -> str:
+def _text[T](value: T, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise DistributionManifestError(f"{field_name} must be canonical NFC text")
     if value != value.strip():
@@ -70,13 +70,13 @@ def _text(value: object, field_name: str) -> str:
     return value
 
 
-def _optional_text(value: object, field_name: str) -> str | None:
+def _optional_text[T](value: T, field_name: str) -> str | None:
     if value is None:
         return None
     return _text(value, field_name)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LicenseEntry:
     """One licence / redistribution constraint row."""
 
@@ -121,7 +121,7 @@ class LicenseEntry:
         return body
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvenanceEntry:
     """One provenance / build-reproducibility or retained-artifact row."""
 
@@ -163,7 +163,7 @@ class ProvenanceEntry:
         return body
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExternalServiceRecord:
     """One external model/API/service used by the declared distribution subject."""
 
@@ -211,7 +211,7 @@ class ExternalServiceRecord:
         return body
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DistributionManifest:
     """``lawvm.distribution.manifest.internal.v0`` — distributability account.
 
@@ -335,10 +335,10 @@ class DistributionManifest:
         return body
 
 
-def _mapping_row(value: object, *, label: str) -> dict[str, object]:
+def _mapping_row[T](value: T, *, label: str) -> dict[str, JsonValue]:
     if type(value) is not dict:
         raise DistributionManifestError(f"{label} must be an object")
-    out: dict[str, object] = {}
+    out: dict[str, JsonValue] = {}
     for key, item in value.items():
         if type(key) is not str:
             raise DistributionManifestError(f"{label} keys must be strings")
@@ -346,13 +346,13 @@ def _mapping_row(value: object, *, label: str) -> dict[str, object]:
     return out
 
 
-def _require_row_text(row: dict[str, object], key: str, *, label: str) -> str:
+def _require_row_text(row: Mapping[str, JsonValue], key: str, *, label: str) -> str:
     if key not in row:
         raise DistributionManifestError(f"{label} missing field {key!r}")
     return _text(row[key], f"{label}.{key}")
 
 
-def distribution_manifest_from_mapping(raw: Mapping[str, object]) -> DistributionManifest:
+def distribution_manifest_from_mapping(raw: Mapping[str, JsonValue]) -> DistributionManifest:
     """Parse a plain mapping into a validated :class:`DistributionManifest`."""
     if raw.get("schema") != SCHEMA_DISTRIBUTION_MANIFEST:
         raise DistributionManifestError(
@@ -448,10 +448,9 @@ def load_distribution_manifest(path: Path) -> DistributionManifest:
     return distribution_manifest_from_mapping(raw)
 
 
-def load_repo_distribution_manifest(repo_root: Path | None = None) -> DistributionManifest:
+def load_repo_distribution_manifest(repo_root: Path) -> DistributionManifest:
     """Load the committed repo-level distribution manifest."""
-    root = repo_root if repo_root is not None else Path.cwd()
-    return load_distribution_manifest(root / REPO_DISTRIBUTION_MANIFEST_PATH)
+    return load_distribution_manifest(repo_root / REPO_DISTRIBUTION_MANIFEST_PATH)
 
 
 def check_distribution_manifest(manifest: DistributionManifest) -> None:
@@ -468,7 +467,7 @@ def check_distribution_manifest(manifest: DistributionManifest) -> None:
         raise DistributionManifestError("manifest_root must be a sha256 leaf hash")
 
 
-def check_repo_distribution_manifest(repo_root: Path | None = None) -> DistributionManifest:
+def check_repo_distribution_manifest(repo_root: Path) -> DistributionManifest:
     """Load the committed repo manifest and run the release gate."""
     manifest = load_repo_distribution_manifest(repo_root)
     check_distribution_manifest(manifest)

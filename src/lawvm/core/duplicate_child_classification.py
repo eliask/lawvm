@@ -15,6 +15,13 @@ DuplicateChildClassification = Literal[
     "stale_publisher_or_source_shadow",
     "unresolved_duplicate",
 ]
+DuplicateChildIssueKind = Literal[
+    "duplicate_same_label_child_valid_temporal_overlay",
+    "duplicate_same_label_child_migration_collision",
+    "duplicate_same_label_child_carried_continuity",
+    "duplicate_same_label_child_stale_source_shadow",
+    "duplicate_same_label_child_unresolved",
+]
 
 _VALID_DUPLICATE_CHILD_CLASSIFICATIONS: frozenset[str] = frozenset(
     {
@@ -57,12 +64,31 @@ class DuplicateChildFinding:
 
     @property
     def child_address(self) -> LegalAddress:
-        return LegalAddress(path=self.parent_address.path + ((self.child_kind, self.child_label),))
+        return _extend_legal_address(
+            self.parent_address,
+            (self.child_kind, self.child_label),
+        )
 
 
-def timeline_issue_kind_for_duplicate_classification(classification: DuplicateChildClassification) -> str:
+def _extend_legal_address(
+    parent: LegalAddress,
+    child: tuple[str, str],
+) -> LegalAddress:
+    """Extend a duplicate-family address without dropping its identity facets."""
+
+    return LegalAddress(
+        path=parent.path + (child,),
+        special=parent.special,
+        ordinals=parent.ordinals,
+        root=parent.root,
+    )
+
+
+def timeline_issue_kind_for_duplicate_classification(
+    classification: DuplicateChildClassification,
+) -> DuplicateChildIssueKind:
     """Map a duplicate classification to the public timeline issue vocabulary."""
-    _map: dict[str, str] = {
+    _map: dict[DuplicateChildClassification, DuplicateChildIssueKind] = {
         "valid_temporal_overlay": "duplicate_same_label_child_valid_temporal_overlay",
         "migrated_native_identity_collision": "duplicate_same_label_child_migration_collision",
         "carried_tail_or_preserved_live_content": "duplicate_same_label_child_carried_continuity",
@@ -98,7 +124,10 @@ def classify_duplicate_child_family(
         return None
     child_kind = _kind_str(first.kind)
     child_label = first.label
-    child_address = LegalAddress(path=parent_address.path + ((child_kind, child_label),))
+    child_address = _extend_legal_address(
+        parent_address,
+        (child_kind, child_label),
+    )
     classification = classification_hint
     reason = ""
 
@@ -166,7 +195,10 @@ def collect_duplicate_child_findings(
         findings.extend(
             collect_duplicate_child_findings(
                 child,
-                parent_address=LegalAddress(path=parent_address.path + ((_kind_str(child.kind), child.label),)),
+                parent_address=_extend_legal_address(
+                    parent_address,
+                    (_kind_str(child.kind), child.label),
+                ),
                 classification_hint=None,
                 migration_events=migration_events,
             )

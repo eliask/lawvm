@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, NamedTuple, Any
+from typing import Literal, NamedTuple
 from collections.abc import Callable, Sequence
 
 from lawvm.core.duplicate_child_classification import (
@@ -38,6 +38,7 @@ from lawvm.core.timeline_lineage import (
 from lawvm.core.timeline_results import (
     TimelineAbsenceAdmissionContext,
     TimelineIssue,
+    TimelineIssueKind,
     TombstoneRecord,
     timeline_version_state_root,
 )
@@ -358,7 +359,7 @@ def _merge_sparse_overlay_over_base(
     active: dict[LegalAddress, IRNode | None],
     label_norm: Callable[[str], str] | None,
     active_prefixes: set[TreePath] | None,
-    issue_sink: list[Any] | None,
+    issue_sink: list[TimelineIssue] | None,
     emit_warnings: bool,
     *,
     record_issue: Callable[..., None],
@@ -540,7 +541,7 @@ def _content_is_whole_node_repeal_tombstone(content: IRNode) -> bool:
 
 
 def _record_duplicate_child_classifications(
-    issue_sink: list[Any] | None,
+    issue_sink: list[TimelineIssue] | None,
     *,
     node: IRNode,
     parent_address: LegalAddress,
@@ -554,9 +555,18 @@ def _record_duplicate_child_classifications(
         parent_address=parent_address,
         classification_hint=classification_hint,
     ):
+        issue_kind = timeline_issue_kind_for_duplicate_classification(
+            finding.classification
+        )
+        if _duplicate_issue_already_recorded(
+            issue_sink,
+            kind=issue_kind,
+            address=finding.child_address,
+        ):
+            continue
         record_issue(
             issue_sink,
-            kind=timeline_issue_kind_for_duplicate_classification(finding.classification),
+            kind=issue_kind,
             message=(
                 f"duplicate child {finding.child_kind}:{finding.child_label} "
                 f"under {finding.parent_address} classified as {finding.classification}: "
@@ -568,7 +578,7 @@ def _record_duplicate_child_classifications(
 
 
 def _record_duplicate_child_family_classification(
-    issue_sink: list[Any] | None,
+    issue_sink: list[TimelineIssue] | None,
     *,
     parent_address: LegalAddress,
     children: Sequence[IRNode],
@@ -583,9 +593,18 @@ def _record_duplicate_child_family_classification(
     )
     if finding is None:
         return
+    issue_kind = timeline_issue_kind_for_duplicate_classification(
+        finding.classification
+    )
+    if _duplicate_issue_already_recorded(
+        issue_sink,
+        kind=issue_kind,
+        address=finding.child_address,
+    ):
+        return
     record_issue(
         issue_sink,
-        kind=timeline_issue_kind_for_duplicate_classification(finding.classification),
+        kind=issue_kind,
         message=(
             f"duplicate child {finding.child_kind}:{finding.child_label} "
             f"under {finding.parent_address} classified as {finding.classification}: "
@@ -594,6 +613,19 @@ def _record_duplicate_child_family_classification(
         address=finding.child_address,
         emit_warnings=emit_warnings,
     )
+
+
+def _duplicate_issue_already_recorded(
+    issue_sink: list[TimelineIssue] | None,
+    *,
+    kind: TimelineIssueKind,
+    address: LegalAddress,
+) -> bool:
+    """Keep one continuity residual per duplicate family and rooted address."""
+
+    if issue_sink is None:
+        return False
+    return any(issue.kind == kind and issue.address == address for issue in issue_sink)
 
 
 def _node_has_relative_address(
@@ -919,7 +951,7 @@ def apply_overlays(
     active: dict[LegalAddress, IRNode | None],
     label_norm: Callable[[str], str] | None = None,
     active_prefixes: set[TreePath] | None = None,
-    issue_sink: list[Any] | None = None,
+    issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
     *,
     record_issue: Callable[..., None],
@@ -1301,7 +1333,7 @@ def overlay_on_container(
     active_prefixes: set[TreePath] | None = None,
     seen_keys: set[LegalAddress] | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[Any] | None = None,
+    issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
     *,
     record_issue: Callable[..., None],
@@ -1356,6 +1388,31 @@ def overlay_on_container(
                     exact_ordinal_addr = candidate
                     break
             if exact_ordinal_addr is not None:
+                # An ordinal-bearing timeline entry is the typed carrier for
+                # this duplicate occurrence.  It must not bypass the family
+                # classification merely because the occurrence can be routed
+                # precisely: preserving both same-label siblings remains a
+                # materialization decision that strict consumers must see.
+                # The non-ordinal preservation branch below uses the same
+                # classification; keep one emission per direct family.
+                if (
+                    (duplicate_raw_counts.get(raw_key) or 0) > 1
+                    and raw_key not in direct_duplicate_classifications_emitted
+                ):
+                    direct_duplicate_classifications_emitted.add(raw_key)
+                    _record_duplicate_child_family_classification(
+                        issue_sink,
+                        parent_address=parent_address,
+                        children=tuple(
+                            child
+                            for child in base_children
+                            if child.label is not None
+                            and (_kind_str(child.kind), child.label) == raw_key
+                        ),
+                        classification_hint="carried_tail_or_preserved_live_content",
+                        emit_warnings=emit_warnings,
+                        record_issue=record_issue,
+                    )
                 seen.add(exact_ordinal_addr)
                 if exact_ordinal_addr in active:
                     content = active[exact_ordinal_addr]
@@ -1684,7 +1741,7 @@ def materialize_body(
     base: IRStatute | None,
     *,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[Any] | None = None,
+    issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
     snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
@@ -1713,7 +1770,7 @@ def _materialize_body_with_ownership(
     base: IRStatute | None,
     *,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[Any] | None = None,
+    issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
 ) -> IRNode:
@@ -1822,7 +1879,7 @@ def materialize_root_nodes(
     *,
     root: str | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[Any] | None = None,
+    issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
     snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
@@ -1859,7 +1916,7 @@ def _materialize_root_nodes_with_ownership(
     *,
     root: str | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: list[Any] | None = None,
+    issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
 ) -> tuple[IRNode, ...]:
@@ -2192,7 +2249,7 @@ def admit_replay_bound_absences(
             continue
         # This bounded seam authorizes only the silent ``content=None`` write.
         # Non-None ``lawvm_repeal_placeholder`` nodes have parent/payload/editorial
-        # ownership semantics and remain outside this packet.
+        # ownership semantics and remain outside this admission seam.
         if version.content is not None:
             continue
         origin = version.replay_origin
@@ -2454,17 +2511,17 @@ def collect_tombstones(
 ) -> tuple[TombstoneRecord, ...]:
     """Return a typed tombstone per sourced-repeal address selected at materialization.
 
-    A B2-authorized tombstone is an address whose selected version at PIT
+    A checked tombstone is an address whose selected version at PIT
     ``as_of`` carries ``content=None`` and an exact, non-empty typed REPEAL
     write origin.  The pre-materialization
     admission gate has already used that origin to authorize absence; this
     function only projects the checked disposition.
     Non-None ``lawvm_repeal_placeholder`` nodes are a separate ownership
-    packet; this legacy projection helper may still surface one when an older
+    seam; this compatibility projection helper may still surface one when an older
     caller explicitly supplies ``active[address] is None``, but this bounded
     gate does not authorize it.
     This bounded gate only authorizes the ``content=None`` representation.
-    Placeholder ownership remains a separate packet; this carrier surfaces an
+    Placeholder ownership remains a separate seam; this carrier surfaces an
     already-selected sourced absence so a projection can render it inline at
     its target position (AGENTS.md §0 — over-repeal visibility).
 

@@ -412,7 +412,7 @@ def test_active_selection_withholds_cross_source_same_moment_in_any_input_order(
 
 
 def test_pit_phase_order_evaluator_reproduces_cross_source_conflict() -> None:
-    """Packet B (`A-34` scope 3): distinct PIT-phase evaluator, same outcome.
+    """The PIT-phase evaluator reproduces the same cross-source outcome.
 
     ``evaluate_pit_phase_order`` must reproduce the exact incumbent
     ``_selection_conflicts`` outcome under the shared order policy identity
@@ -550,7 +550,7 @@ def test_pit_phase_order_evaluator_is_the_live_decision_path_in_materialize_pit(
     # Once per frontier on the production materialize path: overlay then
     # background, invoked twice for the conflict address (selection + issue
     # projection / second materialization pass). Exact sequence — no permissive
-    # ``[2] or [2, 2]`` alternative (`B4-1`).
+    # ``[2] or [2, 2]`` alternative.
     assert calls == [0, 2, 0, 2], calls
     assert any(
         issue.kind == "cross_source_same_moment_selection_conflict"
@@ -561,7 +561,7 @@ def test_pit_phase_order_evaluator_is_the_live_decision_path_in_materialize_pit(
 def test_select_active_version_single_version_routes_through_pit_evaluator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`B4-1`: single-version timelines still call evaluate_pit_phase_order."""
+    """Single-version timelines still call evaluate_pit_phase_order."""
     import lawvm.core.timeline_selection as selection_module
     from lawvm.core.timeline_selection import select_active_version_ex_prevalidated
 
@@ -591,7 +591,7 @@ def test_select_active_version_single_version_routes_through_pit_evaluator(
 def test_select_background_and_temporary_route_through_pit_evaluator_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`B3-1`/`PB-2`: background/temporary selectors use the unique evaluator.
+    """Background and temporary selectors use the phase-local evaluator.
 
     Each public selector calls ``evaluate_pit_phase_order`` exactly once per
     frontier and never reaches ``_selection_conflicts`` outside it.
@@ -649,7 +649,7 @@ def test_select_background_and_temporary_route_through_pit_evaluator_once(
 
 
 def test_compile_phase_order_evaluator_withholds_on_non_unique_producer() -> None:
-    """Packet B A-34 AMEND (`B2-4`): the live compile-phase decision path.
+    """The live compile-phase decision path withholds non-unique producers.
 
     ``evaluate_compile_phase_order`` takes the already-computed cited/
     competing-writer counts from ``compile_timelines``'s one

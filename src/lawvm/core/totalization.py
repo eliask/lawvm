@@ -1,14 +1,10 @@
-"""The θ (theta) TotalizationTable — a first-class, typed totalization policy.
+"""The θ (theta) TotalizationTable — a typed totalization policy.
 
-Design reference:  §2.3
-("Totalization: the real per-jurisdiction semantic parameter") and §7 delta #2
-("θ TotalizationTable on the profile … the biggest semantic unification").
-
-WHAT THIS IS. Every kernel operation ``⟦op⟧ : Σ ⇀ Σ`` is a **partial** function:
-its precondition defines its domain (§2.1), and §2.3 defines what happens
-*outside* the domain. Each frontend independently decided its off-domain
-behaviour, and that — NOT the shared eight-member action vocabulary — is where
-the grafters diverge hardest. Formally, a frontend supplies a **totalization**::
+Every kernel operation ``⟦op⟧ : Σ ⇀ Σ`` is a partial function: its precondition
+defines its domain, while this table records the typed disposition outside that
+domain.  Frontend replay semantics differ at those precondition boundaries;
+the core carrier keeps those differences explicit and auditable.  A frontend
+supplies a **totalization**::
 
     θ : (StructuralAction, FailureClass) → Disposition
 
@@ -16,36 +12,20 @@ the grafters diverge hardest. Formally, a frontend supplies a **totalization**::
                   , NoopIdempotent(code)
                   , Recover(rule_id, rewritten_action) }
 
-with the §2.3 STRICT DEFAULT being ``Reject`` (SE's stance), recoveries opt-in
-and each RECOVER row naming a ``recovery_rule_id`` that the WriteReceipt /
-adjudication ledger cites (NO/SE receipts already carry
-``recovery_rule_ids`` / ``migration_rule_ids``).
-
-WHAT THIS IS NOT (this increment). This module is a DECLARED, CONFORMANCE-TESTED
-SPEC of the grafters' *current* off-domain behaviour. It is **parallel-first**:
-the grafter control flow is NOT yet routed through the table — that load-bearing
-step (making θ the single source of the off-domain disposition, replacing the
-scattered implicit control flow across five grafters) is an explicit follow-up,
-the same discipline CTSF used (``core/ctsf_residual_report``). The conformance
-test (``tests/test_totalization_conformance.py``) binds each declared cell to the
-ACTUAL runtime disposition, so the table is a *faithful* spec and will FAIL if a
-grafter's off-domain behaviour later drifts from the declaration.
-
-PLANE & DISCIPLINE (AGENTS.md §0-§2). Jurisdiction-neutral: this core module
-imports NO jurisdiction package — the per-frontend θ tables live in the frontend
-packages (``sweden/``, ``norway/``) and import this neutral type, mirroring the
-spec-ledger's lazy self-registration registry (the kernel must not import
-frontends). Typed, frozen, deterministic; fail-loud on shape-invalid input
-(a RECOVER row with an empty ``rule_id`` raises at construction).
+with the strict default being ``Reject``; recoveries are explicit and each
+``Recover`` row names the rule that downstream receipts cite.  This module is
+jurisdiction-neutral: frontend tables import these types, while the core owns
+the validated frozen snapshot and total lookup semantics.  Invalid rows fail
+loudly, including recoveries with an empty ``rule_id``.
 """
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import final, Any, cast
-from collections.abc import Mapping, Sequence
+from typing import TypeVar, final, override
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 
-from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "FailureClass",
@@ -82,14 +62,11 @@ class FailureClass(StrEnum):
       write (a byte-identical no-op; NO/SE ``*_noop`` — the I1-strong "accepted
       ⟺ landed a write" conservation cell).
 
-    The §2.3 note names the vocabulary as ``{target_absent, target_occupied,
-    dest_occupied, payload_missing, selector_no_match, parent_unresolved, …}``
-    — universal but explicitly *extensible* (the trailing ``…``). EE's off-domain
-    lanes (routed through the θ table in #186) exhibit precondition failures that
-    are not a supported action's precondition miss but an ACTION-ADMISSIBILITY
-    failure (the instruction never routes to a kernel op at all). These are the
-    additive EE members — purely additive; the SE/NO tables and their dispositions
-    are untouched:
+    The vocabulary is universal but explicitly extensible.  Estonian's
+    action-admissibility lanes exhibit failures that are not a supported
+    action's precondition miss but an action-admissibility failure (the
+    instruction never routes to a kernel op).  These classes remain distinct
+    from structural precondition failures:
 
     * ``unparsed_operation`` — a preserved but unparsed source-operation clause
       (EE ``ee_replay_unparsed_operation_skipped``; a META op the parser could
@@ -106,10 +83,8 @@ class FailureClass(StrEnum):
       content-identical no-op on the statute-title facet, distinct in code from
       the body ``content_identical`` cell).
 
-    The EU frontend (routed through its θ table in #186) exhibits two further
-    action-admissibility lanes whose codes are distinct from the classes above,
-    so they take their own additive members — purely additive; the SE/NO/EE/UK
-    tables and their dispositions are untouched:
+    The EU frontend exhibits two further action-admissibility lanes whose codes
+    are distinct from the classes above, so they take their own members:
 
     * ``unknown_action`` — the op's action is UNKNOWN / unrecognized (it did not
       lower to any routable structural action), distinct from
@@ -124,11 +99,9 @@ class FailureClass(StrEnum):
       separate emit code from ``eu_replay_parent_not_found``, so it needs its own
       cell alongside ``parent_unresolved``.
 
-    FI's off-domain model (routed as a DECLARED table in #186; FI is
-    observation-based, so routing is deferred) exhibits one precondition class the
+    Finland's observation model exhibits one precondition class the
     reject/adjudicate frontends do not: a RENUMBER/RELABEL whose SOURCE address
-    equals its DESTINATION address — an identity relabel that lands no write. This
-    is the additive FI member (purely additive; SE/NO/EE/UK tables untouched):
+    equals its DESTINATION address — an identity relabel that lands no write:
 
     * ``self_relabel`` — a RENUMBER/relabel whose parsed source address equals its
       destination address, so there is nothing to move/renumber (FI
@@ -147,16 +120,16 @@ class FailureClass(StrEnum):
     SELECTOR_NO_MATCH = "selector_no_match"
     PARENT_UNRESOLVED = "parent_unresolved"
     CONTENT_IDENTICAL = "content_identical"
-    # ── EE action-admissibility failure classes (#186, additive). ──────────────
+    # ── EE action-admissibility failure classes. ───────────────────────────────
     UNPARSED_OPERATION = "unparsed_operation"
     META_NON_BODY = "meta_non_body"
     UNSUPPORTED_ACTION = "unsupported_action"
     STATUTE_TITLE_UNSUPPORTED = "statute_title_unsupported"
     STATUTE_TITLE_UNCHANGED = "statute_title_unchanged"
-    # ── EU action-admissibility failure classes (#186, additive). ──────────────
+    # ── EU action-admissibility failure classes. ───────────────────────────────
     UNKNOWN_ACTION = "unknown_action"
     PARENT_SCOPE_UNRESOLVED = "parent_scope_unresolved"
-    # ── FI identity-relabel failure class (#186, additive). ────────────────────
+    # ── FI identity-relabel failure class. ─────────────────────────────────────
     SELF_RELABEL = "self_relabel"
 
 
@@ -233,6 +206,201 @@ class Recover:
 #: ``(action, failure_class)`` cell.
 Disposition = Reject | NoopIdempotent | Recover
 
+_TotalizationCell = tuple[StructuralAction, FailureClass]
+_UntrustedCellT = TypeVar("_UntrustedCellT")
+_UntrustedDispositionT = TypeVar("_UntrustedDispositionT")
+_ROWS_MUTATION_DEFAULT = Reject("frozen_totalization_rows_default")
+
+
+def _validate_totalization_cell(cell: _UntrustedCellT) -> _TotalizationCell:
+    """Validate one semantic θ cell before it enters a rows carrier."""
+
+    if not isinstance(cell, tuple) or len(cell) != 2:
+        raise TypeError(
+            "TotalizationTable.rows keys must be (StructuralAction, FailureClass) tuples"
+        )
+    action, failure_class = cell
+    if not isinstance(action, StructuralAction):
+        raise TypeError("TotalizationTable cell action must be a StructuralAction")
+    if not isinstance(failure_class, FailureClass):
+        raise TypeError("TotalizationTable cell failure class must be a FailureClass")
+    return action, failure_class
+
+
+def _validate_totalization_disposition(
+    cell: _TotalizationCell | None,
+    disposition: _UntrustedDispositionT,
+) -> Disposition:
+    """Validate one closed disposition value before it enters a rows carrier."""
+
+    where = "default" if cell is None else f"cell {cell!r}"
+    if not isinstance(disposition, (Reject, NoopIdempotent, Recover)):
+        raise TypeError(
+            f"TotalizationTable {where} must contain a Reject, NoopIdempotent, or Recover"
+        )
+
+    if isinstance(disposition, Reject):
+        if type(disposition.code) is not str:
+            raise TypeError(
+                f"TotalizationTable {where} Reject.code must be exactly str"
+            )
+        if not disposition.code.strip():
+            raise ValueError(
+                f"TotalizationTable {where} has a Reject with an empty code"
+            )
+    elif isinstance(disposition, NoopIdempotent):
+        if type(disposition.code) is not str:
+            raise TypeError(
+                f"TotalizationTable {where} NoopIdempotent.code must be exactly str"
+            )
+        if not disposition.code.strip():
+            raise ValueError(
+                f"TotalizationTable {where} has a NoopIdempotent with an empty code"
+            )
+    else:
+        if type(disposition.rule_id) is not str:
+            raise TypeError(
+                f"TotalizationTable {where} Recover.rule_id must be exactly str"
+            )
+        if not disposition.rule_id.strip():
+            raise ValueError(
+                f"TotalizationTable {where} has a Recover with an empty rule_id; "
+                "every recovery row must name the rule its WriteReceipt cites"
+            )
+        if type(disposition.rewritten_action) is not StructuralAction:
+            raise TypeError(
+                f"TotalizationTable {where} Recover.rewritten_action must be "
+                "exactly StructuralAction"
+            )
+    return disposition
+
+
+class _FrozenTotalizationRows(Mapping[_TotalizationCell, Disposition]):
+    """Closed immutable storage for semantic totalization cells.
+
+    ``FrozenDict`` is reserved for string-keyed diagnostic JSON values.
+    Totalization cells have an enum-pair key and a disposition value, so they
+    use this separate typed mapping carrier.  It is intentionally not a dict
+    subclass: the raw ``dict`` mutator descriptors must be inapplicable at the
+    semantic boundary.
+    """
+
+    __slots__ = ("_items",)
+    _items: tuple[tuple[_TotalizationCell, Disposition], ...]
+
+    def __init_subclass__(cls, **kwargs: JsonValue) -> None:
+        raise TypeError(
+            "_FrozenTotalizationRows is a closed carrier and cannot be subclassed"
+        )
+
+    def __init__(self, rows: Mapping[_TotalizationCell, Disposition]) -> None:
+        if not isinstance(rows, Mapping):
+            raise TypeError("_FrozenTotalizationRows requires a mapping")
+        validated: dict[_TotalizationCell, Disposition] = {}
+        for cell, disposition in rows.items():
+            typed_cell = _validate_totalization_cell(cell)
+            typed_disposition = _validate_totalization_disposition(
+                typed_cell, disposition
+            )
+            validated[typed_cell] = typed_disposition
+        object.__setattr__(self, "_items", tuple(validated.items()))
+
+    def __setattr__(self, name: str, value: JsonValue) -> None:
+        raise TypeError("FrozenDict is immutable")
+
+    @override
+    def __getitem__(self, key: _TotalizationCell, /) -> Disposition:
+        for stored_key, disposition in self._items:
+            if stored_key == key:
+                return disposition
+        raise KeyError(key)
+
+    @override
+    def __iter__(self) -> Iterator[_TotalizationCell]:
+        keys = tuple(key for key, _disposition in self._items)
+        return iter(keys)
+
+    @override
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __setitem__(
+        self,
+        key: _TotalizationCell,
+        value: Disposition,
+    ) -> None:
+        raise TypeError("FrozenDict is immutable")
+
+    def __delitem__(self, key: _TotalizationCell) -> None:
+        raise TypeError("FrozenDict is immutable")
+
+    def clear(self) -> None:
+        raise TypeError("FrozenDict is immutable")
+
+    def pop(
+        self,
+        key: _TotalizationCell,
+        default: Disposition = _ROWS_MUTATION_DEFAULT,
+        /,
+    ) -> Disposition:
+        raise TypeError("FrozenDict is immutable")
+
+    def popitem(self) -> tuple[_TotalizationCell, Disposition]:
+        raise TypeError("FrozenDict is immutable")
+
+    def setdefault(
+        self,
+        key: _TotalizationCell,
+        default: Disposition | None = None,
+        /,
+    ) -> Disposition:
+        raise TypeError("FrozenDict is immutable")
+
+    def update(
+        self,
+        other: Mapping[_TotalizationCell, Disposition]
+        | Iterable[tuple[_TotalizationCell, Disposition]] = (),
+        /,
+        **kwargs: Disposition,
+    ) -> None:
+        raise TypeError("FrozenDict is immutable")
+
+    def copy(self) -> _FrozenTotalizationRows:
+        """Return a fresh immutable snapshot, never a plain ``dict``."""
+
+        return _FrozenTotalizationRows(dict(self))
+
+    def __or__(
+        self,
+        other: Mapping[_TotalizationCell, Disposition],
+    ) -> _FrozenTotalizationRows:
+        """Merge rows into a fresh immutable carrier."""
+
+        if not isinstance(other, Mapping):
+            raise TypeError("_FrozenTotalizationRows union operand must be a mapping")
+        merged = dict(self)
+        merged.update(other)
+        return _FrozenTotalizationRows(merged)
+
+    def __ror__(
+        self,
+        other: Mapping[_TotalizationCell, Disposition],
+    ) -> _FrozenTotalizationRows:
+        """Support ``mapping | rows`` with the same immutable result."""
+
+        if not isinstance(other, Mapping):
+            raise TypeError("_FrozenTotalizationRows union operand must be a mapping")
+        merged = dict(other)
+        merged.update(self)
+        return _FrozenTotalizationRows(merged)
+
+    def __ior__(
+        self,
+        other: Mapping[_TotalizationCell, Disposition]
+        | Iterable[tuple[_TotalizationCell, Disposition]],
+    ) -> _FrozenTotalizationRows:
+        raise TypeError("FrozenDict is immutable")
+
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -269,16 +437,12 @@ class TotalizationTable:
         # does not freeze a plain dict field: callers could otherwise mutate the
         # table after construction and silently change the declared disposition
         # used by replay/conformance checks.
-        rows_snapshot: dict[tuple[StructuralAction, FailureClass], Disposition] = {}
+        rows_snapshot: dict[_TotalizationCell, Disposition] = {}
         for cell, disposition in self.rows.items():
             typed_cell = self._validate_cell(cell)
             self._validate_disposition(typed_cell, disposition)
             rows_snapshot[typed_cell] = disposition
-        # ``FrozenDict`` is typed for the string-keyed JSON-facing metadata
-        # maps used elsewhere in core; θ cells deliberately use a typed enum
-        # pair as their key.  The cast documents that this local immutable
-        # wrapper preserves the non-string cell key rather than serializing it.
-        frozen_rows = FrozenDict(cast(Any, rows_snapshot))
+        frozen_rows = _FrozenTotalizationRows(rows_snapshot)
         object.__setattr__(
             self,
             "rows",
@@ -288,33 +452,14 @@ class TotalizationTable:
 
     @staticmethod
     def _validate_cell(cell: tuple[StructuralAction, FailureClass] | Sequence[StructuralAction | FailureClass]) -> tuple[StructuralAction, FailureClass]:
-        if not isinstance(cell, tuple) or len(cell) != 2:
-            raise TypeError(
-                "TotalizationTable.rows keys must be (StructuralAction, FailureClass) tuples"
-            )
-        action, failure_class = cell
-        if not isinstance(action, StructuralAction):
-            raise TypeError("TotalizationTable cell action must be a StructuralAction")
-        if not isinstance(failure_class, FailureClass):
-            raise TypeError("TotalizationTable cell failure class must be a FailureClass")
-        return action, failure_class
+        return _validate_totalization_cell(cell)
 
     @staticmethod
     def _validate_disposition(
         cell: tuple[StructuralAction, FailureClass] | None,
         disposition: Disposition,
     ) -> None:
-        if not isinstance(disposition, (Reject, NoopIdempotent, Recover)):
-            where = "default" if cell is None else f"cell {cell!r}"
-            raise TypeError(
-                f"TotalizationTable {where} must contain a Reject, NoopIdempotent, or Recover"
-            )
-        if isinstance(disposition, Recover) and not disposition.rule_id:
-            where = "default" if cell is None else f"cell {cell!r}"
-            raise ValueError(
-                f"TotalizationTable {where} has a Recover with an empty rule_id; "
-                "every recovery row must name the rule its WriteReceipt cites"
-            )
+        _validate_totalization_disposition(cell, disposition)
 
     def lookup(
         self, action: StructuralAction, failure_class: FailureClass
@@ -325,4 +470,15 @@ class TotalizationTable:
         default) for any unlisted cell — the table is total over the grid.
         """
         cell = self._validate_cell((action, failure_class))
-        return self.rows.get(cell, self.default)
+        # Re-validate the live fields at every semantic read.  The dataclass is
+        # frozen, but ``object.__setattr__`` can still forge a field after
+        # construction; a forged disposition must never become replay policy.
+        default = _validate_totalization_disposition(None, self.default)
+        if type(self.rows) is not _FrozenTotalizationRows:
+            raise TypeError(
+                "TotalizationTable.rows must remain an exact immutable rows carrier"
+            )
+        for row_cell, disposition in self.rows.items():
+            typed_cell = _validate_totalization_cell(row_cell)
+            _validate_totalization_disposition(typed_cell, disposition)
+        return self.rows.get(cell, default)

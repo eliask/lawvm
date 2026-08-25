@@ -9,7 +9,7 @@ callbacks so this module stays cycle-free.
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
 from collections.abc import Callable
-from typing import NamedTuple, Any
+from typing import NamedTuple
 
 from lawvm.core.branch_authority import BranchContext, branch_context_from_source
 from lawvm.core.ir import (
@@ -204,13 +204,21 @@ class TemporalEventSupersession:
             )
 
 
+class _TemporalEventSupersessionSortKey(NamedTuple):
+    """Named deterministic ordering key for supersession rows."""
+
+    authority_field: str
+    exact_event_id: str
+    superseded_group_event_ids: tuple[str, ...]
+
+
 def _temporal_event_supersession_sort_key(
     supersession: TemporalEventSupersession,
-) -> tuple[str, str, tuple[str, ...]]:
-    return (
-        supersession.authority_field.value,
-        supersession.exact_event_id,
-        supersession.superseded_group_event_ids,
+) -> _TemporalEventSupersessionSortKey:
+    return _TemporalEventSupersessionSortKey(
+        authority_field=supersession.authority_field.value,
+        exact_event_id=supersession.exact_event_id,
+        superseded_group_event_ids=supersession.superseded_group_event_ids,
     )
 
 
@@ -406,9 +414,10 @@ class TemporalEventSelectionAccount:
         selector_key_counts: dict[TemporalOperationSelectorKey, int] = {}
         for operation_input in self.operation_inputs:
             selector_key = _operation_selector_key(operation_input.operation)
-            selector_key_counts[selector_key] = (
-                selector_key_counts.get(selector_key, 0) + 1
-            )
+            if selector_key in selector_key_counts:
+                selector_key_counts[selector_key] += 1
+            else:
+                selector_key_counts[selector_key] = 1
         expected_duplicate_keys = tuple(
             sorted(
                 (
@@ -929,9 +938,10 @@ def build_temporal_event_selection_account(
     ] = {}
     for operation_input in operation_inputs:
         selector_key = _operation_selector_key(operation_input.operation)
-        operation_selector_key_counts[selector_key] = (
-            operation_selector_key_counts.get(selector_key, 0) + 1
-        )
+        if selector_key in operation_selector_key_counts:
+            operation_selector_key_counts[selector_key] += 1
+        else:
+            operation_selector_key_counts[selector_key] = 1
     duplicate_operation_selector_keys = tuple(
         sorted(
             (
@@ -1501,7 +1511,7 @@ def _record_standalone_selection_conflicts(
     *,
     event: TemporalEvent,
     address: LegalAddress,
-    issue_sink: list[Any] | None,
+    issue_sink: list[TimelineIssue] | None,
     emit_warnings: bool,
     record_issue: IssueRecorder,
 ) -> bool:
@@ -1542,7 +1552,7 @@ def apply_standalone_temporal_event(
     timelines: dict[LegalAddress, ProvisionTimeline],
     *,
     target_statute: str,
-    issue_sink: list[Any] | None,
+    issue_sink: list[TimelineIssue] | None,
     emit_warnings: bool,
     record_issue: IssueRecorder,
     latest_eligible_version_without_scope: LatestEligibleVersionPicker,

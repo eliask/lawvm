@@ -10,7 +10,7 @@ Internal evidence/compiler helper.
 from dataclasses import dataclass, field
 from lawvm.substrate.canonical_json import JsonValue
 import math
-from typing import TypedDict, Any, cast
+from typing import NotRequired, TypedDict
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.chain_completeness import ChainCompletenessStatus
@@ -22,9 +22,10 @@ from lawvm.core.evidence_support import (
     section_similarity,
 )
 
-class AlternativeReplayMatch(TypedDict, total=False):
+class AlternativeReplayMatch(TypedDict):
     best_replay_section: str
-    same_section_score: float
+    best_replay_score: float
+    same_section_score: NotRequired[float]
 
 
 class OracleRangeMatch(TypedDict):
@@ -35,15 +36,153 @@ class OracleRangeMatch(TypedDict):
 class CrossChapterOracleMatch(TypedDict):
     oracle_section: str
     oracle_section_score: float
-    same_section_score: float
+    same_section_score: NotRequired[float]
+    runner_up_oracle_section: NotRequired[str]
+    runner_up_oracle_section_score: NotRequired[float]
 
 
-class CrossChapterReplayMatch(TypedDict, total=False):
+class CrossChapterReplayMatch(TypedDict):
     replay_section: str
     replay_section_score: float
-    same_section_score: float
-    runner_up_replay_section: str
-    runner_up_replay_section_score: float
+    same_section_score: NotRequired[float]
+    runner_up_replay_section: NotRequired[str]
+    runner_up_replay_section_score: NotRequired[float]
+
+
+SECTION_MATCH_SHAPE_RULE_ID = "evidence.section_match.shape"
+
+
+def _match_text(row: Mapping[str, JsonValue], key: str) -> str | None:
+    value = row.get(key)
+    if value is None:
+        return None
+    if type(value) is not str:
+        raise TypeError(
+            f"section match field {key!r} must be a string; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    if not value.strip():
+        raise TypeError(
+            f"section match field {key!r} must be non-empty; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    return value
+
+
+def _required_match_text(row: Mapping[str, JsonValue], key: str) -> str:
+    value = _match_text(row, key)
+    if value is None:
+        raise TypeError(
+            f"section match requires field {key!r}; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    return value
+
+
+def _match_score(row: Mapping[str, JsonValue], key: str) -> float | None:
+    value = row.get(key)
+    if value is None:
+        return None
+    if type(value) is float:
+        score = value
+    elif type(value) is int:
+        score = value + 0.0
+    else:
+        raise TypeError(
+            f"section match field {key!r} must be a number; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+        raise TypeError(
+            f"section match field {key!r} must be finite and within [0, 1]; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    return score
+
+
+def _required_match_score(row: Mapping[str, JsonValue], key: str) -> float:
+    value = _match_score(row, key)
+    if value is None:
+        raise TypeError(
+            f"section match requires field {key!r}; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    return value
+
+
+def _alternative_replay_match(
+    row: Mapping[str, JsonValue] | None,
+) -> AlternativeReplayMatch | None:
+    if row is None:
+        return None
+    result = AlternativeReplayMatch(
+        best_replay_section=_required_match_text(row, "best_replay_section"),
+        best_replay_score=_required_match_score(row, "best_replay_score"),
+    )
+    same_score = _match_score(row, "same_section_score")
+    if same_score is not None:
+        result["same_section_score"] = same_score
+    return result
+
+
+def _oracle_range_match(row: Mapping[str, JsonValue] | None) -> OracleRangeMatch | None:
+    if row is None:
+        return None
+    section = _match_text(row, "oracle_range_section")
+    label = _match_text(row, "oracle_range_label")
+    if section is None or label is None:
+        raise TypeError("oracle range match requires section and label")
+    return {"oracle_range_section": section, "oracle_range_label": label}
+
+
+def _cross_chapter_oracle_match(
+    row: Mapping[str, JsonValue] | None,
+) -> CrossChapterOracleMatch | None:
+    if row is None:
+        return None
+    result = CrossChapterOracleMatch(
+        oracle_section=_required_match_text(row, "oracle_section"),
+        oracle_section_score=_required_match_score(row, "oracle_section_score"),
+    )
+    same_score = _match_score(row, "same_section_score")
+    if same_score is not None:
+        result["same_section_score"] = same_score
+    runner_up = _match_text(row, "runner_up_oracle_section")
+    runner_up_score = _match_score(row, "runner_up_oracle_section_score")
+    if (runner_up is None) != (runner_up_score is None):
+        raise TypeError(
+            "cross-chapter oracle runner-up requires both section and score; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    if runner_up is not None and runner_up_score is not None:
+        result["runner_up_oracle_section"] = runner_up
+        result["runner_up_oracle_section_score"] = runner_up_score
+    return result
+
+
+def _cross_chapter_replay_match(
+    row: Mapping[str, JsonValue] | None,
+) -> CrossChapterReplayMatch | None:
+    if row is None:
+        return None
+    result = CrossChapterReplayMatch(
+        replay_section=_required_match_text(row, "replay_section"),
+        replay_section_score=_required_match_score(row, "replay_section_score"),
+    )
+    same_score = _match_score(row, "same_section_score")
+    if same_score is not None:
+        result["same_section_score"] = same_score
+    runner_up = _match_text(row, "runner_up_replay_section")
+    runner_up_score = _match_score(row, "runner_up_replay_section_score")
+    if (runner_up is None) != (runner_up_score is None):
+        raise TypeError(
+            "cross-chapter replay runner-up requires both section and score; "
+            f"rule_id={SECTION_MATCH_SHAPE_RULE_ID}"
+        )
+    if runner_up is not None and runner_up_score is not None:
+        result["runner_up_replay_section"] = runner_up
+        result["runner_up_replay_section_score"] = runner_up_score
+    return result
 
 
 # Stable owner for the raw bisect-report → evidence waist.  Bisect rows are
@@ -109,7 +248,7 @@ def _section_bisect_shape_error(index: int, field_name: str, expected: str) -> T
     )
 
 
-def _admit_unit_interval(value: object, *, where: str) -> float:
+def _admit_unit_interval[T](value: T, *, where: str) -> float:
     """Admit a report-only [0, 1] score as an exact float (bool rejected)."""
     if type(value) is float:
         score = value
@@ -360,6 +499,20 @@ class SectionEvidenceContext:
     # --- Chain completeness (attack #9 guard for negative proofs) ---
     chain_completeness: ChainCompletenessStatus | None = None
 
+    def __post_init__(self) -> None:
+        """Close claim-bearing match evidence even for direct constructors."""
+
+        self.alternative_replay_match = _alternative_replay_match(
+            self.alternative_replay_match
+        )
+        self.oracle_range_match = _oracle_range_match(self.oracle_range_match)
+        self.cross_chapter_oracle_match = _cross_chapter_oracle_match(
+            self.cross_chapter_oracle_match
+        )
+        self.cross_chapter_replay_match = _cross_chapter_replay_match(
+            self.cross_chapter_replay_match
+        )
+
     # ------------------------------------------------------------------
     # Derived booleans (A1 proof algebra)
     # ------------------------------------------------------------------
@@ -500,7 +653,7 @@ def _compute_strict_payload_confidence(
 ) -> str:
     """Derive payload confidence from a section-local strict verdict.
 
-    Mirrors the B4 logic in _build_section_claims().
+    Matches the section-claim projection owned by _build_section_claims().
     """
     if not section_strict_verdicts:
         return "unknown"
@@ -635,10 +788,10 @@ def build_section_contexts(
             strict_payload_confidence=payload_confidence,
             invariant_violations=inv_violations,
             apply_phase_shadow_paths=apply_phase_shadow_paths or frozenset(),
-            alternative_replay_match=cast(Any, alt_match) if alt_match else None,
-            oracle_range_match=cast(Any, range_match) if range_match else None,
-            cross_chapter_oracle_match=cast(Any, cc_match) if cc_match else None,
-            cross_chapter_replay_match=cast(Any, cr_match) if cr_match else None,
+            alternative_replay_match=_alternative_replay_match(alt_match),
+            oracle_range_match=_oracle_range_match(range_match),
+            cross_chapter_oracle_match=_cross_chapter_oracle_match(cc_match),
+            cross_chapter_replay_match=_cross_chapter_replay_match(cr_match),
             has_timeline_entry=tl_entry,
             html_noncommensurable_reason=_scoped_html_noncommensurable_reason(
                 section, html_topology

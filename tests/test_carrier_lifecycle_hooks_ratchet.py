@@ -1,4 +1,4 @@
-"""Carrier pickle/copy lifecycle-hook curtain (atlas C-10 / TASK-321 DETECTOR).
+"""Carrier pickle/copy lifecycle-hook curtain (carrier-lifecycle hard-zero detector).
 
 Scanner: ``scripts/inventory_carrier_lifecycle_hooks.py``.
 Baseline: ``tests/data/carrier_lifecycle_hooks_baseline.json``.
@@ -52,7 +52,7 @@ class TestCarrierLifecycleHookCurtain:
         evaluate_against_baseline(hits, residuals, baseline)
         allow_raw = baseline.get("allowlisted_sites", [])
         assert isinstance(allow_raw, list)
-        assert len(allow_raw) == 4
+        assert len(allow_raw) == 3
         assert unauthorized_hits(hits, {str(s) for s in allow_raw}) == []
 
     def test_baseline_only_shrinks(self) -> None:
@@ -72,8 +72,71 @@ class TestCarrierLifecycleHookCurtain:
         baseline = load_baseline(_BASELINE_PATH)
         allow_raw = baseline.get("allowlisted_sites", [])
         assert isinstance(allow_raw, list)
-        owners = {str(s).rsplit(":", 1)[-1] for s in allow_raw}
+        owners = {str(s).split(":")[1] for s in allow_raw}
         assert owners == {"FrozenDict", "FrozenList"}
+
+    def test_hook_identity_ignores_inserted_blank_lines(self) -> None:
+        source = (
+            "class FrozenDict:\n"
+            "    def __deepcopy__(self, memo):\n"
+            "        return self\n"
+        )
+        shifted = "\n\n\n" + source
+        original, original_residual = scan_source(
+            rel_path="synthetic.py", text=source
+        )
+        shifted_hits, shifted_residual = scan_source(
+            rel_path="synthetic.py", text=shifted
+        )
+        assert original_residual is None
+        assert shifted_residual is None
+        assert original[0].line != shifted_hits[0].line
+        assert original[0].site_key == shifted_hits[0].site_key
+        assert original[0].site_key.startswith("synthetic.py:FrozenDict:__deepcopy__:ast=")
+
+    def test_nested_hook_owner_is_qualified(self) -> None:
+        hits, residual = scan_source(
+            rel_path="synthetic.py",
+            text=(
+                "class Outer:\n"
+                "    class Inner:\n"
+                "        def __deepcopy__(self, memo):\n"
+                "            return self\n"
+            ),
+        )
+        assert residual is None
+        assert hits[0].class_name == "Outer.Inner"
+        assert hits[0].site_key.startswith("synthetic.py:Outer.Inner:__deepcopy__:ast=")
+
+    def test_class_nested_in_function_is_discovered_and_qualified(self) -> None:
+        hits, residual = scan_source(
+            rel_path="synthetic.py",
+            text=(
+                "def factory():\n"
+                "    class Local:\n"
+                "        def __deepcopy__(self, memo):\n"
+                "            return self\n"
+            ),
+        )
+        assert residual is None
+        assert len(hits) == 1
+        assert hits[0].class_name == "factory.Local"
+        assert ":factory.Local:__deepcopy__:ast=" in hits[0].site_key
+
+    def test_exact_duplicate_hooks_use_explicit_multiplicity(self) -> None:
+        hits, residual = scan_source(
+            rel_path="synthetic.py",
+            text=(
+                "class C:\n"
+                "    def __deepcopy__(self, memo): return self\n"
+                "    def __deepcopy__(self, memo): return self\n"
+            ),
+        )
+        assert residual is None
+        assert len(hits) == 2 and hits[0].site_key == hits[1].site_key
+        from scripts.inventory_carrier_lifecycle_hooks import site_multiplicities
+
+        assert site_multiplicities(hits) == {hits[0].site_key: 2}
 
     def test_unauthorized_reduce_is_hard_zero(self) -> None:
         hits, residual = scan_source(
@@ -146,20 +209,23 @@ def _update_baseline() -> None:
         raise SystemExit(
             f"Refusing to bank residuals: {hard_zero_residuals(residuals)!r}"
         )
-    notes = {
-        "src/lawvm/core/frozen_values.py:56:__copy__:FrozenDict": (
-            "Immutable dict subclass; shallow copy returns FrozenDict(self)."
+    note_by_kind = {
+        ("src/lawvm/core/frozen_values.py", "FrozenDict", "__deepcopy__"): (
+            "Immutable dict subclass; deep-copies and re-closes nested "
+            "containers through _freeze_value."
         ),
-        "src/lawvm/core/frozen_values.py:59:__deepcopy__:FrozenDict": (
-            "Immutable dict subclass; deep-copies nested payloads."
-        ),
-        "src/lawvm/core/frozen_values.py:67:__reduce_ex__:FrozenDict": (
+        ("src/lawvm/core/frozen_values.py", "FrozenDict", "__reduce_ex__"): (
             "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit "
             "pickle as a LawVM integrity/codec path (PY-002)."
         ),
-        "src/lawvm/core/provenance_graph.py:78:__deepcopy__:FrozenList": (
+        ("src/lawvm/core/provenance_graph.py", "FrozenList", "__deepcopy__"): (
             "Immutable list subclass; deep-copies elements."
         ),
+    }
+    notes = {
+        hit.site_key: note_by_kind[(hit.path, hit.class_name or "<module>", hit.kind)]
+        for hit in hits
+        if (hit.path, hit.class_name or "<module>", hit.kind) in note_by_kind
     }
     expected = set(notes)
     current = {h.site_key for h in hits}
@@ -174,6 +240,22 @@ def _update_baseline() -> None:
     allow = payload["allowlisted_sites"]
     assert isinstance(allow, list)
     print(f"Wrote {len(allow)} sites to {_BASELINE_PATH}")
+
+
+def test_baseline_updater_accepts_the_current_known_hook_set(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The maintenance path must recognize the same exact hooks as the gate."""
+
+    output = tmp_path / "carrier_lifecycle_hooks.json"
+    monkeypatch.setattr("tests.test_carrier_lifecycle_hooks_ratchet._BASELINE_PATH", output)
+
+    _update_baseline()
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    hits, _ = scan_tree(repo_root=_REPO_ROOT)
+    assert payload["allowlisted_sites"] == sorted(h.site_key for h in hits)
 
 
 if __name__ == "__main__":

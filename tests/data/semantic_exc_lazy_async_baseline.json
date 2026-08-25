@@ -1,26 +1,41 @@
 {
-  "_doc": "Shrink-only banked exception/lazy/async sites in semantic-profile core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; Packet1 #9 return-escape kinds). Hard-zero kinds (parse_failure, unknown_kind, bare/broad except*, ExceptionGroup, finally control flow, async tokens, return genexp/map/filter/lambda/raise-bearing nested closure) are never banked. Regenerate with `uv run python scripts/inventory_semantic_exc_lazy_async.py --update-baseline` after paying down sites. Does not authorize replay or prove full effect-audit completeness.",
+  "_doc": "Shrink-only banked exception/lazy/async sites in semantic-profile core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; return-escape curtain kinds). Identity is relative path + qualified lexical/structural owner + kind + label + structural fingerprint for every hit; exact duplicate declarations are accounted for by multiplicity; source line is diagnostic-only. Hard-zero kinds (parse_failure, unknown_kind, bare/broad except*, ExceptionGroup, finally control flow, async tokens, return genexp/map/filter/lambda/raise-bearing nested closure) are never banked. Regenerate with `uv run python scripts/inventory_semantic_exc_lazy_async.py --update-baseline` after paying down sites. Does not authorize replay or prove full effect-audit completeness.",
+  "banked_site_multiplicities": {
+    "src/lawvm/core/assessment_bundle.py:assess_universe:exc_broad_handler:Exception:ast=b5c7acbd3959e611": 1,
+    "src/lawvm/core/frozen_values.py:FrozenDict.__iter__:lazy_return_iterator:__iter__->iter:ast=4871b31d10717885": 1,
+    "src/lawvm/core/ir_helpers.py:<module>:lazy_contextmanager_yield:structural_subtree_hash_cache_scope:ast=9a037e8439779a7a": 1,
+    "src/lawvm/core/named_swallow.py:<module>:lazy_contextmanager_yield:named_swallow:ast=b1463040d28afca8": 1,
+    "src/lawvm/core/named_swallow.py:named_swallow:exc_broad_handler:Exception:ast=eeb96b05f0a9067b": 1,
+    "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->finditer:ast=58892c759b7c3b1b": 1,
+    "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->iter:ast=f08df1d8b96a8900": 1,
+    "src/lawvm/core/stage_artifact_store.py:LocalStageArtifactStore:lazy_contextmanager_yield:_publication_lock:ast=fd430782df20dca8": 1,
+    "src/lawvm/core/totalization.py:_FrozenTotalizationRows.__iter__:lazy_return_iterator:__iter__->iter:ast=8a4c2f8b40579fc8": 1
+  },
   "banked_sites": [
-    "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception",
-    "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope",
-    "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow",
-    "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception",
-    "src/lawvm/core/regex_safety.py:712:lazy_return_iterator:finditer->iter",
-    "src/lawvm/core/regex_safety.py:713:lazy_return_iterator:finditer->finditer",
-    "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock"
+    "src/lawvm/core/assessment_bundle.py:assess_universe:exc_broad_handler:Exception:ast=b5c7acbd3959e611",
+    "src/lawvm/core/frozen_values.py:FrozenDict.__iter__:lazy_return_iterator:__iter__->iter:ast=4871b31d10717885",
+    "src/lawvm/core/ir_helpers.py:<module>:lazy_contextmanager_yield:structural_subtree_hash_cache_scope:ast=9a037e8439779a7a",
+    "src/lawvm/core/named_swallow.py:<module>:lazy_contextmanager_yield:named_swallow:ast=b1463040d28afca8",
+    "src/lawvm/core/named_swallow.py:named_swallow:exc_broad_handler:Exception:ast=eeb96b05f0a9067b",
+    "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->finditer:ast=58892c759b7c3b1b",
+    "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->iter:ast=f08df1d8b96a8900",
+    "src/lawvm/core/stage_artifact_store.py:LocalStageArtifactStore:lazy_contextmanager_yield:_publication_lock:ast=fd430782df20dca8",
+    "src/lawvm/core/totalization.py:_FrozenTotalizationRows.__iter__:lazy_return_iterator:__iter__->iter:ast=8a4c2f8b40579fc8"
   ],
   "scan_roots": [
     "src/lawvm/core"
   ],
   "schema_id": "lawvm.semantic_exc_lazy_async",
-  "schema_version": 2,
+  "schema_version": 3,
   "site_notes": {
-    "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception": "Census completeness owner: broad handler emits typed Unresolved(CENSUS_INCOMPLETE) \u2014 keep witness visible.",
-    "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception": "Owned fail-loud primitive: broad handler emits typed Finding; migrate callers to narrow handlers where possible.",
-    "src/lawvm/core/regex_safety.py:712:lazy_return_iterator:finditer->iter": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9).",
-    "src/lawvm/core/regex_safety.py:713:lazy_return_iterator:finditer->finditer": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9).",
-    "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic."
+    "src/lawvm/core/assessment_bundle.py:assess_universe:exc_broad_handler:Exception:ast=b5c7acbd3959e611": "Census completeness owner: broad handler emits typed Unresolved(CENSUS_INCOMPLETE) \u2014 keep witness visible.",
+    "src/lawvm/core/frozen_values.py:FrozenDict.__iter__:lazy_return_iterator:__iter__->iter:ast=4871b31d10717885": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (return-escape rule).",
+    "src/lawvm/core/ir_helpers.py:<module>:lazy_contextmanager_yield:structural_subtree_hash_cache_scope:ast=9a037e8439779a7a": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
+    "src/lawvm/core/named_swallow.py:<module>:lazy_contextmanager_yield:named_swallow:ast=b1463040d28afca8": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
+    "src/lawvm/core/named_swallow.py:named_swallow:exc_broad_handler:Exception:ast=eeb96b05f0a9067b": "Owned fail-loud primitive: broad handler emits typed Finding; migrate callers to narrow handlers where possible.",
+    "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->finditer:ast=58892c759b7c3b1b": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (return-escape rule).",
+    "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->iter:ast=f08df1d8b96a8900": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (return-escape rule).",
+    "src/lawvm/core/stage_artifact_store.py:LocalStageArtifactStore:lazy_contextmanager_yield:_publication_lock:ast=fd430782df20dca8": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
+    "src/lawvm/core/totalization.py:_FrozenTotalizationRows.__iter__:lazy_return_iterator:__iter__->iter:ast=8a4c2f8b40579fc8": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (return-escape rule)."
   }
 }

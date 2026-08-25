@@ -60,6 +60,7 @@ _FACTORY_METHOD_RE = re.compile(r"^(from_|build_|create_|make_|_from_)")
 SCHEMA_ID = "lawvm.frozen_carrier_successor_inventory"
 SCHEMA_VERSION = 1
 REGISTER_SCHEMA_ID = "lawvm.frozen_carrier_replace_safe_register"
+REGISTER_SCHEMA_VERSION = 1
 DEBT_SCHEMA_ID = "lawvm.frozen_carrier_successor_disposition_debt"
 
 
@@ -443,6 +444,12 @@ def load_replace_safe_register(path: Path | None = None) -> ReplaceSafeRegister:
     if schema_id != REGISTER_SCHEMA_ID:
         raise ValueError(
             f"replace-safe register schema_id must be {REGISTER_SCHEMA_ID!r}, got {schema_id!r}"
+        )
+    schema_version = raw.get("schema_version")
+    if schema_version != REGISTER_SCHEMA_VERSION:
+        raise ValueError(
+            "replace-safe register schema_version must be "
+            f"{REGISTER_SCHEMA_VERSION}, got {schema_version!r}"
         )
     replace_safe_raw = raw.get("replace_safe")
     if not isinstance(replace_safe_raw, list) or not all(isinstance(k, str) for k in replace_safe_raw):

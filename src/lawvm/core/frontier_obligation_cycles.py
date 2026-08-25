@@ -50,7 +50,7 @@ class ObligationCycleResidualCode(StrEnum):
     OBLIGATION_DEPENDENCY_CYCLE = "FRONTIER.OBLIGATION_DEPENDENCY_CYCLE"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProgressObligation:
     """Evidence-only progress node projected from frontier / proof obligations.
 
@@ -126,7 +126,7 @@ class ProgressObligation:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObligationCycleResidual:
     """One typed cycle residual; evidence only, never a mutation permit."""
 
@@ -182,7 +182,7 @@ class ObligationCycleResidual:
 ObligationCycleAccountStatus = Literal["clean", "cycles_present"]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObligationCycleAccount:
     """Whole-graph evidence account for frontier obligation dependency cycles.
 
@@ -354,7 +354,8 @@ def _enumerate_cycles(
     found: set[tuple[str, ...]] = set()
 
     def visit(start: str, node: str, path: list[str], blocked: set[str]) -> None:
-        for nxt in sorted(adjacency.get(node, ())):
+        neighbors = adjacency[node] if node in adjacency else ()
+        for nxt in sorted(neighbors):
             if nxt == start:
                 found.add(_canonicalize_cycle((*path, start)))
                 continue
@@ -386,7 +387,7 @@ def _canonicalize_cycle(nodes: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(body[pivot:] + body[:pivot])
 
 
-def _required_string(field_name: str, value: object) -> str:
+def _required_string[T](field_name: str, value: T) -> str:
     if type(value) is not str:
         raise TypeError(
             f"{field_name} must be a string; "
@@ -407,7 +408,7 @@ def _required_string(field_name: str, value: object) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: object) -> str:
+def _optional_string[T](field_name: str, value: T) -> str:
     if type(value) is not str:
         raise TypeError(
             f"{field_name} must be a string; "

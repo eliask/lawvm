@@ -1,7 +1,7 @@
-"""Cross-jurisdiction expected-expression POLICY carriers (packet ruling §4/§5).
+"""Cross-jurisdiction expected-expression POLICY carriers (cross-jurisdiction ruling §4/§5).
 
 QA3 §5 split policy rule vs evaluated result and moved rules into frontend
-registries. The packet ruling (pro_on_fin_swe_packets_2026-08-08.md §4-§6) goes
+registries. The cross-jurisdiction ruling (§4-§6) goes
 further:
 
   * ``expected_languages`` is not a single legal concept — split it into
@@ -39,7 +39,7 @@ from collections.abc import Sequence
 from lawvm.core.expression_account import LanguageTag
 
 class ExpressionRole(StrEnum):
-    """The five+ distinct expectations the packet distinguishes (§2.2)."""
+    """The five+ distinct expectations the ruling distinguishes (§2.2)."""
 
     AUTHENTIC_ENACTED_TEXT = "authentic_enacted_text"
     MANDATORY_PUBLICATION_TEXT = "mandatory_publication_text"
@@ -84,7 +84,8 @@ class SourcePresenceStatus(StrEnum):
 
 class LegalReviewStatus(StrEnum):
     """Admission ladder for a policy rule. Confidence NEVER controls legal-state
-    authority (packet §5); a reviewed, versioned approval status does."""
+    authority (the typed authority-citation contract); a reviewed, versioned
+    approval status does."""
 
     DRAFT = "draft"
     REVIEWED = "reviewed"
@@ -103,7 +104,7 @@ class AuthorityKind(StrEnum):
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityCitation:
-    """One typed citation backing a policy proposition (packet §5).
+    """One typed citation backing a policy proposition.
 
     ``proposition_supported`` states the exact proposition the authority backs
     (e.g. "Acts are enacted and published in Finnish and Swedish"), never a free
@@ -120,13 +121,6 @@ class AuthorityCitation:
     effective_until: _dt.date | None = None
 
 
-@runtime_checkable
-class PolicyPredicate(Protocol):
-    """Sparse match predicate over a work context (packet §2.1)."""
-
-    def matches(self, context: "ExpressionRuleContext") -> bool: ...
-
-
 @dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionRuleContext:
     """The evaluation input a predicate/rule matches against."""
@@ -136,6 +130,13 @@ class ExpressionRuleContext:
     work_subkind: str | None
     work_date: _dt.date
     expression_role: str
+
+
+@runtime_checkable
+class PolicyPredicate(Protocol):
+    """Sparse match predicate over a work context."""
+
+    def matches(self, context: ExpressionRuleContext) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -171,7 +172,7 @@ class EffectiveWithinPredicate:
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionRequirementRule:
-    """One sparse, versioned, AUTHORITY-BACKED policy rule (packet §4)."""
+    """One sparse, versioned, AUTHORITY-BACKED policy rule."""
 
     rule_id: str
     policy_version: str
@@ -202,7 +203,7 @@ class ExpressionRequirementRule:
             raise ValueError(
                 "ExpressionRequirementRule.languages must be non-empty (no jurisdiction defaults)"
             )
-        # "No citation, no policy" (packet §5): a rule without a typed authority
+        # "No citation, no policy": a rule without a typed authority
         # citation is a construction error, never a policy.
         if not self.authority_citations:
             raise ValueError(
@@ -238,7 +239,7 @@ class ExpressionRequirementRule:
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionRequirementResult:
-    """Evaluation of one (work, expression_role, language) cell (packet §4/§6)."""
+    """Evaluation of one (work, expression_role, language) cell."""
 
     work_id: str
     expression_role: str
@@ -274,7 +275,7 @@ def _resolves_conflict(
 
     Conflicts resolve ONLY by an explicit, tested override/supersede relation —
     never by list order, registry insertion order, or accidental "most specific
-    wins" (packet §4).
+    wins" (the explicit policy-conflict contract).
     """
     if winning.rule_id in conflicting.overrides_rule_ids:
         return True

@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, NamedTuple, cast
+from typing import Literal, NamedTuple
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import (
@@ -647,14 +647,29 @@ def _candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateStat
     )
 
 
+class _ReplayOriginSortKey(NamedTuple):
+    op_id: str
+    action: str
+    original_root: str
+    original_path: tuple[tuple[str, str], ...]
+    original_ordinals: tuple[tuple[int, int], ...]
+    landed_root: str
+    landed_path: tuple[tuple[str, str], ...]
+    landed_ordinals: tuple[tuple[int, int], ...]
+    destination_root: str
+    destination_path: tuple[tuple[str, str], ...]
+    destination_ordinals: tuple[tuple[int, int], ...]
+    resolved_effective: str
+
+
 def _replay_origin_sort_key(
     origin: ProvisionWriteOrigin | None,
-) -> tuple[str | int, ...]:
+) -> _ReplayOriginSortKey:
     if origin is None:
-        return cast(tuple[str | int, ...], ("", "", "", (), (), "", (), ()))
-    return cast(
-        tuple[str | int, ...],
-        (
+        return _ReplayOriginSortKey(
+            "", "", "", (), (), "", (), (), "", (), (), ""
+        )
+    return _ReplayOriginSortKey(
         origin.op_id,
         origin.action.value,
         origin.original_target.root or "",
@@ -679,7 +694,6 @@ def _replay_origin_sort_key(
             else origin.declared_destination.ordinals
         ),
         origin.resolved_effective,
-        ),
     )
 
 
@@ -690,7 +704,7 @@ class _CandidateStateSortKey(NamedTuple):
     expires: str
     applicability: tuple[tuple[str, tuple[str, ...]], ...]
     operation_source: str
-    replay_origin: tuple[str | int, ...]
+    replay_origin: _ReplayOriginSortKey
 
 
 def _candidate_state_sort_key(
@@ -775,11 +789,11 @@ def _selection_conflicts(
 class TimelineOccurrenceCompetitionOutcome(StrEnum):
     """Closed trichotomy over one address/frontier's candidate competition.
 
-    Packet A V2 `A-34` scope 4 requires typed internal outcomes for
+    history-input architecture v2 `complete-history` scope 4 requires typed internal outcomes for
     same-instant competition, same-source state equivalence, and exact
     repeated-occurrence disposition that reproduce current selection
     behaviour bit-for-bit. This enum names the exact trichotomy the
-    incumbent :func:`_selection_conflicts` already proves (`A-19`, `A-20`):
+    incumbent :func:`_selection_conflicts` already proves (`active-frontier`, `candidate-identity`):
     fewer than two candidates, or one source group whose candidate states
     are all identical, is never a conflict (``NOT_COMPETING`` /
     ``SUPPRESSED_STATE_EQUIVALENT``); any distinct-state group -- same
@@ -793,18 +807,18 @@ class TimelineOccurrenceCompetitionOutcome(StrEnum):
     WITHHELD_CONFLICT = "withheld_conflict"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelinePitPhaseOrderEvaluation:
     """Named PIT-phase active-frontier conflict evaluator outcome.
 
-    Packet A V2 `A-5`/`Q-2`: a distinct symbol from the legacy
+    history-input architecture v2 `compile-phase`/`compile-phase`: a distinct symbol from the legacy
     ``TimelineCompilationPlan`` observer, sharing
     :class:`TimelineHistoryOrderPolicy` with the compile-phase evaluator
     (``evaluate_compile_phase_order`` in ``timeline.py``). This evaluator
     classifies the exact incumbent :func:`_selection_conflicts` active-
     frontier precedence-conflict proof; it performs no separate
-    recomputation and changes no selection outcome (`A-6`, `A-7`, `A-19`,
-    `A-20`).
+    recomputation and changes no selection outcome (`legacy-projection`, `legacy-projection`, `active-frontier`,
+    `candidate-identity`).
     """
 
     policy_id: str
@@ -864,7 +878,7 @@ def resolve_latest_candidates_ex(
 ) -> VersionSelectionResult:
     """Resolve one unscoped candidate set without ever using collection order.
 
-    This is a live PIT active-frontier decision (`A-34` `B2-4`), consumed by
+    This is a live PIT active-frontier decision (`complete-history` `phase-decision`), consumed by
     the standalone-temporal-event application path
     (``_latest_eligible_version_without_scope`` /
     ``_latest_substantive_version_at_or_before`` in ``timeline.py``): it
@@ -1136,7 +1150,7 @@ def select_background_version(
         territory=territory,
         expires_as_of=expires_as_of,
     )
-    # Packet B A-34 AMEND V3 (`B3-1`/`PB-2`): every live active-frontier
+    # complete-history policy complete-history AMEND V3 (`active-frontier`/`history-input`): every live active-frontier
     # selector routes through ``evaluate_pit_phase_order`` exactly once per
     # frontier; the typed evaluator result drives conflict/selection output.
     # No selector may call ``_selection_conflicts`` outside the evaluator.
@@ -1207,8 +1221,8 @@ def select_active_version_ex_prevalidated(
 ) -> VersionSelectionResult:
     """Return active-version selection after caller has validated the query.
 
-    This is the main PIT-serving active-frontier decision path (`A-34`
-    `B2-4`/`B4-1`), reached from ``materialize_pit_ex`` via
+    This is the main PIT-serving active-frontier decision path (`complete-history`
+    `phase-decision`/`validated-query`), reached from ``materialize_pit_ex`` via
     :func:`select_active_version_ex`. Every live frontier — including the
     former single-version fast path — routes through
     :func:`evaluate_pit_phase_order` exactly once per frontier; the

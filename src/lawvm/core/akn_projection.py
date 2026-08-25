@@ -14,7 +14,7 @@ shape is retained as a typed projection diagnostic and is reflected in the
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Literal, cast, Any
+from typing import Literal
 from collections.abc import Sequence
 
 import lxml.etree as etree
@@ -348,9 +348,15 @@ class _ProjectionContext:
 
     def build_root(self, *, profile: str, profile_uri: str) -> etree._Element:
         self.profile = profile
-        root = etree.Element(
-            _akn("akomaNtoso"),
-            nsmap=cast(Any, {None: AKN_NS, "lawvm": LAWVM_AKN_NS}),
+        # The fixed envelope preserves AKN's default namespace and the LawVM
+        # extension prefix.  Using the parser here keeps the runtime shape
+        # exact despite lxml's published ``nsmap`` stub rejecting ``None`` as
+        # the default-namespace key.
+        root = etree.fromstring(
+            (
+                f'<akomaNtoso xmlns="{AKN_NS}" '
+                f'xmlns:lawvm="{LAWVM_AKN_NS}"/>'
+            ).encode()
         )
         act = etree.SubElement(root, _akn("act"), contains="originalVersion" if self.kind == "source" else "singleVersion", name="main")
         projection = self._build_meta(act, profile=profile, profile_uri=profile_uri)

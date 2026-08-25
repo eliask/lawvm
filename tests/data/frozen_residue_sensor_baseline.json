@@ -1,5 +1,5 @@
 {
-  "_doc": "Monotone FW-08 frozen-residue structural-sensor baseline. Four AST-based categories (per_op_fstring_regex, multi_finditer_same_src, span_overlap_dedup, clause_boundary_dup) over the scanned semantic-plane core/finland files (the regex-ratchet scan set). Each per-file count may only FALL; a fall must be committed. Regenerate with `uv run python scripts/inventory_parser_smells.py --update-frozen-residue-baseline`. See tests/test_frozen_residue_sensors_ratchet.py and registry row FW-08.",
+  "_doc": "Monotone frozen-residue structural-sensor baseline. Four AST-based categories (per_op_fstring_regex, multi_finditer_same_src, span_overlap_dedup, clause_boundary_dup) over the scanned semantic-plane core/finland files (the regex-ratchet scan set). Each per-file count may only FALL; a fall must be committed. Regenerate with `uv run python scripts/inventory_parser_smells.py --update-frozen-residue-baseline`. See tests/test_frozen_residue_sensors_ratchet.py and the maintained invariant registry.",
   "category_counts": {
     "clause_boundary_dup": {
       "src/lawvm/estonia/grafter.py": 1,
@@ -9,7 +9,6 @@
       "src/lawvm/uk_legislation/table_sources.py": 1
     },
     "multi_finditer_same_src": {
-      "src/lawvm/estonia/fetch.py": 1,
       "src/lawvm/estonia/target_resolution.py": 1,
       "src/lawvm/finland/amendment_chapter_precreate.py": 2,
       "src/lawvm/finland/he_branch_parser.py": 1,
@@ -50,9 +49,6 @@
       "src/lawvm/norway/grafter.py": 3,
       "src/lawvm/sweden/fetch.py": 3,
       "src/lawvm/sweden/grafter.py": 1,
-      "src/lawvm/tools/oracle_check.py": 1,
-      "src/lawvm/tools/provision_state.py": 3,
-      "src/lawvm/tools/transition_graph_interlinks.py": 1,
       "src/lawvm/uk_legislation/effect_crossheading_prelude.py": 1,
       "src/lawvm/uk_legislation/effect_special_lowering.py": 1,
       "src/lawvm/uk_legislation/effect_text_fragment_lowering.py": 7,
@@ -85,11 +81,11 @@
       "src/lawvm/estonia/peg.py": 2
     }
   },
-  "grand_total": 372,
+  "grand_total": 366,
   "totals": {
     "clause_boundary_dup": 14,
-    "multi_finditer_same_src": 108,
-    "per_op_fstring_regex": 248,
+    "multi_finditer_same_src": 107,
+    "per_op_fstring_regex": 243,
     "span_overlap_dedup": 2
   }
 }

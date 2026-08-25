@@ -374,7 +374,10 @@ class EvidencePolicyRegistry:
                 f"EvidencePolicyRegistry has duplicate predicate_id {predicate_id!r}; "
                 f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
             )
-        return matches[0] if matches else None
+        if not matches:
+            return None
+        match, = matches
+        return match
 
     def get_predicate_for_claim_kind(self, claim_kind: str) -> EvidenceGraphPredicate | None:
         matches = [p for p in self.predicates if p.claim_kind == claim_kind]
@@ -383,7 +386,10 @@ class EvidencePolicyRegistry:
                 f"EvidencePolicyRegistry has duplicate claim_kind {claim_kind!r}; "
                 f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
             )
-        return matches[0] if matches else None
+        if not matches:
+            return None
+        match, = matches
+        return match
 
     @classmethod
     def build(
@@ -629,9 +635,10 @@ def _expr_from_dict(d: dict[str, JsonValue]) -> PolicyExpr:
 
 
 # --------------------------------------------------------------------------- #
-# D12 — EVID.ATTESTATION_POLICY_GAP_TOTALITY audit                             #
+# EVID.ATTESTATION_POLICY_GAP_TOTALITY audit                                   #
 # --------------------------------------------------------------------------- #
-# Per audit_impl_D12.md + AGENTS.md §0/§2.10: an attestation policy id cited
+# Per the attestation-policy completeness contract + AGENTS.md §0/§2.10: an
+# attestation policy id cited
 # by a proof-carrying output but absent from the loaded
 # EvidencePolicyRegistry is a TRUST-SURFACE violation — a forged policy id, not
 # a soft mismatch. The gap must be a typed first-class object, never a silent
@@ -642,12 +649,11 @@ def _expr_from_dict(d: dict[str, JsonValue]) -> PolicyExpr:
 # PLANE & DISCIPLINE. This audit lives in the evidence kernel plane: it reads
 # the registry's known predicates plus the projection proof_rows, returns
 # :class:`AttestationPolicyGap` carriers, and never mutates the registry or
-# the projection. The bundle wire (audit_impl_D12 §3) decides whether each
+# the projection. The bundle wire decides whether each
 # gap becomes a strict-mode bundle-abort or quirks non-blocking residue; the
 # audit itself only reports the gap.
 #
-# WHAT THIS DOES NOT YET DO (honest scope, per the staged-wire discipline of
-# D7/D8/D11):
+# WHAT THIS DOES NOT YET DO (honest scope, per the staged-wire discipline):
 #   * Wire into ``tools/certificate_bundle.py:~2404`` (the existing policy-hash
 #     commit block) is staged as a follow-up commit. The audit runs from the
 #     unit/helper lane only until the wire lands; declared honestly in
@@ -671,7 +677,7 @@ _EVID_ATTESTATION_PROOF_ROW_ID_KEY = "row_id"
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class AttestationPolicyGap:
-    """One cited-but-unknown attestation policy id (audit D12 — carrier).
+    """One cited-but-unknown attestation policy id (typed carrier).
 
     A typed carrier (§1.9) so a triager can answer §3.2's evidence path
     (which cited_policy_id was unknown + where was the cite) without
@@ -697,7 +703,7 @@ def known_predicate_ids(registry: EvidencePolicyRegistry) -> frozenset[str]:
 
     Single authority surface: a ``predicate_id`` is registered IF AND ONLY IF
     it appears as a ``predicates[].predicate_id`` member of the loaded
-    registry (per audit_impl_D12 §9 risk: dynamically-constructed ids must
+    registry (the dynamically-constructed-id risk: such ids must
     persist into the registry JSON; there is no static-prefix escape hatch
     for attestation-policy ids — they are deliberately closed).
     """

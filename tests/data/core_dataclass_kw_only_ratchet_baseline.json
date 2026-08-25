@@ -136,7 +136,7 @@
     "src/lawvm/core/proof_obligations.py": 1,
     "src/lawvm/core/proof_surfaces.py": 2,
     "src/lawvm/core/proof_transaction.py": 10,
-    "src/lawvm/core/provenance.py": 5,
+    "src/lawvm/core/provenance.py": 4,
     "src/lawvm/core/provenance_graph.py": 11,
     "src/lawvm/core/provision_identity.py": 8,
     "src/lawvm/core/public_claim_evaluation/__init__.py": 14,
@@ -189,7 +189,6 @@
     "src/lawvm/core/text_instruction_scope.py": 8,
     "src/lawvm/core/text_split.py": 1,
     "src/lawvm/core/timeline.py": 2,
-    "src/lawvm/core/timeline_addresses.py": 1,
     "src/lawvm/core/timeline_consistency.py": 1,
     "src/lawvm/core/timeline_invariants.py": 3,
     "src/lawvm/core/timeline_lineage.py": 16,
@@ -197,14 +196,14 @@
     "src/lawvm/core/timeline_occurrence.py": 15,
     "src/lawvm/core/timeline_results.py": 1,
     "src/lawvm/core/timeline_selection.py": 4,
-    "src/lawvm/core/timeline_temporal_events.py": 13,
+    "src/lawvm/core/timeline_temporal_events.py": 11,
     "src/lawvm/core/token_tape.py": 4,
     "src/lawvm/core/totalization.py": 2,
     "src/lawvm/core/transition_artifact.py": 4,
-    "src/lawvm/core/tree_ops.py": 3,
+    "src/lawvm/core/tree_ops.py": 2,
     "src/lawvm/core/unit_registry.py": 2,
     "src/lawvm/core/verification_contracts.py": 7,
     "src/lawvm/core/write_receipt.py": 1
   },
-  "total_missing_kw_only": 880
+  "total_missing_kw_only": 875
 }

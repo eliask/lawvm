@@ -1,18 +1,18 @@
-"""Ownership-shaped copy/deepcopy curtain (atlas C-09 / TASK-320 DETECTOR).
+"""Ownership-shaped copy/deepcopy curtain (ownership-shaped-copy hard-zero detector).
 
 Scanner: ``scripts/inventory_copy_deepcopy_ownership.py``.
 Baseline: ``tests/data/copy_deepcopy_ownership_baseline.json``.
 
 Semantic cone (core+substrate): shrink-only bank of ownership-shaped
 ``copy.copy`` / ``copy.deepcopy`` sites. Hook bodies and adversarial
-deepcopy-as-identity probes are non-hits. Tip residual is 5 banked sites
-(CTSF corpus-cache detach + transition-account capture lanes) — not hard-zero
-until named owners project/freeze. Does not reopen C-08 replace.
+deepcopy-as-identity probes are non-hits. The ownership bank is hard-zero:
+all previously banked sites now use named typed detachers/reconstruction owners.
+Does not reopen generic replace migration.
 """
 
 import subprocess
 import sys
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,7 +53,7 @@ class TestCopyDeepcopyOwnershipCurtain:
         hits, residuals = scan_tree(repo_root=_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
-        assert len(bankable_site_keys(hits)) == 5
+        assert len(bankable_site_keys(hits)) == 0
 
     def test_baseline_only_shrinks(self) -> None:
         hits, _residuals = scan_tree(repo_root=_REPO_ROOT)
@@ -169,6 +169,18 @@ class TestCopyDeepcopyOwnershipCurtain:
 class TestCopyDeepcopyOwnershipFalsifiers:
     """Thin PY-121-adjacent seals: deepcopy must not bypass freeze/seal."""
 
+    def test_frozen_dict_shallow_copy_uses_reconstruction_owner(self) -> None:
+        frozen = freeze_mapping({"nested": {"values": [1]}})
+
+        copied = copy(frozen)
+
+        assert type(copied) is FrozenDict
+        assert copied == frozen
+        assert copied is not frozen
+        assert copied["nested"] is frozen["nested"]
+        with pytest.raises(TypeError, match="immutable"):
+            copied["injected"] = True
+
     def test_freeze_mapping_deepcopy_keeps_nested_immutable(self) -> None:
         decoy = [1, 2]
         frozen = freeze_mapping({"k": decoy})
@@ -179,6 +191,13 @@ class TestCopyDeepcopyOwnershipFalsifiers:
         assert type(copied) is FrozenDict
         with pytest.raises(TypeError, match="immutable"):
             copied["k"] = "nope"
+
+    def test_frozen_dict_deepcopy_recloses_direct_nested_containers(self) -> None:
+        copied = deepcopy(FrozenDict({"nested": {"values": [1]}}))
+
+        assert type(copied) is FrozenDict
+        assert type(copied["nested"]) is FrozenDict
+        assert copied["nested"]["values"] == (1,)
 
     def test_frozen_dataclass_deepcopy_does_not_admit_caller_alias(self) -> None:
         @dataclass(frozen=True, slots=True, kw_only=True)

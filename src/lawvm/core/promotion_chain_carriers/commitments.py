@@ -1,4 +1,4 @@
-"""Typed transition-context commitment (sol permit design 2026-07-16 §2.2).
+"""Typed transition-context commitment (transition-account design 2026-07-16 §2.2).
 
 The `TransitionContextDescriptor` root commits *the world the transition was
 computed against*: the pinned before-state checkpoint, the deterministic runner
@@ -20,7 +20,7 @@ cannot be confused with revocation-ledger heads). The root uses the substrate
 
 The `ExecutionSubjectDescriptor`, the closed transition account, and the four-root
 permit v2 are separate later commits; the permit-as-authority commit gets a
-mandatory sol adversarial pass before landing.
+mandatory adversarial pass before landing.
 """
 
 from datetime import date
@@ -195,7 +195,7 @@ def _owned_profile(profile: SelectionProfile) -> SelectionProfile:
     )
 
 
-def _owned_untyped_artifact_ref(reference: JsonValue, field_name: str) -> ArtifactRef:
+def _owned_untyped_artifact_ref[T](reference: T, field_name: str) -> ArtifactRef:
     if type(reference) is not ArtifactRef:
         raise TypeError(f"{field_name} must be exactly ArtifactRef")
     artifact_type = _exact_required(reference.artifact_type, f"{field_name}.artifact_type")
@@ -208,8 +208,8 @@ def _owned_untyped_artifact_ref(reference: JsonValue, field_name: str) -> Artifa
     )
 
 
-def _owned_artifact_ref(
-    reference: JsonValue,
+def _owned_artifact_ref[T](
+    reference: T,
     field_name: str,
     expected_artifact_type: str,
 ) -> ArtifactRef:
@@ -229,7 +229,7 @@ def _artifact_ref_body(reference: ArtifactRef) -> dict[str, JsonValue]:
     }
 
 
-def _owned_schema_refs(values: JsonValue) -> tuple[ArtifactRef, ...]:
+def _owned_schema_refs[T](values: T) -> tuple[ArtifactRef, ...]:
     if type(values) is not tuple:
         raise TypeError("schema_refs must be exactly tuple")
     refs = tuple(
@@ -243,7 +243,7 @@ def _owned_schema_refs(values: JsonValue) -> tuple[ArtifactRef, ...]:
     return ordered
 
 
-def _owned_registry_refs(values: JsonValue) -> tuple[ArtifactRef, ...]:
+def _owned_registry_refs[T](values: T) -> tuple[ArtifactRef, ...]:
     if type(values) is not tuple:
         raise TypeError("semantic registry refs must be exactly tuple")
     refs = tuple(
@@ -257,7 +257,7 @@ def _owned_registry_refs(values: JsonValue) -> tuple[ArtifactRef, ...]:
     return ordered
 
 
-def _owned_heads(values: JsonValue, field_name: str) -> tuple[DependencyHead, ...]:
+def _owned_heads[T](values: T, field_name: str) -> tuple[DependencyHead, ...]:
     if type(values) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     captured: list[DependencyHead] = []
@@ -467,7 +467,11 @@ class _CheckpointNestedInputs:
         }
 
 
-_OWNED_CHECKPOINT_COPY_MINT = object()
+class _OwnedCheckpointCopyMint:
+    """Private construction token for owned checkpoint copies."""
+
+
+_OWNED_CHECKPOINT_COPY_MINT = _OwnedCheckpointCopyMint()
 
 
 @dataclass(frozen=True, slots=True, init=False, match_args=False)
@@ -513,7 +517,7 @@ class PinnedStateCheckpointV2:
         parent_checkpoint_id: str = "",
         _from_validated_capture: _ValidatedCheckpointCapture | None = None,
         _from_capture_boundary: StableCaptureBoundary | None = None,
-        _owned_copy_mint: object = None,
+        _owned_copy_mint: _OwnedCheckpointCopyMint | None = None,
     ) -> None:
         if _owned_copy_mint is _OWNED_CHECKPOINT_COPY_MINT:
             if _from_validated_capture is None or _from_capture_boundary is None:

@@ -1,7 +1,6 @@
 """Phase-0 gate for the Legal Surface Graph core skeleton.
 
-Covers the test list
-Phase 0:
+Covers the Phase-0 legal-surface graph contract:
   (1) node_id stable under rerun
   (2) payload_hash changes when payload changes
   (3) edge endpoint validation (edge to a non-existent node -> error)
@@ -136,7 +135,7 @@ def test_subject_and_lens_run_snapshot_mapping_evidence() -> None:
     assert isinstance(subject.scope, FrozenDict)
     assert subject.scope["nested"]["values"] == (1,)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        subject.scope["new"] = "blocked"
+        FrozenDict.__setitem__(subject.scope, "new", "blocked")
 
     coverage = {"nested": {"seen": 1}}
     run = SurfaceLensRun(
@@ -152,7 +151,7 @@ def test_subject_and_lens_run_snapshot_mapping_evidence() -> None:
     assert isinstance(run.coverage, FrozenDict)
     assert run.coverage["nested"]["seen"] == 1
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        run.coverage["new"] = "blocked"
+        FrozenDict.__setitem__(run.coverage, "new", "blocked")
 
 
 def test_surface_lens_run_coverage_default_is_frozen_dict() -> None:
@@ -197,7 +196,7 @@ def test_graph_node_index_is_a_snapshot() -> None:
     assert isinstance(graph.nodes, FrozenDict)
     assert tuple(graph.nodes) == ("n1",)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        graph.nodes["n2"] = node
+        FrozenDict.__setitem__(graph.nodes, "n2", node)
 
 
 def test_surface_graph_mapping_boundaries_reject_non_string_keys() -> None:

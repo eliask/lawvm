@@ -421,6 +421,7 @@ class TestPrimarySinkRules:
     def test_cross_chapter_oracle_match_unresolved_skips_high(self) -> None:
         ctx = _ctx(
             cross_chapter_oracle_match={
+                "oracle_section": "chapter:2/section:1",
                 "oracle_section_score": 0.97,
             },
         )
@@ -548,6 +549,7 @@ class TestPrimarySinkRules:
     def test_same_chapter_alternative_match_unresolved_skips_exact(self) -> None:
         ctx = _ctx(
             alternative_replay_match={
+                "best_replay_section": "chapter:1/section:2",
                 "best_replay_score": 0.96,
             },
         )

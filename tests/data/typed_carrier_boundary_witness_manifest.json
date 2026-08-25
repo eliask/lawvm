@@ -1,6 +1,12 @@
 {
   "_doc": "Executable witness mapping for every typed-carrier registry identity. A group supplies the exact test marker and target call; rows are stable scanner identities.",
-  "schema": 1,
+  "schema": 3,
+  "identity": {
+    "fields": ["file", "symbol", "kind", "fingerprint"],
+    "fingerprint": "sha256(ast-shape)[:16] for every observed hit",
+    "multiplicity_field": "multiplicity",
+    "line_role": "diagnostic_only"
+  },
   "groups": {
     "projection": {"witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_projection_boundary_adapters_are_executable", "marker": "projection-boundary-adapters", "witness_mode": "direct"},
     "wire": {"witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_wire_projection_adapters_are_executable", "marker": "wire-projection-adapters", "witness_mode": "direct"},
@@ -17,27 +23,27 @@
     "comparison": {"witness_test": "tests/test_fi_table_row_cell_residual.py::test_real_1997_746_table_mismatch_keeps_row_cell_residual", "marker": "structural-comparison-production-path", "witness_mode": "production_path"}
   },
   "rows": [
-    {"key": "src/lawvm/core/projection_rows.py|require_string_tuple|25|bare_object|1", "group": "projection", "witness_target": "require_string_tuple"},
-    {"key": "src/lawvm/core/projection_rows.py|require_mapping_string|60|bare_object|1", "group": "projection", "witness_target": "require_mapping_string"},
-    {"key": "src/lawvm/core/projection_rows.py|require_string_key_mapping|87|bare_object|1", "group": "projection", "witness_target": "require_string_key_mapping"},
-    {"key": "src/lawvm/core/projection_rows.py|require_mapping_rows|114|bare_object|1", "group": "projection", "witness_target": "require_mapping_rows"},
-    {"key": "src/lawvm/core/projection_rows.py|require_typed_rows|153|bare_object|1", "group": "projection", "witness_target": "require_typed_rows"},
-    {"key": "src/lawvm/core/projection_rows.py|require_typed_sequence|226|bare_object|1", "group": "projection", "witness_target": "require_typed_sequence"},
-    {"key": "src/lawvm/finland/he_johtolause_tagger.py|to_wire|179|dict_str_object|1", "group": "wire", "witness_target": "to_wire"},
-    {"key": "src/lawvm/finland/he_payload_verdict_store.py|to_wire|95|dict_str_object|1", "group": "wire", "witness_target": "to_wire"},
-    {"key": "src/lawvm/finland/johtolause/fallback_coverage_census.py|to_coverage_report_dict|196|dict_str_object|1", "group": "wire", "witness_target": "to_coverage_report_dict"},
-    {"key": "src/lawvm/finland/johtolause/fallback_coverage_census.py|to_coverage_report_dict|256|dict_str_object|1", "group": "wire", "witness_target": "to_coverage_report_dict"},
-    {"key": "src/lawvm/finland/johtolause/grammar/diff.py|surface_node_wire_dict|338|dict_str_object|1", "group": "wire", "witness_target": "surface_node_wire_dict"},
-    {"key": "src/lawvm/finland/johtolause/grammar/diff.py|surface_clause_wire_dict|388|dict_str_object|1", "group": "wire", "witness_target": "surface_clause_wire_dict"},
-    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2351|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
-    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2352|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
-    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2353|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
-    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2354|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
-    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2355|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
-    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2357|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
-    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|2359|getattr_call|1", "group": "oracle_cli", "witness_target": "main"},
-    {"key": "src/lawvm/finland/oracle_classify_result.py|to_dict|35|dict_str_any|1", "group": "result", "witness_target": "to_dict"},
-    {"key": "src/lawvm/finland/source_formula_carriage.py|attach_source_formula_cleanup_note|171|getattr_call|1", "group": "source_formula", "witness_target": "attach_source_formula_cleanup_note"},
-    {"key": "src/lawvm/finland/source_revision_physical_occurrence.py|reject|1727|bare_object|1", "group": "expat", "witness_target": "extract_xml_physical_spans"}
+    {"key": "src/lawvm/core/projection_rows.py|require_string_tuple|bare_object|ce472bdb3c9e94c4", "group": "projection", "witness_target": "require_string_tuple"},
+    {"key": "src/lawvm/core/projection_rows.py|require_mapping_string|bare_object|ce472bdb3c9e94c4", "group": "projection", "witness_target": "require_mapping_string"},
+    {"key": "src/lawvm/core/projection_rows.py|require_string_key_mapping|bare_object|ce472bdb3c9e94c4", "group": "projection", "witness_target": "require_string_key_mapping"},
+    {"key": "src/lawvm/core/projection_rows.py|require_mapping_rows|bare_object|ce472bdb3c9e94c4", "group": "projection", "witness_target": "require_mapping_rows"},
+    {"key": "src/lawvm/core/projection_rows.py|require_typed_rows|bare_object|ce472bdb3c9e94c4", "group": "projection", "witness_target": "require_typed_rows"},
+    {"key": "src/lawvm/core/projection_rows.py|require_typed_sequence|bare_object|ce472bdb3c9e94c4", "group": "projection", "witness_target": "require_typed_sequence"},
+    {"key": "src/lawvm/finland/he_johtolause_tagger.py|TagRow.to_wire|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_wire"},
+    {"key": "src/lawvm/finland/he_payload_verdict_store.py|VerdictRow.to_wire|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_wire"},
+    {"key": "src/lawvm/finland/johtolause/fallback_coverage_census.py|FallbackParentReplayImpact.to_coverage_report_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_coverage_report_dict"},
+    {"key": "src/lawvm/finland/johtolause/fallback_coverage_census.py|FallbackReplayImpactRow.to_coverage_report_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_coverage_report_dict"},
+    {"key": "src/lawvm/finland/johtolause/grammar/diff.py|surface_node_wire_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "surface_node_wire_dict"},
+    {"key": "src/lawvm/finland/johtolause/grammar/diff.py|surface_clause_wire_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "surface_clause_wire_dict"},
+    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|25ab1cc886b5cd1b", "group": "oracle_cli", "witness_target": "main"},
+    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|57eef1af30efaedf", "group": "oracle_cli", "witness_target": "main"},
+    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|3e3f566060382189", "group": "oracle_cli", "witness_target": "main"},
+    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|6912d9835f3ec0cc", "group": "oracle_cli", "witness_target": "main"},
+    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|45c3ea4b77f1a3f3", "group": "oracle_cli", "witness_target": "main"},
+    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|b71f3ccdc56d2687", "group": "oracle_cli", "witness_target": "main"},
+    {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|5fdb072866e241ba", "group": "oracle_cli", "witness_target": "main"},
+    {"key": "src/lawvm/finland/oracle_classify_result.py|ClassifyResult.to_dict|dict_str_any|5624106cff62e140", "group": "result", "witness_target": "to_dict"},
+    {"key": "src/lawvm/finland/source_formula_carriage.py|attach_source_formula_cleanup_note|getattr_call|c6c213e432e92090", "group": "source_formula", "witness_target": "attach_source_formula_cleanup_note"},
+    {"key": "src/lawvm/finland/source_revision_physical_occurrence.py|extract_xml_physical_spans.reject|bare_object|3aaa0e33270bec82", "group": "expat", "witness_target": "extract_xml_physical_spans"}
   ]
 }

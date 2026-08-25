@@ -62,7 +62,7 @@ from lawvm.core.manual_claims.primitive import (
 
 
 _TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
-_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+_TEST_OBSERVED_AT = ObservedUtcInstant(value=_TEST_FIXED_NOW)
 
 def _test_fixed_clock():
     return _TEST_FIXED_NOW
@@ -175,7 +175,7 @@ def _make_accepted_state(
         claim_state_status=ClaimStatus.ACCEPTED,
         review_status=review_status,
         validator_status=validator_status,
-        confidence=ClaimConfidence.HIGH,
+        claim_confidence=ClaimConfidence.HIGH,
         last_updated=datetime(2026, 6, 4, 12, 0, tzinfo=timezone.utc),
     )
 
@@ -186,7 +186,7 @@ def _make_proposed_state(claim_id: str) -> ClaimState:
         claim_state_status=ClaimStatus.PROPOSED,
         review_status=ReviewStatus.PROPOSED,
         validator_status=ValidatorStatus.UNVALIDATED,
-        confidence=ClaimConfidence.MEDIUM,
+        claim_confidence=ClaimConfidence.MEDIUM,
         last_updated=datetime(2026, 6, 4, 12, 0, tzinfo=timezone.utc),
     )
 

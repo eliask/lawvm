@@ -1,6 +1,6 @@
 """Translation-validate production exact REPLACE transitions against reference.
 
-Runs the live Packet 1 production checker as one trust cut and the constructive
+Runs the live exact-node replacement checker production checker as one trust cut and the constructive
 reference semantics as a deliberately different cut.  Emits a typed
 non-authorizing account.  Agreement is evidence only — never admission,
 mutation, replay, portable permit, or serving authority.
@@ -28,7 +28,7 @@ from lawvm.core.exact_node_replace_translation.reference import (
 )
 
 
-def _disposition_name(result: object) -> str:
+def _disposition_name[T](result: T) -> str:
     return type(result).__name__
 
 
@@ -44,7 +44,10 @@ def compose_translation_validation(
     if production_accepted and reference_holds:
         return TranslationCutsAgree()
     if production_accepted and not reference_holds:
-        assert type(reference_result) is ReferenceReject
+        if type(reference_result) is not ReferenceReject:
+            raise TypeError(
+                "reference result must be ReferenceReject when reference_holds is false"
+            )
         return TranslationCutDivergence(
             detail=(
                 "production checker accepted but reference semantics rejected "
@@ -84,7 +87,7 @@ def translation_validate_exact_node_replace_transition(
 ) -> ExactNodeReplaceTranslationAccount:
     """Differentially validate one detached exact whole-node REPLACE transition.
 
-    Production cut: ``check_exact_node_replace_transition`` (Packet 1).
+    Production cut: ``check_exact_node_replace_transition`` (exact-node replacement checker).
     Reference cut: ``match_transition_to_closed_replace_reference``.
     """
 

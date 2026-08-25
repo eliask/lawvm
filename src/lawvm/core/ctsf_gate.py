@@ -277,7 +277,7 @@ def score_corpus(
     anchors = tuple(corpus) if corpus is not None else frozen_gate_corpus()
     return residual_set(a.report() for a in anchors)
 
-def _admit_residual_family_count(count: object) -> int:
+def _admit_residual_family_count[T](count: T) -> int:
     """Admit an exact residual-family count (``bool`` rejected)."""
     if type(count) is int:
         return count

@@ -1,4 +1,4 @@
-"""Decorator-cache curtain (PY-320 / Packet1 #7).
+"""Decorator-cache curtain (PY-320).
 
 Scanner: ``scripts/inventory_semantic_decorator_caches.py``.
 Baseline: ``tests/data/semantic_decorator_caches_baseline.json``.
@@ -25,6 +25,7 @@ from scripts.inventory_semantic_decorator_caches import (
     load_baseline,
     scan_source,
     scan_tree,
+    site_multiplicities,
     untyped_intish_hits,
 )
 
@@ -113,6 +114,123 @@ class TestDecoratorCacheCurtain:
         with pytest.raises(DecoratorCacheCurtainError, match="typed=True"):
             evaluate_against_baseline(hits, [], {"banked_sites": [hits[0].site_key]})
 
+    def test_site_key_survives_blank_line_insertion(self) -> None:
+        source = (
+            "from functools import lru_cache\n"
+            "@lru_cache(maxsize=8)\n"
+            "def f(x):\n"
+            "    return x\n"
+        )
+        first, _ = scan_source(rel_path="synthetic.py", module="synthetic", text=source)
+        second, _ = scan_source(
+            rel_path="synthetic.py", module="synthetic", text="\n\n" + source
+        )
+        assert [hit.site_key for hit in first] == [hit.site_key for hit in second]
+        assert first[0].line != second[0].line
+
+    def test_stacked_cache_decorators_have_distinct_slots(self) -> None:
+        source = (
+            "from functools import lru_cache\n"
+            "@lru_cache(maxsize=8)\n"
+            "@lru_cache(maxsize=16)\n"
+            "def f(x):\n"
+            "    return x\n"
+        )
+        hits, residual = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=source
+        )
+        assert residual is None
+        assert len(hits) == 2
+        assert len({hit.site_key for hit in hits}) == 2
+        assert all("ast=" in hit.site_key for hit in hits)
+
+    def test_stacked_cache_order_is_reorder_stable(self) -> None:
+        first_source = (
+            "from functools import lru_cache\n"
+            "@lru_cache(maxsize=8)\n"
+            "@lru_cache(maxsize=16)\n"
+            "def f(x): return x\n"
+        )
+        second_source = (
+            "from functools import lru_cache\n"
+            "@lru_cache(maxsize=16)\n"
+            "@lru_cache(maxsize=8)\n"
+            "def f(x): return x\n"
+        )
+        first, _ = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=first_source
+        )
+        second, _ = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=second_source
+        )
+        assert {hit.site_key for hit in first} == {hit.site_key for hit in second}
+
+    def test_structurally_distinct_same_owner_declarations_are_reorder_stable(
+        self,
+    ) -> None:
+        first_source = (
+            "from functools import cache\n"
+            "@cache\n"
+            "def f(): return 1\n"
+            "@cache\n"
+            "def f(): return 2\n"
+        )
+        second_source = first_source.replace(
+            "@cache\ndef f(): return 1\n@cache\ndef f(): return 2",
+            "@cache\ndef f(): return 2\n@cache\ndef f(): return 1",
+        )
+        first, _ = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=first_source
+        )
+        second, _ = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=second_source
+        )
+        assert len(first) == len(second) == 2
+        assert len({hit.site_key for hit in first}) == 2
+        assert all("ast=" in hit.site_key for hit in first)
+        assert {hit.site_key for hit in first} == {hit.site_key for hit in second}
+
+    def test_exact_duplicate_declarations_use_explicit_multiplicity(self) -> None:
+        source = (
+            "from functools import cache\n"
+            "@cache\n"
+            "def f(): return 1\n"
+            "@cache\n"
+            "def f(): return 1\n"
+        )
+        hits, residual = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=source
+        )
+        assert residual is None
+        assert len(hits) == 2
+        assert hits[0].site_key == hits[1].site_key
+        key = hits[0].site_key
+        assert site_multiplicities(hits) == {key: 2}
+        with pytest.raises(
+            DecoratorCacheCurtainError, match="identity multiplicity mismatch"
+        ):
+            evaluate_against_baseline(hits, [], {"banked_sites": [key]})
+        counted = baseline_payload(hits)
+        assert counted["banked_site_multiplicities"] == {key: 2}
+        evaluate_against_baseline(hits, [], counted)
+
+    def test_qualified_owner_distinguishes_same_named_methods(self) -> None:
+        source = (
+            "from functools import cache\n"
+            "class Left:\n"
+            "    @cache\n"
+            "    def f(self): return 1\n"
+            "class Right:\n"
+            "    @cache\n"
+            "    def f(self): return 2\n"
+        )
+        hits, residual = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=source
+        )
+        assert residual is None
+        assert [hit.owner for hit in hits] == ["Left", "Right"]
+        assert len({hit.site_key for hit in hits}) == 2
+
     def test_norm_cold_warm_parity(self) -> None:
         """Pure finite-domain cache: cold and warm paths agree (PY-320)."""
         from lawvm.core.tree_ops import _norm
@@ -123,7 +241,7 @@ class TestDecoratorCacheCurtain:
         assert cold == warm == _norm.__wrapped__("§ 12 a")
 
     def test_get_ic_pattern_typed_separates_bool_from_int(self) -> None:
-        """typed=True prevents True/1 key collision on flags (Packet1 #6)."""
+        """typed=True prevents True/1 key collision on flags."""
         from lawvm.core.regex_safety import _get_ic_pattern
 
         _get_ic_pattern.cache_clear()

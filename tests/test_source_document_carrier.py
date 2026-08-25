@@ -1,4 +1,4 @@
-"""D0 carrier tests for ``lawvm.core.source_document``.
+"""Typed-carrier tests for ``lawvm.core.source_document``.
 
 Pins the typed-carrier discipline (AGENTS.md §1.9 typed carriers over dynamic
 shape, §1.10 fail-loud) and the authority ladder (§0: generators propose;
@@ -7,7 +7,6 @@ image-only-page → typed ``Residual`` case is the determinism-firewall proof: a
 region deterministic extraction cannot own becomes a first-class typed
 residual, never a silent hole.
 
-See the approved plan at ``.claude/plans/calm-kindling-wand.md`` (D0).
 """
 from datetime import datetime
 from typing import Any
@@ -291,7 +290,7 @@ def test_source_document_node_attrs_are_frozen_and_closed() -> None:
     assert isinstance(node.attrs, FrozenDict)
     assert node.attrs["source"] == "pdf"
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        node.attrs["source"] = "rewritten"
+        FrozenDict.__setitem__(node.attrs, "source", "rewritten")
     bad_attrs: Any = {"source": 1}
     with pytest.raises(TypeError, match="keys and values must be strings"):
         SourceDocumentNode(
@@ -364,5 +363,5 @@ def test_extraction_pipeline_shapes_compose() -> None:
     )
     assert assertion.run_id == run.run_id
     assert assertion.anchor.artifact_digest == m.artifact_digest
-    # The affordance waist exists for D2 (native extractors) to populate.
+    # The affordance waist exists for native extractors to populate.
     assert ExtractionAffordances().native_text == ""

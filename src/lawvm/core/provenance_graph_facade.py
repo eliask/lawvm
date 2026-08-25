@@ -21,13 +21,13 @@ Anti-pattern §12.5 (v3 spec): no competing sources of truth.
 
 API tier
 --------
-Step 1 conversion boundary.
+Step 1 conversion boundary (the unified provenance-graph design contract §13).
 """
-from typing import Any, cast
 from datetime import date
+from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.phase_result import Finding, FindingRole, PhaseResult
 from lawvm.core.provenance_graph import (
     ATTESTATION_KIND_REGISTRY_V0_HASH,
     ArtifactRef,
@@ -72,6 +72,16 @@ _FACADE_KINDS: frozenset[str] = frozenset({
     _KIND_OBLIGATION,
     _KIND_VIOLATION,
 })
+
+
+def _finding_role(value: str) -> FindingRole:
+    if value == "observation":
+        return "observation"
+    if value == "obligation":
+        return "obligation"
+    if value == "violation":
+        return "violation"
+    raise ValueError(f"unsupported facade finding role: {value!r}")
 
 _OPEN_INTERVAL = Interval(start=date(2000, 1, 1), end=None)
 
@@ -232,7 +242,7 @@ def _finding_to_assertion(finding: Finding) -> ProvenanceAssertion:
 def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":  # pep649-forward-ref: runtime-name / icontract
     """Reconstruct a Finding from the value mapping of a facade assertion."""
     value = assertion.value
-    if not isinstance(value, dict):
+    if not isinstance(value, Mapping):
         return None
 
     original_kind = value.get("original_kind")
@@ -247,9 +257,9 @@ def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":  
 
     return Finding(
         kind=str(original_kind),
-        role=cast(Any, str(original_role)),
+        role=_finding_role(str(original_role)),
         stage=str(original_stage),
-        detail=original_detail if isinstance(original_detail, dict) else {},
+        detail=original_detail if isinstance(original_detail, Mapping) else {},
         blocking=bool(original_blocking),
         source_statute=str(original_source_statute),
     )

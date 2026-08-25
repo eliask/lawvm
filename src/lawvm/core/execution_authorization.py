@@ -3,7 +3,8 @@
 ``ExecutionAuthorization`` is a non-granting evidence-policy assessment carrier.
 It reports whether a declarative evidence policy was satisfied (or not).  It is
 not a portable permission token: phase-local admission and later commit owners
-remain the only mutation gates (AGENTS.md §2.10; pro_review 2026-08-21e §3).
+remain the only mutation gates (AGENTS.md §2.10 and the phase-local admission
+contract).
 """
 
 import hashlib
@@ -11,7 +12,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, TypedDict, final
+from typing import Protocol, TypedDict, final
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
@@ -24,8 +25,46 @@ from lawvm.core.projection_rows import (
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
 
-if TYPE_CHECKING:
-    from lawvm.core.evidence_kernel import AuthorizationResult
+
+class _AuthorizationSubject(Protocol):
+    """Structural subject fields consumed from an evidence-kernel result."""
+
+    @property
+    def artifact_type(self) -> str: ...
+
+    @property
+    def artifact_id(self) -> str: ...
+
+    @property
+    def content_hash(self) -> str: ...
+
+
+class _AuthorizationKernelResult(Protocol):
+    """Minimal typed evidence-kernel result surface used by this adapter."""
+
+    @property
+    def subject(self) -> _AuthorizationSubject: ...
+
+    @property
+    def policy_id(self) -> str: ...
+
+    @property
+    def profile_name(self) -> str: ...
+
+    @property
+    def authorized(self) -> bool: ...
+
+    @property
+    def satisfied_clauses(self) -> tuple[str, ...]: ...
+
+    @property
+    def unsatisfied_clauses(self) -> tuple[str, ...]: ...
+
+    @property
+    def forbidden_present(self) -> tuple[str, ...]: ...
+
+    @property
+    def evidence_bundle_hash(self) -> str: ...
 
 
 _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -372,7 +411,7 @@ def _string_sequence_issues(
 
 
 def execution_authorization_from_kernel_result(
-    result: "AuthorizationResult",
+    result: _AuthorizationKernelResult,
     *,
     owner_phase: str,
     assessment_verdict: AssessmentVerdict | None = None,
@@ -554,7 +593,7 @@ def _kernel_authorization_status(
     return "evidence_policy_satisfied_admission_required"
 
 
-def _kernel_required_proofs(result: "AuthorizationResult") -> tuple[str, ...]:  # pep649-forward-ref: runtime-name / icontract
+def _kernel_required_proofs(result: _AuthorizationKernelResult) -> tuple[str, ...]:
     proofs = [
         f"evidence_policy_clause:{clause}"
         for clause in result.unsatisfied_clauses
@@ -744,9 +783,10 @@ def assessment_wire_is_satisfied(
 
 
 # --------------------------------------------------------------------------- #
-# D11 — EVID.AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS audit                 #
+# EVID.AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS audit                       #
 # --------------------------------------------------------------------------- #
-# Per audit_impl_D11.md and AGENTS.md §2.10: the evidence plane may explain
+# Per the observation-to-authority firewall and AGENTS.md §2.10: the evidence
+# plane may explain
 # authority but never BECOME it. An observation-role finding kind must never
 # appear in the apply-path authority source set used to justify replay mutation.
 # This audit consumes a caller-supplied set of finding kinds and the registry;
@@ -885,7 +925,7 @@ def authority_source_set_observation_audit(
     :data:`~lawvm.core.observation_registry.FINDING_REGISTRY`) are NOT silently
     classified as non-observation: the audit returns no finding for them but
     the wire consumer's existing unregistered-code guard handles that case
-    (audit_impl_D11 §9 risk: explicit handling lives downstream). This audit
+    (the unregistered-code risk: explicit handling lives downstream). This audit
     does NOT raise on unregistered kinds (fail-loud pathway is the
     unregistered-code guard's territory, not this audit's).
     """

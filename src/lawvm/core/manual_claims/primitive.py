@@ -219,7 +219,7 @@ class ClaimState:
     claim_state_status: ClaimStatus
     review_status: ReviewStatus
     validator_status: ValidatorStatus
-    confidence: ClaimConfidence
+    claim_confidence: ClaimConfidence
     last_updated: datetime
 
 

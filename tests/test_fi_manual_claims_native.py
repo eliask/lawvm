@@ -50,7 +50,7 @@ from lawvm.substrate.canonical_json import CanonicalJsonError
 
 
 _TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
-_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+_TEST_OBSERVED_AT = ObservedUtcInstant(value=_TEST_FIXED_NOW)
 
 def _test_fixed_clock():
     return _TEST_FIXED_NOW

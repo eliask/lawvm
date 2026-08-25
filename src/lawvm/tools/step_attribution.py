@@ -24,6 +24,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any, cast
 
 from lawvm.finland.source_adjudication import build_source_adjudication
@@ -191,7 +192,7 @@ def _section_keys_from_recovery_findings(findings: list[Any]) -> set[str]:
         if kind not in _RECOVERY_FINDING_KINDS:
             continue
         detail = getattr(finding, "detail", None)
-        if not isinstance(detail, dict):
+        if not isinstance(detail, Mapping):
             continue
         key = section_key_from_compiled_scope_row(detail)
         if key:

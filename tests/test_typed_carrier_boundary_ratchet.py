@@ -13,15 +13,21 @@ classified by exact live registry rows:
 
   * a parameter / return annotated ``dict[str, object]`` / ``dict[str, Any]``
   * a parameter / return annotated bare ``object``
+  * a parameter / return annotated as an exact unconstrained type parameter
+    (generic spelling does not close an otherwise open carrier)
   * a return annotated ``tuple[...]`` of arity > 2 (a positional carrier wider
     than a pair — a record that should be a named type)
   * a ``getattr(...)`` call inside a public function body (dynamic attribute
     access erodes the typed carrier)
 
-The approved-adapter and semantic-debt registries are explicit, occurrence-aware
-review accounts. Approved adapters are local, witnessed exceptions only; debt
-rows are residuals and are not compliance. The unclassified-hit ceiling remains
-zero.
+The approved-adapter and semantic-debt registries are explicit review
+accounts. A hit's semantic identity is the relative source path, qualified
+lexical symbol, kind, and (when a symbol has structurally distinct same-kind
+hits) a stable AST fingerprint. Truly identical declarations retain one
+identity and are accounted for by explicit multiplicity. Source line is
+retained only as diagnostic evidence. Approved adapters are local, witnessed
+exceptions only; debt rows are residuals and are not compliance. The
+unclassified-hit ceiling remains zero.
 
 Plane-noncollapse: the cheapest *sound static* form of "no value carries
 two operational planes (surface AND legal-state authority)". Every *defaulted*
@@ -40,10 +46,19 @@ defensible static core. See ``_PLANE_LIMITATION``.)
 import ast
 import json
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Mapping, Sequence, TypedDict, cast
 
 import pytest
+
+from tests.typed_projection_exception_account import (
+    DEBT_REGISTRY_SCHEMA_ID,
+    REGISTRY_IDENTITY_SPEC,
+    REGISTRY_SCHEMA_ID,
+    load_registry_document,
+    stable_carrier_fingerprint,
+)
 
 class _CarrierScan(TypedDict):
     counts: dict[str, int]
@@ -56,7 +71,8 @@ class _RegistryRow(TypedDict):
     symbol: str
     line: int
     kind: str
-    occurrence: int
+    fingerprint: str
+    multiplicity: int
     category: str
     semantic_owner: str
     rationale: str
@@ -89,30 +105,31 @@ _WITNESS_MANIFEST_PATH = "tests/data/typed_carrier_boundary_witness_manifest.jso
 _SCAN_ROOTS = ("src/lawvm/core", "src/lawvm/finland")
 _APPROVED_REGISTRY_CAP = 22
 _DEBT_REGISTRY_CAP = 0
+_IDENTITY_SCHEMA = REGISTRY_IDENTITY_SPEC
 _APPROVED_IDENTITY_LOCK = frozenset(
     {
-        ("src/lawvm/core/projection_rows.py", "require_string_tuple", 25, "bare_object", 1),
-        ("src/lawvm/core/projection_rows.py", "require_mapping_string", 60, "bare_object", 1),
-        ("src/lawvm/core/projection_rows.py", "require_string_key_mapping", 87, "bare_object", 1),
-        ("src/lawvm/core/projection_rows.py", "require_mapping_rows", 114, "bare_object", 1),
-        ("src/lawvm/core/projection_rows.py", "require_typed_rows", 153, "bare_object", 1),
-        ("src/lawvm/core/projection_rows.py", "require_typed_sequence", 226, "bare_object", 1),
-        ("src/lawvm/finland/he_johtolause_tagger.py", "to_wire", 179, "dict_str_object", 1),
-        ("src/lawvm/finland/he_payload_verdict_store.py", "to_wire", 95, "dict_str_object", 1),
-        ("src/lawvm/finland/johtolause/fallback_coverage_census.py", "to_coverage_report_dict", 196, "dict_str_object", 1),
-        ("src/lawvm/finland/johtolause/fallback_coverage_census.py", "to_coverage_report_dict", 256, "dict_str_object", 1),
-        ("src/lawvm/finland/johtolause/grammar/diff.py", "surface_node_wire_dict", 338, "dict_str_object", 1),
-        ("src/lawvm/finland/johtolause/grammar/diff.py", "surface_clause_wire_dict", 388, "dict_str_object", 1),
-        ("src/lawvm/finland/oracle_classify_impl.py", "main", 2351, "getattr_call", 1),
-        ("src/lawvm/finland/oracle_classify_impl.py", "main", 2352, "getattr_call", 1),
-        ("src/lawvm/finland/oracle_classify_impl.py", "main", 2353, "getattr_call", 1),
-        ("src/lawvm/finland/oracle_classify_impl.py", "main", 2354, "getattr_call", 1),
-        ("src/lawvm/finland/oracle_classify_impl.py", "main", 2355, "getattr_call", 1),
-        ("src/lawvm/finland/oracle_classify_impl.py", "main", 2357, "getattr_call", 1),
-        ("src/lawvm/finland/oracle_classify_impl.py", "main", 2359, "getattr_call", 1),
-        ("src/lawvm/finland/oracle_classify_result.py", "to_dict", 35, "dict_str_any", 1),
-        ("src/lawvm/finland/source_formula_carriage.py", "attach_source_formula_cleanup_note", 171, "getattr_call", 1),
-        ("src/lawvm/finland/source_revision_physical_occurrence.py", "reject", 1727, "bare_object", 1),
+        ("src/lawvm/core/projection_rows.py", "require_string_tuple", "bare_object", "ce472bdb3c9e94c4"),
+        ("src/lawvm/core/projection_rows.py", "require_mapping_string", "bare_object", "ce472bdb3c9e94c4"),
+        ("src/lawvm/core/projection_rows.py", "require_string_key_mapping", "bare_object", "ce472bdb3c9e94c4"),
+        ("src/lawvm/core/projection_rows.py", "require_mapping_rows", "bare_object", "ce472bdb3c9e94c4"),
+        ("src/lawvm/core/projection_rows.py", "require_typed_rows", "bare_object", "ce472bdb3c9e94c4"),
+        ("src/lawvm/core/projection_rows.py", "require_typed_sequence", "bare_object", "ce472bdb3c9e94c4"),
+        ("src/lawvm/finland/he_johtolause_tagger.py", "TagRow.to_wire", "dict_str_object", "a6764eee8c54d5ba"),
+        ("src/lawvm/finland/he_payload_verdict_store.py", "VerdictRow.to_wire", "dict_str_object", "a6764eee8c54d5ba"),
+        ("src/lawvm/finland/johtolause/fallback_coverage_census.py", "FallbackParentReplayImpact.to_coverage_report_dict", "dict_str_object", "a6764eee8c54d5ba"),
+        ("src/lawvm/finland/johtolause/fallback_coverage_census.py", "FallbackReplayImpactRow.to_coverage_report_dict", "dict_str_object", "a6764eee8c54d5ba"),
+        ("src/lawvm/finland/johtolause/grammar/diff.py", "surface_node_wire_dict", "dict_str_object", "a6764eee8c54d5ba"),
+        ("src/lawvm/finland/johtolause/grammar/diff.py", "surface_clause_wire_dict", "dict_str_object", "a6764eee8c54d5ba"),
+        ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "25ab1cc886b5cd1b"),
+        ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "57eef1af30efaedf"),
+        ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "3e3f566060382189"),
+        ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "6912d9835f3ec0cc"),
+        ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "45c3ea4b77f1a3f3"),
+        ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "b71f3ccdc56d2687"),
+        ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "5fdb072866e241ba"),
+        ("src/lawvm/finland/oracle_classify_result.py", "ClassifyResult.to_dict", "dict_str_any", "5624106cff62e140"),
+        ("src/lawvm/finland/source_formula_carriage.py", "attach_source_formula_cleanup_note", "getattr_call", "c6c213e432e92090"),
+        ("src/lawvm/finland/source_revision_physical_occurrence.py", "extract_xml_physical_spans.reject", "bare_object", "3aaa0e33270bec82"),
     }
 )
 _DEBT_IDENTITY_LOCK = frozenset()
@@ -222,10 +239,16 @@ def _replay_true_construction_sites(repo_root: Path) -> list[dict[str, object]]:
 # ---------------------------------------------------------------------------
 
 
-def _ann_carrier_kind(node: ast.expr | None) -> str | None:
+def _ann_carrier_kind(
+    node: ast.expr | None,
+    *,
+    unconstrained_type_parameters: frozenset[str] = frozenset(),
+) -> str | None:
     """Classify an annotation as an untyped carrier, else None."""
     if node is None:
         return None
+    if isinstance(node, ast.Name) and node.id in unconstrained_type_parameters:
+        return "unconstrained_generic"
     if isinstance(node, ast.Name) and node.id == "object":
         return "bare_object"
     if isinstance(node, ast.Subscript):
@@ -268,7 +291,14 @@ def _is_public(name: str) -> bool:
 
 
 class _CarrierVisitor(ast.NodeVisitor):
-    """Counts untyped-carrier offenders per function class, only in PUBLIC funcs."""
+    """Counts boundary hits and records their lexical owner.
+
+    The owner is the complete lexical symbol path (classes and functions), not
+    merely the final function name.  Body scanning deliberately stops at a
+    nested function/class so a hit is owned exactly once by its nearest
+    enclosing function.  This keeps the identity independent of source line
+    numbers while retaining the line as diagnostic evidence.
+    """
 
     def __init__(self) -> None:
         self.counts: dict[str, int] = {
@@ -277,13 +307,46 @@ class _CarrierVisitor(ast.NodeVisitor):
             "dict_str_any": 0,
             "tuple_return_gt2": 0,
             "getattr_call": 0,
+            "unconstrained_generic": 0,
         }
         self.hits: list[dict[str, object]] = []
+        self._symbol_stack: list[str] = []
+
+    @property
+    def _qualified_symbol(self) -> str:
+        return ".".join(self._symbol_stack)
+
+    def _append_hit(
+        self,
+        *,
+        symbol: str,
+        line: int,
+        kind: str,
+        role: str,
+        node: ast.AST | None,
+    ) -> None:
+        self.counts[kind] += 1
+        self.hits.append(
+            {
+                "fn": symbol,
+                "line": line,
+                "kind": kind,
+                "fingerprint": stable_carrier_fingerprint(kind, role, node),
+            }
+        )
 
     def _visit_func(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         if not _is_public(node.name):
             # Still descend for nested public funcs / getattr only inside public.
             return
+        symbol = self._qualified_symbol
+        unconstrained_type_parameters = frozenset(
+            parameter.name
+            for parameter in node.type_params
+            if isinstance(parameter, ast.TypeVar)
+            and parameter.bound is None
+            and parameter.default_value is None
+        )
         a = node.args
         params = list(a.args) + list(a.posonlyargs) + list(a.kwonlyargs)
         if a.vararg:
@@ -291,37 +354,88 @@ class _CarrierVisitor(ast.NodeVisitor):
         if a.kwarg:
             params.append(a.kwarg)
         for p in params:
-            kind = _ann_carrier_kind(p.annotation)
-            if kind is not None:
-                self.counts[kind] += 1
-                self.hits.append({"fn": node.name, "line": node.lineno, "kind": kind})
-        rk = _ann_carrier_kind(node.returns)
-        if rk is not None:
-            self.counts[rk] += 1
-            self.hits.append({"fn": node.name, "line": node.lineno, "kind": rk})
-        if _return_tuple_arity_gt2(node.returns):
-            self.counts["tuple_return_gt2"] += 1
-            self.hits.append(
-                {"fn": node.name, "line": node.lineno, "kind": "tuple_return_gt2"}
+            kind = _ann_carrier_kind(
+                p.annotation,
+                unconstrained_type_parameters=unconstrained_type_parameters,
             )
-        # getattr() in the public function body
-        for sub in ast.walk(node):
-            if (
-                isinstance(sub, ast.Call)
-                and isinstance(sub.func, ast.Name)
-                and sub.func.id == "getattr"
-            ):
-                self.counts["getattr_call"] += 1
-                self.hits.append(
-                    {"fn": node.name, "line": sub.lineno, "kind": "getattr_call"}
+            if kind is not None:
+                self._append_hit(
+                    symbol=symbol,
+                    line=node.lineno,
+                    kind=kind,
+                    role=f"param:{p.arg}",
+                    node=p.annotation,
                 )
+        rk = _ann_carrier_kind(
+            node.returns,
+            unconstrained_type_parameters=unconstrained_type_parameters,
+        )
+        if rk is not None:
+            self._append_hit(
+                symbol=symbol,
+                line=node.lineno,
+                kind=rk,
+                role="return",
+                node=node.returns,
+            )
+        if _return_tuple_arity_gt2(node.returns):
+            self._append_hit(
+                symbol=symbol,
+                line=node.lineno,
+                kind="tuple_return_gt2",
+                role="return",
+                node=node.returns,
+            )
+        # getattr() in the public function body.  Nested functions and classes
+        # are separate lexical owners and are visited by the outer visitor.
+        body_visitor = _DirectFunctionBodyVisitor()
+        for statement in node.body:
+            body_visitor.visit(statement)
+        for call in body_visitor.getattr_calls:
+            self._append_hit(
+                symbol=symbol,
+                line=call.lineno,
+                kind="getattr_call",
+                role="call",
+                node=call,
+            )
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._symbol_stack.append(node.name)
         self._visit_func(node)
         self.generic_visit(node)
+        self._symbol_stack.pop()
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._symbol_stack.append(node.name)
         self._visit_func(node)
+        self.generic_visit(node)
+        self._symbol_stack.pop()
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._symbol_stack.append(node.name)
+        self.generic_visit(node)
+        self._symbol_stack.pop()
+
+
+class _DirectFunctionBodyVisitor(ast.NodeVisitor):
+    """Collect body-level ``getattr`` calls without crossing lexical owners."""
+
+    def __init__(self) -> None:
+        self.getattr_calls: list[ast.Call] = []
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        return
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        return
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        return
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if isinstance(node.func, ast.Name) and node.func.id == "getattr":
+            self.getattr_calls.append(node)
         self.generic_visit(node)
 
 
@@ -336,15 +450,13 @@ def scan_carrier_source(text: str) -> _CarrierScan:
 
 
 def scan_carrier_hits(repo_root: Path) -> list[dict[str, object]]:
-    """Return occurrence-aware raw hits with stable repository identities.
+    """Return raw hits with stable structural identities.
 
-    The AST visitor reports two same-line occurrences for a function when two
-    parameters share one annotation, and the same happens for two mapping
-    inputs on one declaration line.  ``occurrence`` makes those hits distinct;
-    a registry row can therefore never discharge two raw findings by accident.
+    ``line`` remains a diagnostic-only witness. Structurally distinct
+    same-owner hits carry their AST fingerprint; exact duplicates share that
+    identity and are counted explicitly by ``_identity_counter``.
     """
     hits: list[dict[str, object]] = []
-    occurrences: Counter[tuple[str, str, int, str]] = Counter()
     for rel in _SCAN_ROOTS:
         for path in sorted((repo_root / rel).rglob("*.py")):
             result = scan_carrier_source(path.read_text(encoding="utf-8"))
@@ -354,15 +466,13 @@ def scan_carrier_hits(repo_root: Path) -> list[dict[str, object]]:
                 symbol = str(raw["fn"])
                 line = _as_int(raw["line"])
                 kind = str(raw["kind"])
-                identity = (rel_path, symbol, line, kind)
-                occurrences[identity] += 1
                 hits.append(
                     {
                         "file": rel_path,
                         "symbol": symbol,
                         "line": line,
                         "kind": kind,
-                        "occurrence": occurrences[identity],
+                        "fingerprint": str(raw["fingerprint"]),
                     }
                 )
     return hits
@@ -471,17 +581,18 @@ def _load_registry(
 ) -> list[_RegistryRow]:
     path = _REPO_ROOT / relative_path
     assert path.exists(), f"Missing typed-carrier registry at {path}"
-    payload: object = json.loads(path.read_text(encoding="utf-8"))
-    assert isinstance(payload, dict)
-    payload_map = cast(dict[str, object], payload)
+    expected_schema_id = (
+        REGISTRY_SCHEMA_ID
+        if relative_path.endswith("typed_carrier_boundary_approved_adapters.json")
+        else DEBT_REGISTRY_SCHEMA_ID
+    )
+    payload_map, raw_rows = load_registry_document(
+        path, expected_schema_id=expected_schema_id
+    )
     declared_cap = payload_map.get("max_rows")
     assert isinstance(declared_cap, int) and declared_cap <= cap
-    raw_rows = payload_map.get("rows")
-    assert isinstance(raw_rows, list)
     rows: list[_RegistryRow] = []
     for raw in raw_rows:
-        assert isinstance(raw, dict)
-        assert set(raw) == _REGISTRY_FIELDS
         row = cast(_RegistryRow, raw)
         assert isinstance(row["file"], str) and row["file"].startswith("src/lawvm/")
         assert isinstance(row["symbol"], str) and row["symbol"]
@@ -492,8 +603,9 @@ def _load_registry(
             "dict_str_any",
             "tuple_return_gt2",
             "getattr_call",
+            "unconstrained_generic",
         }
-        assert isinstance(row["occurrence"], int) and row["occurrence"] > 0
+        assert isinstance(row["fingerprint"], str) and len(row["fingerprint"]) == 16
         assert isinstance(row["category"], str) and row["category"] in categories
         assert isinstance(row["semantic_owner"], str) and row["semantic_owner"]
         assert isinstance(row["rationale"], str) and row["rationale"]
@@ -509,12 +621,14 @@ def _load_registry(
     return rows
 
 
-def _witness_key_from_text(key: str) -> tuple[str, str, int, str, int]:
+def _witness_key_from_text(key: str) -> tuple[str, str, str, str]:
     parts = key.split("|")
-    assert len(parts) == 5, f"invalid witness manifest key: {key!r}"
-    file, symbol, line_text, kind, occurrence_text = parts
-    assert line_text.isdigit() and occurrence_text.isdigit()
-    return file, symbol, int(line_text), kind, int(occurrence_text)
+    assert len(parts) == 4, f"invalid witness manifest key: {key!r}"
+    file, symbol, kind, fingerprint = parts
+    assert len(fingerprint) in {0, 16} and all(
+        character in "0123456789abcdef" for character in fingerprint
+    )
+    return file, symbol, kind, fingerprint
 
 
 def _test_function_node(source: str, function_name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
@@ -534,7 +648,9 @@ def _load_witness_manifest(
     payload: object = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(payload, dict)
     payload_map = cast(dict[str, object], payload)
-    assert payload_map.get("schema") == 1
+    assert payload_map.get("schema") == 3
+    identity_spec = payload_map.get("identity")
+    assert identity_spec == _IDENTITY_SCHEMA
     raw_groups = payload_map.get("groups")
     raw_rows = payload_map.get("rows")
     assert isinstance(raw_groups, dict) and isinstance(raw_rows, list)
@@ -545,7 +661,7 @@ def _load_witness_manifest(
         _hit_identity(row): str(row["witness_test"])
         for row in [*approved_rows, *debt_rows]
     }
-    manifest_keys: set[tuple[str, str, int, str, int]] = set()
+    manifest_keys: set[tuple[str, str, str, str]] = set()
     rows: list[_WitnessRow] = []
     for raw in raw_rows:
         assert isinstance(raw, dict) and set(raw) == {"key", "group", "witness_target"}
@@ -598,20 +714,25 @@ def _load_witness_manifest(
     return rows
 
 
-def _hit_identity(row: Mapping[str, object]) -> tuple[str, str, int, str, int]:
+def _hit_identity(row: Mapping[str, object]) -> tuple[str, str, str, str]:
     return (
         str(row["file"]),
         str(row.get("symbol", row.get("fn"))),
-        _as_int(row["line"]),
         str(row["kind"]),
-        _as_int(row["occurrence"]),
+        str(row.get("fingerprint", "")),
     )
 
 
 def _identity_counter(
     rows: Sequence[Mapping[str, object]],
-) -> Counter[tuple[str, str, int, str, int]]:
-    return Counter(_hit_identity(row) for row in rows)
+) -> Counter[tuple[str, str, str, str]]:
+    counter: Counter[tuple[str, str, str, str]] = Counter()
+    for row in rows:
+        multiplicity = row.get("multiplicity", 1)
+        assert isinstance(multiplicity, int) and not isinstance(multiplicity, bool)
+        assert multiplicity > 0
+        counter[_hit_identity(row)] += multiplicity
+    return counter
 
 
 def _registry_rows() -> tuple[list[_RegistryRow], list[_RegistryRow]]:
@@ -633,7 +754,7 @@ def _unclassified_hit_keys(
     raw_hits: Sequence[Mapping[str, object]],
     approved_rows: Sequence[Mapping[str, object]],
     debt_rows: Sequence[Mapping[str, object]],
-) -> list[tuple[str, str, int, str, int]]:
+) -> list[tuple[str, str, str, str]]:
     declared = _identity_counter(approved_rows) + _identity_counter(debt_rows)
     return list((_identity_counter(raw_hits) - declared).elements())
 
@@ -642,7 +763,7 @@ def _stale_registry_keys(
     raw_hits: Sequence[Mapping[str, object]],
     approved_rows: Sequence[Mapping[str, object]],
     debt_rows: Sequence[Mapping[str, object]],
-) -> list[tuple[str, str, int, str, int]]:
+) -> list[tuple[str, str, str, str]]:
     declared = _identity_counter(approved_rows) + _identity_counter(debt_rows)
     return list((declared - _identity_counter(raw_hits)).elements())
 
@@ -650,21 +771,18 @@ def _stale_registry_keys(
 def _source_hits(relative_path: str, text: str) -> list[dict[str, object]]:
     result = scan_carrier_source(text)
     assert not result["parse_error"]
-    occurrences: Counter[tuple[str, str, int, str]] = Counter()
     out: list[dict[str, object]] = []
     for raw in result["hits"]:
         symbol = str(raw["fn"])
         line = _as_int(raw["line"])
         kind = str(raw["kind"])
-        identity = (relative_path, symbol, line, kind)
-        occurrences[identity] += 1
         out.append(
             {
                 "file": relative_path,
                 "symbol": symbol,
                 "line": line,
                 "kind": kind,
-                "occurrence": occurrences[identity],
+                "fingerprint": str(raw["fingerprint"]),
             }
         )
     return out
@@ -676,10 +794,106 @@ def _source_hits(relative_path: str, text: str) -> list[dict[str, object]]:
 
 
 class TestTypedCarrierBoundaryRegistry:
+    def test_shared_registry_parser_rejects_missing_or_mutated_schema(self, tmp_path: Path) -> None:
+        source = _REPO_ROOT / _APPROVED_REGISTRY_PATH
+        canonical = json.loads(source.read_text(encoding="utf-8"))
+        assert isinstance(canonical, dict)
+        for mutation in ("missing", "wrong", "schema_id", "identity"):
+            payload = dict(canonical)
+            if mutation == "missing":
+                payload.pop("schema_version")
+            elif mutation == "wrong":
+                payload["schema_version"] = 999
+            elif mutation == "schema_id":
+                payload["schema_id"] = "lawvm.wrong_registry"
+            else:
+                payload["identity"] = dict(REGISTRY_IDENTITY_SPEC, line_role="semantic")
+            path = tmp_path / f"registry-{mutation}.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with pytest.raises(ValueError):
+                load_registry_document(path, expected_schema_id=REGISTRY_SCHEMA_ID)
+
+    def test_changed_inventory_loaders_reject_missing_or_mutated_schema(
+        self, tmp_path: Path
+    ) -> None:
+        """Every changed debt/register loader fails before reading alien rows."""
+
+        from scripts.inventory_carrier_lifecycle_hooks import (
+            load_baseline as load_lifecycle,
+        )
+        from scripts.inventory_class_pattern_profile import (
+            load_baseline as load_class_patterns,
+        )
+        from scripts.inventory_frozen_carrier_successors import (
+            load_replace_safe_register,
+        )
+        from scripts.inventory_manual_semantic_caches import (
+            load_baseline as load_manual_caches,
+        )
+        from scripts.inventory_producer_closed_constructors import load_register
+        from scripts.inventory_semantic_custom_new import (
+            load_baseline as load_custom_new,
+        )
+        from scripts.inventory_semantic_decorator_caches import (
+            load_baseline as load_decorator_caches,
+        )
+        from scripts.inventory_semantic_exc_lazy_async import (
+            load_baseline as load_exc_lazy_async,
+        )
+        from scripts.inventory_successor_patch_census import (
+            load_baseline as load_successor_patches,
+        )
+        from scripts.inventory_third_party_object_protocols import (
+            load_baseline as load_third_party,
+        )
+
+        loaders: tuple[tuple[str, Callable[[Path], object]], ...] = (
+            ("tests/data/carrier_lifecycle_hooks_baseline.json", load_lifecycle),
+            ("tests/data/class_pattern_profile_baseline.json", load_class_patterns),
+            (
+                "tests/data/frozen_carrier_replace_safe_register.json",
+                load_replace_safe_register,
+            ),
+            ("tests/data/manual_semantic_caches_baseline.json", load_manual_caches),
+            ("tests/data/producer_closed_constructor_owners.json", load_register),
+            ("tests/data/semantic_custom_new_baseline.json", load_custom_new),
+            (
+                "tests/data/semantic_decorator_caches_baseline.json",
+                load_decorator_caches,
+            ),
+            (
+                "tests/data/semantic_exc_lazy_async_baseline.json",
+                load_exc_lazy_async,
+            ),
+            (
+                "tests/data/successor_generic_patch_no_growth_baseline.json",
+                load_successor_patches,
+            ),
+            ("tests/data/third_party_object_protocols_baseline.json", load_third_party),
+        )
+        for index, (relative_path, loader) in enumerate(loaders):
+            canonical = json.loads(
+                (_REPO_ROOT / relative_path).read_text(encoding="utf-8")
+            )
+            assert isinstance(canonical, dict)
+            for field in ("schema_id", "schema_version"):
+                for mutation in ("missing", "wrong"):
+                    payload = dict(canonical)
+                    if mutation == "missing":
+                        payload.pop(field)
+                    else:
+                        payload[field] = (
+                            "lawvm.wrong_schema" if field == "schema_id" else 999
+                        )
+                    path = tmp_path / f"loader-{index}-{field}-{mutation}.json"
+                    path.write_text(json.dumps(payload), encoding="utf-8")
+                    with pytest.raises((TypeError, ValueError, RuntimeError)):
+                        loader(path)
+
     def test_every_registry_row_has_an_executable_witness_manifest_entry(self) -> None:
         approved, debt = _registry_rows()
         rows = _load_witness_manifest(approved, debt)
-        assert len(rows) == len(approved) + len(debt) == 22
+        assert len(rows) == len(approved) + len(debt) == _APPROVED_REGISTRY_CAP
 
     def test_no_unclassified_hit_crosses_the_boundary(self) -> None:
         approved, debt = _registry_rows()
@@ -731,17 +945,156 @@ class TestTypedCarrierBoundaryTripProof:
             "def registry_trip(value: dict[str, object]) -> None:\n    return None\n",
         )
         assert _unclassified_hit_keys(raw_hits, approved, debt) == [
-            ("src/lawvm/core/coverage.py", "registry_trip", 1, "dict_str_object", 1)
+            (
+                "src/lawvm/core/coverage.py",
+                "registry_trip",
+                "dict_str_object",
+                raw_hits[0]["fingerprint"],
+            )
+        ]
+
+    def test_unconstrained_generic_input_is_unclassified_until_reviewed(self) -> None:
+        approved, debt = _registry_rows()
+        raw_hits = _source_hits(
+            "src/lawvm/core/coverage.py",
+            "def generic_trip[T](value: T) -> str:\n    return 'checked'\n",
+        )
+        assert _unclassified_hit_keys(raw_hits, approved, debt) == [
+            (
+                "src/lawvm/core/coverage.py",
+                "generic_trip",
+                "unconstrained_generic",
+                raw_hits[0]["fingerprint"],
+            )
+        ]
+
+    def test_unconstrained_generic_return_is_unclassified_until_reviewed(self) -> None:
+        approved, debt = _registry_rows()
+        raw_hits = _source_hits(
+            "src/lawvm/core/coverage.py",
+            "def generic_return_trip[T]() -> T:\n    return 'checked'\n",
+        )
+        assert _unclassified_hit_keys(raw_hits, approved, debt) == [
+            (
+                "src/lawvm/core/coverage.py",
+                "generic_return_trip",
+                "unconstrained_generic",
+                raw_hits[0]["fingerprint"],
+            )
         ]
 
     def test_registry_identity_typo_is_stale_and_unclassified(self) -> None:
         approved, debt = _registry_rows()
         raw_hits = scan_carrier_hits(_REPO_ROOT)
         typo = dict(approved[0])
-        typo["line"] = _as_int(typo["line"]) + 1
+        typo["symbol"] = str(typo["symbol"]) + ".typo"
         altered: list[Mapping[str, object]] = [typo, *approved[1:], *debt]
         assert _stale_registry_keys(raw_hits, altered[:1], altered[1:])
         assert _unclassified_hit_keys(raw_hits, altered[:1], altered[1:])
+
+    def test_registry_line_is_diagnostic_only(self) -> None:
+        approved, debt = _registry_rows()
+        raw_hits = scan_carrier_hits(_REPO_ROOT)
+        moved = dict(approved[0])
+        moved["line"] = _as_int(moved["line"]) + 100
+        altered: list[Mapping[str, object]] = [moved, *approved[1:], *debt]
+        assert _stale_registry_keys(raw_hits, altered[:1], altered[1:]) == []
+        assert _unclassified_hit_keys(raw_hits, altered[:1], altered[1:]) == []
+
+    def test_blank_line_source_movement_preserves_identity(self) -> None:
+        original = (
+            "class Owner:\n"
+            "    def collect(value: dict[str, object]) -> None:\n"
+            "        return None\n"
+        )
+        shifted = "\n\n" + original.replace(
+            "    def collect", "\n    def collect", 1
+        )
+        before = _source_hits("src/lawvm/core/coverage.py", original)
+        after = _source_hits("src/lawvm/core/coverage.py", shifted)
+        assert len(before) == len(after) == 1
+        assert _hit_identity(before[0]) == _hit_identity(after[0])
+        assert before[0]["line"] != after[0]["line"]
+
+    def test_same_named_functions_under_distinct_owners_remain_distinct(self) -> None:
+        source = (
+            "class First:\n"
+            "    def run(value: dict[str, object]) -> None:\n"
+            "        return None\n"
+            "class Second:\n"
+            "    def run(value: dict[str, object]) -> None:\n"
+            "        return None\n"
+        )
+        hits = _source_hits("src/lawvm/core/coverage.py", source)
+        assert {row["symbol"] for row in hits} == {"First.run", "Second.run"}
+        assert len({_hit_identity(row) for row in hits}) == 2
+
+    def test_duplicate_same_kind_sites_in_one_symbol_do_not_collapse(self) -> None:
+        source = (
+            "def collect(first: dict[str, object], second: dict[str, object]) -> None:\n"
+            "    return None\n"
+        )
+        hits = _source_hits("src/lawvm/core/coverage.py", source)
+        assert len({_hit_identity(row) for row in hits}) == 2
+        assert all(str(row["fingerprint"]) for row in hits)
+
+    def test_structurally_distinct_same_owner_hits_are_reorder_stable(self) -> None:
+        first_source = (
+            "def collect(first: dict[str, object], second: dict[str, object]) -> None:\n"
+            "    return None\n"
+        )
+        second_source = (
+            "def collect(second: dict[str, object], first: dict[str, object]) -> None:\n"
+            "    return None\n"
+        )
+        first = _source_hits("src/lawvm/core/coverage.py", first_source)
+        second = _source_hits("src/lawvm/core/coverage.py", second_source)
+        assert {_hit_identity(row) for row in first} == {
+            _hit_identity(row) for row in second
+        }
+
+    def test_exact_duplicate_hits_use_explicit_multiplicity(self) -> None:
+        source = (
+            "def collect(value: dict[str, object]) -> None:\n"
+            "    getattr(value, 'marker')\n"
+            "    getattr(value, 'marker')\n"
+        )
+        hits = _source_hits("src/lawvm/core/coverage.py", source)
+        assert len(hits) == 3
+        getattr_hits = [hit for hit in hits if hit["kind"] == "getattr_call"]
+        assert len(getattr_hits) == 2
+        assert _identity_counter(getattr_hits) == Counter(
+            {_hit_identity(getattr_hits[0]): 2}
+        )
+
+    def test_same_count_structural_replacement_is_not_laundered(self) -> None:
+        before = _source_hits(
+            "src/lawvm/core/coverage.py",
+            "def collect(value):\n    return getattr(value, 'before')\n",
+        )
+        after = _source_hits(
+            "src/lawvm/core/coverage.py",
+            "def collect(value):\n    return getattr(value, 'after')\n",
+        )
+        assert len(before) == len(after) == 1
+        assert _hit_identity(before[0]) != _hit_identity(after[0])
+        assert _stale_registry_keys(after, before, []) == [_hit_identity(before[0])]
+        assert _unclassified_hit_keys(after, before, []) == [_hit_identity(after[0])]
+
+    def test_nested_lexical_qualification_is_explicit(self) -> None:
+        source = (
+            "class Outer:\n"
+            "    def run(value: dict[str, object]) -> None:\n"
+            "        def inner(other: dict[str, object]) -> None:\n"
+            "            return None\n"
+            "        return None\n"
+        )
+        hits = _source_hits("src/lawvm/core/coverage.py", source)
+        assert {row["symbol"] for row in hits} == {
+            "Outer.run",
+            "Outer.run.inner",
+        }
+        assert len({_hit_identity(row) for row in hits}) == 2
 
     def test_scan_observes_an_injected_offender(self) -> None:
         result = scan_carrier_source(

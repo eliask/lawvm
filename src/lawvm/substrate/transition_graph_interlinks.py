@@ -20,9 +20,10 @@ mixed into the resolution_set. The viewer then paints ONE anchor per occurrence
 and lists every member with its per-member status.
 
 All v0 grouping/placement/resolution metadata rides inside ``detail_json`` under
-the frozen grammar10 §9 names, so the SQLite/parquet column contract and the row
-dataclass are unchanged (export-LOCAL grouping; no reference node-identity or
-extraction-schema migration).
+the frozen grammar10 §9 names. The SQLite/parquet column contract remains
+unchanged; its legacy ``confidence`` column is decoded into the typed
+``resolution_confidence`` carrier (export-local grouping; no reference
+node-identity or extraction-schema migration).
 """
 import dataclasses
 import hashlib
@@ -35,6 +36,10 @@ from typing import Any, cast
 
 from lawvm.core.interlinks import INTERLINK_ROW_COLUMNS
 from lawvm.core.ir import IRNode
+
+
+_LEGACY_INTERLINK_RESOLUTION_CONFIDENCE_COLUMN = "confidence"
+
 
 @dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class LawvmInterlinkRow:
@@ -55,7 +60,7 @@ class LawvmInterlinkRow:
     target_url: str | None
     candidate_work_ids: str | None
     resolution_status: str
-    confidence: str
+    resolution_confidence: str
     resolver_id: str
     source_artifact_id: str | None
     source_span_byte_offset: int | None
@@ -93,7 +98,10 @@ class LawvmInterlinkRow:
             target_url=_optional_text(row["target_url"]),
             candidate_work_ids=_optional_text(row["candidate_work_ids"]),
             resolution_status=_text(row["resolution_status"]),
-            confidence=_text(row["confidence"]),
+            # Compatibility disposition: retain this SQL column until the
+            # transition-graph schema migrates; all typed consumers use the
+            # owner-qualified carrier above.
+            resolution_confidence=_text(row[_LEGACY_INTERLINK_RESOLUTION_CONFIDENCE_COLUMN]),
             resolver_id=_text(row["resolver_id"]),
             source_artifact_id=_optional_text(row["source_artifact_id"]),
             source_span_byte_offset=_optional_int(row["source_span_byte_offset"]),
@@ -1298,7 +1306,7 @@ def surface_occurrence_id(
     construction_expression_id: str | None = None,
     fallback_ordinal: int | None = None,
 ) -> str:
-    """Stable id for one written reference occurrence (Sol §C merge key).
+    """Stable id for one written reference occurrence (adversarial merge contract merge key).
 
     Two extraction rows merge into ONE export-side ``ReferenceExpression`` only
     when they denote the SAME occurrence, established by ONE of two honest
@@ -1355,7 +1363,7 @@ def surface_occurrence_id(
 
 
 def _resolution_kind_for_group(rows: list[LawvmInterlinkRow]) -> str:
-    """Classify a same-occurrence group's denotation (Sol §C).
+    """Classify a same-occurrence group's denotation (adversarial merge contract).
 
     ``singleton`` for one resolved member; ``resolved_members`` for an explicitly
     enumerated set (a range or coordination) of more than one distinct resolved
@@ -1376,7 +1384,7 @@ def _resolution_kind_for_group(rows: list[LawvmInterlinkRow]) -> str:
 
 
 def _construction_for_group(rows: list[LawvmInterlinkRow], kind: str) -> str:
-    """The typed construction of the merged reference expression (Sol §C).
+    """The typed construction of the merged reference expression (adversarial merge contract).
 
     Range expansion, coordination, and a bare enumeration are DISTINCT typed
     facts and must be preserved as such — never guessed. When extraction tags a
@@ -1401,7 +1409,7 @@ def _construction_for_group(rows: list[LawvmInterlinkRow], kind: str) -> str:
 
 
 def _resolution_member(row: LawvmInterlinkRow) -> dict[str, object]:
-    # Time and branch ride on the member as DISTINCT typed facts (Sol §C): a
+    # Time and branch ride on the member as DISTINCT typed facts (adversarial merge contract): a
     # member resolved only within a time window, or on a specific amendment
     # branch, keeps that qualifier rather than being flattened into a bare target.
     member: dict[str, object] = {
@@ -1529,7 +1537,7 @@ def place_lawvm_interlinks(
 ) -> list[LawvmInterlinkRow]:
     """Group flattened rows by source occurrence, then place each occurrence once.
 
-    Per Sol §C (export-LOCAL): rows that share a source occurrence are merged into
+    Per adversarial merge contract (export-LOCAL): rows that share a source occurrence are merged into
     one ReferenceExpression; the occurrence is placed ONCE via the fail-closed
     ladder; the ``resolution_set`` (the resolved members) plus a SEPARATE
     ``candidate_set`` (one-of-K ambiguity) plus placement diagnostics are attached

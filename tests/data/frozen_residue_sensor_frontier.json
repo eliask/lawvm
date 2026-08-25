@@ -1,0 +1,48 @@
+{
+  "_doc": "Reviewed frozen-residue frontier ceiling, not a ratchet baseline. category_counts records every currently observed per-file count above the monotone baseline; the strict gate rejects an unlisted overage or any count above this ceiling. This temporary observation record expires with the owner review and must be reduced as residue is removed.",
+  "category_counts": {
+    "clause_boundary_dup": {},
+    "multi_finditer_same_src": {
+      "src/lawvm/estonia/rt_xml.py": 1,
+      "src/lawvm/finland/metadata.py": 9,
+      "src/lawvm/uk_legislation/nlp_parser.py": 37,
+      "src/lawvm/uk_legislation/replay_text_apply.py": 39,
+      "src/lawvm/uk_legislation/table_sources.py": 3,
+      "src/lawvm/us_federal/amendatory.py": 4,
+      "src/lawvm/us_federal/dry_run.py": 5,
+      "src/lawvm/us_federal/table3.py": 1
+    },
+    "per_op_fstring_regex": {
+      "src/lawvm/finland/oracle_classify_impl.py": 1,
+      "src/lawvm/finland/source_model.py": 1,
+      "src/lawvm/substrate/transition_graph_interlinks.py": 1,
+      "src/lawvm/tools/uk_corpus.py": 1,
+      "src/lawvm/uk_legislation/historical_source_chain_claim.py": 1,
+      "src/lawvm/uk_legislation/historical_source_chain_substitution_claim.py": 1,
+      "src/lawvm/uk_legislation/historical_table_effect_claim.py": 3,
+      "src/lawvm/uk_legislation/nlp_parser.py": 77,
+      "src/lawvm/uk_legislation/replay_table_geometry.py": 7,
+      "src/lawvm/uk_legislation/replay_text_apply.py": 13,
+      "src/lawvm/uk_legislation/source_definition_fragments.py": 5,
+      "src/lawvm/uk_legislation/table_sources.py": 35,
+      "src/lawvm/us_federal/amendatory.py": 12,
+      "src/lawvm/us_federal/dry_run.py": 3
+    },
+    "span_overlap_dedup": {
+      "src/lawvm/finland/references/annotation_witness_census.py": 1
+    }
+  },
+  "expires_on": "2026-09-30",
+  "grand_total": 57,
+  "over_baseline_totals": {
+    "clause_boundary_dup": 0,
+    "multi_finditer_same_src": 16,
+    "per_op_fstring_regex": 40,
+    "span_overlap_dedup": 1
+  },
+  "owner": "FI/UK/US parser-owner lanes and tools owner",
+  "reviewed_on": "2026-08-25",
+  "schema_id": "lawvm.frozen_residue_sensor_frontier",
+  "schema_version": 1,
+  "source_record": "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md"
+}

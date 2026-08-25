@@ -121,7 +121,7 @@ def test_invalid_version_cannot_reach_selector_as_absent_state() -> None:
 
 
 def test_reseal_provision_timeline_chronological_order_preserves_address_and_order() -> None:
-    """Packet B (`A-34` scope 6; PY-124 §D): named chronological successor owner.
+    """The named successor owner preserves chronological order.
 
     The owner preserves the exact subject address, sorts by
     ``(effective, enacted)`` -- reproducing the incumbent behaviour exactly

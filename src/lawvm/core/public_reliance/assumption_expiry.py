@@ -5,7 +5,7 @@
 stable.  This module is the separate **reliance-plane** assessment: a typed
 expiry predicate evaluated against an explicit world snapshot.  Assessments
 never enter semantic object hashes; they *do* enter the public reliance
-certificate root (Pro 21e §9).
+certificate root (public-reliance lifecycle contract).
 
 Unmachineable predicates remain explicit human-review obligations with owners.
 """
@@ -67,7 +67,7 @@ class AssumptionUniverseStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
-def _text(value: object, field_name: str) -> str:
+def _text[T](value: T, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise PublicRelianceAssumptionError(f"{field_name} must be canonical NFC text")
     if value != value.strip():
@@ -77,7 +77,7 @@ def _text(value: object, field_name: str) -> str:
     return value
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash[T](value: T, field_name: str) -> str:
     text = _text(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise PublicRelianceAssumptionError(f"{field_name} must be a sha256 content hash")
@@ -90,13 +90,13 @@ def _hash(value: object, field_name: str) -> str:
     return text
 
 
-def _optional_hash(value: object, field_name: str) -> str | None:
+def _optional_hash[T](value: T, field_name: str) -> str | None:
     if value is None:
         return None
     return _hash(value, field_name)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AssumptionExpiryPredicate:
     """Typed revisit condition for one declared non-guarantee."""
 
@@ -146,7 +146,7 @@ class AssumptionExpiryPredicate:
         return {**self._body(), "predicate_id": self.predicate_id}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AssumptionWorldSnapshot:
     """Explicit world facts against which expiry predicates are evaluated.
 
@@ -190,7 +190,7 @@ class AssumptionWorldSnapshot:
         return {**self._body(), "snapshot_id": self.snapshot_id}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AssumptionAssessment:
     """Reliance-plane status of one AssumptionRegister entry."""
 

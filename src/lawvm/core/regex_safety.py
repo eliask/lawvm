@@ -97,8 +97,15 @@ import importlib
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from collections.abc import Iterable
-from typing import Callable, NamedTuple, Protocol, TypedDict, cast, override
+from collections.abc import Iterable, Iterator
+from typing import (
+    Callable,
+    NamedTuple,
+    Protocol,
+    TypedDict,
+    override,
+    runtime_checkable,
+)
 from types import ModuleType
 
 # Private CPython regex AST modules (LawVM floor is Python >= 3.14).
@@ -110,10 +117,12 @@ class _MissingOpcodeSentinel:
     """Unique sentinel when a private ``re._parser`` opcode is absent."""
 
 
+@runtime_checkable
 class _SreParseState(Protocol):
     flags: int
 
 
+@runtime_checkable
 class _SreSubPatternHolder(Protocol):
     data: list[tuple["_SreOpcode", "_SreArg"]]
     state: _SreParseState
@@ -121,24 +130,20 @@ class _SreSubPatternHolder(Protocol):
 
 type _SreOpcode = int
 type _SreCategoryConstant = int
-# Opcode-specific arg shapes from CPython ``re._parser`` (private; LawVM floor).
-# Kept as a union because the opcode is the discriminant; helpers below narrow
-# at each validated opcode branch without claiming runtime proof beyond that.
+# The private parser supplies recursively nested tuple/list payloads.  Keep the
+# raw boundary deliberately broad; opcode-specific validators below reconstruct
+# the exact named tuple shape before any consumer interprets an argument.
 type _SreRangeArg = tuple[int, int]
-type _SreSubpatternArg = tuple[int, int, int, "_SreWalkable"]
-type _SreBranchArg = tuple[object, list["_SreWalkable"]]
+type _SreSubpatternArg = tuple[int | None, int, int, "_SreWalkable"]
+type _SreBranchArg = tuple[None, list["_SreWalkable"]]
 type _SreRepeatArg = tuple[int, int, "_SreWalkable"]
 type _SreAssertArg = tuple[int, "_SreWalkable"]
 type _SreGrouprefExistsArg = tuple[int, "_SreWalkable", "_SreWalkable | None"]
 type _SreArg = (
     int
-    | _SreRangeArg
-    | _SreSubpatternArg
-    | _SreBranchArg
-    | _SreRepeatArg
-    | _SreAssertArg
-    | _SreGrouprefExistsArg
+    | tuple["_SreArg", ...]
     | "_SreWalkable"
+    | list["_SreWalkable"]
     | None
 )
 type _SreToken = tuple[_SreOpcode, _SreArg]
@@ -146,9 +151,251 @@ type _SreSubPattern = list[_SreToken]
 type _SreWalkable = _SreSubPattern | _SreSubPatternHolder
 
 
+@runtime_checkable
+class _SreTupleView(Protocol):
+    """Typed view after the exact-tuple/length boundary check."""
+
+    def __len__(self) -> int: ...
+
+    def __getitem__(self, index: int) -> _SreArg: ...
+
+
+@runtime_checkable
+class _SreTokenListView(Protocol):
+    """Typed view for the list-shaped token payload accepted by CPython."""
+
+    def __iter__(self) -> Iterator[_SreToken]: ...
+
+
+@runtime_checkable
+class _SreWalkableListView(Protocol):
+    """Typed view for branch alternatives containing child patterns."""
+
+    def __iter__(self) -> Iterator[_SreWalkable]: ...
+
+
+class _SreTriple(NamedTuple):
+    """Validated three-slot private-parser carrier."""
+
+    first: _SreArg
+    second: _SreArg
+    third: _SreArg
+
+
+class _SreQuad(NamedTuple):
+    """Validated four-slot private-parser carrier."""
+
+    first: _SreArg
+    second: _SreArg
+    third: _SreArg
+    fourth: _SreArg
+
+
+def _is_sre_int[T](value: T) -> bool:
+    """Admit an integer-valued SRE adapter object, excluding ``bool``.
+
+    CPython's private parser exposes opcodes as ``_NamedIntConstant`` values,
+    an ``int`` subclass.  Exact ``type(value) is int`` admission would reject
+    that third-party adapter representation, while bare ``isinstance`` would
+    silently admit ``bool``.  This helper is the sole numeric admission rule
+    for the private SRE boundary.
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _require_sre_int(value: _SreArg) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError("private regex parser emitted a non-integer argument")
+    return value
+
+
+def _require_pair(value: _SreArg) -> tuple[_SreArg, _SreArg]:
+    if (
+        type(value) is not tuple
+        or len(value) != 2
+        or not isinstance(value, _SreTupleView)
+    ):
+        raise TypeError("private regex parser emitted an invalid pair")
+    first, second = value[0], value[1]
+    return first, second
+
+
+def _require_triple(value: _SreArg) -> _SreTriple:
+    if (
+        type(value) is not tuple
+        or len(value) != 3
+        or not isinstance(value, _SreTupleView)
+    ):
+        raise TypeError("private regex parser emitted an invalid triple")
+    first, second, third = value[0], value[1], value[2]
+    return _SreTriple(first=first, second=second, third=third)
+
+
+def _require_quad(value: _SreArg) -> _SreQuad:
+    if (
+        type(value) is not tuple
+        or len(value) != 4
+        or not isinstance(value, _SreTupleView)
+    ):
+        raise TypeError("private regex parser emitted an invalid quadruple")
+    first, second, third, fourth = value[0], value[1], value[2], value[3]
+    return _SreQuad(first=first, second=second, third=third, fourth=fourth)
+
+
+def _require_sre_walkable(value: _SreArg) -> _SreWalkable:
+    if isinstance(value, _SreSubPatternHolder):
+        for item in value.data:
+            _require_sre_token(item)
+        return value
+    if type(value) is list and isinstance(value, _SreTokenListView):
+        return [_require_sre_token(item) for item in value]
+    raise TypeError("private regex parser emitted an invalid child pattern")
+
+
+def _require_sre_token(value: _SreArg) -> _SreToken:
+    opcode, argument = _require_pair(value)
+    return (_require_sre_int(opcode), _require_sre_arg(argument))
+
+
+def _require_sre_arg(value: _SreArg) -> _SreArg:
+    if value is None:
+        return None
+    if _is_sre_int(value):
+        return _require_sre_int(value)
+    if (
+        (type(value) is list and isinstance(value, _SreTokenListView))
+        or isinstance(value, _SreSubPatternHolder)
+    ):
+        return _require_sre_walkable(value)
+    if type(value) is not tuple:
+        raise TypeError("private regex parser emitted an invalid argument")
+    if len(value) == 2:
+        if not isinstance(value, _SreTupleView):
+            raise TypeError("private regex parser emitted an invalid pair argument")
+        first, second = value[0], value[1]
+        if _is_sre_int(first) and _is_sre_int(second):
+            return (_require_sre_int(first), _require_sre_int(second))
+        if _is_sre_int(first) and (
+            isinstance(second, _SreTokenListView)
+            or isinstance(second, _SreSubPatternHolder)
+        ):
+            return (_require_sre_int(first), _require_sre_walkable(second))
+        if first is None and isinstance(second, _SreWalkableListView):
+            return (None, [_require_sre_walkable(item) for item in second])
+        raise TypeError("private regex parser emitted an invalid pair argument")
+    if len(value) == 3:
+        if not isinstance(value, _SreTupleView):
+            raise TypeError("private regex parser emitted an invalid triple argument")
+        first, second, third = value[0], value[1], value[2]
+        if (
+            _is_sre_int(first)
+            and _is_sre_int(second)
+            and (
+                isinstance(third, _SreTokenListView)
+                or isinstance(third, _SreSubPatternHolder)
+            )
+        ):
+            return (
+                _require_sre_int(first),
+                _require_sre_int(second),
+                _require_sre_walkable(third),
+            )
+        if (
+            _is_sre_int(first)
+            and (
+                isinstance(second, _SreTokenListView)
+                or isinstance(second, _SreSubPatternHolder)
+            )
+            and (
+                third is None
+                or isinstance(third, _SreTokenListView)
+                or isinstance(third, _SreSubPatternHolder)
+            )
+        ):
+            return (
+                _require_sre_int(first),
+                _require_sre_walkable(second),
+                None if third is None else _require_sre_walkable(third),
+            )
+        raise TypeError("private regex parser emitted an invalid triple argument")
+    if len(value) == 4:
+        if not isinstance(value, _SreTupleView):
+            raise TypeError("private regex parser emitted an invalid quadruple argument")
+        first, second, third, fourth = value[0], value[1], value[2], value[3]
+        if (
+            (first is None or _is_sre_int(first))
+            and _is_sre_int(second)
+            and _is_sre_int(third)
+            and (
+                isinstance(fourth, _SreTokenListView)
+                or isinstance(fourth, _SreSubPatternHolder)
+            )
+        ):
+            return (
+                None if first is None else _require_sre_int(first),
+                _require_sre_int(second),
+                _require_sre_int(third),
+                _require_sre_walkable(fourth),
+            )
+        raise TypeError("private regex parser emitted an invalid quadruple argument")
+    raise TypeError("private regex parser emitted an unsupported tuple argument")
+
+
+def _require_sre_range(value: _SreArg) -> _SreRangeArg:
+    first, second = _require_pair(value)
+    return (_require_sre_int(first), _require_sre_int(second))
+
+
+def _require_sre_subpattern(value: _SreArg) -> _SreSubpatternArg:
+    first, second, third, fourth = _require_quad(value)
+    return (
+        None if first is None else _require_sre_int(first),
+        _require_sre_int(second),
+        _require_sre_int(third),
+        _require_sre_walkable(fourth),
+    )
+
+
+def _require_sre_branch(value: _SreArg) -> _SreBranchArg:
+    first, second = _require_pair(value)
+    if first is not None or not isinstance(second, _SreWalkableListView):
+        raise TypeError("private regex parser emitted an invalid branch argument")
+    return (None, [_require_sre_walkable(item) for item in second])
+
+
+def _require_sre_repeat(value: _SreArg) -> _SreRepeatArg:
+    first, second, third = _require_triple(value)
+    return (
+        _require_sre_int(first),
+        _require_sre_int(second),
+        _require_sre_walkable(third),
+    )
+
+
+def _require_sre_assert(value: _SreArg) -> _SreAssertArg:
+    first, second = _require_pair(value)
+    return (_require_sre_int(first), _require_sre_walkable(second))
+
+
+def _require_sre_groupref_exists(value: _SreArg) -> _SreGrouprefExistsArg:
+    first, second, third = _require_triple(value)
+    return (
+        _require_sre_int(first),
+        _require_sre_walkable(second),
+        None if third is None else _require_sre_walkable(third),
+    )
+
+
+def _validated_sre_token(value: _SreToken) -> _SreToken:
+    return _require_sre_token(value)
+
+
 def _parse_sre(pattern: str, flags: int = 0) -> _SreSubPatternHolder:
-    """Parse via private ``re._parser``; cast at this owned boundary."""
-    return cast(_SreSubPatternHolder, _sre.parse(pattern, flags))
+    """Parse via private ``re._parser`` and validate its typed adapter shape."""
+    parsed = _sre.parse(pattern, flags)
+    if not isinstance(parsed, _SreSubPatternHolder):
+        raise TypeError("private regex parser returned an invalid subpattern")
+    return parsed
 
 
 def _subpattern_data(value: _SreWalkable) -> list[_SreToken]:
@@ -157,50 +404,52 @@ def _subpattern_data(value: _SreWalkable) -> list[_SreToken]:
     The parser adapter is the sole owner of this private CPython representation
     boundary; callers operate on the typed token list it exposes.
     """
-    if isinstance(value, list):
-        return cast(list[_SreToken], value)
-    return value.data
+    if isinstance(value, _SreTokenListView):
+        return [_validated_sre_token(item) for item in value]
+    return [_validated_sre_token(item) for item in value.data]
 
 
 def _arg_int(arg: _SreArg) -> int:
-    return cast(int, arg)
+    return _require_sre_int(arg)
 
 
 def _arg_range(arg: _SreArg) -> _SreRangeArg:
-    return cast(_SreRangeArg, arg)
+    return _require_sre_range(arg)
 
 
 def _arg_subpattern(arg: _SreArg) -> _SreSubpatternArg:
-    return cast(_SreSubpatternArg, arg)
+    return _require_sre_subpattern(arg)
 
 
 def _arg_branch(arg: _SreArg) -> _SreBranchArg:
-    return cast(_SreBranchArg, arg)
+    return _require_sre_branch(arg)
 
 
 def _arg_repeat(arg: _SreArg) -> _SreRepeatArg:
-    return cast(_SreRepeatArg, arg)
+    return _require_sre_repeat(arg)
 
 
 def _arg_assert(arg: _SreArg) -> _SreAssertArg:
-    return cast(_SreAssertArg, arg)
+    return _require_sre_assert(arg)
 
 
 def _arg_groupref_exists(arg: _SreArg) -> _SreGrouprefExistsArg:
-    return cast(_SreGrouprefExistsArg, arg)
+    return _require_sre_groupref_exists(arg)
 
 
 def _arg_walkable(arg: _SreArg) -> _SreWalkable:
-    return cast(_SreWalkable, arg)
+    return _require_sre_walkable(arg)
 
 
 def _arg_in_items(arg: _SreArg) -> list[_SreToken]:
-    return cast(list[_SreToken], arg)
+    if not isinstance(arg, _SreTokenListView):
+        raise TypeError("private regex parser emitted an invalid character class")
+    return [_validated_sre_token(item) for item in arg]
 
 
-def _sre_opcode(value: object) -> _SreOpcode:
+def _sre_opcode(value: int) -> _SreOpcode:
     """Admit a private parser opcode attribute as ``int``."""
-    return cast(_SreOpcode, value)
+    return _require_sre_int(value)
 
 
 _MISSING_OPCODE = _MissingOpcodeSentinel()
@@ -300,12 +549,12 @@ class _RepeatSig(TypedDict):
 _FLAG_MASK: int = re.IGNORECASE | re.ASCII | re.LOCALE
 
 
-def _exact_regex_flag_bits(value: object) -> int:
+def _exact_regex_flag_bits[T](value: T) -> int:
     """Admit exact ``int`` flag bits or a ``re.RegexFlag`` value."""
     if type(value) is int:
         return value
     if type(value) is re.RegexFlag:
-        return int(value.value)
+        return value.value
     raise TypeError(
         f"regex flag bits require type(x) is int or re.RegexFlag; got {type(value).__name__}"
     )
@@ -522,7 +771,7 @@ def build_regex_prefilter(
 def _get_ic_pattern(text: str, flags: int) -> re.Pattern[str]:
     """Return a cached tiny regex for IGNORECASE literal search.
 
-    ``typed=True`` keeps ``True``/``1`` from colliding as cache keys (Packet1 #6
+    ``typed=True`` keeps ``True``/``1`` from colliding as cache keys (typed-regex cache-key curtain
     / PY-320 key-species rule for int-bearing decorator caches).
     """
     return re.compile(re.escape(text), flags & re.IGNORECASE)
@@ -1181,7 +1430,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
     - ambiguous alternation inside unbounded repeat (e.g. ``(a|ab)*``)
     - backreferences or conditional groups
 
-    Source: ChatGPT Pro draft, 2026-05-29.
+    Source: adversarial regex-safety draft, 2026-05-29.
     """
     MAXREPEAT = _sre_opcode(_sre.MAXREPEAT)
     MAX_REPEAT = _sre_opcode(_sre.MAX_REPEAT)
@@ -1434,7 +1683,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     classes) are treated as overlapping.  False positives are acceptable in the
     gate; false negatives are not.
 
-    Source: ChatGPT Pro draft, 2026-05-29; soundness hardening 2026-05-30.
+    Source: adversarial regex-safety draft, 2026-05-29; soundness hardening 2026-05-30.
     """
     MAXREPEAT = _sre_opcode(_sre.MAXREPEAT)
     BACKTRACKING_REPEAT = {_sre_opcode(_sre.MAX_REPEAT), _sre_opcode(_sre.MIN_REPEAT)}

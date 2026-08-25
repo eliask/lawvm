@@ -12,15 +12,15 @@ provenance_graph_facade.py.
 API tier
 --------
 Core provenance substrate.  This is Step 1 of the v3 provenance graph
-transition.
+transition (the unified provenance-graph design contract §13).
 """
 import hashlib
 import json
 from copy import deepcopy
 from dataclasses import dataclass, field, is_dataclass
 from datetime import date, datetime
-from collections.abc import Iterable
-from typing import Literal, Self, SupportsIndex, Any
+from collections.abc import Callable, Iterable
+from typing import Literal, Self, SupportsIndex
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
@@ -63,7 +63,7 @@ class FrozenList(list[JsonValue]):
     def reverse(self) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def sort(self, *, key: Any = None, reverse: bool = False) -> None:
+    def sort(self, *, key: Callable[[JsonValue], JsonValue] | None = None, reverse: bool = False) -> None:
         raise TypeError("FrozenList is immutable")
 
     def __iadd__(self, values: Iterable[JsonValue]) -> FrozenList:

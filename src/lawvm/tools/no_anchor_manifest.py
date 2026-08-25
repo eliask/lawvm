@@ -4,7 +4,7 @@ attribution engine (#183/#205, FOURTH jurisdiction).
 This is the Norway analogue of :mod:`lawvm.tools.uk_anchor_manifest` (United
 Kingdom), :mod:`lawvm.tools.ee_anchor_manifest` (Estonia) and
 :mod:`lawvm.tools.fi_anchor_manifest` (Finland), extending the drift-robust #183
-metric to a fourth
+correctness metric (§3 / §5.4) to a fourth
 jurisdiction. It is ADDITIVE: it never mutates the NO corpus, replay, or the
 existing ``no-bench`` scoring; the default Norway bench stays byte-identical.
 
@@ -98,7 +98,7 @@ from typing import Any
 from collections.abc import Iterable
 
 from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
-from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
+from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
 
 # The touch relation is jurisdiction-neutral: reuse Finland's engine wholesale.
 # These operate on a ``sid`` string + generic replay text maps; none of them import
@@ -804,7 +804,7 @@ def no_anchor_corpus_available() -> bool:
         return False
 
 
-@memoize_default_corpus
+@memoize_default_corpus(detach=detach_count_score)
 def score_no_real_corpus(
     corpus: Iterable[tuple[str, str]] | None = None,
     *,

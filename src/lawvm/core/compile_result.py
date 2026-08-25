@@ -17,7 +17,7 @@ removed; top-level dossier consumers should use ``lawvm.core.compile_facade``.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Any, cast
+from typing import Literal
 from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.core.frozen_values import (
@@ -400,8 +400,7 @@ class SourcePathology:
     ) -> SourcePathology:
         """Build a source pathology from neutral structural scope."""
         normalized_target_unit_kind = normalize_target_unit_kind(target_unit_kind) if target_unit_kind else ""
-        normalized_target_unit_kind_text = str(normalized_target_unit_kind) if normalized_target_unit_kind else ""
-        if normalized_target_unit_kind_text and normalized_target_unit_kind_text not in {"section", "chapter", "part"}:
+        if target_unit_kind and not normalized_target_unit_kind:
             raise ValueError(
                 "SourcePathology.from_scope only accepts neutral structural scope kinds "
                 "section/chapter/part"
@@ -410,7 +409,7 @@ class SourcePathology:
             code=code,
             message=message,
             source_statute=source_statute,
-            target_unit_kind=cast(Any, normalized_target_unit_kind_text),
+            target_unit_kind=normalized_target_unit_kind,
             target_label=target_label,
             detail=dict(detail or {}),
         )
@@ -695,7 +694,7 @@ def barrier_family_from_registry(code: str) -> BarrierFamily:
 # ---------------------------------------------------------------------------
 # Canonical Effect Bundle — the semantic center
 # ---------------------------------------------------------------------------
-# Per Pro review: the canonical bundle is the semantic center, not
+# The canonical bundle is the semantic center, not
 # top-level dossier wrappers and not timelines. Three effect rails:
 # structural, text, lifecycle.
 
@@ -1309,7 +1308,7 @@ def _finding_matches_section(
     section_op_ids: set[str],
 ) -> bool:
     """Return True when a finding can be safely attributed to a section."""
-    detail = finding.detail if isinstance(finding.detail, dict) else {}
+    detail = finding.detail if isinstance(finding.detail, Mapping) else {}
     op_id = str(detail.get("op_id") or "")
     if op_id and op_id in section_op_ids:
         return True

@@ -7,9 +7,11 @@ directly. The end-to-end projector is exercised against a known statute
 suite stays runnable in a bare worktree.
 """
 from pathlib import Path
+from collections.abc import Mapping
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 import lawvm.tools.uk_self_consistency as uksc
 from lawvm.tools.self_consistency import ALL_SIGNAL_TYPES
 
@@ -87,7 +89,7 @@ def test_signal_types_are_in_canonical_taxonomy() -> None:
 # ---------------------------------------------------------------------------
 
 class _Adj:
-    def __init__(self, kind: str, source_statute: str, message: str, detail: dict) -> None:
+    def __init__(self, kind: str, source_statute: str, message: str, detail: Mapping[str, object]) -> None:
         self.kind = kind
         self.source_statute = source_statute
         self.message = message
@@ -100,7 +102,7 @@ def test_project_adjudications_row_shape_and_filtering() -> None:
             "uk_replay_target_not_found",
             "ukpga/2020/1",
             "target not found",
-            {"target": "section:5"},
+            FrozenDict({"target": "section:5", "reason": "source target absent"}),
         ),
         # An applied observation must be dropped (not a defect).
         _Adj("uk_replay_at_end_step_text_rewrite_applied", "ukpga/2020/1", "applied", {}),
@@ -114,6 +116,7 @@ def test_project_adjudications_row_shape_and_filtering() -> None:
     assert row["signal_type"] == "target_absent"
     assert row["category"] == "uk_replay_target_not_found"
     assert row["target_scope"] == "section:5"
+    assert "source target absent" in row["reason"]
 
 
 # ---------------------------------------------------------------------------

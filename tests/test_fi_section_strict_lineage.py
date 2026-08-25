@@ -171,6 +171,46 @@ class TestComputeSectionStrictVerdicts:
         assert not verdicts["7"].is_strict_clean
         assert "APPLY.SOURCE_PATHOLOGY_DETECTED" in verdicts["7"].barrier_kinds
 
+    def test_frozen_finding_details_attribute_two_section_failures(self) -> None:
+        """Frozen finding detail keeps both section-local strict failures visible."""
+        profile = default_finland_strict_profile()
+        findings = [
+            Finding(
+                kind="APPLY.UNCOVERED_BODY_RECOVERY",
+                role="obligation",
+                stage="apply",
+                detail={
+                    "target_unit_kind": "section",
+                    "target_norm": "1",
+                },
+                source_statute="2020/100",
+                blocking=True,
+            ),
+            Finding(
+                kind="APPLY.FALLBACK_WHOLE_SECTION_REPLACE",
+                role="obligation",
+                stage="apply",
+                detail={
+                    "target_unit_kind": "section",
+                    "target_norm": "2",
+                },
+                source_statute="2020/100",
+                blocking=True,
+            ),
+        ]
+
+        verdicts = compute_section_strict_verdicts(
+            profile,
+            compiled_ops=[],
+            canonical_ops=[],
+            failed_ops=[],
+            findings=findings,
+            section_blame={"1": "2020/100", "2": "2020/100"},
+        )
+
+        assert verdicts["1"].barrier_kinds == {"APPLY.UNCOVERED_BODY_RECOVERY"}
+        assert verdicts["2"].barrier_kinds == {"APPLY.FALLBACK_WHOLE_SECTION_REPLACE"}
+
     def test_section_does_not_inherit_other_section_barriers_from_same_amendment(self) -> None:
         compiled1, lo1 = _make_op(statute_id="2020/100", target_section="1")
         compiled2, lo2 = _make_op(

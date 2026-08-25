@@ -1,4 +1,4 @@
-"""Public reliance certificate owner (Pro 21e Wave D items 2, 3, 6, 7).
+"""Public reliance certificate owner.
 
 Owns:
 
@@ -8,8 +8,8 @@ Owns:
 * external checker identity + result binding;
 * current / stale / historical / withdrawn reliance queries.
 
-Does **not** own CompileDossier (D1), artifact-family lifecycle stores (D3),
-or schema-owner ratification (D4).  Never mints portable mutation authority.
+Does **not** own CompileDossier, artifact-family lifecycle stores, or
+schema-owner ratification.  Never mints portable mutation authority.
 """
 
 from lawvm.core.public_reliance.assumption_expiry import (

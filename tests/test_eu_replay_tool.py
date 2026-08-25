@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
+from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import cli
 from lawvm.tools import eu_replay
 
@@ -49,7 +50,7 @@ def test_eu_replay_tool_prints_summary(monkeypatch, capsys) -> None:
             celex="32016R0679",
             ops=[1, 2, 3],
             adjudications=[
-                SimpleNamespace(
+                CompileAdjudication(
                     kind="eu_replay_target_not_found",
                     message="missed",
                     source_statute="2026/1",
@@ -58,7 +59,7 @@ def test_eu_replay_tool_prints_summary(monkeypatch, capsys) -> None:
                     phase="replay",
                     detail={"action": "replace", "target": "section:9"},
                 ),
-                SimpleNamespace(
+                CompileAdjudication(
                     kind="text_duplication_warning",
                     message="dup",
                     source_statute="32016R0679",

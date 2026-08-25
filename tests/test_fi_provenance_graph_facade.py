@@ -9,6 +9,7 @@ Tests cover:
 import pytest
 
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.provenance_graph import (
     ATTESTATION_KIND_REGISTRY_V0_HASH,
     ArtifactRef,
@@ -127,6 +128,33 @@ def test_round_trip_preserves_detail() -> None:
 
     assert len(recovered) == 1
     assert recovered[0].detail == {"code": "EMPTY_CLAUSE", "section": "5", "nested": {"a": 1}}
+
+
+def test_round_trip_accepts_frozen_assertion_and_detail_mappings() -> None:
+    """Content-addressed FrozenDict mappings remain lossless at the facade seam."""
+    finding = Finding(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        role="observation",
+        stage="elab",
+        detail={"target_section": "5", "reason": "missing clause"},
+        blocking=False,
+    )
+    graph, assertion_index = graph_from_phase_result(
+        _make_phase_result(finding),
+        phase_ref=_phase_ref(),
+        source_bundle_hash="frozen-detail",
+    )
+
+    assertion = next(iter(assertion_index.values()))
+    recovered = findings_from_graph(
+        graph,
+        build_id="frozen-detail",
+        assertion_index=assertion_index,
+    )
+
+    assert type(assertion.value) is FrozenDict
+    assert len(recovered) == 1
+    assert recovered[0].detail == {"target_section": "5", "reason": "missing clause"}
 
 
 def test_round_trip_preserves_source_statute() -> None:

@@ -4,7 +4,7 @@ A reliance certificate is an evidence/projection envelope over an already-comput
 semantic output.  Assumptions stay outside semantic object hashes, but the
 assumption register root, live assumption assessments, policy, external checker
 identity/result, source currentness, and lifecycle head are identity-bearing for
-this certificate (Pro 21e §9 / Wave D items 2, 3, 6).
+this certificate (public-reliance lifecycle contract).
 
 Constructing a certificate never authorizes mutation, grants a portable permit,
 or marks legal/official finality.  ``authorizes_mutation`` is permanently false.
@@ -88,7 +88,7 @@ class ReliancePublicStatus(StrEnum):
     NOT_RELIANCE_GRADE = "not_reliance_grade"
 
 
-def _text(value: object, field_name: str) -> str:
+def _text[T](value: T, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise PublicRelianceCertificateError(
             f"{field_name} must be canonical NFC text"
@@ -100,7 +100,7 @@ def _text(value: object, field_name: str) -> str:
     return value
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash[T](value: T, field_name: str) -> str:
     text = _text(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise PublicRelianceCertificateError(
@@ -115,7 +115,7 @@ def _hash(value: object, field_name: str) -> str:
     return text
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExternalCheckerIdentity:
     """Independent checker implementation bound into reliance identity."""
 
@@ -150,7 +150,7 @@ class ExternalCheckerIdentity:
         return {**self._body(), "identity_root": self.identity_root}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExternalCheckerResult:
     """One checker run result bound into reliance identity."""
 
@@ -196,7 +196,7 @@ class ExternalCheckerResult:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicRelianceCertificate:
     """Public reliance envelope over a semantic output root.
 
@@ -357,11 +357,11 @@ def derive_public_status(
     return ReliancePublicStatus.NOT_RELIANCE_GRADE
 
 
-def mint_public_reliance_certificate(
+def mint_public_reliance_certificate[T](
     *,
     subject_id: str,
     semantic_output_root: str,
-    assumptions: Sequence[object],
+    assumptions: Sequence[T],
     assessments: Sequence[AssumptionAssessment],
     assumption_universe_status: AssumptionUniverseStatus,
     policy_root: str,

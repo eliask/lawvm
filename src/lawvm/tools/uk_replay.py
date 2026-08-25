@@ -19,7 +19,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 if TYPE_CHECKING:
@@ -569,7 +569,7 @@ def _uk_replay_adjudication_sample_lines(
 
     for adjudication in samples:
         detail = getattr(adjudication, "detail", {}) or {}
-        if not isinstance(detail, dict):
+        if not isinstance(detail, Mapping):
             detail = {}
         parts = [
             f"kind={str(getattr(adjudication, 'kind', '') or 'unknown')}",

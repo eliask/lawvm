@@ -614,7 +614,7 @@ def test_tampered_carrier_content_id_returns_typed_rejection() -> None:
     ),
 )
 def test_first_link_wrong_dossier_ref_returns_typed_rejection(id_field: str, carrier_name: str) -> None:
-    # sol F1: a well-formed but wrong stored id for either first-link carrier must
+    # first-link identity contract: a well-formed but wrong stored id for either first-link carrier must
     # be caught by the mint identity recompute (dossier_id != live recompute).
     *_, dossier = _promotion_fixture()
     mismatched = replace(dossier, **{id_field: _hash("wrong-first-link-ref")})
@@ -634,7 +634,7 @@ def test_first_link_wrong_dossier_ref_returns_typed_rejection(id_field: str, car
 def test_first_link_tampered_content_id_returns_typed_rejection(
     carrier_attr: str, id_attr: str, carrier_name: str
 ) -> None:
-    # sol F1: tampering a first-link carrier's own stored id (post-construction) must
+    # first-link identity contract: tampering a first-link carrier's own stored id (post-construction) must
     # be caught by the mint identity recompute (carried_id != live recompute).
     *_, dossier = _promotion_fixture()
     carrier = getattr(dossier, carrier_attr)
@@ -646,7 +646,7 @@ def test_first_link_tampered_content_id_returns_typed_rejection(
 
 
 def test_first_link_preserved_reference_swap_returns_typed_rejection() -> None:
-    # sol F1 (the exact laundering scenario): swap the source_witness_set for a
+    # first-link identity contract (the exact laundering scenario): swap the source_witness_set for a
     # different-but-well-formed one while preserving the old dossier reference id.
     # The mint identity recompute must reject (old dossier_id != alternate recompute).
     *_, dossier = _promotion_fixture()
@@ -1613,16 +1613,17 @@ def test_empty_required_source_identity_cannot_reach_verifier_boundary() -> None
     assert result.rejection.code is PermitMintRejectionCode.CARRIER_FIELD_INVALID
 
 
-def test_candidate_coverage_detail_rejects_hostile_type_without_dispatch() -> None:
+def test_candidate_coverage_detail_cannot_be_mutated_by_dict_descriptor() -> None:
     *_, dossier = _promotion_fixture()
-    dict.__setitem__(
-        dossier.candidate_set.coverage.detail,
-        "hostile",
-        _SourceExitName(),
-    )
-    result = mint_execution_permit(dossier, issued_at="2026-07-16T09:00:00Z")
-    assert result.rejection is not None
-    assert result.rejection.code is PermitMintRejectionCode.CARRIER_FIELD_INVALID
+    detail = dossier.candidate_set.coverage.detail
+    with pytest.raises(TypeError, match="requires a 'dict' object"):
+        dict.__setitem__(
+            detail,
+            "hostile",
+            _SourceExitName(),
+        )
+    assert dossier.candidate_set.coverage.detail is detail
+    assert "hostile" not in detail
 
 
 def test_unregistered_exact_payload_enum_cannot_reach_verifier_boundary() -> None:
@@ -1702,22 +1703,19 @@ def test_malformed_source_hashes_block_before_verifier() -> None:
         manifestation_id=manifestation.manifestation_id,
         source_locator=source_locator,
     )
-    changed_witness = replace(
-        witness,
-        manifestation=manifestation,
-        source_unit=source_unit,
-    )
-    source_set = replace(dossier.source_witness_set, records=(changed_witness,))
-    claim = replace(
-        dossier.candidate_claim,
-        source_witness_set_id=source_set.source_witness_set_id,
-    )
-    changed = _rebind_downstream(
-        dossier,
-        source_witness_set=source_set,
-        claim=claim,
-    )
-    assert _mint_rejection(changed) is PermitMintRejectionCode.CARRIER_FIELD_INVALID
+    # SourceContentId is the earliest owner of raw-byte identity.  Its strict
+    # constructor contract rejects the malformed digest while rebuilding the
+    # witness, before a source set can exist and before the minter/verifier
+    # boundary can be entered.
+    with pytest.raises(
+        ValueError,
+        match="SourceContentId.raw_witness_hash must be a sha256 identifier",
+    ):
+        replace(
+            witness,
+            manifestation=manifestation,
+            source_unit=source_unit,
+        )
 
 
 def test_duplicate_occurrence_counts_remain_committed_and_transportable() -> None:

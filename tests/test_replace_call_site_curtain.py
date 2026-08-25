@@ -6,8 +6,11 @@ Hard-zero bank: ``tests/data/replace_call_site_transitional_bank.json``.
 """
 
 import ast
+import json
 from pathlib import Path
 from typing import cast
+
+import pytest
 
 from scripts.inventory_frozen_carrier_successors import (
     ClassRecord,
@@ -493,15 +496,130 @@ def with_detail(row: Row, detail: str) -> Row:
     assert len(sites) == 1
     matching = TransitionalReplaceException(
         path=sites[0].path,
-        line=sites[0].line,
+        enclosing=sites[0].enclosing,
+        verdict=sites[0].verdict,
         subject_key=key,
+        structural_fingerprint=sites[0].structural_fingerprint,
         reason="reviewed named-successor body",
     )
     assert hard_zero_violations(sites, bank=(matching,)) == []
     stale = TransitionalReplaceException(
         path="src/lawvm/core/sample.py",
-        line=9999,
+        enclosing=sites[0].enclosing,
+        verdict=sites[0].verdict,
         subject_key=key,
+        structural_fingerprint="0000000000000000",
         reason="paid down",
     )
     assert stale_transitional_exceptions(sites, (stale,)) == [stale]
+
+
+def test_transitional_bank_multiplicity_cannot_hide_duplicate_calls() -> None:
+    """One exact bank occurrence admits one call, never every duplicate."""
+
+    site_text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Row:
+    detail: str
+
+def with_detail(row: Row, detail: str) -> tuple[Row, Row]:
+    first = replace(row, detail=detail)
+    second = replace(row, detail=detail)
+    return first, second
+'''
+    key = "lawvm.core.sample:Row"
+    sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=site_text,
+        disposition_by_key=_disp(key, "NAMED_SUCCESSOR_ONLY"),
+    )
+    assert len(sites) == 2
+    assert sites[0].site_key == sites[1].site_key
+    one = TransitionalReplaceException(
+        path=sites[0].path,
+        enclosing=sites[0].enclosing,
+        verdict=sites[0].verdict,
+        subject_key=key,
+        structural_fingerprint=sites[0].structural_fingerprint,
+        reason="one reviewed occurrence",
+        multiplicity=1,
+    )
+    assert len(hard_zero_violations(sites, bank=(one,))) == 1
+    two = TransitionalReplaceException(
+        path=one.path,
+        enclosing=one.enclosing,
+        verdict=one.verdict,
+        subject_key=one.subject_key,
+        structural_fingerprint=one.structural_fingerprint,
+        reason=one.reason,
+        multiplicity=2,
+    )
+    assert hard_zero_violations(sites, bank=(two,)) == []
+    assert stale_transitional_exceptions(sites, (two,)) == []
+    three = TransitionalReplaceException(
+        path=one.path,
+        enclosing=one.enclosing,
+        verdict=one.verdict,
+        subject_key=one.subject_key,
+        structural_fingerprint=one.structural_fingerprint,
+        reason=one.reason,
+        multiplicity=3,
+    )
+    assert stale_transitional_exceptions(sites, (three,)) == [three]
+
+
+def test_replace_identity_is_line_free_and_body_exact() -> None:
+    first = """\
+from dataclasses import replace
+class Row:
+    value: int
+def go(row: Row) -> Row:
+    return replace(row, value=1)
+"""
+    second = first.replace("value=1", "value=2")
+    key = "lawvm.core.sample:Row"
+    first_sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py", text=first, disposition_by_key=_disp(key, "REPLACE_SAFE")
+    )
+    second_sites, _ = scan_source_text(
+        rel_path="src/lawvm/core/sample.py", text=second, disposition_by_key=_disp(key, "REPLACE_SAFE")
+    )
+    assert len(first_sites) == len(second_sites) == 1
+    assert first_sites[0].site_key != second_sites[0].site_key
+    assert ":4:" not in first_sites[0].site_key
+    assert ":ast=" in first_sites[0].site_key
+
+
+def test_replace_identity_qualifies_function_local_class() -> None:
+    source = """\
+from dataclasses import replace
+def outer():
+    class Local:
+        value: int
+        def go(self: Local) -> Local:
+            return replace(self, value=1)
+"""
+    key = "lawvm.core.sample:Local"
+    sites, residuals = scan_source_text(
+        rel_path="src/lawvm/core/sample.py", text=source, disposition_by_key=_disp(key, "REPLACE_SAFE")
+    )
+    assert residuals == []
+    assert len(sites) == 1
+    assert sites[0].enclosing == "outer.Local.go"
+    assert ":outer.Local.go:" in sites[0].site_key
+
+
+def test_transitional_bank_rejects_missing_or_mutated_schema(tmp_path: Path) -> None:
+    canonical = json.loads(_BANK_PATH.read_text(encoding="utf-8"))
+    for mutation in ("missing", "wrong"):
+        payload = dict(canonical)
+        if mutation == "missing":
+            payload.pop("schema_version")
+        else:
+            payload["schema_version"] = 999
+        path = tmp_path / f"bank-{mutation}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(ValueError, match="schema_version"):
+            load_transitional_exception_bank(path)

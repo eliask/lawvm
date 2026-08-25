@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from typing import Any
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.adjudication_evidence import adjudication_diagnostic_detail
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import FilterResult, RejectedItem, filter_result_from_parts
@@ -549,7 +550,11 @@ def append_replay_fold_text_duplication_adjudications(
             adjudication.kind,
             adjudication.message,
             adjudication.source_statute,
-            json.dumps(adjudication.detail, sort_keys=True, ensure_ascii=False),
+            json.dumps(
+                to_wire_jsonable(adjudication.detail),
+                sort_keys=True,
+                ensure_ascii=False,
+            ),
         )
         for adjudication in adjudications_out
     }
@@ -559,7 +564,11 @@ def append_replay_fold_text_duplication_adjudications(
             adjudication.kind,
             adjudication.message,
             adjudication.source_statute,
-            json.dumps(adjudication.detail, sort_keys=True, ensure_ascii=False),
+            json.dumps(
+                to_wire_jsonable(adjudication.detail),
+                sort_keys=True,
+                ensure_ascii=False,
+            ),
         )
         if key in seen_duplicate_keys:
             continue

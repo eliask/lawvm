@@ -1,12 +1,11 @@
 """Transition-account records, legacy draft, and private RC0 content owner.
 
 The public surface in this module remains the closed 15-leaf
-expected-transition-account UNVALIDATED DRAFT SKELETON (sol permit design
-2026-07-16 §2.3/§3; readiness note
-``subagent_tailchain_readiness_2026-07-17.md`` Step B).
+expected-transition-account UNVALIDATED DRAFT SKELETON (transition-account design
+2026-07-16 §2.3/§3; readiness note, Step B).
 
-⚠️ UNVALIDATED DRAFT — DO NOT CONSUME AS A CHECKED ACCOUNT. sol wave-review 2026-07-17b
- ruled the ten cross-category
+⚠️ UNVALIDATED DRAFT — DO NOT CONSUME AS A CHECKED ACCOUNT. The transition-account design review
+ruled the ten cross-category
 invariants are DEFERRED here, so this builder does NOT prove the account is a total expected
 account. It therefore emits the DRAFT schema ``lawvm.expected_transition_account_draft.v0``
 (NOT the real ``lawvm.expected_transition_account.v1``) so dry-run v2 / permit v2 / VERIFIER_V0
@@ -24,7 +23,7 @@ required ``__meta__`` key, so a missing/added/renamed category changes the
 root rather than silently aliasing an empty category with an absent one.
 
 EVIDENCE ONLY. ``authorizes_mutation`` is always ``False``: constructing this
-account, however complete, grants no replay authority (sol §0 — "nothing
+account, however complete, grants no replay authority (transition-account specification §0 — "nothing
 below permits the builder, dossier, dry-run, or permit constructor to
 self-authorize"). This module is not imported by, and must not import, any
 apply/replay/permit/mint code.
@@ -32,13 +31,13 @@ apply/replay/permit/mint code.
 SKELETON SCOPE (this commit). This module builds:
 
   * the closed :class:`TransitionAccountLeafKind` enum (exactly the 15
-    leaves of sol §3 lines 300-317);
-  * the three genuinely-new nested records sol §2.3 names
+    leaves of transition-account specification §3 lines 300-317);
+  * the three genuinely-new nested records transition-account specification §2.3 names
     (:class:`OccupancyProofRecord`, :class:`AuthorizedNoOpDisposition`,
     :class:`MigrationAccountRecord`) plus the two account-side projections
     (:class:`ClosedOperationSubjectRecord`, :class:`AcceptedAccountItem`),
     each with its own recomputed leaf hash and no independent public schema
-    (owned by ``SCHEMA_EXPECTED_TRANSITION_ACCOUNT``, sol §1 "no independent
+    (owned by ``SCHEMA_EXPECTED_TRANSITION_ACCOUNT``, transition-account specification §1 "no independent
     schema ID is to be minted for ... each transition-account leaf");
   * :class:`UnvalidatedTransitionAccountDraft` and
     :func:`build_transition_account_draft`,
@@ -47,7 +46,7 @@ SKELETON SCOPE (this commit). This module builds:
     self-consistency (type, recomputed sub-identity, e.g. a
     :class:`~lawvm.core.resolver_binding.ResolverBinding`'s ``binding_id``).
 
-NOT built here — the ten cross-category invariants sol §3 lines 343-354
+NOT built here — the ten cross-category invariants transition-account specification §3 lines 343-354
 require (cardinality/ordinal alignment against the execution-subject members,
 receipt/audit pairing, mutation-boundary containment, coverage arithmetic,
 migration ordering, mintability). Those need the Step-A execution-subject
@@ -78,7 +77,7 @@ from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from itertools import islice
 import json
-from typing import ClassVar, TypeVar, cast
+from typing import ClassVar, TypeVar
 
 from lawvm.core.canonical_intent import (
     CoverageMode,
@@ -159,7 +158,7 @@ type _WireValue = (
     JsonValue
     | bytes
     | Enum
-    | FrozenDict[str, JsonValue]
+    | Mapping[str, JsonValue]
 )
 
 type _FindingDetailOwned = (
@@ -170,23 +169,23 @@ type _FindingDetailOwned = (
     | bytes
     | None
     | Enum
-    | FrozenDict[str, _FindingDetailOwned]
+    | Mapping[str, _FindingDetailOwned]
     | tuple[_FindingDetailOwned, ...]
     | frozenset[_FindingDetailOwned]
 )
 
 # ---------------------------------------------------------------------------
 # Schema / domain constants — LOCAL to this file. Do NOT hoist into
-# ``hashing.py`` here; the merge lane owns that consolidation (see the
-# owning task brief). Naming mirrors the existing ``_DOMAIN_*`` convention in
+# ``hashing.py`` here; the owning module retains that consolidation. Naming
+# mirrors the existing ``_DOMAIN_*`` convention in
 # ``hashing.py`` so the eventual hoist is a pure move.
 # ---------------------------------------------------------------------------
 
-#: Public schema — DRAFT. sol wave-review 2026-07-17b (TA-01..05) ruled that emitting
+#: Public schema — DRAFT. The transition-account design review ruled that emitting
 #: the final ``lawvm.expected_transition_account.v1`` schema/root while the ten
 #: cross-category invariants are DEFERRED is a false-completeness/laundering surface: a
-#: consumer cannot distinguish a checked account from a checks-deferred one. Per sol's
-#: required closure, this SKELETON emits an explicitly-unvalidated DRAFT schema
+#: consumer cannot distinguish a checked account from a checks-deferred one. This
+#: SKELETON emits an explicitly-unvalidated DRAFT schema
 #: that cannot satisfy any current authority contract. Final account names,
 #: versions, and permit topology remain deliberately unfrozen.
 SCHEMA_EXPECTED_TRANSITION_ACCOUNT = "lawvm.expected_transition_account_draft.v0"
@@ -252,7 +251,7 @@ _DOMAIN_FINDING_DETAIL = "promotion_expected_transition_account.finding.detail"
 _DOMAIN_REJECTED_ITEM_ELEMENT = "promotion_expected_transition_account.rejected_item.element"
 
 # Nested-record domains — closed projections owned by
-# ``SCHEMA_EXPECTED_TRANSITION_ACCOUNT`` (sol §1: "No independent schema ID
+# ``SCHEMA_EXPECTED_TRANSITION_ACCOUNT`` (transition-account specification §1: "No independent schema ID
 # is to be minted for ... each transition-account leaf").
 _DOMAIN_OCCUPANCY_PROOF_RECORD = "promotion_occupancy_proof_record"
 _DOMAIN_AUTHORIZED_NOOP_DISPOSITION = "promotion_authorized_noop_disposition"
@@ -281,13 +280,13 @@ _DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD = (
 )
 
 # ---------------------------------------------------------------------------
-# The closed 15-leaf vocabulary (sol §3 lines 300-317, verbatim names/values)
+# The closed 15-leaf vocabulary (transition-account specification §3 lines 300-317, verbatim names/values)
 # ---------------------------------------------------------------------------
 
 
 class TransitionAccountLeafKind(StrEnum):
     """The exact closed 15-member leaf vocabulary of the expected-transition
-    account (sol permit design 2026-07-16 §3). Every member here is a
+    account (transition-account design 2026-07-16 §3). Every member here is a
     ``map_root`` key; every key must be present in a constructed account even
     when its collection is empty, so omission/addition changes the root
     rather than aliasing with an empty category.
@@ -310,21 +309,21 @@ class TransitionAccountLeafKind(StrEnum):
     AUTHORIZED_NOOP_DISPOSITION = "authorized_noop_disposition"
 
 
-#: The literal ``__meta__`` key alongside the 15 vocabulary keys (sol §3:
+#: The literal ``__meta__`` key alongside the 15 vocabulary keys (transition-account specification §3:
 #: "The account root is a map_root(...) with exactly these fifteen keys plus a
 #: required __meta__ key").
 _META_KEY = "__meta__"
 
 
 class DeferredCrossCategoryInvariant(StrEnum):
-    """Typed marker for the ten sol §3 (lines 343-354) cross-category
+    """Typed marker for the ten transition-account specification §3 (lines 343-354) cross-category
     invariants this SKELETON's :func:`build_transition_account_draft` does NOT yet
     enforce.
 
-    Full enforcement is GATED on the Step-A execution-subject member
+    Full enforcement is GATED on the execution-subject member
     population inputs and the T3a dry-run's dynamic leaves (actual write
     receipts / observed audits / after-state) — see
-    ``subagent_tailchain_readiness_2026-07-17.md`` Step B gap-list. This enum
+    current readiness gap list. This enum
     is a documentation/TODO marker only: nothing in this module reads it as a
     gate, and its presence must never be mistaken for the invariant itself
     being checked.
@@ -378,7 +377,7 @@ class MigrationWitnessDisposition(StrEnum):
 # ---------------------------------------------------------------------------
 # Small canonical-projection helpers for REUSED existing carriers. Each
 # enumerates every semantic field explicitly — no ``__dict__``/``repr``/
-# ``getattr``-over-unknown-shape, per sol §2.3 "The builder accepts typed
+# ``getattr``-over-unknown-shape, per transition-account specification §2.3 "The builder accepts typed
 # records only ... dynamic __dict__, repr, getattr, caller-provided leaf
 # hashes, and projection-row IDs are forbidden."
 # ---------------------------------------------------------------------------
@@ -394,7 +393,7 @@ def _path_seq(paths: TreePaths) -> JsonValue:
     return [_path_pairs(path) for path in paths]
 
 
-def _require_exact_string(value: _WireValue, field_name: str, *, required: bool) -> str:
+def _require_exact_string[T](value: T, field_name: str, *, required: bool) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly a string")
     if required and not value.strip():
@@ -402,15 +401,15 @@ def _require_exact_string(value: _WireValue, field_name: str, *, required: bool)
     return value
 
 
-def _require_canonical_string(value: _WireValue, field_name: str, *, required: bool) -> str:
+def _require_canonical_string[T](value: T, field_name: str, *, required: bool) -> str:
     text = _require_exact_string(value, field_name, required=required)
     if text != text.strip():
         raise ValueError(f"{field_name} must be canonical trimmed text")
     return text
 
 
-def _validate_string_tuple(
-    values: _WireValue,
+def _validate_string_tuple[T](
+    values: T,
     field_name: str,
     *,
     items_required: bool = True,
@@ -427,7 +426,7 @@ def _validate_string_tuple(
         raise ValueError(f"{field_name} must not contain duplicates")
 
 
-def _validate_tree_path(path: _WireValue, field_name: str) -> None:
+def _validate_tree_path[T](path: T, field_name: str) -> None:
     if type(path) is not tuple:
         raise TypeError(f"{field_name} must be exactly a tree-path tuple")
     for index, step in enumerate(path):
@@ -438,21 +437,21 @@ def _validate_tree_path(path: _WireValue, field_name: str) -> None:
         _require_canonical_string(label, f"{field_name}[{index}].label", required=False)
 
 
-def _validate_optional_tree_path(path: _WireValue, field_name: str) -> None:
+def _validate_optional_tree_path[T](path: T, field_name: str) -> None:
     if path is None:
         return
     _validate_tree_path(path, field_name)
 
 
-def _validate_tree_paths(paths: _WireValue, field_name: str) -> None:
+def _validate_tree_paths[T](paths: T, field_name: str) -> None:
     if type(paths) is not tuple:
         raise TypeError(f"{field_name} must be exactly a tuple of tree paths")
     for index, path in enumerate(paths):
         _validate_tree_path(path, f"{field_name}[{index}]")
 
 
-def _validate_string_mapping(
-    values: _WireValue,
+def _validate_string_mapping[T](
+    values: T,
     field_name: str,
     *,
     exact_type: type,
@@ -468,7 +467,7 @@ def _validate_string_mapping(
     return captured
 
 
-def _validate_structural_hash_mapping(values: _WireValue, field_name: str) -> dict[str, str]:
+def _validate_structural_hash_mapping[T](values: T, field_name: str) -> dict[str, str]:
     captured = _validate_string_mapping(values, field_name, exact_type=FrozenDict)
     for key, value in captured.items():
         if type(value) is not str:
@@ -480,7 +479,7 @@ def _validate_structural_hash_mapping(values: _WireValue, field_name: str) -> di
     return captured
 
 
-def _capture_detail_value(value: _WireValue, field_name: str) -> JsonValue:
+def _capture_detail_value[T](value: T, field_name: str) -> JsonValue:
     if value is None:
         return None
     if type(value) is str:
@@ -688,7 +687,7 @@ def _resolver_binding_leaf_hash(
     if not binding.fallback_used and binding.fallback_rule_id is not None:
         raise ValueError("ResolverBinding.fallback_rule_id requires fallback_used")
     # Structural self-consistency: the stored id must equal a live recompute
-    # (sol §3 resolver_binding row: "recompute binding_id_for, then hash the
+    # (transition-account specification §3 resolver_binding row: "recompute binding_id_for, then hash the
     # complete binding projection").
     recomputed_id = binding_id_for(
         op_label=binding.op_label,
@@ -778,7 +777,7 @@ def _write_receipt_leaf_hash(
     if receipt.source_anchor is not None:
         _validate_source_anchor(receipt.source_anchor)
     # ``receipt_ordinal`` is the occurrence envelope's declared apply
-    # order (sol §3 write_receipt row: "Each leaf includes member_ordinal and
+    # order (transition-account specification §3 write_receipt row: "Each leaf includes member_ordinal and
     # receipt_ordinal, so two occurrence-distinct equal receipts do not
     # collapse."). True member correlation is one of the ten DEFERRED
     # cross-category invariants (see
@@ -982,7 +981,7 @@ def _finding_leaf_hash(
     validate_finding_projection(finding.kind, finding.role, finding.blocking)
     spec = get_finding_spec(finding.kind)
     if spec is None:
-        # sol §3 finding row: "Unknown/unregistered detail shape becomes a
+        # transition-account specification §3 finding row: "Unknown/unregistered detail shape becomes a
         # blocking residual rather than open JSON at the account waist." This
         # skeleton fails loudly instead of auto-emitting that residual; wiring
         # the auto-residual behaviour is part of the deferred cross-category
@@ -990,7 +989,7 @@ def _finding_leaf_hash(
         raise ValueError(
             f"Finding.kind {finding.kind!r} does not resolve in FINDING_REGISTRY; "
             "an unregistered kind must become a blocking residual, not an open "
-            "account leaf (sol permit design 2026-07-16 §3)"
+            "account leaf (transition-account design 2026-07-16 §3)"
         )
     body: dict[str, JsonValue] = {
         "schema": schema,
@@ -1025,7 +1024,7 @@ class FindingAccountProjection:
         )
 
 
-def _finding_detail_size(value: _WireValue, *, depth: int) -> tuple[int, int]:
+def _finding_detail_size[T](value: T, *, depth: int) -> tuple[int, int]:
     if depth > _MAX_FINDING_DETAIL_DEPTH:
         raise ValueError("Finding.detail exceeds the maximum nesting depth")
     if value is None or type(value) in {bool, int, float}:
@@ -1086,8 +1085,18 @@ def _finding_detail_size(value: _WireValue, *, depth: int) -> tuple[int, int]:
     )
 
 
-def _own_finding_detail_value(value: _WireValue) -> _FindingDetailOwned:
-    if value is None or type(value) in {str, bool, int, float, bytes}:
+def _own_finding_detail_value[T](value: T) -> _FindingDetailOwned:
+    if value is None:
+        return None
+    if type(value) is str:
+        return value
+    if type(value) is bool:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float:
+        return value
+    if type(value) is bytes:
         return value
     if isinstance(value, Enum):
         return value
@@ -1304,7 +1313,7 @@ def _occupancy_transition_dict(transition: OccupancyTransition) -> dict[str, Jso
 
 def _migration_event_dict(event: MigrationEvent) -> dict[str, JsonValue]:
     # Deliberately does NOT touch ``event.witness`` (``object | None`` —
-    # cannot cross this typed waist; sol §2.3: "must be normalized to that
+    # cannot cross this typed waist; transition-account specification §2.3: "must be normalized to that
     # source leaf by a named adapter or produces a blocking residual. It is
     # never serialized by repr or silently omitted."). The normalized witness
     # proxy is carried as :attr:`MigrationAccountRecord.source_witness_record_leaf_hash`
@@ -1379,7 +1388,7 @@ def _promotion_residual_live_id(residual: PromotionResidual) -> str:
 
 
 # ---------------------------------------------------------------------------
-# The three genuinely-new nested records (sol §2.3) plus the two account-side
+# The three genuinely-new nested records (transition-account specification §2.3) plus the two account-side
 # projections. None mints an independent public schema; each is a closed
 # nested projection owned by ``SCHEMA_EXPECTED_TRANSITION_ACCOUNT``.
 # ---------------------------------------------------------------------------
@@ -1389,7 +1398,7 @@ def _promotion_residual_live_id(residual: PromotionResidual) -> str:
 class ClosedOperationSubjectRecord:
     """Account-side projection of an already-hashed execution-subject member.
 
-    Not a new operation identity (sol §2.3): it cross-references the member
+    Not a new operation identity (transition-account specification §2.3): it cross-references the member
     leaf hash, the bound ``CandidateClaim`` id/candidate id, and the resolver
     binding, plus a NON-AUTHORITATIVE ``LegalOperation.op_id`` trace handle.
     """
@@ -1474,7 +1483,7 @@ def _validated_closed_operation_subject_body(
 class AcceptedAccountItem:
     """Small account projection binding an accepted member to its subject hash.
 
-    No standalone schema/ID is minted (sol §2.3).
+    No standalone schema/ID is minted (transition-account specification §2.3).
     """
 
     member_ordinal: int
@@ -1515,8 +1524,8 @@ class AcceptedAccountItem:
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class OccupancyProofRecord:
-    """Per-member occupancy proof (sol §2.3). Non-applicable is an explicit
-    typed disposition, never absence (sol §3 occupancy_proof row)."""
+    """Per-member occupancy proof (transition-account specification §2.3). Non-applicable is an explicit
+    typed disposition, never absence (transition-account specification §3 occupancy_proof row)."""
 
     member_ordinal: int
     subject_leaf_hash: str
@@ -1612,7 +1621,7 @@ class OccupancyProofRecord:
 @dataclass(frozen=True, slots=True, match_args=False)
 class AuthorizedNoOpDisposition:
     """Wraps a bare ``NoopIdempotent`` code with the proof/subject bindings
-    sol §2.3 requires: "a bare no-op code is not execution authorization."
+    transition-account specification §2.3 requires: "a bare no-op code is not execution authorization."
     """
 
     member_ordinal: int
@@ -1684,8 +1693,8 @@ class MigrationAccountRecord:
     """Member-bound migration with an owned legacy-witness disposition.
 
     Needed because ``MigrationEvent.witness`` is ``object | None`` and
-    therefore cannot cross the account waist as a semantic carrier (sol
-    §2.3); the caller must normalize a non-``None`` legacy witness to a
+    therefore cannot cross the account waist as a semantic carrier; the caller
+    must normalize a non-``None`` legacy witness to a
     source-witness-set leaf (or produce a blocking residual) before handing
     it here — this record never touches ``event.witness`` itself.
     """
@@ -1783,21 +1792,21 @@ class MigrationAccountRecord:
         }
 
 
-def _require_ordinal(value: _WireValue, field_name: str) -> None:
+def _require_ordinal[T](value: T, field_name: str) -> None:
     if type(value) is not int:
         raise TypeError(f"{field_name} must be exactly an int")
     if value < 0:
         raise ValueError(f"{field_name} must be non-negative")
 
 
-def _validate_occurrence_header(member_ordinal: _WireValue, subject_leaf_hash: _WireValue) -> None:
+def _validate_occurrence_header[T, U](member_ordinal: T, subject_leaf_hash: U) -> None:
     _require_ordinal(member_ordinal, "member_ordinal")
     if type(subject_leaf_hash) is not str:
         raise TypeError("subject_leaf_hash must be exactly a str")
     _require_hash(subject_leaf_hash, "subject_leaf_hash")
 
 
-def _require_exact_normalized_string(value: _WireValue, field_name: str) -> str:
+def _require_exact_normalized_string[T](value: T, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly a str")
     normalized = value.strip()
@@ -2091,7 +2100,7 @@ class LandedWriteAccountRecordIdentityStale(ValueError):
     """A landed-write account envelope disagrees with its detached capture."""
 
 
-def _preflight_capture_text(value: _WireValue, field_name: str, consumed: int) -> int:
+def _preflight_capture_text[T](value: T, field_name: str, consumed: int) -> int:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if len(value) > _MAX_LANDED_EVIDENCE_TEXT_LENGTH:
@@ -2102,7 +2111,7 @@ def _preflight_capture_text(value: _WireValue, field_name: str, consumed: int) -
     return consumed
 
 
-def _preflight_capture_path(path: _WireValue, field_name: str, consumed: int) -> int:
+def _preflight_capture_path[T](path: T, field_name: str, consumed: int) -> int:
     if type(path) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     if len(path) > _MAX_RESOLVER_PATH_DEPTH:
@@ -2771,7 +2780,7 @@ def _typed_tuple(values: Sequence[T], expected_type: type[T], field_name: str) -
     for index, value in enumerate(values):
         if type(value) is not expected_type:
             raise TypeError(f"{field_name}[{index}] must be exactly {expected_type.__name__}")
-    return cast(tuple[T, ...], values)
+    return tuple(values)
 
 
 # ---------------------------------------------------------------------------
@@ -2781,12 +2790,12 @@ def _typed_tuple(values: Sequence[T], expected_type: type[T], field_name: str) -
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class UnvalidatedTransitionAccountDraft:
-    """Unvalidated closed-shape draft (sol permit design 2026-07-16 §2.3).
+    """Unvalidated closed-shape draft (transition-account design 2026-07-16 §2.3).
 
     EVIDENCE ONLY — ``authorizes_mutation`` is always ``False``. The identical
     shape/builder is used for both the dry-run's EXPECTED account and a later
     provisional-ACTUAL account; there is no expected/actual discriminator in
-    the root (sol §3: "equivalent accounts must hash identically").
+    the root (transition-account specification §3: "equivalent accounts must hash identically").
 
     See the module docstring and :data:`DeferredCrossCategoryInvariant` for
     exactly what this SKELETON does not yet cross-check.
@@ -2813,7 +2822,7 @@ class UnvalidatedTransitionAccountDraft:
 
     # Plain class attribute (not a dataclass field — no annotation), matching
     # the existing ``CandidateClaim.authorizes_mutation = False`` precedent
-    # (candidate.py): mere construction never grants replay authority (sol §0).
+    # (candidate.py): mere construction never grants replay authority (transition-account specification §0).
     authorizes_mutation = False
     checkpoint_reconciliation_proved: ClassVar[bool] = False
     schema: ClassVar[str] = SCHEMA_EXPECTED_TRANSITION_ACCOUNT
@@ -3035,7 +3044,7 @@ class UnvalidatedTransitionAccountDraft:
         """Recompute the account root live from every current leaf.
 
         Every one of the 15 vocabulary keys plus ``__meta__`` is always
-        present (sol §3), so a tamper that adds, removes, or renames a
+        present (transition-account specification §3), so a tamper that adds, removes, or renames a
         category — not just one that mutates a leaf value — changes this
         root.
         """
@@ -3070,7 +3079,7 @@ def build_transition_account_draft(
     coverage: CoverageCertificate = NOT_ASSERTED_COVERAGE,
     authorized_noops: Sequence[AuthorizedNoOpDisposition] = (),
 ) -> UnvalidatedTransitionAccountDraft:
-    """SKELETON builder (sol §3; readiness note Step B).
+    """SKELETON builder (transition-account specification §3; readiness note Step B).
 
     Assembles the closed, always-15-keys-plus-``__meta__``-present
     ``map_root`` from supplied typed inputs, and validates each supplied
@@ -3080,7 +3089,7 @@ def build_transition_account_draft(
     account and a later provisional-ACTUAL account — there is no expected/
     actual discriminator in the shape or the root.
 
-    NOT enforced here — the ten cross-category invariants of sol §3 lines
+    NOT enforced here — the ten cross-category invariants of transition-account specification §3 lines
     343-354 (see :data:`DeferredCrossCategoryInvariant` for the exact named
     list): cardinality/ordinal alignment against ``execution_subject``
     members, write-receipt/observed-audit pairing and mutation-boundary
@@ -3139,7 +3148,20 @@ def _rc0_body(
     }
 
 
-def _rc0_record_leaf_hash(record: _WireValue) -> str:
+type _RC0SequenceRecord = (
+    ClosedOperationSubjectRecord
+    | ResolverBindingAccountRecord
+    | WriteReceiptAccountRecord
+    | ObservedWriteAuditAccountRecord
+    | MutationBoundaryProofAccountRecord
+    | OccupancyProofRecord
+    | MigrationAccountRecord
+    | AcceptedAccountItem
+    | AuthorizedNoOpDisposition
+)
+
+
+def _rc0_record_leaf_hash(record: _RC0SequenceRecord) -> str:
     """Recompute one nested account leaf under the coherent RC0 recipe."""
 
     schema = _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0
@@ -3241,7 +3263,7 @@ def _rc0_record_leaf_hash(record: _WireValue) -> str:
 
 def _rc0_sequence_root(
     kind: TransitionAccountLeafKind,
-    records: Sequence[_WireValue],
+    records: Sequence[_RC0SequenceRecord],
 ) -> str:
     return seq_root(
         _rc0_category_domain(kind, "sequence"),
@@ -3515,7 +3537,7 @@ class _ReconstructedTransitionAccountLanesRC0:
                 raise ValueError(
                     f"{field_name} must be a canonical content hash"
                 )
-        exact_lanes: tuple[tuple[str, Sequence[_WireValue], type], ...] = (
+        exact_lanes = (
             (
                 "closed_operation_subjects",
                 self.closed_operation_subjects,

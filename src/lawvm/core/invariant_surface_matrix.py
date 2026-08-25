@@ -5,9 +5,7 @@ and provides shared projection helpers for replay_fold and audit scripts.
 """
 
 from dataclasses import dataclass
-from collections.abc import Mapping, MutableMapping, Sequence
-from typing import Any, cast
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.invariant_detectors import (
@@ -55,14 +53,14 @@ REPLAY_PROFILE_META_SHAPE_RULE_ID = "invariant_surface_matrix.replay_profile_met
 # Phase-local mutable meta bag. Heterogeneous rows are validated by each
 # writer; keep this out of public ``dict[str, JsonValue]`` without a custom
 # Protocol that rejects ordinary ``dict[str, object]`` / ``MutableMapping``.
-_ReplayProfileMetaSink = MutableMapping[str, object]
+_ReplayProfileMetaSink = MutableMapping[str, JsonValue]
 
 
 def _meta_setdefault(
     sink: _ReplayProfileMetaSink,
     key: str,
-    default: object,
-) -> object:
+    default: JsonValue,
+) -> JsonValue:
     """Use the mutable mapping operation at this local compatibility seam."""
 
     return sink.setdefault(key, default)
@@ -121,12 +119,6 @@ FI_REPLAY_DIAGNOSTIC_SURFACES: tuple[ReplayDiagnosticSurface, ...] = (
     FI_MATERIALIZED_PRODUCT_SURFACE,
 )
 
-_TRANSITION_DETECTOR_RUNNERS = {
-    "descendant_sibling_loss": run_descendant_sibling_loss_detector,
-    "same_source_descendant_snapshot_shadow": run_same_source_descendant_snapshot_shadow_detector,
-}
-
-
 def record_replay_profile(
     replay_meta_out: _ReplayProfileMetaSink,
     surface: ReplayDiagnosticSurface,
@@ -138,10 +130,26 @@ def record_replay_profile(
             "replay_invariant_profiles must be a list of mapping rows; "
             f"rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
         )
-    rows = cast(list[dict[str, Any]], profiles)
+    rows: list[dict[str, JsonValue]] = []
+    for index, raw_row in enumerate(profiles):
+        if not isinstance(raw_row, dict):
+            raise TypeError(
+                "replay_invariant_profiles rows must be mappings; "
+                f"invalid index={index}; rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
+            )
+        row: dict[str, JsonValue] = {}
+        for key, value in raw_row.items():
+            if not isinstance(key, str):
+                raise TypeError(
+                    "replay_invariant_profiles row keys must be strings; "
+                    f"invalid index={index}; rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
+                )
+            row[key] = value
+        rows.append(row)
     profile_row = surface.replay_profile.to_dict()
     if profile_row not in rows:
         rows.append(profile_row)
+        profiles.append(profile_row)
 
 
 def _warning_detail_rows(findings: Sequence[Finding]) -> list[dict[str, JsonValue]]:
@@ -296,13 +304,12 @@ def project_transition_detector_findings(
 
     rows: list[dict[str, JsonValue]] = []
     for detector in profile.transition_detectors:
-        runner = _TRANSITION_DETECTOR_RUNNERS.get(detector)
-        if runner is None:
-            continue
         if detector == "descendant_sibling_loss":
-            results = cast(Any, runner)(before_ir, operations)
+            results = run_descendant_sibling_loss_detector(before_ir, operations)
+        elif detector == "same_source_descendant_snapshot_shadow":
+            results = run_same_source_descendant_snapshot_shadow_detector(operations)
         else:
-            results = cast(Any, runner)(operations)
+            continue
         for result in results:
             replay_print(f"WARNING transition detector: {result.message}")
             finding = _transition_detector_finding(
@@ -323,7 +330,8 @@ def project_transition_detector_findings(
                 "transition_detector_violations must be a list; "
                 f"rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
             )
-        cast(list[object], existing).extend(rows)
+        for row in rows:
+            existing.append(row)
 
 
 __all__ = [

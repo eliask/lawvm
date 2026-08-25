@@ -24,7 +24,7 @@ def _require_text(name: str, value: str) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageDependencyDimension:
     """One dependency role a stage must bind for cache-identity completeness."""
 
@@ -38,7 +38,7 @@ class StageDependencyDimension:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageDependencySchema:
     """Closed dependency-dimension universe owned by one cacheable stage.
 
@@ -83,7 +83,7 @@ class StageDependencySchema:
         return frozenset(dim.role for dim in self.dimensions)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageDependencyDeclaration:
     """Caller-supplied role→root bindings awaiting schema validation."""
 
@@ -109,7 +109,7 @@ class StageDependencyDeclaration:
         object.__setattr__(self, "roots", tuple(sorted(normalized)))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageDependencyCompleteness:
     """Witness that a declaration covers a stage-owned dependency schema."""
 
@@ -138,7 +138,7 @@ class StageDependencyCompleteness:
         object.__setattr__(
             self,
             "roots",
-            StageDependencyDeclaration(self.roots).roots,
+            StageDependencyDeclaration(roots=self.roots).roots,
         )
 
 
@@ -181,8 +181,8 @@ def _as_declaration(
                     "stage dependency declaration mapping keys and values must be str"
                 )
             roots.append((role, root))
-        return StageDependencyDeclaration(tuple(roots))
-    return StageDependencyDeclaration(tuple(declaration))
+        return StageDependencyDeclaration(roots=tuple(roots))
+    return StageDependencyDeclaration(roots=tuple(declaration))
 
 
 def validate_stage_dependency_declaration(

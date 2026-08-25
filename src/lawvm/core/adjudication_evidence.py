@@ -4,16 +4,17 @@ from lawvm.substrate.canonical_json import JsonValue
 import json
 from dataclasses import dataclass
 from enum import Enum
-from typing import overload, cast
+from typing import overload
 from collections.abc import Iterable, Mapping
 
 from lawvm.core.diagnostic_records import (
     BLOCKING_STRICT_DISPOSITIONS,
     DIAGNOSTIC_DETAIL_ENVELOPE_KEYS,
+    DiagnosticDetail,
     diagnostic_detail,
 )
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow
-from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
+from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
 from lawvm.core.typed_carrier_protocols import (
     CompileAdjudicationProtocol,
@@ -102,17 +103,9 @@ def _adjudication_input(
 ) -> AdjudicationEvidenceInput:
     coerce_adjudication(adjudication)
     if isinstance(adjudication, Mapping):
-        # ``@overload`` pair above gives ty the explicit case split for the
-        # ``Mapping`` vs typed-instance branches at the function boundary; the
-        # local helper ``_mapping_view`` below isolates the one residual
-        # ``cast`` workaround for the ``Protocol | Mapping[str, JsonValue]`` union
-        # narrowing quirk documented in ``typed_carrier_protocols`` (after a
-        # bare ``isinstance(.., Mapping)`` narrowing, ty emits a spurious
-        # ``Never`` overload variant on ``Mapping.get`` because the Protocol
-        # branch narrows to ``CompileAdjudicationProtocol & Top[Mapping]``,
-        # whose data attributes like ``kind: str`` shadow the ``Mapping.get``
-        # resolution). Runtime behaviour is unchanged: ``isinstance`` is the
-        # runtime guard; the cast is the ty-only narrowing hint.
+        # The explicit mapping predicate is the runtime and static boundary for
+        # third-party JSON adapters. The helper copies the mapping so a mutable
+        # adapter cannot change the evidence record during projection.
         mapping_view = _mapping_view(adjudication)
         raw_kind = _mapping_text(mapping_view, "kind")
         raw_detail = mapping_view["detail"] if "detail" in mapping_view else {}
@@ -164,9 +157,6 @@ def _adjudication_kind(
 ) -> str:
     coerce_adjudication(adjudication)
     if isinstance(adjudication, Mapping):
-        # See ``_adjudication_input`` for the ``@overload``-vs-``cast`` note;
-        # the ``_mapping_view`` helper centralizes the residual cast for the
-        # union narrowing quirk documented in ``typed_carrier_protocols``.
         mapping_view = _mapping_view(adjudication)
         raw_kind = _mapping_text(mapping_view, "kind")
     else:
@@ -174,37 +164,14 @@ def _adjudication_kind(
     return text_or_none(raw_kind) or default_kind
 
 
-def _mapping_view(
-    adjudication: CompileAdjudicationProtocol | Mapping[str, JsonValue],
-) -> Mapping[str, JsonValue]:
-    """Isolate the ``cast(Mapping[str, JsonValue], adjudication)`` workaround.
-
-    Per DEFERRED_ROADMAP.md D4: ty emits a spurious ``Never`` overload variant
-    on ``Mapping.get`` resolution after a bare ``isinstance(.., Mapping)``
-    narrowing of ``CompileAdjudicationProtocol | Mapping[str, JsonValue]`` — the
-    union narrows to ``CompileAdjudicationProtocol & Top[Mapping]`` whose
-    data attributes (``kind: str`` etc. from the Protocol) shadow ``Mapping.get``
-    resolution (see the module docstring of ``typed_carrier_protocols`` for
-    the longer note). The cleanest local fix is the typed local-variable
-    annotation ``mapping_view: Mapping[str, JsonValue] = adjudication``; however, ty
-    rejects that annotation for the same intersection reason. The remaining
-    options were ``typing.overload`` at the function boundary (declared above
-    on both ``_adjudication_input`` and ``_adjudication_kind`` for call-site
-    clarity — they do NOT resolve the in-body narrowing) and isolating the
-    residual ``cast`` in this one helper (this function) so the workaround is
-    visible at a single site rather than duplicated across both callers
-    (DEFERRED_ROADMAP.md D4 option (c)). Runtime behaviour: ``isinstance`` is
-    the runtime guard (assertion mirrors the prior ``if`` branch); ``cast`` is
-    a ty-only narrowing hint that returns the same object at runtime.
-
-    The reciprocal options that would eliminate the ``cast`` entirely
-    (option (b): make typed carriers explicitly inherit the Protocol under
-    ``TYPE_CHECKING``) touch >2 source files beyond ``adjudication_evidence.py``
-    and are deferred per the D4 STOP-and-report guard.
-    """
-    if not isinstance(adjudication, Mapping):
-        raise TypeError("_require_mapping_adjudication expects a mapping adjudication")
-    return cast(Mapping[str, JsonValue], adjudication)
+def _mapping_view[T](adjudication: T) -> Mapping[str, JsonValue]:
+    """Copy an already narrowed mapping adapter into the evidence waist."""
+    return require_string_key_mapping(
+        adjudication,
+        owner="AdjudicationEvidence",
+        field_name="adjudication",
+        rule_id=ADJUDICATION_DETAIL_RULE_ID,
+    )
 
 
 def adjudication_kind_counts(adjudications: Iterable[CompileAdjudicationProtocol | Mapping[str, JsonValue]]) -> dict[str, int]:
@@ -251,7 +218,7 @@ def _build_diagnostic_detail(
     blocking: bool,
     phase: str,
     detail: Mapping[str, JsonValue],
-) -> Mapping[str, JsonValue]:
+) -> DiagnosticDetail:
     raw_strict = _mapping_text(detail, "strict_disposition")
     strict_disposition = _resolve_disposition(
         blocking=blocking, kind=kind, raw_strict=raw_strict
@@ -362,7 +329,7 @@ def _adjudication_identity_digest(record: AdjudicationEvidenceInput) -> str:
 
 def adjudication_record_diagnostic_detail(
     record: Mapping[str, JsonValue],
-) -> dict[str, FrozenDiagnosticValue]:
+) -> DiagnosticDetail:
     """Build the shared diagnostic envelope for a replay adjudication record.
 
     This is a projection adapter only. It does not replace frontend-local
@@ -378,28 +345,22 @@ def adjudication_record_diagnostic_detail(
     detail = _mapping_or_empty(record["detail"] if "detail" in record else {})
     blocking = _require_blocking(record, record.get("blocking"), kind=kind)
     phase = _require_phase(record.get("phase"), kind=kind)
-    return cast(
-        dict[str, FrozenDiagnosticValue],
-        _build_diagnostic_detail(
-            kind=kind, blocking=blocking, phase=phase, detail=detail
-        ),
+    return _build_diagnostic_detail(
+        kind=kind, blocking=blocking, phase=phase, detail=detail
     )
 
 
 def adjudication_diagnostic_detail(
     adjudication: CompileAdjudicationProtocol | Mapping[str, JsonValue],
-) -> dict[str, FrozenDiagnosticValue]:
+) -> DiagnosticDetail:
     """Build the shared diagnostic envelope for a CompileAdjudication-like object."""
 
     record = _adjudication_input(adjudication, default_kind="compile_adjudication")
-    return cast(
-        dict[str, FrozenDiagnosticValue],
-        _build_diagnostic_detail(
-            kind=record.kind,
-            blocking=record.blocking,
-            phase=record.phase,
-            detail=record.detail,
-        ),
+    return _build_diagnostic_detail(
+        kind=record.kind,
+        blocking=record.blocking,
+        phase=record.phase,
+        detail=record.detail,
     )
 
 

@@ -1,4 +1,4 @@
-"""B-enforcement increment 4: the universal AM-01 provenance-acceptance OBSERVE gate.
+"""Universal AM-01 provenance-acceptance observation gate.
 
 Design reference: ``notes/B_ENFORCEMENT_STATUS.md`` (the FI-battery → seam mapping
 + the staged enforcement path) and FI's
@@ -30,6 +30,7 @@ fires on a not-admitted verdict, stays silent on an admitted one, stays silent
 (and 0-delta) when no resolver is supplied, never leaks into ``findings``, and is
 silent on a skipped op.
 """
+
 import pytest
 
 from lawvm.core import tree_ops
@@ -299,5 +300,4 @@ def test_op_acceptance_detail_survives_caller_and_nested_mutation() -> None:
     assert acceptance.detail["tags"] == ("heuristic",)
     assert isinstance(acceptance.detail, FrozenDict)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        acceptance.detail["recovery_surface"] = "mutated"  # type: ignore[index]
-
+        FrozenDict.__setitem__(acceptance.detail, "recovery_surface", "mutated")

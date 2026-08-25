@@ -252,7 +252,8 @@ def test_residual_report_verdict_zero_when_commensurable_and_ctsf_equal():
     assert rep.has_replay_bug_or_unknown is False
     assert type(rep.verdict) is FrozenDict
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        rep.verdict["unknown"] = 1
+        assert isinstance(rep.verdict, FrozenDict)
+        FrozenDict.__setitem__(rep.verdict, "unknown", 1)
 
 
 def test_residual_report_unknown_when_commensurable_and_ctsf_unequal():

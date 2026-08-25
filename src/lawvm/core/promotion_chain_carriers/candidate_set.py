@@ -3,7 +3,7 @@
 The second link conserves the *alternatives* a resolver chose among, before any
 one is promoted to a :class:`CandidateClaim`. A claim already carries
 ``candidate_set_hash``, so claims cannot be the candidate-set leaves without a
-circular identity (sol permit design 2026-07-16 §4.2). This module instead
+circular identity (transition-account design 2026-07-16 §4.2). This module instead
 carries a nested :class:`CandidateRecord` whose materiality is committed through
 the *shared* :func:`~lawvm.core.promotion_chain_carriers.materiality.operation_materiality_body`
 canonicalizer — so a selected candidate's materiality commitment is byte-for-byte
@@ -16,7 +16,7 @@ pending conservation) and the closed
 verbatim; no new coverage-status or candidate identity is minted. Roots use the
 substrate algebra (``leaf_hash`` / ``set_root`` / ``map_root``) directly.
 
-EVIDENCE ONLY — authorizes nothing. Per sol's step-2 review (2026-07-16): the
+EVIDENCE ONLY — authorizes nothing. Per the step-2 review (2026-07-16): the
 coverage certificate is bound to the actual accepted population; the three lanes
 are validated as a disjoint partition (cross-lane and within-lane duplication are
 typed blocking residuals, never silently pre-deduplicated); the full accepted /
@@ -213,7 +213,7 @@ def _coverage_projection(coverage: CandidateSetCoverage) -> dict[str, JsonValue]
     }
 
 
-def _admit_blocker_count(value: object) -> int:
+def _admit_blocker_count[T](value: T) -> int:
     """Admit an exact blocker count from closed coverage (``bool`` rejected)."""
     if type(value) is int:
         return value
@@ -223,7 +223,7 @@ def _admit_blocker_count(value: object) -> int:
     )
 
 
-def _detail_commitment(detail: Mapping[str, JsonValue]) -> str:
+def _detail_commitment[T](detail: Mapping[str, T]) -> str:
     return detail_commitment(_DOMAIN_COVERAGE_DETAIL, detail)
 
 

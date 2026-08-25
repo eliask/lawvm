@@ -1,4 +1,4 @@
-"""Semantic-profile ``__new__`` curtain (atlas C-02 / TASK-302 DETECTOR_REFINED).
+"""Semantic-profile ``__new__`` curtain (custom-construction hard-zero detector).
 
 Scanner: ``scripts/inventory_semantic_custom_new.py``.
 Baseline: ``tests/data/semantic_custom_new_baseline.json``.
@@ -26,6 +26,7 @@ from scripts.inventory_semantic_custom_new import (
     load_baseline,
     scan_source,
     scan_tree,
+    site_multiplicities,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -103,6 +104,91 @@ class TestSemanticCustomNewCurtain:
         with pytest.raises(SemanticCustomNewCurtainError, match="New unbanked"):
             evaluate_against_baseline(hits, [], {"banked_sites": []})
 
+    def test_site_key_survives_blank_line_insertion(self) -> None:
+        source = "class FreshMeta(type):\n    def __new__(m, n, b, d):\n        return super().__new__(m, n, b, d)\n"
+        shifted = "\n\n" + source
+        first, _ = scan_source(rel_path="synthetic.py", text=source)
+        second, _ = scan_source(rel_path="synthetic.py", text=shifted)
+        assert [hit.site_key for hit in first] == [hit.site_key for hit in second]
+        assert first[0].line != second[0].line
+
+    def test_qualified_nested_class_owner_distinguishes_same_names(self) -> None:
+        source = (
+            "class Left:\n"
+            "    class Meta(type):\n"
+            "        def __new__(m, n, b, d): return super().__new__(m, n, b, d)\n"
+            "class Right:\n"
+            "    class Meta(type):\n"
+            "        def __new__(m, n, b, d): return super().__new__(m, n, b, d)\n"
+        )
+        hits, residual = scan_source(rel_path="synthetic.py", text=source)
+        assert residual is None
+        assert [hit.class_name for hit in hits] == ["Left.Meta", "Right.Meta"]
+        assert len(set(hit.site_key for hit in hits)) == 2
+
+    def test_structurally_distinct_constructors_are_reorder_stable(self) -> None:
+        first_source = (
+            "class FreshMeta(type):\n"
+            "    def __new__(m, n, b, d): return super().__new__(m, n, b, d)\n"
+            "    def __new__(m, n, b, d): return type.__new__(m, n, b, d)\n"
+        )
+        second_source = (
+            "class FreshMeta(type):\n"
+            "    def __new__(m, n, b, d): return type.__new__(m, n, b, d)\n"
+            "    def __new__(m, n, b, d): return super().__new__(m, n, b, d)\n"
+        )
+        first, residual = scan_source(rel_path="synthetic.py", text=first_source)
+        second, second_residual = scan_source(
+            rel_path="synthetic.py", text=second_source
+        )
+        assert residual is None
+        assert second_residual is None
+        assert {hit.site_key for hit in first} == {hit.site_key for hit in second}
+        assert all(":ast=" in hit.site_key for hit in first)
+
+    def test_exact_duplicate_constructors_use_explicit_multiplicity(self) -> None:
+        source = (
+            "class FreshMeta(type):\n"
+            "    def __new__(m, n, b, d): return super().__new__(m, n, b, d)\n"
+            "    def __new__(m, n, b, d): return super().__new__(m, n, b, d)\n"
+        )
+        hits, residual = scan_source(rel_path="synthetic.py", text=source)
+        assert residual is None
+        assert len(hits) == 2
+        assert hits[0].site_key == hits[1].site_key
+        key = hits[0].site_key
+        assert site_multiplicities(hits) == {key: 2}
+        with pytest.raises(
+            SemanticCustomNewCurtainError, match="identity multiplicity mismatch"
+        ):
+            evaluate_against_baseline(hits, [], {"banked_sites": [key]})
+        counted = baseline_payload(hits)
+        assert counted["banked_site_multiplicities"] == {key: 2}
+        evaluate_against_baseline(hits, [], counted)
+
+    def test_same_count_structural_replacement_is_not_laundered(self) -> None:
+        before, residual = scan_source(
+            rel_path="synthetic.py",
+            text=(
+                "class FreshMeta(type):\n"
+                "    def __new__(m, n, b, d): return super().__new__(m, n, b, d)\n"
+            ),
+        )
+        after, after_residual = scan_source(
+            rel_path="synthetic.py",
+            text=(
+                "class FreshMeta(type):\n"
+                "    def __new__(m, n, b, d): return type.__new__(m, n, b, d)\n"
+            ),
+        )
+        assert residual is None
+        assert after_residual is None
+        assert len(before) == len(after) == 1
+        assert before[0].site_key != after[0].site_key
+        assert site_multiplicities(before) != site_multiplicities(after)
+        with pytest.raises(SemanticCustomNewCurtainError, match="New unbanked"):
+            evaluate_against_baseline(after, [], baseline_payload(before))
+
 
 def _update_baseline() -> None:
     hits, residuals = scan_tree(repo_root=_REPO_ROOT)
@@ -112,10 +198,12 @@ def _update_baseline() -> None:
             f"residuals={hard_zero_residuals(residuals)!r}"
         )
     notes = {
-        "src/lawvm/core/source_instruction_scope.py:1351:metaclass:_FinalMeta": (
+        hit.site_key: (
             "Metaclass finality helper (subclass forbid). Not a frozen "
             "carrier; does not mint REPLACE_SAFE. I-05 adjacent."
-        ),
+        )
+        for hit in hits
+        if hit.kind == "metaclass"
     }
     payload = baseline_payload(hits, site_notes=notes)
     _BASELINE_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

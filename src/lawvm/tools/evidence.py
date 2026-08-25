@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 import yaml
 from lxml import etree
@@ -179,7 +179,7 @@ def _witness_for_op(op: object) -> object | None:
     """
     payload = getattr(op, "payload", None)
     payload_attrs = getattr(payload, "attrs", None)
-    if isinstance(payload_attrs, dict):
+    if isinstance(payload_attrs, Mapping):
         witness = payload_attrs.get("rewrite_witness")
         if witness is not None:
             return witness
@@ -198,11 +198,11 @@ def _effective_source_adjudication(
         return cast(SourceAdjudication, typed)
 
     raw_lineage = replay_meta.get("lineage")
-    lineage: tuple[dict[str, Any], ...] = ()
+    lineage: tuple[Mapping[str, Any], ...] = ()
     if isinstance(raw_lineage, (list, tuple)):
         lineage = cast(
-            tuple[dict[str, Any], ...],
-            tuple(row for row in raw_lineage if isinstance(row, dict)),
+            tuple[Mapping[str, Any], ...],
+            tuple(row for row in raw_lineage if isinstance(row, Mapping)),
         )
 
     cutoff_date = str(replay_meta.get("cutoff_date") or "")
@@ -226,7 +226,7 @@ def _effective_source_adjudication(
         oracle_version_amendment_id=oracle_version_amendment_id,
         oracle_suspect=oracle_suspect,
         html_noncommensurable_reason=html_noncommensurable_reason,
-        lineage=lineage,
+        lineage=tuple(dict(row) for row in lineage),
     )
 
 
@@ -476,7 +476,7 @@ def _compiler_observation_summary(
         if kind not in _TARGET_SCOPED_PROVENANCE_KINDS:
             continue
         detail = item.get("detail")
-        if not isinstance(detail, dict):
+        if not isinstance(detail, Mapping):
             continue
         tag = str(detail.get("tag") or "").strip()
         target_unit_kind = str(detail.get("target_unit_kind") or "").strip()
@@ -546,7 +546,7 @@ def _compiler_observation_summary(
         if stage:
             elaboration_stage_counts[stage] += 1
         if kind == "ELAB.PAYLOAD_COMPLETENESS":
-            detail = cast(dict[str, object], item.get("detail")) if isinstance(item.get("detail"), dict) else {}
+            detail = cast(Mapping[str, object], item.get("detail")) if isinstance(item.get("detail"), Mapping) else {}
             payload_kind = str(item.get("payload_completeness_kind") or detail.get("payload_completeness_kind") or "")
             tail_policy = str(item.get("tail_policy") or detail.get("tail_policy") or "")
             if payload_kind:
@@ -3470,8 +3470,8 @@ def build_evidence_bundle(
         _lineage_rows = list(_typed_source_adjudication.lineage or [])
     source_completeness = {
         "chain_length": len(_lineage_rows),
-        "source_available": sum(1 for row in _lineage_rows if isinstance(row, dict) and row.get("included")),
-        "dates_available": sum(1 for row in _lineage_rows if isinstance(row, dict) and row.get("effective_date")),
+        "source_available": sum(1 for row in _lineage_rows if isinstance(row, Mapping) and row.get("included")),
+        "dates_available": sum(1 for row in _lineage_rows if isinstance(row, Mapping) and row.get("effective_date")),
     }
     report_record = report_record_from_facade(
         statute_id=statute_id,

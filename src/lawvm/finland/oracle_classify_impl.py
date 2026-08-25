@@ -1446,8 +1446,8 @@ def _classify_statute(
                 # oracle text refers to substantive law (e.g. a provision that
                 # references another repealed statute) and must not be suppressed.
                 #
-                # (PRO_RESPONSE_5_1 §8: repeal_notice subkind;
-                #  PRO_RESPONSE4_2 Q2: node-level granularity)
+                # The repeal-notice subkind is classified at node granularity;
+                # the typed IR placeholder is the controlling witness.
                 if (
                     diag in {"REPLAY_EXTRA", "REPLAY_MISSING", "UNKNOWN"}
                     and r_node is not None
@@ -2017,8 +2017,16 @@ def _print_statute_summary(result: ClassifyResult) -> None:
         codes = sorted({str(p.get("code") or "") for p in source_pathologies if str(p.get("code") or "")})
         print(f"    source-pathology: {', '.join(codes)}")
     html_topology = result.html_topology or {}
-    html_missing = [str(v) for v in html_topology.get("missing_from_xml", []) if str(v)]
-    html_extra = [str(v) for v in html_topology.get("extra_in_xml", []) if str(v)]
+    html_missing_values = (
+        html_topology["missing_from_xml"]
+        if "missing_from_xml" in html_topology
+        else []
+    )
+    html_extra_values = (
+        html_topology["extra_in_xml"] if "extra_in_xml" in html_topology else []
+    )
+    html_missing = [str(v) for v in html_missing_values if str(v)]
+    html_extra = [str(v) for v in html_extra_values if str(v)]
     html_noncomm = str(html_topology.get("noncommensurable_reason") or "")
     if html_noncomm:
         print(f"    html-topology: noncommensurable={html_noncomm}")
@@ -2099,12 +2107,12 @@ def _print_corpus_summary(results: list[ClassifyResult], save_path: str | None) 
         "EXTRA",
     ]
     for diag in primary_diags:
-        sids = all_section_diags.get(diag, [])
+        sids = all_section_diags[diag] if diag in all_section_diags else []
         if sids:
             unique_statutes = len(set(sids))
             print(f"  {diag:<22}  {len(sids):4} sections  {unique_statutes:4} statutes")
     for diag in sorted(set(all_section_diags) - set(primary_diags)):
-        sids = all_section_diags.get(diag, [])
+        sids = all_section_diags[diag] if diag in all_section_diags else []
         if sids:
             unique_statutes = len(set(sids))
             print(f"  {diag:<22}  {len(sids):4} sections  {unique_statutes:4} statutes")
@@ -2238,12 +2246,20 @@ def _write_db(results: list[ClassifyResult], db_path: str) -> None:
         html_topology = r.html_topology or {}
         html_missing = [
             str(v)
-            for v in html_topology.get("missing_from_xml", [])
+            for v in (
+                html_topology["missing_from_xml"]
+                if "missing_from_xml" in html_topology
+                else []
+            )
             if str(v)
         ]
         html_extra = [
             str(v)
-            for v in html_topology.get("extra_in_xml", [])
+            for v in (
+                html_topology["extra_in_xml"]
+                if "extra_in_xml" in html_topology
+                else []
+            )
             if str(v)
         ]
         html_noncomm = str(html_topology.get("noncommensurable_reason") or "")
@@ -2281,7 +2297,11 @@ def _sort_sids_by_chain_length(sids: list[str]) -> list[str]:
     """
     from lawvm.finland.amendment_selection import amendment_children_by_parent as _amendment_children_by_parent
     children = _amendment_children_by_parent()
-    return sorted(sids, key=lambda s: len(children.get(s, ())), reverse=True)
+    return sorted(
+        sids,
+        key=lambda s: len(children[s] if s in children else ()),
+        reverse=True,
+    )
 
 
 def _migration_events_from_classify_result(result: ClassifyResult) -> tuple[Any, ...]:

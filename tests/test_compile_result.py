@@ -1975,6 +1975,14 @@ class TestCompileResultPathologyCarriers:
                 detail={"target_section": "3"},
             )
 
+    def test_source_pathology_from_scope_rejects_unsupported_target_kind(self) -> None:
+        with pytest.raises(ValueError, match="only accepts neutral structural scope kinds"):
+            SourcePathology.from_scope(
+                code="test",
+                message="test",
+                target_unit_kind="unsupported",
+            )
+
     def test_source_pathology_supports_scope_less_non_structural_construction(self) -> None:
         pathology = SourcePathology(
             code="EMPTY_OPERATIVE_BODY",

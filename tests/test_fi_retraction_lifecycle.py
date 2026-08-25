@@ -136,7 +136,7 @@ def _make_and_accept_claim(
         claim_state_status=ClaimStatus.ACCEPTED,
         review_status=ReviewStatus.VERIFIED_MANUAL,
         validator_status=ValidatorStatus.SPAN_VERIFIED,
-        confidence=ClaimConfidence.HIGH,
+        claim_confidence=ClaimConfidence.HIGH,
         last_updated=now,
     ))
     return claim_id
@@ -214,7 +214,7 @@ def test_strict_rebuild_refuses_retracted_claim(tmp_path: Path):
         claim_state_status=ClaimStatus.RETRACTED,
         review_status=ReviewStatus.VERIFIED_MANUAL,
         validator_status=ValidatorStatus.SPAN_VERIFIED,
-        confidence=ClaimConfidence.HIGH,
+        claim_confidence=ClaimConfidence.HIGH,
         last_updated=now,
     ))
 

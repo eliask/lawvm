@@ -7,7 +7,7 @@ They are passive evidence. They do not authorize replay.
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Literal, TypedDict, cast
+from typing import Literal, TypedDict
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -33,6 +33,21 @@ _VALID_STATUSES = frozenset(
         REGEX_RECOGNITION_NO_MATCH,
     }
 )
+_STATUS_BY_VALUE: dict[str, RegexRecognitionCoverageStatus] = {
+    REGEX_RECOGNITION_FULLY_CLASSIFIED: REGEX_RECOGNITION_FULLY_CLASSIFIED,
+    REGEX_RECOGNITION_UNCLASSIFIED_GAP: REGEX_RECOGNITION_UNCLASSIFIED_GAP,
+    REGEX_RECOGNITION_NO_MATCH: REGEX_RECOGNITION_NO_MATCH,
+}
+
+
+def _require_coverage_status(value: str) -> RegexRecognitionCoverageStatus:
+    try:
+        return _STATUS_BY_VALUE[value]
+    except KeyError as exc:
+        raise ValueError(
+            "RegexRecognitionCoverage.coverage_status must be one of "
+            f"{sorted(_VALID_STATUSES)}"
+        ) from exc
 _REGEX_RECOGNITION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "regex_match_as_complete_parse",
     "bounded_wildcard_as_semantic_proof",
@@ -130,14 +145,27 @@ class RegexRecognitionCoverage:
         object.__setattr__(self, "matched_span", matched_span)
         if not isinstance(self.semantic_slots, Mapping):
             raise ValueError("RegexRecognitionCoverage.semantic_slots must be a mapping")
-        object.__setattr__(self, "semantic_slots", freeze_mapping(self.semantic_slots))
+        object.__setattr__(
+            self,
+            "semantic_slots",
+            freeze_mapping(
+                self.semantic_slots,
+                path="RegexRecognitionCoverage.semantic_slots",
+            ),
+        )
         if not isinstance(self.ignored_spans, tuple):
             raise TypeError("RegexRecognitionCoverage.ignored_spans must be a tuple")
         ignored_spans = _validated_ignored_span_rows(self.ignored_spans, matched_span)
         object.__setattr__(
             self,
             "ignored_spans",
-            tuple(freeze_mapping(row) for row in ignored_spans),
+            tuple(
+                freeze_mapping(
+                    row,
+                    path=f"RegexRecognitionCoverage.ignored_spans[{index}]",
+                )
+                for index, row in enumerate(ignored_spans)
+            ),
         )
         required_proofs = _string_tuple("required_proofs", self.required_proofs)
         _validate_gap_status(
@@ -158,7 +186,14 @@ class RegexRecognitionCoverage:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("RegexRecognitionCoverage.forbidden_shortcuts is required")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            freeze_mapping(
+                self.detail,
+                path="RegexRecognitionCoverage.detail",
+            ),
+        )
 
     def to_dict(self) -> RegexRecognitionCoverageWire:
         return {
@@ -290,12 +325,7 @@ def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, JsonValue])
 
 def _coverage_status(value: JsonValue | None) -> RegexRecognitionCoverageStatus:
     text = _required_string("coverage_status", value)
-    if text not in _VALID_STATUSES:
-        raise ValueError(
-            "RegexRecognitionCoverage.coverage_status must be one of "
-            f"{sorted(_VALID_STATUSES)}"
-        )
-    return cast(RegexRecognitionCoverageStatus, text)
+    return _require_coverage_status(text)
 
 
 def _coverage_report_row(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:

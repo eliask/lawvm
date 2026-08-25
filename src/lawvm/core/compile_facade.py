@@ -71,6 +71,7 @@ from lawvm.core.timeline_results import (
     TimelineCompilationResult,
     timeline_issues_to_findings,
 )
+from lawvm.contracts import WireEncodingError
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
@@ -87,7 +88,7 @@ def _finding_detail_canonical(detail: Mapping[str, JsonValue]) -> str:
 
     try:
         wire_detail = {str(k): to_wire_jsonable(v) for k, v in sorted(detail.items())}
-    except Exception as exc:  # WireEncodingError and type failures
+    except (WireEncodingError, TypeError, ValueError) as exc:
         raise ValueError(
             "CompileDossier finding detail must be wire-encodable for canonical "
             f"ordering/uniqueness: {exc}"

@@ -1,4 +1,4 @@
-"""Third-party object-protocol curtain (PY-703 / PY-711 / Packet1 #10).
+"""Third-party object-protocol curtain (PY-703 / PY-711).
 
 Scanner: ``scripts/inventory_third_party_object_protocols.py``.
 Baseline: ``tests/data/third_party_object_protocols_baseline.json``.
@@ -26,6 +26,7 @@ from scripts.inventory_third_party_object_protocols import (
     load_baseline,
     scan_source,
     scan_tree,
+    site_multiplicities,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -185,6 +186,106 @@ class TestThirdPartyObjectProtocolsCurtain:
         )
         assert residual is None
         assert hits == []
+
+    def test_site_key_survives_blank_line_insertion(self) -> None:
+        source = "from lxml import etree\n"
+        first, _ = scan_source(
+            rel_path="src/lawvm/core/xml_parse.py",
+            module="lawvm.core.xml_parse",
+            text=source,
+        )
+        second, _ = scan_source(
+            rel_path="src/lawvm/core/xml_parse.py",
+            module="lawvm.core.xml_parse",
+            text="\n\n" + source,
+        )
+        assert [hit.site_key for hit in first] == [hit.site_key for hit in second]
+        assert first[0].line != second[0].line
+
+    def test_import_aliases_are_distinct_structural_slots(self) -> None:
+        source = "import lxml as first\nimport lxml as second\n"
+        hits, residual = scan_source(
+            rel_path="src/lawvm/core/xml_parse.py",
+            module="lawvm.core.xml_parse",
+            text=source,
+        )
+        assert residual is None
+        assert len(hits) == 2
+        assert {hit.label for hit in hits} == {
+            "import:lxml:as=first",
+            "import:lxml:as=second",
+        }
+        assert len({hit.site_key for hit in hits}) == 2
+
+    def test_structurally_distinct_same_owner_annotations_are_reorder_stable(
+        self,
+    ) -> None:
+        first_source = (
+            "class Holder:\n"
+            "    root: etree._Element\n"
+            "    root: lxml.etree._Element\n"
+        )
+        second_source = (
+            "class Holder:\n"
+            "    root: lxml.etree._Element\n"
+            "    root: etree._Element\n"
+        )
+        first, residual = scan_source(
+            rel_path="src/lawvm/core/xml_parse.py",
+            module="lawvm.core.xml_parse",
+            text=first_source,
+        )
+        second, second_residual = scan_source(
+            rel_path="src/lawvm/core/xml_parse.py",
+            module="lawvm.core.xml_parse",
+            text=second_source,
+        )
+        assert residual is None
+        assert second_residual is None
+        assert len({hit.site_key for hit in first}) == 2
+        assert all("ast=" in hit.site_key for hit in first)
+        assert {hit.site_key for hit in first} == {hit.site_key for hit in second}
+
+    def test_exact_duplicate_annotations_use_explicit_multiplicity(self) -> None:
+        source = (
+            "class Holder:\n"
+            "    root: etree._Element\n"
+            "    root: etree._Element\n"
+        )
+        hits, residual = scan_source(
+            rel_path="src/lawvm/core/xml_parse.py",
+            module="lawvm.core.xml_parse",
+            text=source,
+        )
+        assert residual is None
+        assert len(hits) == 2
+        assert hits[0].site_key == hits[1].site_key
+        key = hits[0].site_key
+        assert site_multiplicities(hits) == {key: 2}
+        with pytest.raises(
+            ThirdPartyProtocolCurtainError, match="identity multiplicity mismatch"
+        ):
+            evaluate_against_baseline(hits, [], {"banked_sites": [key]})
+        counted = baseline_payload(hits)
+        assert counted["banked_site_multiplicities"] == {key: 2}
+        evaluate_against_baseline(hits, [], counted)
+
+    def test_annotation_roles_and_qualified_owners_are_distinct(self) -> None:
+        source = (
+            "class Left:\n"
+            "    root: etree._Element\n"
+            "class Right:\n"
+            "    root: etree._Element\n"
+        )
+        hits, residual = scan_source(
+            rel_path="src/lawvm/core/xml_parse.py",
+            module="lawvm.core.xml_parse",
+            text=source,
+        )
+        assert residual is None
+        assert [hit.owner for hit in hits] == ["Left", "Right"]
+        assert [hit.label for hit in hits] == ["field:root", "field:root"]
+        assert len({hit.site_key for hit in hits}) == 2
 
 
 def _update_baseline() -> None:

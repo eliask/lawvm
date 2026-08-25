@@ -2,6 +2,7 @@
 import json
 from dataclasses import dataclass
 from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import (
@@ -576,7 +577,7 @@ _REWRITE_WITNESS_REQUIRED_KEYS = frozenset(
 )
 
 
-def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
+def _rewrite_witness_shape_error(data: Mapping[str, Any]) -> str | None:
     """Return a stable reason for coercive rewrite-witness fields.
 
     The JSON-safe sidecar is a typed carrier.  ``_lowered_witness_from_payload_data``
@@ -588,7 +589,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
     """
 
     def _string_field_error(
-        container: dict[str, Any], field_name: str, *, allow_none: bool = False
+        container: Mapping[str, Any], field_name: str, *, allow_none: bool = False
     ) -> str | None:
         if field_name not in container:
             return None
@@ -600,7 +601,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         return None
 
     for field_name in sorted(_REWRITE_WITNESS_REQUIRED_KEYS):
-        if not isinstance(data.get(field_name), dict):
+        if not isinstance(data.get(field_name), Mapping):
             return f"invalid_typed_shape:{field_name}_not_object"
 
     error = _string_field_error(data, "op_id")
@@ -608,7 +609,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         return error
 
     for field_name in ("target", "source"):
-        if field_name in data and not isinstance(data[field_name], dict):
+        if field_name in data and not isinstance(data[field_name], Mapping):
             return f"invalid_typed_shape:{field_name}_not_object"
 
     if "action" in data:
@@ -623,7 +624,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             return "invalid_typed_shape:action_unknown"
 
     target_data = data.get("target")
-    if isinstance(target_data, dict) and "path" in target_data:
+    if isinstance(target_data, Mapping) and "path" in target_data:
         raw_path = target_data["path"]
         if not isinstance(raw_path, (list, tuple)):
             return "invalid_typed_shape:target_path_not_list"
@@ -632,7 +633,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
                 return "invalid_typed_shape:target_path_entry_not_pair"
             if any(not isinstance(value, str) for value in item):
                 return "invalid_typed_shape:target_path_entry_not_string"
-    if isinstance(target_data, dict) and "special" in target_data:
+    if isinstance(target_data, Mapping) and "special" in target_data:
         special = target_data["special"]
         if special is not None:
             if not isinstance(special, str):
@@ -641,11 +642,11 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
                 FacetKind(special)
             except ValueError:
                 return "invalid_typed_shape:target_special_unknown"
-    if isinstance(target_data, dict) and "root" in target_data:
+    if isinstance(target_data, Mapping) and "root" in target_data:
         root = target_data["root"]
         if root is not None and (not isinstance(root, str) or not root):
             return "invalid_typed_shape:target_root_not_nonempty_string"
-    if isinstance(target_data, dict) and "ordinals" in target_data:
+    if isinstance(target_data, Mapping) and "ordinals" in target_data:
         raw_ordinals = target_data["ordinals"]
         if not isinstance(raw_ordinals, (list, tuple)):
             return "invalid_typed_shape:target_ordinals_not_list"
@@ -668,13 +669,13 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             seen_indices.add(index)
 
     source_data = data.get("source")
-    if isinstance(source_data, dict):
+    if isinstance(source_data, Mapping):
         for field_name in ("statute_id", "title", "effective", "raw_text"):
             error = _string_field_error(source_data, field_name)
             if error is not None:
                 return error
 
-    effect_data = cast(dict[str, Any], data["effect_witness"])
+    effect_data = cast(Mapping[str, Any], data["effect_witness"])
     for field_name in (
         "effect_id",
         "affected_provisions_raw",
@@ -688,7 +689,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             return error
 
     text_rewrite_data = data.get("text_rewrite_witness")
-    if isinstance(text_rewrite_data, dict):
+    if isinstance(text_rewrite_data, Mapping):
         for field_name in ("primary_match", "primary_replacement"):
             error = _string_field_error(text_rewrite_data, field_name, allow_none=True)
             if error is not None:
@@ -698,7 +699,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             return error
 
     insertion_anchor_data = data.get("insertion_anchor_witness")
-    if isinstance(insertion_anchor_data, dict):
+    if isinstance(insertion_anchor_data, Mapping):
         for field_name in ("preceding_eid", "following_eid"):
             error = _string_field_error(insertion_anchor_data, field_name, allow_none=True)
             if error is not None:
@@ -714,9 +715,9 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         return "invalid_typed_shape:sequence_not_integer"
 
     applicability = effect_data.get("applicability")
-    if "applicability" in effect_data and not isinstance(applicability, dict):
+    if "applicability" in effect_data and not isinstance(applicability, Mapping):
         return "invalid_typed_shape:applicability_not_object"
-    if isinstance(applicability, dict):
+    if isinstance(applicability, Mapping):
         error = _string_field_error(applicability, "effective_date", allow_none=True)
         if error is not None:
             return error
@@ -738,7 +739,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         ):
             return "invalid_typed_shape:in_force_dates_entry_not_string"
 
-    expansion_data = cast(dict[str, Any], data["target_expansion_witness"])
+    expansion_data = cast(Mapping[str, Any], data["target_expansion_witness"])
     for field_name in ("original_ref", "expansion_source"):
         error = _string_field_error(expansion_data, field_name)
         if error is not None:
@@ -753,7 +754,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
     ):
         return "invalid_typed_shape:expanded_refs_entry_not_string"
 
-    extraction_data = cast(dict[str, Any], data["extraction_witness"])
+    extraction_data = cast(Mapping[str, Any], data["extraction_witness"])
     for field_name in ("effect_id", "authority_layer", "extracted_text"):
         error = _string_field_error(extraction_data, field_name)
         if error is not None:
@@ -769,7 +770,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             return f"invalid_typed_shape:{field_name}_not_boolean"
 
     if text_rewrite_data is not None:
-        if not isinstance(text_rewrite_data, dict):
+        if not isinstance(text_rewrite_data, Mapping):
             return "invalid_typed_shape:text_rewrite_witness_not_object"
         for field_name in ("occurrence", "end_occurrence"):
             if field_name not in text_rewrite_data:
@@ -792,7 +793,7 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
                     return "invalid_typed_shape:alternatives_item_not_pair"
 
     if insertion_anchor_data is not None and not isinstance(
-        insertion_anchor_data, dict
+        insertion_anchor_data, Mapping
     ):
         return "invalid_typed_shape:insertion_anchor_witness_not_object"
     return None
@@ -813,7 +814,7 @@ def _decode_rewrite_witness_data(
     need a witness can safely receive ``None``.
     """
 
-    if not isinstance(data, dict):
+    if not isinstance(data, Mapping):
         return None, UKMalformedRewriteWitnessNote(
             carrier=carrier,
             reason="non_object_payload",
@@ -829,7 +830,7 @@ def _decode_rewrite_witness_data(
             raw_preview=raw_preview[:400],
             missing_keys=missing_keys,
         )
-    shape_error = _rewrite_witness_shape_error(cast(dict[str, Any], data))
+    shape_error = _rewrite_witness_shape_error(cast(Mapping[str, Any], data))
     if shape_error is not None:
         return None, UKMalformedRewriteWitnessNote(
             carrier=carrier,
@@ -840,7 +841,7 @@ def _decode_rewrite_witness_data(
     from lawvm.uk_legislation.witness_sidecars import _lowered_witness_from_payload_data
 
     try:
-        return _lowered_witness_from_payload_data(cast(dict[str, Any], data)), None
+        return _lowered_witness_from_payload_data(cast(Mapping[str, Any], data)), None
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
         return None, UKMalformedRewriteWitnessNote(
             carrier=carrier,
@@ -856,7 +857,7 @@ def _malformed_rewrite_witness_note(
 
     payload = getattr(op, "payload", None)
     attrs = getattr(payload, "attrs", None) if payload is not None else None
-    if isinstance(attrs, dict) and "rewrite_witness" in attrs:
+    if isinstance(attrs, Mapping) and "rewrite_witness" in attrs:
         value = attrs.get("rewrite_witness")
         note = _decode_rewrite_witness_data(
             value,

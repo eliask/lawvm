@@ -26,6 +26,7 @@ code paths.
 
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
+from typing import Protocol
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.hashes import is_sha256_identifier
@@ -35,7 +36,7 @@ from lawvm.substrate.roots import leaf_hash, set_root
 # Correction events share one domain (``source_correction``, §4) so they root
 # together under ``correction_event_root``; the delta classifier and the four
 # spine objects each have their own. ``source_content`` is the exact-byte axis
-# and MUST NOT share the manifestation/occurrence domain (Pro 21e P1 §11).
+# and MUST NOT share the manifestation/occurrence domain.
 _SOURCE_RECORD_DOMAIN = "source_record"
 _SOURCE_MANIFESTATION_DOMAIN = "source_manifestation"
 _SOURCE_CONTENT_DOMAIN = "source_content"
@@ -51,7 +52,7 @@ _INITIAL_STATE_EVENT_DOMAIN = "initial_state_event"
 
 
 class SourceIdentityAxis(StrEnum):
-    """Which source-identity axis a consumer binds (Pro 21e P1 §11 / Wave B.4).
+    """Which source-identity axis a consumer binds.
 
     These axes are type-distinct.  A value on one axis never implies another:
 
@@ -357,7 +358,7 @@ class KeeperVersionHints:
 
 
 # ===========================================================================
-# Source identity axes (Pro 21e P1 §11) — content ≠ occurrence ≠ designation
+# Source identity axes — content ≠ occurrence ≠ designation
 # ===========================================================================
 
 
@@ -406,7 +407,7 @@ class SourceIdentityBinding:
 
     Bare hash strings are not source identity: every consumer that holds a
     source id must name the axis.  Construction refuses to mint a designation
-    binding from a content id (Pro 21e P1 §11 nonclaim).
+    binding from a content id (source-identity nonclaim).
     """
 
     axis: SourceIdentityAxis
@@ -429,6 +430,13 @@ class SourceIdentityBinding:
             "axis": self.axis.value,
             "identity": self.identity,
         }
+
+
+class _SourceContentCarrier(Protocol):
+    """Structural source-content view accepted by the content-axis binder."""
+
+    @property
+    def source_content(self) -> SourceContentId: ...
 
 
 def bind_source_identity(
@@ -459,7 +467,7 @@ def bind_observed_occurrence(
 
 
 def bind_exact_byte_content(
-    content: SourceContentId | "SourceManifestation",
+    content: SourceContentId | _SourceContentCarrier,
 ) -> SourceIdentityBinding:
     if isinstance(content, SourceContentId):
         content_id = content.content_id
@@ -524,7 +532,7 @@ class SourceManifestation:
     schema: str = field(default="lawvm.source_manifestation.v1")
 
     def _hashed_dict(self) -> dict[str, JsonValue]:
-        """Occurrence-identity body (§1.2 / Pro 21e P1 §11).
+        """Occurrence-identity body (§1.2).
 
         Includes fetch time and locator, so this is observation/occurrence
         identity — not stable byte-content identity.  Keeper hints, availability,
@@ -542,7 +550,7 @@ class SourceManifestation:
 
     @property
     def source_occurrence_id(self) -> str:
-        """Observed-occurrence axis id (Pro 21e P1 §11)."""
+        """Observed-occurrence axis id."""
         return leaf_hash(_SOURCE_MANIFESTATION_DOMAIN, self._hashed_dict())
 
     @property

@@ -2,13 +2,13 @@
 
 Enforcement: ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5 / §4.5a,
 ``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`` PY-400–PY-404,
-PY-204/205, PY-313, PY-603. Packet1 #9 adds return-escape teeth for genexp /
-map/filter / lambda / raise-bearing nested closures (hard-zero) and
+PY-204/205, PY-313, PY-603. The return-escape rule adds delayed-work teeth for
+genexp / map/filter / lambda / raise-bearing nested closures (hard-zero) and
 iter/zip/reversed/finditer returns (bankable).
 Scanner: ``scripts/inventory_semantic_exc_lazy_async.py``.
 Baseline: ``tests/data/semantic_exc_lazy_async_baseline.json`` (shrink-only
 banked sites; hard-zero for bare/broad except*, ExceptionGroup, finally
-control flow, async tokens, and Packet1 #9 delayed-failure escapes).
+control flow, async tokens, and delayed-failure escapes).
 
 Cousin gates: ``tests/test_core_ambient_effects_ratchet.py`` (ambient effects),
 ``tests/test_fail_loud_ratchet.py`` (owned swallow discipline in core/finland).
@@ -35,6 +35,7 @@ from scripts.inventory_semantic_exc_lazy_async import (
     hard_zero_residuals,
     load_baseline,
     scan_source,
+    site_multiplicities,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -323,6 +324,97 @@ class TestSemanticExcLazyAsyncGuardLiveness:
             text="def __iter__(self):\n    return iter(self.items)\n",
         )
         assert any(hit.kind == "lazy_return_iterator" for hit in hits)
+
+    def test_site_key_survives_blank_line_insertion(self) -> None:
+        source = "def f():\n    assert value\n"
+        first, _ = scan_source(
+            rel_path=_SAMPLE, module="lawvm.core.tree_ops", text=source
+        )
+        second, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text="\n\n" + source,
+        )
+        assert [hit.site_key for hit in first] == [hit.site_key for hit in second]
+        assert first[0].line != second[0].line
+
+    def test_same_named_functions_use_qualified_owners(self) -> None:
+        source = (
+            "class Left:\n"
+            "    def f(self):\n"
+            "        assert value\n"
+            "class Right:\n"
+            "    def f(self):\n"
+            "        assert value\n"
+        )
+        hits, residual = scan_source(
+            rel_path=_SAMPLE, module="lawvm.core.tree_ops", text=source
+        )
+        assert residual is None
+        assert [hit.owner for hit in hits] == ["Left.f", "Right.f"]
+        assert len({hit.site_key for hit in hits}) == 2
+
+    def test_structurally_distinct_same_owner_hits_are_reorder_stable(self) -> None:
+        first_source = (
+            "def f():\n"
+            "    assert first\n"
+            "    assert second\n"
+        )
+        second_source = (
+            "def f():\n"
+            "    assert second\n"
+            "    assert first\n"
+        )
+        first, residual = scan_source(
+            rel_path=_SAMPLE, module="lawvm.core.tree_ops", text=first_source
+        )
+        second, second_residual = scan_source(
+            rel_path=_SAMPLE, module="lawvm.core.tree_ops", text=second_source
+        )
+        assert residual is None
+        assert second_residual is None
+        assert len({hit.site_key for hit in first}) == 2
+        assert all("ast=" in hit.site_key for hit in first)
+        assert {hit.site_key for hit in first} == {hit.site_key for hit in second}
+
+    def test_exact_duplicate_hits_use_explicit_multiplicity(self) -> None:
+        source = (
+            "def f():\n"
+            "    assert value\n"
+            "    assert value\n"
+        )
+        hits, residual = scan_source(
+            rel_path=_SAMPLE, module="lawvm.core.tree_ops", text=source
+        )
+        assert residual is None
+        assert [hit.kind for hit in hits] == ["exc_production_assert"] * 2
+        assert hits[0].site_key == hits[1].site_key
+        key = hits[0].site_key
+        report = cast(
+            dict[str, object],
+            {
+                "hits": [
+                    {
+                        "path": hit.path,
+                        "owner": hit.owner,
+                        "kind": hit.kind,
+                        "label": hit.label,
+                        "structural_fingerprint": hit.structural_fingerprint,
+                        "identity_fingerprint": hit.identity_fingerprint,
+                    }
+                    for hit in hits
+                ]
+            },
+        )
+        assert site_multiplicities(report) == {key: 2}
+        baseline = cast(dict[str, object], {"banked_sites": [key]})
+        assert any(
+            "identity multiplicity mismatch" in item
+            for item in evaluate_against_baseline(report, baseline)
+        )
+        counted = baseline_payload(report)
+        assert counted["banked_site_multiplicities"] == {key: 2}
+        assert evaluate_against_baseline(report, counted) == []
 
     def test_async_def_is_hard_zero(self) -> None:
         hits, _ = scan_source(

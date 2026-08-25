@@ -33,6 +33,7 @@ from scripts.inventory_manual_semantic_caches import (
     evaluate_against_baseline,
     hard_zero_residuals,
     load_baseline,
+    migrate_site_keys,
     module_global_hits,
     scan_source,
     scan_tree,
@@ -200,6 +201,183 @@ class TestManualSemanticCacheCurtain:
         local = [h for h in hits if h.symbol == "plan_ref_cache"]
         assert local and local[0].invalidation_hint == "call_scope_drop"
 
+    def test_cache_identity_ignores_inserted_blank_lines(self) -> None:
+        source = (
+            "class First:\n"
+            "    def build(self):\n"
+            "        value_cache: dict[str, int] = {}\n"
+            "        return value_cache\n"
+            "\n"
+            "class Second:\n"
+            "    def build(self):\n"
+            "        value_cache: dict[str, int] = {}\n"
+            "        return value_cache\n"
+        )
+        shifted = "\n\n" + source
+        original, original_residual = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=source
+        )
+        shifted_hits, shifted_residual = scan_source(
+            rel_path="synthetic.py", module="synthetic", text=shifted
+        )
+        assert original_residual is None
+        assert shifted_residual is None
+        assert [hit.line for hit in original] != [hit.line for hit in shifted_hits]
+        assert [hit.site_key for hit in original] == [
+            hit.site_key for hit in shifted_hits
+        ]
+
+    def test_same_named_caches_in_distinct_lexical_owners_remain_distinct(self) -> None:
+        hits, residual = scan_source(
+            rel_path="synthetic.py",
+            module="synthetic",
+            text=(
+                "class First:\n"
+                "    def build(self):\n"
+                "        value_cache: dict[str, int] = {}\n"
+                "        return value_cache\n"
+                "\n"
+                "class Second:\n"
+                "    def build(self):\n"
+                "        value_cache: dict[str, int] = {}\n"
+                "        return value_cache\n"
+            ),
+        )
+        assert residual is None
+        caches = [hit for hit in hits if hit.symbol == "value_cache"]
+        assert len(caches) == 2
+        assert {hit.owner for hit in caches} == {"First.build", "Second.build"}
+        assert len({hit.site_key for hit in caches}) == 2
+        assert all(":value_cache:dict_assign" in hit.site_key for hit in caches)
+        assert all("ast=" in hit.site_key for hit in caches)
+
+    def test_unique_same_cardinality_body_replacement_changes_identity(self) -> None:
+        first, residual = scan_source(
+            rel_path="synthetic.py",
+            module="synthetic",
+            text="def build():\n    value_cache: dict[str, int] = {}\n",
+        )
+        second, second_residual = scan_source(
+            rel_path="synthetic.py",
+            module="synthetic",
+            text="def build():\n    value_cache: dict[str, int] = dict()\n",
+        )
+        assert residual is None and second_residual is None
+        assert len(first) == len(second) == 1
+        assert first[0].site_key != second[0].site_key
+        assert "ast=" in first[0].site_key and "ast=" in second[0].site_key
+
+    def test_same_owner_structural_duplicates_use_ast_fingerprint(self) -> None:
+        hits, residual = scan_source(
+            rel_path="synthetic.py",
+            module="synthetic",
+            text=(
+                "def build():\n"
+                "    value_cache: dict[str, int] = {}\n"
+                "    value_cache = dict()\n"
+                "    return value_cache\n"
+            ),
+        )
+        assert residual is None
+        caches = [hit for hit in hits if hit.symbol == "value_cache"]
+        assert len(caches) == 2
+        assert len({hit.site_key for hit in caches}) == 2
+        assert all("ast=" in hit.site_key for hit in caches)
+
+    def test_identical_duplicates_cannot_pass_a_one_key_baseline(self) -> None:
+        """A line-free identity still needs explicit duplicate accounting."""
+
+        hits, residual = scan_source(
+            rel_path="synthetic.py",
+            module="synthetic",
+            text=(
+                "def build():\n"
+                "    value_cache: dict[str, int] = {}\n"
+                "    value_cache: dict[str, int] = {}\n"
+            ),
+        )
+        assert residual is None
+        caches = [hit for hit in hits if hit.symbol == "value_cache"]
+        assert len(caches) == 2
+        assert caches[0].site_key == caches[1].site_key
+
+        key = caches[0].site_key
+        one_key_baseline = {
+            "banked_sites": [key],
+            "site_notes": {key: "synthetic duplicate witness"},
+        }
+        with pytest.raises(
+            ManualCacheCurtainError,
+            match="identity multiplicity mismatch",
+        ):
+            evaluate_against_baseline(hits, [], one_key_baseline)
+
+        counted = baseline_payload(
+            caches,
+            elevated_sites=[key],
+            site_notes={key: "synthetic duplicate witness"},
+        )
+        assert counted["banked_site_multiplicities"] == {key: 2}
+        evaluate_against_baseline(caches, [], counted)
+
+    def test_legacy_line_key_migrates_using_line_only_as_evidence(self) -> None:
+        hits, residual = scan_source(
+            rel_path="synthetic.py",
+            module="synthetic",
+            text=(
+                "def build():\n"
+                "    value_cache: dict[str, int] = {}\n"
+                "    return value_cache\n"
+            ),
+        )
+        assert residual is None
+        assert len(hits) == 1
+        legacy = f"synthetic.py:{hits[0].line}:local:value_cache"
+        assert migrate_site_keys([legacy], hits) == [hits[0].site_key]
+
+    def test_baseline_updater_preserves_legacy_elevated_owners(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The v1→v2 updater must not erase the 18-owner elevation bank."""
+
+        hits, _residuals = scan_tree(_REPO_ROOT)
+        current_by_key = {hit.site_key: hit for hit in hits}
+        baseline = load_baseline(_BASELINE_PATH)
+
+        def legacy_key(key: str) -> str:
+            hit = current_by_key[key]
+            return f"{hit.path}:{hit.line}:{hit.scope}:{hit.symbol}"
+
+        legacy = dict(baseline)
+        banked_raw = baseline["banked_sites"]
+        elevated_raw = baseline["elevated_sites"]
+        notes_raw = baseline["site_notes"]
+        assert isinstance(banked_raw, list)
+        assert isinstance(elevated_raw, list)
+        assert isinstance(notes_raw, dict)
+        # The loader is fail-closed on schema version; exercise migration of
+        # the pre-fingerprint identity under the current exact schema instead.
+        legacy["schema_version"] = 3
+        legacy["banked_sites"] = [legacy_key(str(key)) for key in banked_raw]
+        legacy["elevated_sites"] = [legacy_key(str(key)) for key in elevated_raw]
+        legacy["site_notes"] = {
+            legacy_key(str(key)): value for key, value in notes_raw.items()
+        }
+        output = tmp_path / "manual_semantic_caches.json"
+        output.write_text(json.dumps(legacy), encoding="utf-8")
+        monkeypatch.setattr(
+            "tests.test_manual_semantic_caches_ratchet._BASELINE_PATH", output
+        )
+
+        _update_baseline()
+
+        migrated = load_baseline(output)
+        migrated_elevated = migrated["elevated_sites"]
+        assert isinstance(migrated_elevated, list)
+        assert len(migrated_elevated) == 18
+        assert all(str(key) in current_by_key for key in migrated_elevated)
+        assert all(":line:" not in str(key) for key in migrated_elevated)
+
     def test_active_selection_cache_cold_warm_parity(self) -> None:
         """Local memo pattern from timeline compile: warm == cold (PY-320).
 
@@ -264,13 +442,17 @@ def _update_baseline() -> None:
     existing = load_baseline(_BASELINE_PATH) if _BASELINE_PATH.exists() else {}
     elev_raw = existing.get("elevated_sites", [])
     notes_raw = existing.get("site_notes", {})
-    current = all_site_keys(hits)
-    elevated = [str(k) for k in elev_raw if str(k) in current] if isinstance(elev_raw, list) else []
-    notes = {
-        str(k): str(v)
-        for k, v in (notes_raw.items() if isinstance(notes_raw, dict) else [])
-        if str(k) in current
-    }
+    elevated = (
+        migrate_site_keys([str(k) for k in elev_raw], hits)
+        if isinstance(elev_raw, list)
+        else []
+    )
+    notes: dict[str, str] = {}
+    if isinstance(notes_raw, dict):
+        for raw_key, raw_value in notes_raw.items():
+            migrated = migrate_site_keys([str(raw_key)], hits)
+            if migrated:
+                notes[migrated[0]] = str(raw_value)
     for h in hits:
         if h.scope == "module" or h.site_key in elevated:
             notes.setdefault(h.site_key, default_site_note(h))

@@ -437,7 +437,11 @@ def partition_violations(census: PartitionCensus) -> list[str]:
             "vanished untyped or were double-counted"
         )
     for bid in census.unaccounted_bucket_ids:
-        n = census.counts.get(bid, 0)
+        if bid not in census.counts:
+            # The missing-bucket violation above already owns this absence;
+            # there is no count to inspect for the zero-breach check.
+            continue
+        n = census.counts[bid]
         if n != 0:
             violations.append(
                 f"closed-set BREACH: bucket {bid!r} must be 0 but is {n} — an "
