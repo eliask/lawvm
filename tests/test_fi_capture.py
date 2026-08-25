@@ -6,7 +6,7 @@ import pytest
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import TextPatchKindEnum
-from lawvm.tools.capture import build_capture
+from lawvm.tools.capture import build_capture, main
 from lawvm.tools.capture_models import CaptureAmendmentView, CapturePayload, CaptureReplayMetaView, CaptureSourcePathologyView
 
 def test_capture_source_pathology_view_freezes_detail_recursively() -> None:
@@ -472,7 +472,7 @@ def test_build_capture_threads_per_amendment_source_pathologies_and_mutation_rep
     }
 
 
-def test_build_capture_serializes_typed_text_patch(monkeypatch) -> None:
+def test_build_capture_serializes_typed_text_patch(monkeypatch, capsys) -> None:
     lineage = [
         {
             "statute_id": "1993/805",
@@ -543,9 +543,22 @@ def test_build_capture_serializes_typed_text_patch(monkeypatch) -> None:
     }
     assert payload.amendments[0].canonical_ops[0]["provenance_tags"] == ("typed_cap_0",)
     assert payload.amendments[0].canonical_ops[0]["action"] == "text_patch"
-    # The production capture command serializes this same payload; typed
-    # enums must not escape the projection boundary.
+    # The top-level projection must recursively convert immutable nested rows
+    # without changing the in-memory capture carriers.
     json.dumps(payload.to_dict())
+    # Exercise the production command boundary: immutable nested rows must be
+    # serialized through the top-level projection.
+    monkeypatch.setattr("lawvm.tools.capture.build_capture", lambda *args, **kwargs: payload)
+    main(SimpleNamespace(statute_id="1990/1295", mode="legal_pit", source="", output=""))
+    command_payload = json.loads(capsys.readouterr().out)
+    assert command_payload["amendments"][0]["canonical_ops"][0]["text_patch"] == {
+        "kind": "replace",
+        "selector": {
+            "match_text": "väärä teksti",
+            "occurrence": 2,
+        },
+        "replacement": "oikea teksti",
+    }
 
 
 def test_build_capture_projects_legacy_text_fields_from_typed_patch(monkeypatch) -> None:

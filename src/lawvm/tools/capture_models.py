@@ -6,6 +6,7 @@ from typing import Any
 from collections.abc import Iterator, Mapping
 import warnings
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 
 class _DictCompatMixin:
@@ -289,7 +290,7 @@ class CapturePayload(_DictCompatMixin):
 
     @override
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "statute_id": self.statute_id,
             "replay_mode": self.replay_mode,
             "compile_mode": self.compile_mode,
@@ -305,3 +306,7 @@ class CapturePayload(_DictCompatMixin):
             "top_level_projection_rows": list(self.top_level_projection_rows),
             "amendments": [item.to_dict() for item in self.amendments],
         }
+        encoded = to_wire_jsonable(payload, path="CapturePayload")
+        if type(encoded) is not dict:
+            raise TypeError("CapturePayload must encode as a mapping")
+        return encoded
