@@ -146,13 +146,17 @@ def test_finding_row_encodes_nested_phase_carriers_at_wire_boundary() -> None:
     assert row["detail"] == {"spans": [1, 2], "nested": {"labels": ["a", "b"]}}
 
 
-def test_stage_row_projection_rejects_unsupported_detail_values() -> None:
+def test_stage_row_projection_rejects_forged_unsupported_detail_values() -> None:
+    # Finding construction owns the semantic detail boundary and rejects this
+    # object before a canonical carrier can exist.  Keep the writer-side guard
+    # live as well: a forged/tampered carrier must not cross the wire waist.
     finding = Finding(
         kind="PARSE.DUPLICATE_TARGET_OP",
         role="observation",
         stage="parse",
-        detail={"unsupported": object()},
+        detail={"unsupported": "placeholder"},
     )
+    object.__setattr__(finding, "detail", {"unsupported": object()})
 
     with pytest.raises(WireEncodingError, match="stage_result_ledger.finding_row.detail.unsupported"):
         finding_row(finding)
