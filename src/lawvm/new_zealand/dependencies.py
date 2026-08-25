@@ -17,6 +17,7 @@ from collections.abc import Iterable, Mapping
 
 from lxml import etree
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -566,14 +567,17 @@ def main(args: Any) -> None:
             amending_works=report.amending_works,
             diagnostics=selector_diagnostics + report.diagnostics,
         )
+    wire_report = None
+    if args.output_json or args.json:
+        wire_report = to_wire_jsonable(report.to_jsonable(), path="nz_dependencies.report")
     if args.output_json:
         Path(args.output_json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output_json).write_text(
-            json.dumps(report.to_jsonable(), ensure_ascii=False, indent=2) + "\n",
+            json.dumps(wire_report, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
     if args.json:
-        print(json.dumps(report.to_jsonable(), ensure_ascii=False, indent=2))
+        print(json.dumps(wire_report, ensure_ascii=False, indent=2))
         return
     print(
         f"work_id={report.work_id or '-'} version_id={report.version_id or '-'} "
