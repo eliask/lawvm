@@ -2767,7 +2767,8 @@ def test_replay_xml_2021_947_definition_items_continue_after_tail_prose_wrapper(
     assert "toiminta johtuu suoraan tästä tehtävästä" in (tail_wrapups[0].text or "")
 
     assert any(
-        finding.kind == "BASE_TAIL_PROSE_ABSORB" and "numeric-list continuation wrapper" in str(finding.detail)
+        finding.kind == "BASE_TAIL_PROSE_ABSORB"
+        and "numeric-list continuation wrapper" in str(finding.detail.get("before") or "")
         for finding in replay.findings
     )
 
