@@ -93,6 +93,22 @@ _UK_RULE_SPECS: dict[str, str] = {
         "A UK legal-state comparison records the exact coordinate dimensions that disagree and remains non-commensurate; it never coerces one date, extent, purpose, savings, expiry, or source cutoff into another.",
     "uk_state_coordinate.keeper_outstanding_unapplied_effects":
         "A keeper comparison with unapplied affecting effects remains explicitly outstanding and non-commensurate until those effects have typed execution receipts; it never treats an incomplete fold as equivalent state.",
+    "uk_comparison_v2.rooted_collision_total":
+        "Rooted UK replay/oracle comparison keys each node by statute and LegalAddress; duplicate rooted addresses remain collision rows, so traversal order never selects a surface or drops a member.",
+    "uk_comparison_v2.profile.exact":
+        "The exact UK comparison profile compares the typed kind, label, headings, own text, table text, and table-cell structure without normalization; any material mismatch remains visible.",
+    "uk_comparison_v2.profile.canonical_text_state":
+        "The canonical UK comparison profile normalizes only transport-level Unicode NFC and line endings; punctuation, spacing, labels, topology, and table layout remain comparison-significant.",
+    "uk_comparison_v2.profile.presentation_inspection":
+        "The UK presentation-inspection profile may normalize punctuation and whitespace for diagnostics, but it is non-authoritative and cannot change a legal-state or replay conclusion.",
+    "uk_normative_table_geometry.v1":
+        "The bounded UK normative-table geometry schema represents typed row, column, cell, span, and explicit-empty-slot coordinates; an independent ownership check must prove the rectangle and the observation never authorizes replay.",
+    "uk_normative_table_geometry.unavailable":
+        "An unavailable UK normative-table geometry result carries one or more concrete typed issues for missing, malformed, ambiguous, or resource-bounded structure; it never substitutes an empty geometry or mutates replay state.",
+    "uk_normative_table_geometry.span_defaults_v1":
+        "UK table span defaults normalize absent or lexical rowspan, morerows, and colspan attributes to bounded positive extents while retaining raw spellings as evidence; lexical spelling alone cannot change semantic geometry.",
+    "uk_replay_timeline_normative_table_geometry.v1":
+        "The UK timeline probe records an observation-only before/after normative-table geometry transition for one exact table-column operation, retaining roots, completeness issues, and operation identity without authorizing replay.",
     "uk_effect_feed_generation_page_count_missing_rejected":
         "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
     "uk_effect_feed_generation_ambiguous_rejected":
