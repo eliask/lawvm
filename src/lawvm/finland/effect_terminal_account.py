@@ -1307,7 +1307,7 @@ def _binding_ambiguous(findings: Sequence[Finding], *, source_statute: str, op_i
         _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
         and (
             "AMBIGUOUS" in finding.kind.upper()
-            or "AMBIGUOUS" in str(finding.detail).upper()
+            or "AMBIGUOUS" in _finding_signal_text(finding)
         )
         for finding in findings
     )
@@ -1316,18 +1316,42 @@ def _binding_ambiguous(findings: Sequence[Finding], *, source_statute: str, op_i
 def _payload_ambiguous(findings: Sequence[Finding], *, source_statute: str, op_id: str) -> bool:
     return any(
         _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
-        and "PAYLOAD" in (
-            finding.kind.upper() + " " + str(finding.detail).upper()
-        )
-        and "AMBIGU" in (
-            finding.kind.upper() + " " + str(finding.detail).upper()
-        )
+        and "PAYLOAD" in _finding_signal_text(finding)
+        and "AMBIGU" in _finding_signal_text(finding)
         for finding in findings
     )
 
 
-def _finding_text(finding: Finding) -> str:
-    return f"{finding.kind} {finding.detail}".upper()
+_FINDING_SIGNAL_FIELDS = (
+    "code",
+    "reason_code",
+    "reason",
+    "message",
+    "diagnostic_id",
+)
+
+
+def _finding_signal_text(finding: Finding) -> str:
+    """Return the typed diagnostic signals used by terminal classification.
+
+    ``Finding.detail`` is frozen at the phase boundary.  Its representation is
+    intentionally opaque, so stringifying the mapping loses every signal and
+    leaves a payload-bearing failed operation looking ambiguous by accident.
+    Read only the named diagnostic fields; this is an evidence projection and
+    never a parser for rendered detail or source prose.
+    """
+
+    detail = finding.detail
+    if not isinstance(detail, Mapping):
+        return finding.kind.upper()
+    nested = phase_detail_nested_mapping(detail, "detail")
+    signals: list[str] = [finding.kind]
+    for mapping in (detail, nested):
+        for field_name in _FINDING_SIGNAL_FIELDS:
+            value = mapping.get(field_name)
+            if isinstance(value, str):
+                signals.append(value)
+    return " ".join(signals).upper()
 
 
 def _canonical_target_address_from_detail(
@@ -1939,8 +1963,11 @@ def _temporal_binding_unresolved(
 ) -> bool:
     return any(
         _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
-        and ("TEMPORAL" in _finding_text(finding) or "TIME." in _finding_text(finding))
-        and "UNRESOLVED" in _finding_text(finding)
+        and (
+            "TEMPORAL" in _finding_signal_text(finding)
+            or "TIME." in _finding_signal_text(finding)
+        )
+        and "UNRESOLVED" in _finding_signal_text(finding)
         for finding in findings
     )
 
