@@ -602,8 +602,8 @@ def test_provenance_mapping_carriers_freeze_nested_state() -> None:
         metadata=producer_metadata,
     )
     producer_metadata["nested"]["items"].append("mutated")
-    assert producer.metadata["nested"]["items"] == ["producer"]
-    with pytest.raises(TypeError, match="FrozenList is immutable"):
+    assert producer.metadata["nested"]["items"] == ("producer",)
+    with pytest.raises(AttributeError, match="'tuple' object has no attribute 'append'"):
         producer.metadata["nested"]["items"].append("blocked")
 
     assertion_scope = {"nested": {"items": ["scope"]}}
@@ -622,7 +622,7 @@ def test_provenance_mapping_carriers_freeze_nested_state() -> None:
     )
     canonical_before = assertion_canonical_payload(assertion)
     assertion_scope["nested"]["items"].append("mutated")
-    assert assertion.scope["nested"]["items"] == ["scope"]
+    assert assertion.scope["nested"]["items"] == ("scope",)
     assert assertion_canonical_payload(assertion) == canonical_before
 
     attestation_payload = {"nested": {"items": ["payload"]}}
@@ -636,7 +636,7 @@ def test_provenance_mapping_carriers_freeze_nested_state() -> None:
         payload=attestation_payload,
     )
     attestation_payload["nested"]["items"].append("mutated")
-    assert attestation.payload["nested"]["items"] == ["payload"]
+    assert attestation.payload["nested"]["items"] == ("payload",)
 
     edge_payload = {"nested": {"items": ["edge"]}}
     edge = GraphEdge(
@@ -647,7 +647,7 @@ def test_provenance_mapping_carriers_freeze_nested_state() -> None:
         payload=edge_payload,
     )
     edge_payload["nested"]["items"].append("mutated")
-    assert edge.payload["nested"]["items"] == ["edge"]
+    assert edge.payload["nested"]["items"] == ("edge",)
 
 
 def test_provenance_mapping_carriers_reject_nested_non_string_keys() -> None:

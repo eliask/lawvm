@@ -96,6 +96,6 @@ def test_evidence_report_projects_through_proof_surface_graph_path() -> None:
     assert assertion.value["row_kind"] == "frontend_phase_row"
     assert assertion.value["surface_claim_flags"]["agreement_claims"] is True
     assert assertion.value["effect_execution_authorization"] is False
-    assert assertion.value["source_refs"] == ["source-hash-1"]
+    assert assertion.value["source_refs"] == ("source-hash-1",)
     assert assertion.dependency_refs == (surface_ref,)
     assert graph.edges[0].dst_node_id == "report-1"
