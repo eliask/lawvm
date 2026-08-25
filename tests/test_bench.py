@@ -3141,12 +3141,13 @@ def test_real_sv_base_source_wording_with_keeper_skew_is_not_replay_authority() 
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
-def test_real_sv_base_source_candidate_ignores_temporal_effect_wildcards() -> None:
-    """1997/199 keeps untouched wording despite act-level commencement rows.
+def test_real_sv_base_source_candidate_with_keeper_skew_is_not_promoted() -> None:
+    """1997/199 keeps keeper-skew evidence ahead of source candidates.
 
-    Lifecycle projection effects have no structural mutation subject.  They
-    must not suppress the typed base-source/oracle candidate for unrelated
-    wording units; the candidate remains comparison evidence only.
+    The selected checkpoint has an unresolved effective-date qualification.
+    Its keeper correction therefore owns the wording rows and suppresses the
+    weaker base-source/oracle candidate, including around lifecycle effects.
+    Any remaining source-typo candidate remains comparison evidence only.
     """
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
@@ -3168,22 +3169,35 @@ def test_real_sv_base_source_candidate_ignores_temporal_effect_wildcards() -> No
         lang="sv",
         collect_event_rows=True,
     )
-    candidates = {
-        row.semantic_path
+    commensurability = master.source_adjudication.commensurability
+    assert commensurability is not None
+    assert commensurability.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert commensurability.checkpoint_proof is not None
+    assert commensurability.checkpoint_proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
+    )
+    affected = {
+        row.semantic_path: row
         for row in score.event_rows
-        if row.comparison_disposition == "penalized"
-        and "fi.sv.base_source_oracle_candidate.v1" in row.candidate_rule_ids
+        if row.semantic_path in {
+            ("section:3", "subsection:1"),
+            ("section:3", "subsection:2"),
+            ("section:12", "subsection:1", "item:4"),
+            ("section:12", "subsection:1", "item:5"),
+        }
     }
-    assert candidates >= {
+    assert set(affected) == {
         ("section:3", "subsection:1"),
         ("section:3", "subsection:2"),
         ("section:12", "subsection:1", "item:4"),
         ("section:12", "subsection:1", "item:5"),
     }
     assert all(
-        row.attribution_causes == ("SV_ORACLE_SUSPECT",)
-        for row in score.event_rows
-        if row.semantic_path in candidates
+        row.comparison_disposition == "penalized"
+        and row.attribution_causes == ("SV_KEEPER_CORRECTION",)
+        and "fi.sv.base_source_oracle_candidate.v1" not in row.candidate_rule_ids
+        and all("base_source:" not in ref for ref in row.candidate_witness_refs)
+        for row in affected.values()
     )
 
 
@@ -3191,8 +3205,8 @@ def test_real_sv_base_source_candidate_ignores_temporal_effect_wildcards() -> No
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
-def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
-    """2007/1477 exposes an oracle-only duplicate of replaced base wording."""
+def test_real_sv_oracle_base_duplicate_is_keeper_skew_evidence_only() -> None:
+    """2007/1477 keeps an oracle-only duplicate under keeper-skew evidence."""
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
         "2007/1477",
@@ -3216,30 +3230,33 @@ def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
     rows = [
         row
         for row in score.event_rows
-        if row.comparison_disposition == "neutralized"
-        and row.section_key == "section:1"
+        if row.section_key == "section:1"
         and row.semantic_path[-1] == "subsection:3"
     ]
     assert len(rows) == 1
     row = rows[0]
-    assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
-    assert row.candidate_rule_ids == (
-        "fi.sv.base_source_oracle_duplicate_candidate.v1",
+    commensurability = master.source_adjudication.commensurability
+    assert commensurability is not None
+    assert commensurability.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert commensurability.checkpoint_proof is not None
+    assert commensurability.checkpoint_proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
     )
-    assert row.candidate_witness_refs
-    assert row.attribution_witness_refs == (
-        "oracle_projection:fi.sv.base_source_oracle_duplicate_projection.v1",
-    )
-    assert score.structural_similarity == 1.0
-    assert score.adjusted_levenshtein_similarity == 1.0
+    assert row.comparison_disposition == "penalized"
+    assert row.attribution_causes == ("SV_KEEPER_CORRECTION",)
+    assert row.candidate_rule_ids == ()
+    assert row.candidate_witness_refs == ()
+    assert row.attribution_witness_refs == ()
+    assert score.structural_similarity < 1.0
+    assert score.adjusted_levenshtein_similarity < 1.0
 
 
 @pytest.mark.skipif(
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
-def test_real_sv_oracle_composite_duplicate_is_evidence_only() -> None:
-    """2010/756 exposes a duplicate subsection with no direct node text."""
+def test_real_sv_oracle_composite_duplicate_is_keeper_skew_evidence_only() -> None:
+    """2010/756 keeps a composite duplicate below keeper-skew authority."""
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
         "2010/756",
@@ -3268,14 +3285,19 @@ def test_real_sv_oracle_composite_duplicate_is_evidence_only() -> None:
     ]
     assert len(rows) == 1
     row = rows[0]
-    assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
-    assert row.candidate_rule_ids == (
-        "fi.sv.base_source_oracle_duplicate_candidate.v1",
+    commensurability = master.source_adjudication.commensurability
+    assert commensurability is not None
+    assert commensurability.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert commensurability.checkpoint_proof is not None
+    assert commensurability.checkpoint_proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
     )
-    assert row.candidate_witness_refs == (
-        "base_source_duplicate:base-expression:2010/756:sv:"
-        "section:12/subsection:2->section:12/subsection:3",
-    )
+    assert row.comparison_disposition == "neutralized"
+    assert row.left_text == row.right_text == ""
+    assert row.attribution_causes == ("SV_KEEPER_CORRECTION",)
+    assert row.candidate_rule_ids == ()
+    assert row.candidate_witness_refs == ()
+    assert row.attribution_witness_refs == ()
 
 
 @pytest.mark.skipif(
@@ -3370,7 +3392,7 @@ def test_real_sv_base_payload_omission_respects_noncommensurate_checkpoint() -> 
     reason="Finlex corpus is not available",
 )
 def test_real_sv_base_omission_without_typed_relocation_stays_payload_shape() -> None:
-    """1992/1256 records an oracle omission without inventing a replay cause."""
+    """1992/1256 preserves omission shape evidence under keeper skew."""
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
         "1992/1256",
@@ -3396,29 +3418,38 @@ def test_real_sv_base_omission_without_typed_relocation_stays_payload_shape() ->
         for row in score.event_rows
         if row.section_key == "chapter:2/section:3"
         and row.semantic_path == ("section:3", "subsection:2")
-        and row.candidate_rule_ids
     ]
+    commensurability = master.source_adjudication.commensurability
+    assert commensurability is not None
+    assert commensurability.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert commensurability.checkpoint_proof is not None
+    assert commensurability.checkpoint_proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
+    )
     assert len(rows) == 1
     row = rows[0]
-    assert row.attribution_causes == ("SV_PAYLOAD_SHAPE_DIVERGENCE",)
-    assert row.candidate_rule_ids == (
-        "fi.sv.base_source_oracle_omission_candidate.v1",
-    )
-    assert row.candidate_witness_refs == (
-        "base_source_omission:base-expression:1992/1256:sv:"
-        "section:3/subsection:2->section:3/subsection:2",
-    )
+    assert row.comparison_disposition == "penalized"
+    assert row.attribution_causes == ("SV_KEEPER_CORRECTION",)
+    assert row.candidate_rule_ids == ()
+    assert row.candidate_witness_refs == ()
     shape_rows = [
         event
         for event in score.event_rows
         if event.section_key == "chapter:6/section:63"
         and event.semantic_path == ("section:63", "subsection:3")
+        and event.kind == "wording_text_changed"
     ]
     assert len(shape_rows) == 1
     assert shape_rows[0].kind == "wording_text_changed"
     assert shape_rows[0].left_text == ""
+    assert shape_rows[0].comparison_disposition == "neutralized"
     assert shape_rows[0].attribution_causes == (
-        "SV_PAYLOAD_SHAPE_DIVERGENCE",
+        "SV_KEEPER_CORRECTION",
+    )
+    assert shape_rows[0].candidate_rule_ids == ()
+    assert shape_rows[0].candidate_witness_refs == ()
+    assert "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE" in (
+        shape_rows[0].source_pathology_codes
     )
 
 
@@ -3532,12 +3563,26 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
         and row.semantic_path[-1] == "item:12"
         for row in score.event_rows
     )
+    repeal_effects = tuple(
+        effect
+        for effect in master.products.source_effects
+        if effect.source_instrument.instrument_id == "2011/40"
+        and effect.target_address
+        and effect.target_address.path == (
+            ("chapter", "7"),
+            ("section", "48"),
+            ("subsection", "1"),
+        )
+    )
+    assert len(repeal_effects) == 1
+    assert repeal_effects[0].source_instrument.enacted == "2011-01-13"
+    assert repeal_effects[0].source_instrument.effective == "2011-02-01"
     subsection_timeline = master.timelines[
         LegalAddress(
             path=(("chapter", "7"), ("section", "48"), ("subsection", "1"))
         )
     ]
-    assert "2011-01-13" in {version.effective for version in subsection_timeline.versions}
+    assert "2011-02-01" in {version.effective for version in subsection_timeline.versions}
     item_timeline = master.timelines[
         LegalAddress(
             path=(
@@ -3552,8 +3597,8 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
         version.effective: irnode_to_text(version.content)
         for version in item_timeline.versions
     }
-    assert "2011-01-13" in item_versions
-    assert "kravnivå 8.1." in item_versions["2011-01-13"]
+    assert "2011-02-01" in item_versions
+    assert "kravnivå 8.1." in item_versions["2011-02-01"]
 
 
 @pytest.mark.skipif(
