@@ -7,7 +7,8 @@ Useful for replacing ad hoc `python -c` probes that:
 4. and optionally trace replay metadata / event logs for one statute or section.
 """
 import json
-from dataclasses import asdict, is_dataclass
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
 from enum import Enum
 from typing import Any, Literal, Protocol
 
@@ -15,6 +16,7 @@ from lxml import etree
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.contracts import to_wire_jsonable
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.tools.inspect_amendment import build_amendment_bundle
@@ -70,28 +72,73 @@ def _matches_contains(payload: dict[str, Any], needle: str) -> bool:
     needle_norm = needle.strip().lower()
     if not needle_norm:
         return True
-    haystack = json.dumps(payload, ensure_ascii=False, sort_keys=True).lower()
+    haystack = json.dumps(_jsonable(payload), ensure_ascii=False, sort_keys=True).lower()
     return needle_norm in haystack
 
 
-def _jsonable(value: Any) -> Any:
+def _project_debug_value(value: Any) -> Any:
+    """Project one diagnostic value into exact built-in wire containers.
+
+    Replay-debug is a reporting boundary, so it may receive typed carriers
+    whose nested values are frozen mappings (or test doubles using
+    ``SimpleNamespace``).  Build the plain value without ``dataclasses.asdict``
+    (which deep-copies mapping proxies), then let the shared wire codec perform
+    the final exact JSON-shape validation.  Unsupported objects deliberately
+    reach that codec and fail; no ``repr``/``str`` value can masquerade as
+    diagnostic data.
+    """
     if isinstance(value, Enum):
-        return value.value
-    if is_dataclass(value):
-        return _jsonable(asdict(value))
-    if isinstance(value, dict):
-        return {str(key): _jsonable(val) for key, val in value.items()}
-    if isinstance(value, (tuple, set, frozenset)):
-        return [_jsonable(item) for item in value]
-    if isinstance(value, list):
-        return [_jsonable(item) for item in value]
+        return _project_debug_value(value.value)
+    if value is None or type(value) in (str, bool, int, float):
+        return value
+    if isinstance(value, Mapping):
+        projected: dict[str, Any] = {}
+        for key, inner in value.items():
+            if type(key) is not str:
+                raise TypeError(
+                    "replay-debug diagnostic mappings require exact string keys"
+                )
+            projected[key] = _project_debug_value(inner)
+        return projected
+    if isinstance(value, list | tuple):
+        return [_project_debug_value(item) for item in value]
+    if isinstance(value, set | frozenset):
+        projected_items = [_project_debug_value(item) for item in value]
+        return sorted(
+            projected_items,
+            key=lambda item: json.dumps(
+                item,
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
+
+    to_jsonable_dict = getattr(value, "to_jsonable_dict", None)
+    if callable(to_jsonable_dict):
+        return _project_debug_value(to_jsonable_dict())
+    as_detail = getattr(value, "as_detail", None)
+    if callable(as_detail):
+        return _project_debug_value(as_detail())
+    if is_dataclass(value) and not isinstance(value, type):
+        return _project_debug_value(
+            {field.name: getattr(value, field.name) for field in fields(value)}
+        )
     if hasattr(value, "__dict__") and not isinstance(value, type):
-        return _jsonable(vars(value))
+        # The replay-debug sinks accept lightweight report doubles in tests and
+        # older integrations.  This is a local shape adapter only; the result
+        # still crosses ``to_wire_jsonable`` below and cannot use repr fallback.
+        return _project_debug_value(vars(value))
     return value
 
 
+def _jsonable(value: Any) -> Any:
+    """Project a diagnostic value through the canonical wire boundary."""
+    return to_wire_jsonable(_project_debug_value(value), path="replay_debug")
+
+
 def _matches_payload(payload: Any, source: str | None, target: str | None, contains: str | None) -> bool:
-    serialized = json.dumps(_jsonable(payload), ensure_ascii=False, sort_keys=True, default=str).lower()
+    serialized = json.dumps(_jsonable(payload), ensure_ascii=False, sort_keys=True).lower()
     if source and source.lower() not in serialized:
         return False
     if target and target.lower() not in serialized:

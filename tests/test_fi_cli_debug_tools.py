@@ -28,6 +28,7 @@ from lawvm.tools.snapshot_debug import build_snapshot_debug_bundle
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.corpus import ConsolidatedOracleInspection
 from lawvm.core.ir import LegalOperation
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.tools.classify_result import ClassifyResult
 from tests.corpus_pin_helpers import pinned_replay
@@ -1787,7 +1788,7 @@ def test_replay_debug_bundle_can_include_filtered_findings(monkeypatch) -> None:
         return SimpleNamespace(
             title="Replay title",
             findings=(
-                SimpleNamespace(
+                Finding(
                     kind="ELAB.SOURCE_PATHOLOGY",
                     role="observation",
                     stage="elaboration",
@@ -1795,8 +1796,8 @@ def test_replay_debug_bundle_can_include_filtered_findings(monkeypatch) -> None:
                     detail={"target": "14 b", "rule_id": "fi.source_pathology"},
                     blocking=False,
                 ),
-                SimpleNamespace(
-                    kind="ELAB.OTHER",
+                Finding(
+                    kind="ELAB.SOURCE_PATHOLOGY",
                     role="observation",
                     stage="elaboration",
                     source_statute="2021/999",
