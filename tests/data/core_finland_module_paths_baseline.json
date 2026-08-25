@@ -3,6 +3,7 @@
   "counts": {
     "src/lawvm/core/actor_mention.py": 1,
     "src/lawvm/core/compile_result.py": 1,
+    "src/lawvm/core/determinism_matrix.py": 1,
     "src/lawvm/core/identity_ledger.py": 1,
     "src/lawvm/core/inline_citation.py": 1,
     "src/lawvm/core/invariant_spec.py": 21,
@@ -19,5 +20,5 @@
     "src/lawvm/core/strict_profile_registry.py": 1,
     "src/lawvm/core/tree_ops.py": 1
   },
-  "total": 40
+  "total": 41
 }
