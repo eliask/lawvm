@@ -867,8 +867,9 @@ def test_to_json_preserves_failed_op_rule_and_scope_detail() -> None:
     authorizations = payload["failed_operation_execution_authorizations"]
     assert len(authorizations) == 1
     assert authorizations[0]["authorization_status"] == "failed_operation_not_replay_authority"
-    assert authorizations[0]["executable"] is False
-    assert authorizations[0]["effect_execution_authorization"] is False
+    assert authorizations[0]["assessment_verdict"] == "unsatisfied"
+    assert "executable" not in authorizations[0]
+    assert "effect_execution_authorization" not in authorizations[0]
     assert authorizations[0]["owner_phase"] == "replay_apply"
     assert authorizations[0]["detail"]["target_label"] == "chapter:4/section:5"
     frontier_items = payload["failed_operation_frontier_work_items"]
@@ -1320,7 +1321,11 @@ def test_to_json_exports_open_ownership_closure_coverage_without_replay_claims()
         "fi_strict_report_source_unit_enumeration": "candidate_set_incomplete_not_replay_authority",
         "fi_strict_report_operation_cue_coverage": "candidate_set_incomplete_not_replay_authority",
     }
-    assert all(row["effect_execution_authorization"] is False for row in candidate_set_authorizations)
+    assert all(row["assessment_verdict"] == "unsatisfied" for row in candidate_set_authorizations)
+    assert all(
+        "executable" not in row and "effect_execution_authorization" not in row
+        for row in candidate_set_authorizations
+    )
     candidate_set_frontier_items = payload["strict_report_candidate_set_frontier_work_items"]
     assert len(candidate_set_frontier_items) == 4
     assert all(row["executable"] is False for row in candidate_set_frontier_items)
