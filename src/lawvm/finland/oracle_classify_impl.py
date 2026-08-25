@@ -21,6 +21,7 @@ import sqlite3
 import re
 import sys
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -175,7 +176,7 @@ def _source_pathology_diagnosis_for_blame(
         if not code:
             continue
         detail = row.get("detail") if isinstance(row, dict) else {}
-        detail = detail if isinstance(detail, dict) else {}
+        detail = detail if isinstance(detail, Mapping) else {}
         detail_target_chapter = str(detail.get("target_chapter") or "")
         if target_chapter and detail_target_chapter and detail_target_chapter != target_chapter:
             continue
@@ -1280,7 +1281,11 @@ def _classify_statute(
                 "source_statute": str(pathology.get("source_statute") or ""),
                 "target_unit_kind": str(pathology.get("target_unit_kind") or ""),
                 "target_label": str(pathology.get("target_label") or ""),
-                "detail": dict(pathology.get("detail") or {}) if isinstance(pathology.get("detail"), dict) else {},
+                "detail": (
+                    dict(pathology.get("detail") or {})
+                    if isinstance(pathology.get("detail"), Mapping)
+                    else {}
+                ),
             }
             for pathology in source_pathology_rows()
             if isinstance(pathology, dict)
