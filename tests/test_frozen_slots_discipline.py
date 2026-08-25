@@ -170,9 +170,9 @@ _IN_SCOPE_CARRIERS: tuple[Carrier, ...] = (
     ),
     # --- Wave-2 follow-up: scope-confidence protocol riders
     # (AGENTS.md §1.9 / §2.2 — frontend-owned typed witness stored on
-    # ``LegalOperation.scope_confidence``; the marker protocol lives in
+    # ``LegalOperation.scope_confidence``; the nominal contract lives in
     # ``lawvm.core.scope_confidence`` and these are the producer instances
-    # registered by the AST parity check in test_scope_confidence_protocol.py).
+    # registered by the AST parity check in test_scope_confidence_contract.py).
     Carrier(
         "lawvm.finland.ops",
         "ScopeConfidence",

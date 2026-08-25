@@ -1767,10 +1767,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "core_ir_contracts": (
         "test_quirks_disposition_enum.py",
         "test_text_instruction_scope.py",
-        "test_scope_confidence_protocol.py",
-        # iter3 W1 Fix 4: mirror of ``test_scope_confidence_protocol.py`` for the
-        # typed ``ClaimAssertion`` / ``ExecutionAuthorizationResult`` /
-        # ``CompileAdjudicationProtocol`` carrier Protocols at the core boundary
+        "test_scope_confidence_contract.py",
+        # Typed-carrier mirror of ``test_scope_confidence_contract.py`` for the
+        # ``ClaimAssertion`` / ``ExecutionAuthorizationResult`` /
+        # ``CompileAdjudicationProtocol`` Protocols at the core boundary
         # (AGENTS.md §1.9 typed carriers over dynamic shape + §1.10 fail-loud).
         "test_typed_carrier_protocols.py",
         # D1 node-kind registry: governed IRNodeKind specs + validator.
@@ -2260,10 +2260,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # into ``lawvm.finland.pool_mention_primitive``. Mirrors the precedent
         # of ``test_core_firewall_no_fi_definition_phrases.py`` above.
         "test_core_firewall_no_fi_fiscal_doctrine.py",
-        # iter3 W1 Fix 4: AST-scan §2.3 firewall test — no ``lawvm.finland.<module>``
+        # AST-scan §2.3 firewall test — no ``lawvm.finland.<module>``
         # implementation-level paths anywhere in ``lawvm.core.*``. Mirrors the
-        # ``test_core_firewall_no_fi_fiscal_doctrine.py`` precedent (W7 M13 arch
-        # review MEDIUM-2 lift of 13 ``lawvm.finland.X.Y`` paths out of core).
+        # ``test_core_firewall_no_fi_fiscal_doctrine.py`` precedent after
+        # implementation-level Finland paths were lifted out of core.
         "test_core_firewall_no_finland_module_paths.py",
         # AST-scan §2.3 firewall test — the FI ``he_draft`` document-role idiom
         # (source_role="he_draft") must never leak into ``lawvm.core`` as a

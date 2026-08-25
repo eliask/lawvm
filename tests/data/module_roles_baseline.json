@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 299,
-    "in_scope": 537
+    "cold": 301,
+    "in_scope": 539
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -249,6 +249,7 @@
     "lawvm.finland.claim_kinds.inline_statute_resolution",
     "lawvm.finland.claim_kinds.oracle_override",
     "lawvm.finland.claim_kinds.xml_manual_frontier",
+    "lawvm.finland.cli_replay_support",
     "lawvm.finland.cnf_replay_dossier",
     "lawvm.finland.comparison_cleaners",
     "lawvm.finland.compile",
@@ -278,6 +279,7 @@
     "lawvm.finland.fi_machine_cue_account",
     "lawvm.finland.fi_member_apply_subject",
     "lawvm.finland.fi_member_slot_scope_account",
+    "lawvm.finland.fi_product_construction",
     "lawvm.finland.fi_section_apply_capture",
     "lawvm.finland.fi_substitutions_occurrence",
     "lawvm.finland.fi_timeline_pit_inclusion",
@@ -581,6 +583,16 @@
         "reason": "Added after the pinned full replay artifact as a detached source-plane byte-span and IR-crosswalk carrier; it is not wired into default replay and grants no replay authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-17"
+      },
+      "lawvm.finland.cli_replay_support": {
+        "reason": "Added after the pinned full replay artifact as a narrow tool-facing seam for Finland replay diagnostics and process controls; replay-all does not invoke those tools, and this seam grants no replay or apply authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-24"
+      },
+      "lawvm.finland.fi_product_construction": {
+        "reason": "Added after the pinned full replay artifact as a narrow tool-facing seam delegating replay-product construction; replay-all does not import the product tools, and this seam is not a second replay engine or authority source.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-24"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -664,6 +676,7 @@
     "lawvm.finland.claim_kinds.inline_statute_resolution": false,
     "lawvm.finland.claim_kinds.oracle_override": false,
     "lawvm.finland.claim_kinds.xml_manual_frontier": false,
+    "lawvm.finland.cli_replay_support": false,
     "lawvm.finland.cnf_replay_dossier": false,
     "lawvm.finland.comparison_cleaners": false,
     "lawvm.finland.compile": false,
@@ -730,6 +743,7 @@
     "lawvm.finland.fi_machine_cue_account": false,
     "lawvm.finland.fi_member_apply_subject": false,
     "lawvm.finland.fi_member_slot_scope_account": false,
+    "lawvm.finland.fi_product_construction": false,
     "lawvm.finland.fi_section_apply_capture": false,
     "lawvm.finland.fi_source_corrections": false,
     "lawvm.finland.fi_substitutions_occurrence": false,

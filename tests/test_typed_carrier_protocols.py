@@ -21,7 +21,7 @@ Any other shape raises a named ``TypeError`` subclass
 ``UnregisteredAdjudicationCarrier``) -- never a silent ``None``-default
 fallback.
 
-Mirrors ``tests/test_scope_confidence_protocol.py``:
+Mirrors ``tests/test_scope_confidence_contract.py``:
   * AST-scan producer-set: no bare-string ``assertion=``/``authorization_result=``
     callsite at the frontier-work-item closure boundary; no bare-string
     positional arg at the adjudication-evidence boundary.
@@ -94,7 +94,7 @@ def _parse_ast_safely(path: Path) -> ast.AST | None:
 
     Syntax-error files cannot host a smuggle callsite that crosses into the
     production lane (they fail at import), so the skip is safe.  Mirrors
-    ``tests/test_scope_confidence_protocol.py``'s skip policy.
+    ``tests/test_scope_confidence_contract.py``'s skip policy.
     """
     try:
         return ast.parse(path.read_text(encoding="utf-8"))
