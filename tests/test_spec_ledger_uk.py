@@ -115,7 +115,11 @@ def test_uk_unknown_diagnosis_falls_back_to_unknown_not_a_pass():
 # ---------------------------------------------------------------------------
 
 def test_uk_ledger_inputs_maps_rows(monkeypatch):
-    import lawvm.tools.uk_oracle_check as uk
+    # ``uk_ledger_inputs`` imports these seams from the production divergence
+    # surface at call time.  Patch that owner, rather than the retired
+    # ``tools.uk_oracle_check`` facade, so this test remains corpus-free while
+    # exercising the real ledger adapter.
+    import lawvm.uk_legislation.divergence_surface as divergence_surface
 
     fake_state = UKDivergenceState(
         buckets={"deterministic_gap": ["section-1"], "oracle_suspect": ["section-2"]},
@@ -123,7 +127,7 @@ def test_uk_ledger_inputs_maps_rows(monkeypatch):
         effect_diagnostics=[{"rule_id": "uk_effect_beta", "affected_provisions": "section-2"}],
         n_ops=3,
     )
-    fake_rows = [
+    rows_fixture = [
         UKDivergenceRow(
             eid="section-1",
             diagnosis="deterministic_gap",
@@ -141,10 +145,25 @@ def test_uk_ledger_inputs_maps_rows(monkeypatch):
         UKDivergenceRow(eid="section-9", diagnosis="brand_new_label"),
     ]
 
-    monkeypatch.setattr(uk, "_compute_uk_divergence_state", lambda sid, db_path=None: fake_state)
-    monkeypatch.setattr(uk, "uk_divergence_rows_for_statute", lambda sid, db_path=None: fake_rows)
+    seen: list[tuple[str, str]] = []
+
+    def fake_compute(sid, db_path=None):
+        seen.append(("compute", sid))
+        return fake_state
+
+    def fake_rows(sid, db_path=None):
+        seen.append(("rows", sid))
+        return rows_fixture
+
+    monkeypatch.setattr(
+        divergence_surface, "_compute_uk_divergence_state", fake_compute
+    )
+    monkeypatch.setattr(
+        divergence_surface, "uk_divergence_rows_for_statute", fake_rows
+    )
 
     inputs = list(uk_ledger_inputs(["ukpga/2000/1"], "official_consolidation"))
+    assert seen == [("compute", "ukpga/2000/1"), ("rows", "ukpga/2000/1")]
     assert len(inputs) == 1
     inp = inputs[0]
     # firings tallied from the diagnostic rule_ids
@@ -160,13 +179,18 @@ def test_uk_ledger_inputs_maps_rows(monkeypatch):
 
 
 def test_uk_ledger_inputs_skips_errored_statute(monkeypatch):
-    import lawvm.tools.uk_oracle_check as uk
+    import lawvm.uk_legislation.divergence_surface as divergence_surface
 
     monkeypatch.setattr(
-        uk, "_compute_uk_divergence_state",
+        divergence_surface,
+        "_compute_uk_divergence_state",
         lambda sid, db_path=None: UKDivergenceState(error="Archive not found"),
     )
-    monkeypatch.setattr(uk, "uk_divergence_rows_for_statute", lambda sid, db_path=None: [])
+    monkeypatch.setattr(
+        divergence_surface,
+        "uk_divergence_rows_for_statute",
+        lambda sid, db_path=None: [],
+    )
     inputs = list(uk_ledger_inputs(["ukpga/2000/1"], "official_consolidation"))
     assert inputs == []
 
