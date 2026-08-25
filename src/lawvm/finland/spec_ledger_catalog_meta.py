@@ -173,6 +173,9 @@ _FI_RULE_ROLES: dict[str, RuleRole] = {
     "fi.timeline.source_complete_chapter_omission_repeal.v1": "P",
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "P",
     "fi.timeline.fragmentary_section_shell_projection.v1": "P",
+    # Evidence-only source-effect reconciliation; this records an unresolved
+    # receipt for an unmatched typed effect and never authorizes replay.
+    "fi.sv.effect_terminal_account.source_effect_reconciliation.v1": "P",
     "fi.timeline.part_rebound_heading_projection.v1": "P",
     "fi.insertion_malformed_section_luku_chapter": "S",
     # --- supplement: flat-body / letter-suffix scope inference (compiler-survival) ---
@@ -327,6 +330,10 @@ _FI_RULE_FALSIFIERS: dict[str, str] = {
     "fi.timeline.source_complete_chapter_omission_repeal.v1": "An oracle triple where a source-complete chapter omission repeal removes a child not covered by the proved chapter account, or leaves a proved child live.",
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "An oracle triple where a source-complete chapter replacement emits an omission repeal for a child still present in the replacement payload, or fails to retire a live child omitted by that payload.",
     "fi.timeline.fragmentary_section_shell_projection.v1": "An oracle triple where a fragmentary section-shell projection emits unproved descendant content or lands the shell at the wrong target.",
+    "fi.sv.effect_terminal_account.source_effect_reconciliation.v1": (
+        "An oracle triple where an unmatched typed source effect is omitted from the "
+        "explicit unaccounted-effect receipt, or is treated as replay authority."
+    ),
     "fi.timeline.part_rebound_heading_projection.v1": "An oracle triple where a part-rebound heading projection lacks its typed reparenting witness or lands the heading at the wrong destination.",
     "fi.insertion_malformed_section_luku_chapter": "An oracle triple where the adjacent malformed '§ luku' form is not a chapter insertion, or where its chapter lands at the wrong address.",
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the replaced section.",
