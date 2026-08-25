@@ -39,6 +39,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.korea.archive_protocol import (
     KoreanArchive,
@@ -2167,7 +2168,15 @@ def _manifest_bytes(stats: KoreanAcquisitionStats) -> bytes:
         "receipts": [row.to_jsonable() for row in stats.receipts],
         "diagnostics": [row.to_jsonable() for row in stats.diagnostics],
     }
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    # Diagnostics and receipts retain frozen semantic mappings in memory.  The
+    # manifest is the persistence boundary, so use the shared exact wire
+    # codec here rather than weakening those carriers or relying on ``repr``.
+    return json.dumps(
+        to_wire_jsonable(payload, path="korea.acquisition.manifest"),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
 
 
 def _write_diagnostics_header(options: KoreanSyncOptions) -> None:
