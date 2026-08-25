@@ -566,7 +566,7 @@ def test_uk_replay_root_scopes_duplicate_schedule_eids_and_rejects_unknown_root(
     )
     assert rejected == before
     assert any(
-        "root_unknown_for_uk_statute" in str(item.detail)
+        item.detail["reason_code"] == "root_unknown_for_uk_statute"
         for item in rejected_adjudications
     )
 
@@ -637,7 +637,7 @@ def test_uk_canonicalize_preserves_explicit_root_and_replay_rejects_mismatch() -
         allow_oracle_alignment=False,
     ) == before
     assert any(
-        "root_path_mismatch_body_schedule" in str(item.detail)
+        item.detail["reason_code"] == "root_path_mismatch_body_schedule"
         for item in adjudications
     )
 
