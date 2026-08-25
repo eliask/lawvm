@@ -58,10 +58,13 @@ def test_coverage_is_exact_char_partition() -> None:
     assert coverage.total == len(unit.raw_text)
     # the four classes partition the whole body exactly (the totality check).
     assert coverage.is_partition()
-    # whitespace is the only residue today; nothing benign-bucketed, no violation.
+    # Whitespace is the only residue today; nothing benign-bucketed, no violation.
+    # CoverageCertificate.is_clean is intentionally residual-free, even when a
+    # stage carries an explicitly non-blocking residual. The StageResult-level
+    # clean gate below is has_blocking_residual.
     assert coverage.benign == 0
     assert coverage.violation == 0
-    assert coverage.is_clean
+    assert not coverage.is_clean
     assert coverage.owned + coverage.residual == coverage.total
 
 
