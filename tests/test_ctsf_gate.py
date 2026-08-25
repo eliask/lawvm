@@ -22,6 +22,8 @@ from typing import Any, cast
 
 import pytest
 
+import lawvm.tools.ctsf_gate as ctsf_gate_public
+import lawvm.tools.ctsf_gate_corpus as ctsf_gate_impl
 from lawvm.core.ctsf_corpus_cache import (
     clear_all_corpus_caches,
     memoize_default_corpus,
@@ -491,6 +493,18 @@ def _patch_all_corpus_availability_false(monkeypatch, gate) -> None:
         monkeypatch.setattr(gate, probe_name, lambda: False)
 
 
+def _patch_fi_only_data_present(monkeypatch) -> None:
+    """Make the production fold exercise only the FI lane with synthetic data.
+
+    ``lawvm.tools.ctsf_gate`` is a public re-export facade; ``main`` and ``run_gate``
+    execute globals owned by ``ctsf_gate_corpus``.  Patch that owner and keep every
+    other jurisdiction absent so an unrelated residual cannot make a fail-red test
+    pass (or force a slow full-corpus scan).
+    """
+    _patch_all_corpus_availability_false(monkeypatch, ctsf_gate_impl)
+    monkeypatch.setattr(ctsf_gate_impl, "real_anchor_corpus_available", lambda: True)
+
+
 def test_gate_is_primary_and_scalar_is_demoted():
     """The flip is recorded in-code: the gate MODE is PRIMARY and the legacy scalar
     guard is demoted to telemetry. The retirement assessment
@@ -504,18 +518,14 @@ def test_gate_is_primary_and_scalar_is_demoted():
 def test_run_gate_data_absent_skips_clean(monkeypatch):
     """When the corpus is absent the PRIMARY callable gate SKIPS clean (returns 0) —
     data-less CI is never failed by this gate."""
-    import lawvm.tools.ctsf_gate as gate
-
-    _patch_all_corpus_availability_false(monkeypatch, gate)
-    assert gate.run_gate() == 0
+    _patch_all_corpus_availability_false(monkeypatch, ctsf_gate_impl)
+    assert ctsf_gate_public.run_gate() == 0
 
 
 def test_cli_data_absent_skips_clean(monkeypatch, capsys):
     """The CLI mirrors the callable: corpus absent → exit 0, reporting the frozen
     baseline as the pinned state (never flips CI red data-less)."""
-    import lawvm.tools.ctsf_gate as gate
-
-    _patch_all_corpus_availability_false(monkeypatch, gate)
+    _patch_all_corpus_availability_false(monkeypatch, ctsf_gate_impl)
     rc = ctsf_gate_main([])
     assert rc == 0
     out = capsys.readouterr().out
@@ -524,9 +534,7 @@ def test_cli_data_absent_skips_clean(monkeypatch, capsys):
 
 
 def test_cli_json_mode_data_absent_returns_zero(monkeypatch, capsys):
-    import lawvm.tools.ctsf_gate as gate
-
-    _patch_all_corpus_availability_false(monkeypatch, gate)
+    _patch_all_corpus_availability_false(monkeypatch, ctsf_gate_impl)
     rc = ctsf_gate_main(["--json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
@@ -562,51 +570,49 @@ def test_cli_primary_gate_passes_clean_returns_zero(capsys):
     assert "verdict: PASS" in out
 
 
-@requires_corpus
 def test_cli_primary_gate_fails_red_on_injected_billable(monkeypatch, capsys):
-    """Data-present: an INJECTED new billable residual on top of the real corpus flips
-    the CLI exit code red (return 1) — the honest metric is load-bearing."""
-    import lawvm.tools.ctsf_gate as gate
+    """The public CLI fails red when its production FI scorer reports a new billable.
 
-    real = score_real_corpus()
-
-    def _regressed():
-        return {**real, "synthetic/regressed": {"replay_bug": 1}}
-
-    monkeypatch.setattr(gate, "score_real_corpus", _regressed)
+    The synthetic scorer stands in for the real corpus at the production seam; the
+    test deliberately exercises ``main`` through the public facade rather than a
+    private report helper.
+    """
+    _patch_fi_only_data_present(monkeypatch)
+    baseline = load_baseline()
+    monkeypatch.setattr(
+        ctsf_gate_impl,
+        "score_real_corpus",
+        lambda: {**baseline, "synthetic/regressed": {"replay_bug": 1}},
+    )
     rc = ctsf_gate_main([])
     assert rc == 1
     out = capsys.readouterr().out
     assert "verdict: FAIL" in out
 
 
-@requires_corpus
 def test_run_gate_fails_red_on_injected_billable(monkeypatch):
-    """Data-present: the callable gate returns NONZERO on an injected new billable."""
-    import lawvm.tools.ctsf_gate as gate
-
-    real = score_real_corpus()
+    """The public callable fails red for each billable family in the FI lane."""
+    _patch_fi_only_data_present(monkeypatch)
+    baseline = load_baseline()
     for fam in FAIL_FAMILIES:
         monkeypatch.setattr(
-            gate,
+            ctsf_gate_impl,
             "score_real_corpus",
-            lambda fam=fam: {**real, "synthetic/regressed": {fam: 1}},
+            lambda fam=fam: {**baseline, "synthetic/regressed": {fam: 1}},
         )
-        assert gate.run_gate() == 1, fam
+        assert ctsf_gate_public.run_gate() == 1, fam
 
 
-@requires_corpus
 def test_run_gate_warn_does_not_fail_red(monkeypatch):
     """Data-present: a typed non-billable move WARNs — the gate stays green (0)."""
-    import lawvm.tools.ctsf_gate as gate
-
-    real = score_real_corpus()
+    _patch_fi_only_data_present(monkeypatch)
+    baseline = load_baseline()
     monkeypatch.setattr(
-        gate,
+        ctsf_gate_impl,
         "score_real_corpus",
-        lambda: {**real, "synthetic/typed": {"temporal_mismatch": 1}},
+        lambda: {**baseline, "synthetic/typed": {"temporal_mismatch": 1}},
     )
-    assert gate.run_gate() == 0
+    assert ctsf_gate_public.run_gate() == 0
 
 
 def test_residual_set_over_reports_matches_score_corpus():
