@@ -61,12 +61,6 @@ _POST_GRAMMAR_MERGE_REPLAY_PIN_DRIFT_PREFIXES = (
     # Curated shadow gate: structural delta still present vs shadow copy.
     # Shadow-gate parity drift; keep marker visible until parity closes.
     "tests/test_fi_parser_facade.py::test_curated_shadow_gate_no_structural_delta",
-    # 2016/258 section 7 child overlay still exposed in parent text — child
-    # overlay projection drift in provision-state seam.
-    "tests/test_fi_provision_state.py::test_specimen_2016_258_section_7_exposes_child_overlay_in_parent_text",
-    # 1997/1412 section 11 expired temporary render-tails drop not yet
-    # deterministic on materialized provision-state text.
-    "tests/test_fi_provision_state.py::test_specimen_1997_1412_section_11_drops_expired_temporary_render_tails",
     # 1978/38 consumer-credit chapter 7 still mis-labelled as 12 — qualified
     # jolloin renumber resolves chapter 7 / chapter 12 mislabel still failing.
     "tests/test_fi_qualified_jolloin_renumber.py::test_1978_38_consumer_credit_chapter_7_not_mislabelled_as_12",
@@ -76,9 +70,6 @@ _POST_GRAMMAR_MERGE_REPLAY_PIN_DRIFT_PREFIXES = (
     # 2000/755 + 2018/945 applies to cited pending-version section paths;
     # replay drift on pending-version application scope.
     "tests/test_fi_replay_products.py::test_replay_xml_2000_755_applies_2018_945_to_cited_pending_version_paths",
-    # 1978/38 chapter 12 sections 1a + 1b alongside new chapter 7 1a still
-    # not preserved cleanly under letter-suffix insert — slow corpus replay.
-    "tests/test_fi_replay_products.py::test_replay_xml_1978_38_preserves_chapter_12_sections_1a_and_1b_alongside_new_chapter_7_1a",
     # 2013/393 body chapter scope for 37a — replay drift on body chapter scope.
     "tests/test_fi_replay_products.py::test_replay_xml_preserves_2013_393_body_chapter_scope_for_37a",
     # 1977/603 section 72c only under chapter 8a — replay drift on secondary
