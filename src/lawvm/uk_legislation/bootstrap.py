@@ -14,6 +14,7 @@ import yaml
 from lxml import etree as LET
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.xml_parse import parse_corpus_xml
 
@@ -931,11 +932,12 @@ def build_effects_graph(current_xml: Path, effect_feeds: list[Path], out: Path |
     }
     if source_diagnostics:
         graph["source_diagnostics"] = source_diagnostics
-    text = json.dumps(graph, indent=2, ensure_ascii=False) + "\n"
+    wire_graph = to_wire_jsonable(graph, path="uk_effects_version_graph")
+    text = json.dumps(wire_graph, indent=2, ensure_ascii=False) + "\n"
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8")
-    print(json.dumps(graph, ensure_ascii=False))
+    print(json.dumps(wire_graph, ensure_ascii=False))
     return 0
 
 
@@ -1023,11 +1025,12 @@ def build_version_transitions(current_xml: Path, effect_feeds: list[Path], out: 
     }
     if source_diagnostics:
         payload["source_diagnostics"] = source_diagnostics
-    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    wire_payload = to_wire_jsonable(payload, path="uk_version_transition_summary")
+    text = json.dumps(wire_payload, indent=2, ensure_ascii=False) + "\n"
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8")
-    print(json.dumps(payload, ensure_ascii=False))
+    print(json.dumps(wire_payload, ensure_ascii=False))
     return 0
 
 
