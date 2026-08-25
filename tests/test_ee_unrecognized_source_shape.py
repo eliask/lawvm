@@ -7,6 +7,7 @@ blocking: the parser surfaces the unrecognized-source shape without
 lowering it, so over-retention (the safe wrong per AGENTS §0) is
 preserved while the silent-drop smell of §1.8 is closed.
 """
+from collections.abc import Mapping
 from typing import Any
 
 from lawvm.estonia.grafter import parse_ee_amendment_ops
@@ -96,8 +97,10 @@ def test_parse_ee_amendment_ops_zero_ops_with_sisu_emits_unrecognized_shape_rece
     assert detail.get("strict_disposition") == "record"
     assert "xml_head" in detail, "Receipt MUST embed the XML head per AGENTS §1.10"
     assert "<oigusakt" in detail["xml_head"], "xml_head must contain the XML opening"
-    assert isinstance(detail.get("shape_markers"), dict), "shape_markers must be a dict"
-    markers: dict[str, Any] = detail["shape_markers"]
+    assert isinstance(detail.get("shape_markers"), Mapping), (
+        "shape_markers must be a mapping"
+    )
+    markers: Mapping[str, Any] = detail["shape_markers"]
     assert markers["has_paragrahv"] is False
     assert markers["has_sisu_tekst"] is True
     assert markers["has_lisa"] is False
