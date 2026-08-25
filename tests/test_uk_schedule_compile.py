@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from dataclasses import replace as dc_replace
 from pathlib import Path
 from lxml import etree as ET
@@ -50269,7 +50270,7 @@ def test_real_2020_17_manual_appropriate_place_table_rows_preserve_source_chain(
             assert len(production_claim_ops) == 1
             production_payload = production_claim_ops[0].payload
             assert production_payload is not None
-            assert isinstance(production_payload.attrs.get("rewrite_witness"), dict)
+            assert isinstance(production_payload.attrs.get("rewrite_witness"), Mapping)
             assert not production_authority
             assert any(
                 row.get("rule_id") == "uk_effect_table_entry_instruction_rejected"

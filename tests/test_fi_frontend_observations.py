@@ -10,6 +10,8 @@ Run:
     uv run pytest tests/test_fi_frontend_observations.py -v
 """
 
+from collections.abc import Mapping
+
 from lawvm.core.phase_result import Finding
 from lawvm.core.observation_registry import finding_codes_by_role
 from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction
@@ -77,7 +79,7 @@ def test_duplicate_target_returns_finding_instances(monkeypatch) -> None:
     assert obs.kind == "PARSE.DUPLICATE_TARGET_OP"
     assert obs.stage == "frontend_ops"
     assert obs.source_statute == "2020/123"
-    assert isinstance(obs.detail, dict)
+    assert isinstance(obs.detail, Mapping)
 
 
 def test_coordinated_move_has_no_raw_text_collapse_recognizer(monkeypatch) -> None:
@@ -161,7 +163,7 @@ def test_scope_anchor_returns_finding_instances(monkeypatch) -> None:
     assert len(result) == 2
     for obs in result:
         assert isinstance(obs, Finding)
-        assert isinstance(obs.detail, dict)
+        assert isinstance(obs.detail, Mapping)
 
 
 # ---------------------------------------------------------------------------

@@ -9,7 +9,7 @@ import ast
 import copy
 import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -149,7 +149,7 @@ def _temporal_from_findings(findings, affecting: str) -> FinlandE2CommittedTempo
     for finding in findings:
         if getattr(finding, "kind", None) != "TIME.TYPED_EFFECTIVE_DATE_AUTHORITY":
             continue
-        detail = finding.detail if isinstance(finding.detail, dict) else {}
+        detail = finding.detail if isinstance(finding.detail, Mapping) else {}
         effective = detail.get("effective_date")
         rule_id = detail.get("rule_id") or "fi_entry_into_force_fixed_date_v1"
         if type(effective) is str and len(effective) == 10:
