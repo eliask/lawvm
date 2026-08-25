@@ -17303,7 +17303,13 @@ def test_replay_appropriate_place_definition_entry_requires_source_list_and_prov
     text = replayed.body.children[0].children[0].text
     assert '" neglect " means negligence, “ partnership return ” has the meaning given by section 12AA(10A) of this Act, " the principal Act "' in text
     assert any(
-        "uk_replay_appropriate_place_definition_entry_insert_resolved" in str(item.detail)
+        item.kind == "uk_replay_appropriate_place_definition_entry_insert_resolved"
+        and item.detail["rule_id"] == (
+            "uk_replay_appropriate_place_definition_entry_insert_resolved"
+        )
+        and item.detail["family"] == "definition_list_placement_recovery"
+        and item.detail["source_shape"]
+        == "appropriate_place_definition_entry_selector"
         for item in adjudications
     )
 
@@ -17409,7 +17415,13 @@ def test_replay_appropriate_place_definition_entry_inserts_structured_definition
         "known as the Windsor Framework;"
     )
     assert any(
-        "uk_replay_appropriate_place_definition_entry_insert_resolved" in str(item.detail)
+        item.kind == "uk_replay_appropriate_place_definition_entry_insert_resolved"
+        and item.detail["rule_id"] == (
+            "uk_replay_appropriate_place_definition_entry_insert_resolved"
+        )
+        and item.detail["family"] == "definition_list_placement_recovery"
+        and item.detail["source_shape"]
+        == "appropriate_place_definition_entry_selector"
         for item in adjudications
     )
 
@@ -17480,7 +17492,13 @@ def test_replay_appropriate_place_definition_entries_use_unique_live_boundaries_
     resolved = [
         item
         for item in adjudications
-        if "uk_replay_appropriate_place_definition_entry_insert_resolved" in str(item.detail)
+        if item.kind == "uk_replay_appropriate_place_definition_entry_insert_resolved"
+        and item.detail["rule_id"] == (
+            "uk_replay_appropriate_place_definition_entry_insert_resolved"
+        )
+        and item.detail["family"] == "definition_list_placement_recovery"
+        and item.detail["source_shape"]
+        == "appropriate_place_definition_entry_selector"
     ]
     assert len(resolved) == 3
 
