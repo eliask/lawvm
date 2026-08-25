@@ -27,7 +27,9 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.substrate.dataclass_mapping import dataclass_as_mapping
 
 # ── Clean synthetic dossier ─────────────────────────────────────────────────────
 
@@ -119,6 +121,65 @@ def _sample_finding() -> IdentityLeakFinding:
         location="dossier.section.label",
         value="expr#42",
     )
+
+
+@dataclasses.dataclass(
+    frozen=True,
+    slots=True,
+    kw_only=True,
+    match_args=False,
+)
+class _NestedProjection:
+    detail: FrozenDict[str]
+
+
+@dataclasses.dataclass(
+    frozen=True,
+    slots=True,
+    kw_only=True,
+    match_args=False,
+)
+class _OuterProjection:
+    child: _NestedProjection
+    label: str
+
+
+def test_dataclass_projection_preserves_nested_typed_ownership() -> None:
+    detail = FrozenDict({"rule": "source"})
+    child = _NestedProjection(detail=detail)
+    value = _OuterProjection(child=child, label="section")
+
+    projected = dataclass_as_mapping(value)
+
+    assert projected == {"child": child, "label": "section"}
+    assert projected["child"] is child
+    nested = dataclass_as_mapping(projected["child"])
+    assert nested["detail"] is detail
+    assert nested["detail"] == FrozenDict({"rule": "source"})
+
+
+def test_dataclass_projection_owns_only_its_top_level_container() -> None:
+    value = _OuterProjection(
+        child=_NestedProjection(detail=FrozenDict()),
+        label="section",
+    )
+    projected = dataclass_as_mapping(value)
+
+    # The adapter's container is independent; nested values remain the owners'
+    # values and are intentionally traversed by the audit consumer.
+    projected["label"] = "changed"  # type: ignore[index]
+    assert value.label == "section"
+
+
+@pytest.mark.parametrize("unsupported", [str, object(), {"label": "section"}])
+def test_dataclass_projection_rejects_non_dataclass_input(
+    unsupported: object,
+) -> None:
+    with pytest.raises(
+        TypeError,
+        match="dataclass_as_mapping requires a dataclass instance",
+    ):
+        dataclass_as_mapping(unsupported)
 
 
 # ── deep-ownership deep ownership: IdentityAuditReport findings ───────────────────────────
