@@ -9,6 +9,7 @@ EU_APPLY_RELIANCE_NONCLAIM = "eu_apply.apply.nonclaim.not_reliance_grade_legal_s
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
@@ -1515,7 +1516,7 @@ class EUReplayResult:
 
 def _eu_pipeline_diagnostic_from_cellar_row(celex: str, row: dict[str, Any]) -> EUPipelineDiagnostic:
     detail = row.get("detail", {})
-    if not isinstance(detail, dict):
+    if not isinstance(detail, Mapping):
         detail = {}
     return EUPipelineDiagnostic(
         rule_id=str(row.get("rule_id") or "eu_cellar_manifestation_option_skipped"),
