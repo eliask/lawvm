@@ -33,16 +33,16 @@ false-positives pending PR2's prefix-equivalence rule.
 
 Cross-jurisdiction note (§2.3): the alias map is Finland-local — ``item`` ↔
 ``IRNodeKind.PARAGRAPH`` is a finland IR convention; a globally-canonical
-kind vocabulary is explicitly deferred per AGENTS.md §2.3. This module is the
-receipt-side host; ``payload_realization_audit._TARGET_NODE_KINDS`` re-imports
-the shared map so the fact is owned in one place (rule-of-three per §2.6:
-payload-realization audit, receipt-construction, and the future PR2
-prefix-equivalence helper all want the same alias fact).
+kind vocabulary is explicitly deferred per AGENTS.md §2.3. This module hosts
+the FI-local alias fact; ``payload_realization_audit._TARGET_NODE_KINDS``
+re-imports the shared map, and the receipt, timeline-lineage, and
+prefix-equivalence consumers reuse the same canonical direction (rule-of-three
+per §2.6: the representation map must not be copied at each seam).
 """
 
 from collections.abc import Mapping
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import normalized_label_key, resolve
@@ -143,6 +143,40 @@ def _reconcile_path_step_kind(kind: str) -> str:
     :func:`_reconcile_kind_alias` which exposes the equivalence relation.
     """
     return _FI_KIND_ALIAS_CANONICAL_IR_STR.get(kind, kind)
+
+
+def _project_fi_semantic_address_to_ir_storage(
+    address: LegalAddress,
+) -> LegalAddress:
+    """Project one FI semantic address into the concrete IR path vocabulary.
+
+    ``LegalAddress`` values emitted by the FI semantic/apply seam call a
+    numbered kohta an ``item``.  The FI IR and timeline owners store that same
+    leaf as a ``paragraph`` (and an alakohta as ``subparagraph``).  This is a
+    representation projection for a consumer whose keys are IR storage
+    addresses; it does not rewrite the semantic address carried by an
+    operation, receipt, or public migration ledger.
+
+    The projection is deliberately one-way.  An IR ``paragraph`` is not
+    guessed to be a semantic ``item`` because a paragraph can also be a
+    jurisdiction-local non-item carrier outside the proven FI kohta seam.
+    """
+    if type(address) is not LegalAddress:
+        raise TypeError(
+            "_project_fi_semantic_address_to_ir_storage requires an exact "
+            "LegalAddress"
+        )
+    projected_path = tuple(
+        (_reconcile_path_step_kind(kind), label) for kind, label in address.path
+    )
+    if projected_path == address.path:
+        return address
+    return LegalAddress(
+        path=projected_path,
+        special=address.special,
+        ordinals=address.ordinals,
+        root=address.root,
+    )
 
 
 def _normalize_receipt_path_for_comparison(path: TreePath) -> TreePath:

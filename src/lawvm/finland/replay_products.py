@@ -89,6 +89,9 @@ from lawvm.core.tree_ops import (
 )
 from lawvm.replay_adjudication import SourceAdjudication
 from lawvm.finland.apply_tree_closure import assert_tree_authority_closure
+from lawvm.finland._receipt_path_norm import (
+    _project_fi_semantic_address_to_ir_storage,
+)
 from lawvm.finland.apply_ir_ops import (
     _strip_redundant_paragraph_label_prefixes_ir,
     _strip_standalone_subsection_item_prefixes_ir,
@@ -138,6 +141,9 @@ FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
 )
 FI_ITEM_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
     "fi.replay.item_repeal_placeholder_projection.v1"
+)
+FI_MIGRATION_STORAGE_PROJECTION_RULE_ID = (
+    "fi.replay.migration.semantic_to_ir_storage.v1"
 )
 
 @dataclass(frozen=True, slots=True)
@@ -2856,6 +2862,48 @@ def _renumber_source_prefix_may_match_cached(
     )
 
 
+def _project_fi_migration_events_to_ir_storage(
+    migration_events: tuple[MigrationEvent, ...],
+) -> tuple[MigrationEvent, ...]:
+    """Project FI migration endpoints into the timeline IR address vocabulary.
+
+    This representation crossing is owned by
+    ``FI_MIGRATION_STORAGE_PROJECTION_RULE_ID``.
+    The public FI migration ledger remains semantic (``item``/``subitem``),
+    while timeline keys, replay write origins, and PIT selection are IR-native
+    (``paragraph``/``subparagraph``).  The exact one-way alias is owned by the
+    FI path-normalization module; this helper applies the named projection only
+    to the internal event copy consumed by those storage-coordinate owners.
+    Event identity, dates, source witness, and the public semantic event tuple
+    are preserved.  A ``paragraph`` endpoint is never reverse-inferred as an
+    ``item``.
+    """
+    if type(migration_events) is not tuple or any(
+        type(event) is not MigrationEvent for event in migration_events
+    ):
+        raise TypeError(
+            "_project_fi_migration_events_to_ir_storage requires a tuple of "
+            "exact MigrationEvent records"
+        )
+    projected: list[MigrationEvent] = []
+    for event in migration_events:
+        from_address = _project_fi_semantic_address_to_ir_storage(
+            event.from_address
+        )
+        to_address = _project_fi_semantic_address_to_ir_storage(event.to_address)
+        if from_address == event.from_address and to_address == event.to_address:
+            projected.append(event)
+            continue
+        projected.append(
+            dc_replace(
+                event,
+                from_address=from_address,
+                to_address=to_address,
+            )
+        )
+    return tuple(projected)
+
+
 def _rekey_timelines_with_migration_events(
     timelines: dict["LegalAddress", ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
@@ -3492,6 +3540,14 @@ def build_replay_products(
     )
     from lawvm.core.timeline_results import materialization_result_to_stage_account
 
+    # The migration ledger is a semantic FI product (``item``/``subitem``),
+    # but the timeline/PIT owners consume concrete FI IR coordinates
+    # (``paragraph``/``subparagraph``).  Keep the semantic tuple untouched for
+    # ReplayProducts and project a typed storage copy for this internal path.
+    storage_migration_events = _project_fi_migration_events_to_ir_storage(
+        migration_events
+    )
+
     base_ir = IRStatute(
         statute_id=statute_id,
         title=ctx.title,
@@ -3638,7 +3694,7 @@ def build_replay_products(
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,
-            migration_events=migration_events,
+            migration_events=storage_migration_events,
         )
         preview_raw_timelines = compiled_absence.timelines
         preview_timeline_issues = compiled_absence.issues
@@ -3654,7 +3710,7 @@ def build_replay_products(
         base_ir=ctx.base_ir,
         base_statute_id=statute_id,
         base_title=ctx.title,
-        migration_events=migration_events,
+        migration_events=storage_migration_events,
         as_of=as_of,
         temporal_events=resolved_temporal_events,
         base_enacted_date=_base_enacted_date,
@@ -3669,13 +3725,13 @@ def build_replay_products(
     timelines = _strip_expression_projection_from_timelines(timelines)
     bridge_classification = _classify_finland_lineage_bridge(
         raw_timelines,
-        migration_events,
+        storage_migration_events,
         as_of=as_of,
     )
     lineage_decision = _select_pit_lineage_inputs(
         raw_timelines,
         timelines,
-        migration_events,
+        storage_migration_events,
         as_of=as_of,
         bridge_classification=bridge_classification,
     )
@@ -3693,7 +3749,7 @@ def build_replay_products(
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,
-            migration_events=migration_events,
+            migration_events=storage_migration_events,
         )
     if compiled_absence.absence_admission_context is None:
         raise RuntimeError("FI timeline compile did not emit absence admission context")
@@ -3965,6 +4021,7 @@ def validate_replay_products(
 
 __all__ = [
     "FI_ITEM_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID",
+    "FI_MIGRATION_STORAGE_PROJECTION_RULE_ID",
     "FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID",
     "FI_MATERIALIZED_TIMELINE_POPULATION_RULE_ID",
     "FI_MATERIALIZED_TIMELINE_POPULATION_SCHEMA",

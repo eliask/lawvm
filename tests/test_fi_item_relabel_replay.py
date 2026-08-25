@@ -125,6 +125,13 @@ def test_item_relabel_applies_in_materialized_tree() -> None:
     section_22_items = _item_labels("22", "4")
     assert "22" in section_22_items
     assert "6" not in section_22_items
+    assert not [
+        issue
+        for issue in after_master.products.materialization_issues
+        if issue.kind == "selected_absence_migration_evidence_missing"
+        and issue.address is not None
+        and issue.address.leaf_label() in {"4", "6"}
+    ]
 
 
 @_corpus_skip
@@ -219,6 +226,14 @@ def test_item_relabel_preserves_semantic_migration_and_emits_ir_native_timeline(
         and operation.witness_rule_id == LANDED_MIGRATION_RULE_ID
     }
     assert emitted_storage_migrations == expected_storage_migrations
+    assert replay.products.materialization_spec is not None
+    lineage_storage_migrations = {
+        (event.from_address.path, event.to_address.path)
+        for event in replay.products.materialization_spec.lineage_plan.migration_events
+        if event.source_statute == "1981/133"
+        and event.from_address.leaf_kind() == "paragraph"
+    }
+    assert lineage_storage_migrations == expected_storage_migrations
 
     receipts = tuple(
         receipt

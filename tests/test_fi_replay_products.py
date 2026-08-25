@@ -73,6 +73,7 @@ from lawvm.finland.replay_products import _reconcile_materialized_fold_hcontaine
 from lawvm.finland.replay_products import _restore_replay_fold_repeal_placeholders
 from lawvm.finland.replay_products import _prove_vts_repeal_placeholder_projections
 from lawvm.finland.replay_products import _rekey_timelines_with_migration_events
+from lawvm.finland.replay_products import _project_fi_migration_events_to_ir_storage
 from lawvm.finland.replay_products import _renumber_source_prefix_may_match_cached
 from lawvm.finland.replay_products import _classify_finland_lineage_bridge
 from lawvm.finland.replay_products import _select_pit_lineage_inputs
@@ -9206,6 +9207,62 @@ def test_build_replay_products_carries_migration_events() -> None:
         as_of_date="2021-01-01",
     )
     assert resolved == LegalAddress(path=(("section", "2"),))
+
+
+def test_fi_migration_storage_projection_maps_only_proven_item_aliases() -> None:
+    semantic_event = MigrationEvent(
+        event_id="mig:test/item:4→item:9",
+        kind="renumber",
+        from_address=LegalAddress(
+            path=(
+                ("chapter", "2"),
+                ("section", "9"),
+                ("subsection", "1"),
+                ("item", "4"),
+                ("subitem", "a"),
+            )
+        ),
+        to_address=LegalAddress(
+            path=(
+                ("chapter", "2"),
+                ("section", "9"),
+                ("subsection", "1"),
+                ("item", "9"),
+                ("subitem", "a"),
+            )
+        ),
+        effective="2020-01-01",
+        source_statute="2020/1",
+    )
+    ir_native_event = MigrationEvent(
+        event_id="mig:test/paragraph:1→paragraph:2",
+        kind="renumber",
+        from_address=LegalAddress(path=(("section", "1"), ("paragraph", "1"))),
+        to_address=LegalAddress(path=(("section", "1"), ("paragraph", "2"))),
+        effective="2020-01-01",
+        source_statute="2020/1",
+    )
+
+    projected = _project_fi_migration_events_to_ir_storage(
+        (semantic_event, ir_native_event)
+    )
+
+    assert projected[0].from_address.path == (
+        ("chapter", "2"),
+        ("section", "9"),
+        ("subsection", "1"),
+        ("paragraph", "4"),
+        ("subparagraph", "a"),
+    )
+    assert projected[0].to_address.path[-2:] == (
+        ("paragraph", "9"),
+        ("subparagraph", "a"),
+    )
+    assert projected[0].event_id == semantic_event.event_id
+    assert projected[0].source_statute == semantic_event.source_statute
+    # A pre-existing IR-native event is not reverse-inferred into semantic
+    # ``item`` vocabulary merely because it is consumed by the FI frontend.
+    assert projected[1] == ir_native_event
 
 
 def test_rekey_timelines_prefers_destination_native_lineage_over_migrated_source_history() -> None:
