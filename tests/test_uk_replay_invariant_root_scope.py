@@ -67,8 +67,9 @@ def test_schedule_invariant_scope_ignores_colliding_body_eid() -> None:
         if adjudication.kind == "uk_replay_tree_invariant_violation"
     ]
     assert len(violations) == 1
-    assert "duplicate paragraph:2" in str(violations[0].detail["violation"])
-    assert "schedule:1" in str(violations[0].detail)
+    detail = violations[0].detail
+    assert detail["target"] == "@supplements schedule:1/paragraph:1"
+    assert detail["violation"] == "schedule:1:schedule: duplicate paragraph:2 (2 times)"
 
 
 def test_body_top_scope_ignores_colliding_supplement_eid(
