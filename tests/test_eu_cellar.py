@@ -230,6 +230,45 @@ def test_fetch_manifest_cli_writes_failure_jsonl(monkeypatch, tmp_path, capsys) 
     assert [json.loads(line) for line in failures_jsonl.read_text(encoding="utf-8").splitlines()] == [row]
 
 
+def test_fetch_manifest_cli_projects_nested_failure_evidence(monkeypatch, tmp_path) -> None:
+    failures_jsonl = tmp_path / "failures.jsonl"
+    notice = cellar.NoticeRequest(
+        celex="32016R0679",
+        notice_format="xml",
+        notice_type="tree",
+        decode_language="eng",
+    )
+    row = cellar._manifest_request_failure_row(
+        source_label="gdpr",
+        celex="32016R0679",
+        request_path="data/eu/gdpr/tree.xml",
+        notice=notice,
+        exc=URLError("network down"),
+    )
+    monkeypatch.setattr(
+        cellar,
+        "fetch_manifest",
+        lambda manifest, dry_run=False: cellar.ManifestFetchReport(0, 1, (row,)),
+    )
+
+    assert (
+        cellar.main(
+            [
+                "fetch-manifest",
+                "--manifest",
+                str(tmp_path / "manifest.json"),
+                "--failures-jsonl",
+                str(failures_jsonl),
+            ]
+        )
+        == 1
+    )
+    projected = json.loads(failures_jsonl.read_text(encoding="utf-8"))
+
+    assert projected["source_lane_selection"]["source_lane_attempts"][0]["lane"] == "eu_cellar_tree_xml"
+    assert isinstance(projected["source_lane_selection"]["source_lane_attempts"], list)
+
+
 def test_fetch_manifest_success_has_empty_failed_request_rows(monkeypatch, tmp_path) -> None:
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(
@@ -410,6 +449,7 @@ def test_fetch_manifestation_outputs_acquisition_diagnostics(monkeypatch, tmp_pa
 
     assert exit_code == 0
     assert payload["acquisition_diagnostic_count"] == 1
+    assert isinstance(payload["acquisition_diagnostics"][0]["detail"], dict)
     assert payload["acquisition_diagnostics"][0]["detail"]["reason_code"] == "missing_expression_language"
     assert json.loads((tmp_path / "out.xhtml.meta.json").read_text(encoding="utf-8"))["acquisition_diagnostic_count"] == 1
 

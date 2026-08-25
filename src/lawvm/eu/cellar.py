@@ -14,6 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.archive_safety import safe_zip_read
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
@@ -832,13 +833,27 @@ def fetch_manifestation(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         for diagnostic in diagnostics:
-            print(json.dumps(diagnostic, ensure_ascii=False, sort_keys=True), file=sys.stderr)
+            print(
+                json.dumps(
+                    to_wire_jsonable(diagnostic, path="fetch_manifestation.diagnostic"),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+                file=sys.stderr,
+            )
         return 1
     item = option["items"][0] if option["items"] else None
     if item is None:
         print("ERROR: Manifestation has no items", file=sys.stderr)
         for diagnostic in diagnostics:
-            print(json.dumps(diagnostic, ensure_ascii=False, sort_keys=True), file=sys.stderr)
+            print(
+                json.dumps(
+                    to_wire_jsonable(diagnostic, path="fetch_manifestation.diagnostic"),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+                file=sys.stderr,
+            )
         return 1
     out = args.out
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -862,8 +877,12 @@ def fetch_manifestation(args: argparse.Namespace) -> int:
         "acquisition_diagnostic_count": len(diagnostics),
         "acquisition_diagnostics": diagnostics,
     }
-    out.with_suffix(out.suffix + ".meta.json").write_text(json.dumps(combined, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(combined, ensure_ascii=False), flush=True)
+    combined_wire = to_wire_jsonable(combined, path="fetch_manifestation")
+    out.with_suffix(out.suffix + ".meta.json").write_text(
+        json.dumps(combined_wire, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(json.dumps(combined_wire, ensure_ascii=False), flush=True)
     return 0
 
 
@@ -1084,7 +1103,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.failures_jsonl:
             args.failures_jsonl.parent.mkdir(parents=True, exist_ok=True)
             args.failures_jsonl.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in report.failed_requests),
+                "".join(
+                    json.dumps(
+                        to_wire_jsonable(row, path="fetch_manifest.failed_request"),
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                    for row in report.failed_requests
+                ),
                 encoding="utf-8",
             )
         if report.failed_count:
