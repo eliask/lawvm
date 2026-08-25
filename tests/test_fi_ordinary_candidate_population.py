@@ -1526,7 +1526,11 @@ def test_execution_subject_intrinsic_identity_tamper_is_rejected() -> None:
     dossier = _build()
     member = dossier.members[0]
     subject_member = member.execution_subject.members[0]
-    closed = json.loads(json.dumps(subject_member.closed_executable_operation))
+    # Clone through the explicit detached projection boundary.  The live member
+    # carrier is a deep-frozen Mapping and is not a mutable wire payload.
+    closed = json.loads(
+        json.dumps(subject_member.to_canonical_dict()["closed_executable_operation"])
+    )
     identity = dict(cast(dict[str, Any], closed["operation_identity"]))
     identity["intrinsic_operation_id"] = "fi-op:v1:attacker-supplied"
     closed["operation_identity"] = identity

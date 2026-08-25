@@ -27,6 +27,7 @@ import json
 from typing import ClassVar, TypeAlias, cast
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.clause_ast import ClauseAST, RefAmend, VerbGroup
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.operation_calculus import project_operation_identity
@@ -374,7 +375,11 @@ def _evidence_bundle_projection(bundle: EvidenceBundle) -> list[JsonValue]:
 
 def _bounded_json_detail(label: str, value: object) -> str:
     try:
-        encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+        wire_value: WireValue = to_wire_jsonable(
+            value,
+            path="fi_ordinary_candidate.detail",
+        )
+        encoded = json.dumps(wire_value, sort_keys=True, ensure_ascii=False)
     except (RecursionError, TypeError, ValueError) as error:
         encoded = f"<unserializable:{type(error).__name__}:{error}> {value!r}"
     digest = canonical_json_hash(encoded)
