@@ -1,4 +1,4 @@
-"""Module ``__getattr__`` / lazy-export curtain (atlas I-04 / TASK-303).
+"""Module ``__getattr__`` / lazy-export ownership inventory.
 
 Scanner: ``scripts/inventory_module_getattr_lazy_exports.py``.
 Baseline: ``tests/data/module_getattr_lazy_export_baseline.json``.
@@ -11,6 +11,7 @@ Tooling class shims are banked under ``tooling_shim_sites``.
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from scripts.inventory_module_getattr_lazy_exports import (
     hard_zero_residuals,
     hard_zero_semantic_hits,
     load_baseline,
+    main,
     scan_source,
     scan_tree,
     tooling_shim_site_keys,
@@ -32,6 +34,15 @@ from tests.test_core_reflection_ratchet import scan_core_reflection
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = _REPO_ROOT / "tests/data/module_getattr_lazy_export_baseline.json"
+
+
+def _empty_baseline() -> dict[str, object]:
+    return {
+        "banked_sites": [],
+        "banked_site_multiplicities": {},
+        "tooling_shim_sites": [],
+        "tooling_shim_site_multiplicities": {},
+    }
 
 
 class TestModuleGetAttrCurtain:
@@ -52,7 +63,7 @@ class TestModuleGetAttrCurtain:
         )
 
     def test_core_reflection_confirms_zero_getattr_defs(self) -> None:
-        """I-04 confirm: core reflection already hard-zeros module/class hooks."""
+        """Core reflection confirms zero module/class hooks."""
         hits = scan_core_reflection(_REPO_ROOT)
         getattr_defs = [
             h
@@ -115,8 +126,117 @@ class TestModuleGetAttrCurtain:
         ]
         with pytest.raises(ModuleGetAttrCurtainError, match="New unbanked"):
             evaluate_against_baseline(
-                hits, [], {"banked_sites": [], "tooling_shim_sites": []}
+                hits, [], _empty_baseline()
             )
+
+    def test_site_identity_ignores_line_but_not_owner(self) -> None:
+        """Line movement is evidence drift; a new owner remains a new site."""
+        original = GetAttrHit(
+            path="src/lawvm/tools/export_transition_graph.py",
+            line=1938,
+            kind="class___getattr___def",
+            owner="_OracleReadMemoizingCorpus",
+            profile="tooling",
+        )
+        moved = replace(original, line=1947)
+        assert moved.site_key == original.site_key
+
+        baseline: dict[str, object] = {
+            "banked_sites": [],
+            "banked_site_multiplicities": {},
+            "tooling_shim_sites": [original.site_key],
+            "tooling_shim_site_multiplicities": {original.site_key: 1},
+        }
+        evaluate_against_baseline([moved], [], baseline)
+
+        new_owner = replace(moved, owner="_AnotherCorpusShim")
+        with pytest.raises(ModuleGetAttrCurtainError, match="New unbanked"):
+            evaluate_against_baseline([new_owner], [], baseline)
+
+    def test_duplicate_current_site_does_not_collapse(self) -> None:
+        hit = GetAttrHit(
+            path="src/lawvm/tools/example.py",
+            line=10,
+            kind="class___getattr___def",
+            owner="_Shim",
+            profile="tooling",
+        )
+        baseline = _empty_baseline()
+        baseline["tooling_shim_sites"] = [hit.site_key]
+        baseline["tooling_shim_site_multiplicities"] = {hit.site_key: 1}
+        with pytest.raises(ModuleGetAttrCurtainError, match="multiplicities"):
+            evaluate_against_baseline([hit, replace(hit, line=20)], [], baseline)
+
+    def test_site_multiplicity_shrink_requires_baseline_refresh(self) -> None:
+        hit = GetAttrHit(
+            path="src/lawvm/tools/example.py",
+            line=10,
+            kind="class___getattr___def",
+            owner="_Shim",
+            profile="tooling",
+        )
+        baseline = _empty_baseline()
+        baseline["tooling_shim_sites"] = [hit.site_key]
+        baseline["tooling_shim_site_multiplicities"] = {hit.site_key: 2}
+        with pytest.raises(ModuleGetAttrCurtainError, match="Stale tooling"):
+            evaluate_against_baseline([hit], [], baseline)
+
+    def test_semantic_multiplicity_shrink_requires_baseline_refresh(self) -> None:
+        hit = GetAttrHit(
+            path="src/lawvm/substrate/example.py",
+            line=10,
+            kind="module___getattr___def",
+            owner="<module>",
+            profile="semantic",
+        )
+        baseline = _empty_baseline()
+        baseline["banked_sites"] = [hit.site_key]
+        baseline["banked_site_multiplicities"] = {hit.site_key: 2}
+        with pytest.raises(ModuleGetAttrCurtainError, match="Stale semantic"):
+            evaluate_against_baseline([hit], [], baseline)
+
+    def test_cli_check_rejects_stale_multiplicity(self, tmp_path: Path) -> None:
+        payload = json.loads(_BASELINE_PATH.read_text(encoding="utf-8"))
+        tooling = payload["tooling_shim_site_multiplicities"]
+        assert isinstance(tooling, dict)
+        key = "src/lawvm/tools/read_provision.py:class___getattr___def:_Shim"
+        tooling[key] = 2
+        candidate = tmp_path / "stale-baseline.json"
+        candidate.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(ModuleGetAttrCurtainError, match="Stale tooling"):
+            main(["--check", "--baseline", str(candidate)])
+
+    def test_baseline_identity_arrays_and_multiplicities_must_match(self) -> None:
+        key = "src/lawvm/substrate/__init__.py:module___getattr___def:<module>"
+        duplicate = _empty_baseline()
+        duplicate["banked_sites"] = [key, key]
+        duplicate["banked_site_multiplicities"] = {key: 2}
+        with pytest.raises(ModuleGetAttrCurtainError, match="duplicate"):
+            evaluate_against_baseline([], [], duplicate)
+
+        uncovered = _empty_baseline()
+        uncovered["banked_sites"] = [key]
+        uncovered["banked_site_multiplicities"] = {}
+        with pytest.raises(ModuleGetAttrCurtainError, match="exactly cover"):
+            evaluate_against_baseline([], [], uncovered)
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("schema_id", "lawvm.other_baseline"),
+            ("schema_version", 1),
+            ("site_key_format", "path:line:kind:owner"),
+        ],
+    )
+    def test_baseline_loader_rejects_nonexact_schema(
+        self, tmp_path: Path, field: str, value: object
+    ) -> None:
+        payload = json.loads(_BASELINE_PATH.read_text(encoding="utf-8"))
+        payload[field] = value
+        candidate = tmp_path / "baseline.json"
+        candidate.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(ModuleGetAttrCurtainError, match=f"baseline {field}"):
+            load_baseline(candidate)
 
     def test_semantic_class_getattr_is_hard_zero(self) -> None:
         hits, residual = scan_source(
@@ -132,7 +252,7 @@ class TestModuleGetAttrCurtain:
         assert hard_zero_semantic_hits(hits)
         with pytest.raises(ModuleGetAttrCurtainError, match="Hard-zero"):
             evaluate_against_baseline(
-                hits, [], {"banked_sites": [], "tooling_shim_sites": []}
+                hits, [], _empty_baseline()
             )
 
 

@@ -1,25 +1,33 @@
 {
-  "_doc": "I-04 / TASK-303: module __getattr__ / lazy-export curtain. Semantic cone (core+substrate): bank package-level module __getattr__ re-export shims shrink-only; class __getattr__/ __getattribute__/__delattr__ hard-zero. Core reflection ratchet already hard-zeros core. Tooling class shims listed under tooling_shim_sites (exempt from semantic hard-zero). Regenerate: uv run python scripts/inventory_module_getattr_lazy_exports.py --update-baseline",
+  "_doc": "Module __getattr__ / lazy-export ownership inventory. Semantic cone (core+substrate): bank package-level module __getattr__ re-export shims shrink-only; class __getattr__/ __getattribute__/__delattr__ hard-zero. Core reflection ratchet already hard-zeros core. Tooling class shims listed under tooling_shim_sites (exempt from semantic hard-zero). Regenerate: uv run python scripts/inventory_module_getattr_lazy_exports.py --update-baseline. Site keys use path, kind, and owner; line numbers remain scan evidence and do not define identity.",
   "schema_id": "lawvm.module_getattr_lazy_export_baseline",
-  "schema_version": 1,
+  "schema_version": 2,
   "scan_roots": [
     "src/lawvm/core",
     "src/lawvm/substrate",
     "src/lawvm/tools"
   ],
+  "site_key_format": "path:kind:owner",
   "banked_sites": [
-    "src/lawvm/substrate/__init__.py:528:module___getattr___def:<module>"
+    "src/lawvm/substrate/__init__.py:module___getattr___def:<module>"
   ],
+  "banked_site_multiplicities": {
+    "src/lawvm/substrate/__init__.py:module___getattr___def:<module>": 1
+  },
   "site_notes": {
-    "src/lawvm/substrate/__init__.py:528:module___getattr___def:<module>": "Package lazy re-export map (_LAZY_EXPORTS) so import-light canonical_json stays free of Phase-3 cycles. Not a lazy semantic outcome API (PY-204). Prefer paying down by eager submodule imports when cycles allow."
+    "src/lawvm/substrate/__init__.py:module___getattr___def:<module>": "Package lazy re-export map (_LAZY_EXPORTS) so import-light canonical_json stays free of Phase-3 cycles. Not a lazy semantic outcome API (PY-204). Prefer paying down by eager submodule imports when cycles allow."
   },
   "tooling_shim_sites": [
-    "src/lawvm/tools/export_transition_graph.py:1938:class___getattr___def:_OracleReadMemoizingCorpus",
-    "src/lawvm/tools/read_provision.py:221:class___getattr___def:_Shim"
+    "src/lawvm/tools/export_transition_graph.py:class___getattr___def:_OracleReadMemoizingCorpus",
+    "src/lawvm/tools/read_provision.py:class___getattr___def:_Shim"
   ],
+  "tooling_shim_site_multiplicities": {
+    "src/lawvm/tools/export_transition_graph.py:class___getattr___def:_OracleReadMemoizingCorpus": 1,
+    "src/lawvm/tools/read_provision.py:class___getattr___def:_Shim": 1
+  },
   "tooling_notes": {
-    "src/lawvm/tools/export_transition_graph.py:1938:class___getattr___def:_OracleReadMemoizingCorpus": "Tooling memoizing corpus shim; outside semantic profile.",
-    "src/lawvm/tools/read_provision.py:221:class___getattr___def:_Shim": "Tooling unread-attr default shim; outside semantic profile."
+    "src/lawvm/tools/export_transition_graph.py:class___getattr___def:_OracleReadMemoizingCorpus": "Tooling memoizing corpus shim; outside semantic profile.",
+    "src/lawvm/tools/read_provision.py:class___getattr___def:_Shim": "Tooling unread-attr default shim; outside semantic profile."
   },
   "kind_counts": {
     "module___getattr___def": 1

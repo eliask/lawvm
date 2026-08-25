@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Module ``__getattr__`` / lazy-export curtain (atlas I-04 / TASK-303).
+"""Module ``__getattr__`` / lazy-export ownership inventory.
 
 Semantic cone (``src/lawvm/core`` + ``src/lawvm/substrate``):
   - module-level ``def __getattr__`` is shrink-only banked (package re-export
@@ -8,8 +8,8 @@ Semantic cone (``src/lawvm/core`` + ``src/lawvm/substrate``):
     semantic cone is hard-zero
   - parse failures are hard-zero
 
-Core already hard-zeros these defs via ``tests/test_core_reflection_ratchet.py``
-(PY-100). This curtain extends the module-lazy-export tooth to substrate and
+Core already hard-zeros these defs via ``tests/test_core_reflection_ratchet.py``.
+This inventory extends the module-lazy-export contract to substrate and
 documents tooling-profile class shims outside the semantic cone.
 
 Tooling census (``src/lawvm/tools``): class ``__getattr__`` sites are listed in
@@ -23,6 +23,7 @@ import ast
 import json
 import sys
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -34,9 +35,10 @@ _SEMANTIC_ROOTS = (
 _TOOLING_ROOTS = (_REPO_ROOT / "src" / "lawvm" / "tools",)
 
 SCHEMA_ID = "lawvm.module_getattr_lazy_export_inventory"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 BASELINE_SCHEMA_ID = "lawvm.module_getattr_lazy_export_baseline"
 BASELINE_PATH = Path("tests/data/module_getattr_lazy_export_baseline.json")
+SITE_KEY_FORMAT = "path:kind:owner"
 
 _DUUNDER = frozenset({"__getattr__", "__getattribute__", "__delattr__"})
 _HARD_ZERO_KINDS = frozenset(
@@ -60,7 +62,8 @@ class GetAttrHit:
 
     @property
     def site_key(self) -> str:
-        return f"{self.path}:{self.line}:{self.kind}:{self.owner}"
+        """Return the stable identity; ``line`` remains diagnostic evidence."""
+        return f"{self.path}:{self.kind}:{self.owner}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,17 +159,29 @@ def hard_zero_semantic_hits(hits: list[GetAttrHit]) -> list[GetAttrHit]:
 
 
 def bankable_semantic_site_keys(hits: list[GetAttrHit]) -> list[str]:
-    return sorted(
-        {
-            h.site_key
-            for h in semantic_hits(hits)
-            if h.kind in _BANKABLE_KINDS
-        }
+    return sorted(bankable_semantic_site_multiplicities(hits))
+
+
+def _site_key_multiplicities(keys: Iterable[str]) -> dict[str, int]:
+    return dict(sorted(Counter(keys).items()))
+
+
+def bankable_semantic_site_multiplicities(
+    hits: list[GetAttrHit],
+) -> dict[str, int]:
+    return _site_key_multiplicities(
+        h.site_key
+        for h in semantic_hits(hits)
+        if h.kind in _BANKABLE_KINDS
     )
 
 
 def tooling_shim_site_keys(hits: list[GetAttrHit]) -> list[str]:
-    return sorted({h.site_key for h in tooling_hits(hits)})
+    return sorted(tooling_shim_site_multiplicities(hits))
+
+
+def tooling_shim_site_multiplicities(hits: list[GetAttrHit]) -> dict[str, int]:
+    return _site_key_multiplicities(h.site_key for h in tooling_hits(hits))
 
 
 def hard_zero_residuals(residuals: list[GetAttrResidual]) -> list[GetAttrResidual]:
@@ -177,7 +192,74 @@ def load_baseline(path: Path) -> dict[str, object]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise TypeError(f"baseline must be an object: {path}")
+    expected_metadata = {
+        "schema_id": BASELINE_SCHEMA_ID,
+        "schema_version": SCHEMA_VERSION,
+        "site_key_format": SITE_KEY_FORMAT,
+    }
+    for field, expected in expected_metadata.items():
+        actual = payload.get(field)
+        if type(actual) is not type(expected) or actual != expected:
+            raise ModuleGetAttrCurtainError(
+                f"baseline {field} must be exactly {expected!r}: {path}"
+            )
+    _validate_baseline_site_accounting(payload)
     return payload
+
+
+def _baseline_site_multiplicities(
+    baseline: dict[str, object],
+    *,
+    sites_field: str,
+    multiplicities_field: str,
+) -> dict[str, int]:
+    raw_sites = baseline.get(sites_field)
+    if not isinstance(raw_sites, list):
+        raise ModuleGetAttrCurtainError(f"baseline {sites_field} must be a list")
+    if any(not isinstance(site, str) for site in raw_sites):
+        raise ModuleGetAttrCurtainError(
+            f"baseline {sites_field} entries must be strings"
+        )
+    sites = list(raw_sites)
+    if len(sites) != len(set(sites)):
+        raise ModuleGetAttrCurtainError(
+            f"baseline {sites_field} contains duplicate identities"
+        )
+
+    raw_multiplicities = baseline.get(multiplicities_field)
+    if not isinstance(raw_multiplicities, dict):
+        raise ModuleGetAttrCurtainError(
+            f"baseline {multiplicities_field} must be an object"
+        )
+    multiplicities: dict[str, int] = {}
+    for key, count in raw_multiplicities.items():
+        if not isinstance(key, str):
+            raise ModuleGetAttrCurtainError(
+                f"baseline {multiplicities_field} keys must be strings"
+            )
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            raise ModuleGetAttrCurtainError(
+                f"baseline {multiplicities_field} values must be positive integers"
+            )
+        multiplicities[key] = count
+    if set(sites) != set(multiplicities):
+        raise ModuleGetAttrCurtainError(
+            f"baseline {multiplicities_field} must exactly cover {sites_field}"
+        )
+    return multiplicities
+
+
+def _validate_baseline_site_accounting(baseline: dict[str, object]) -> None:
+    _baseline_site_multiplicities(
+        baseline,
+        sites_field="banked_sites",
+        multiplicities_field="banked_site_multiplicities",
+    )
+    _baseline_site_multiplicities(
+        baseline,
+        sites_field="tooling_shim_sites",
+        multiplicities_field="tooling_shim_site_multiplicities",
+    )
 
 
 def baseline_payload(
@@ -186,20 +268,23 @@ def baseline_payload(
     site_notes: dict[str, str] | None = None,
     tooling_notes: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    banked = bankable_semantic_site_keys(hits)
-    tooling = tooling_shim_site_keys(hits)
+    banked_multiplicities = bankable_semantic_site_multiplicities(hits)
+    tooling_multiplicities = tooling_shim_site_multiplicities(hits)
+    banked = sorted(banked_multiplicities)
+    tooling = sorted(tooling_multiplicities)
     notes = site_notes or {}
     tnotes = tooling_notes or {}
     return {
         "_doc": (
-            "I-04 / TASK-303: module __getattr__ / lazy-export curtain. "
-            "Semantic cone (core+substrate): bank package-level module "
+            "Module __getattr__ / lazy-export ownership inventory. Semantic "
+            "cone (core+substrate): bank package-level module "
             "__getattr__ re-export shims shrink-only; class __getattr__/ "
             "__getattribute__/__delattr__ hard-zero. Core reflection ratchet "
             "already hard-zeros core. Tooling class shims listed under "
             "tooling_shim_sites (exempt from semantic hard-zero). Regenerate: "
             "uv run python scripts/inventory_module_getattr_lazy_exports.py "
-            "--update-baseline"
+            "--update-baseline. Site keys use path, kind, and owner; line "
+            "numbers remain scan evidence and do not define identity."
         ),
         "schema_id": BASELINE_SCHEMA_ID,
         "schema_version": SCHEMA_VERSION,
@@ -208,9 +293,12 @@ def baseline_payload(
             "src/lawvm/substrate",
             "src/lawvm/tools",
         ],
+        "site_key_format": SITE_KEY_FORMAT,
         "banked_sites": banked,
+        "banked_site_multiplicities": banked_multiplicities,
         "site_notes": {k: notes[k] for k in banked if k in notes},
         "tooling_shim_sites": tooling,
+        "tooling_shim_site_multiplicities": tooling_multiplicities,
         "tooling_notes": {k: tnotes[k] for k in tooling if k in tnotes},
         "kind_counts": dict(
             sorted(Counter(h.kind for h in semantic_hits(hits)).items())
@@ -236,28 +324,71 @@ def evaluate_against_baseline(
             + detail
         )
 
-    banked_raw = baseline.get("banked_sites", [])
-    if not isinstance(banked_raw, list):
-        raise ModuleGetAttrCurtainError("baseline banked_sites must be a list")
-    banked = {str(item) for item in banked_raw}
-    current = set(bankable_semantic_site_keys(hits))
-    new_sites = sorted(current - banked)
+    banked = _baseline_site_multiplicities(
+        baseline,
+        sites_field="banked_sites",
+        multiplicities_field="banked_site_multiplicities",
+    )
+    current = bankable_semantic_site_multiplicities(hits)
+    # New identities and growth are distinct from a stale baseline. A paid-down
+    # identity/count must be regenerated canonically before the gate can pass;
+    # otherwise the old multiplicity remains an unowned allowance.
+    new_sites = sorted(set(current) - set(banked))
     if new_sites:
         raise ModuleGetAttrCurtainError(
             "New unbanked semantic module __getattr__ sites:\n  "
             + "\n  ".join(new_sites)
         )
+    grown_sites = sorted(
+        key for key, count in current.items() if count > banked.get(key, 0)
+    )
+    if grown_sites:
+        raise ModuleGetAttrCurtainError(
+            "New unbanked semantic module __getattr__ multiplicities:\n  "
+            + "\n  ".join(grown_sites)
+        )
+    stale_sites = sorted(
+        key for key, count in banked.items() if current.get(key, 0) < count
+    )
+    if stale_sites:
+        raise ModuleGetAttrCurtainError(
+            "Stale semantic __getattr__ baseline; regenerate with "
+            "--update-baseline:\n  "
+            + "\n  ".join(stale_sites)
+        )
 
-    tooling_raw = baseline.get("tooling_shim_sites", [])
-    if not isinstance(tooling_raw, list):
-        raise ModuleGetAttrCurtainError("baseline tooling_shim_sites must be a list")
-    tooling_banked = {str(item) for item in tooling_raw}
-    tooling_current = set(tooling_shim_site_keys(hits))
-    new_tooling = sorted(tooling_current - tooling_banked)
+    tooling_banked = _baseline_site_multiplicities(
+        baseline,
+        sites_field="tooling_shim_sites",
+        multiplicities_field="tooling_shim_site_multiplicities",
+    )
+    tooling_current = tooling_shim_site_multiplicities(hits)
+    new_tooling = sorted(set(tooling_current) - set(tooling_banked))
     if new_tooling:
         raise ModuleGetAttrCurtainError(
             "New unbanked tooling __getattr__ shims (bank via --update-baseline):\n  "
             + "\n  ".join(new_tooling)
+        )
+    grown_tooling = sorted(
+        key
+        for key, count in tooling_current.items()
+        if count > tooling_banked.get(key, 0)
+    )
+    if grown_tooling:
+        raise ModuleGetAttrCurtainError(
+            "New unbanked tooling __getattr__ shim multiplicities:\n  "
+            + "\n  ".join(grown_tooling)
+        )
+    stale_tooling = sorted(
+        key
+        for key, count in tooling_banked.items()
+        if tooling_current.get(key, 0) < count
+    )
+    if stale_tooling:
+        raise ModuleGetAttrCurtainError(
+            "Stale tooling __getattr__ baseline; regenerate with "
+            "--update-baseline:\n  "
+            + "\n  ".join(stale_tooling)
         )
 
 
@@ -274,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.update_baseline:
         site_notes = {
-            "src/lawvm/substrate/__init__.py:502:module___getattr___def:<module>": (
+            "src/lawvm/substrate/__init__.py:module___getattr___def:<module>": (
                 "Package lazy re-export map (_LAZY_EXPORTS) so import-light "
                 "canonical_json stays free of Phase-3 cycles. Not a lazy "
                 "semantic outcome API (PY-204). Prefer paying down by eager "
@@ -282,10 +413,10 @@ def main(argv: list[str] | None = None) -> int:
             ),
         }
         tooling_notes = {
-            "src/lawvm/tools/export_transition_graph.py:1938:class___getattr___def:_OracleReadMemoizingCorpus": (
+            "src/lawvm/tools/export_transition_graph.py:class___getattr___def:_OracleReadMemoizingCorpus": (
                 "Tooling memoizing corpus shim; outside semantic profile."
             ),
-            "src/lawvm/tools/read_provision.py:221:class___getattr___def:_Shim": (
+            "src/lawvm/tools/read_provision.py:class___getattr___def:_Shim": (
                 "Tooling unread-attr default shim; outside semantic profile."
             ),
         }
@@ -313,7 +444,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             baseline = {
                 "banked_sites": list[str](),
+                "banked_site_multiplicities": dict[str, int](),
                 "tooling_shim_sites": list[str](),
+                "tooling_shim_site_multiplicities": dict[str, int](),
             }
         evaluate_against_baseline(hits, residuals, baseline)
         print(

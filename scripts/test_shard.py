@@ -1715,7 +1715,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_class_pattern_profile_ratchet.py",
         # C-02 / TASK-302: hard-zero frozen/plain/module __new__; bank metaclass.
         "test_semantic_custom_new_ratchet.py",
-        # I-04 / TASK-303: bank module __getattr__ re-exports; tooling shims.
+        # Bank module __getattr__ re-exports and tooling shims shrink-only.
         "test_module_getattr_lazy_export_ratchet.py",
         # O-06 / TASK-300: hard-zero exact-name for + same-container mutation.
         "test_mutation_during_iteration_ratchet.py",
