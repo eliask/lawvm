@@ -283,7 +283,10 @@ class TimelineStateMachine(RuleBasedStateMachine):
         selection = select_active_version_ex(tl, test_date)
         if selection.selection_status == "ambiguous_equal_rank":
             assert selection.version is None
-            assert "same_source_equal_rank" in selection.precedence_conflicts
+            assert any(
+                conflict.conflict_kind == "same_source_equal_rank"
+                for conflict in selection.precedence_conflicts
+            )
             return
         result = selection.version
         if result is not None:
@@ -303,7 +306,10 @@ class TimelineStateMachine(RuleBasedStateMachine):
         selection = select_active_version_ex(tl, test_date)
         if selection.selection_status == "ambiguous_equal_rank":
             assert selection.version is None
-            assert "same_source_equal_rank" in selection.precedence_conflicts
+            assert any(
+                conflict.conflict_kind == "same_source_equal_rank"
+                for conflict in selection.precedence_conflicts
+            )
             return
         result = selection.version
         if result is not None:
