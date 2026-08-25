@@ -2330,6 +2330,62 @@ class TestExecuteMove:
         assert executed[0].success is False
         assert executed[0].reason_code == "missing_destination"
 
+    def test_move_destination_inside_moved_subtree_conserves_exact_prestate(self) -> None:
+        """A MOVE whose destination vanishes with the removed subtree lands nothing.
+
+        The destination is only findable before the staged source removal, so
+        execution reaches the post-removal re-find and must return the exact
+        unchanged prestate rather than a tree missing the source.
+        """
+        tree = _make_body_with_chapters(
+            ("3", ["18", "19"]),
+            ("5", ["30"]),
+        )
+        migration_ledger = MigrationLedger()
+        plan = _make_plan([
+            StructuralTransformOp(
+                kind=TransformOpKind.MOVE,
+                target="chapter:3",
+                destination="chapter:3/section:18",
+            ),
+        ])
+        new_tree, executed = execute_restructure_plan(
+            plan, tree, migration_ledger=migration_ledger
+        )
+        assert len(executed) == 1
+        assert executed[0].success is False
+        assert executed[0].reason_code == "destination_disappeared"
+        # Exact-object conservation: the failed MOVE must not land the
+        # staged source removal, and an equal copy is not sufficient proof.
+        assert new_tree is tree
+        ch3 = next(c for c in new_tree.children if c.label == "3")
+        assert [s.label for s in ch3.children if s.kind == IRNodeKind.SECTION] == ["18", "19"]
+        assert migration_ledger.events == ()
+
+    def test_move_destination_equal_to_source_conserves_exact_prestate(self) -> None:
+        """A MOVE targeting itself as destination lands nothing."""
+        tree = _make_body_with_chapters(
+            ("3", ["18", "19"]),
+        )
+        migration_ledger = MigrationLedger()
+        plan = _make_plan([
+            StructuralTransformOp(
+                kind=TransformOpKind.MOVE,
+                target="chapter:3/section:18",
+                destination="chapter:3/section:18",
+            ),
+        ])
+        new_tree, executed = execute_restructure_plan(
+            plan, tree, migration_ledger=migration_ledger
+        )
+        assert len(executed) == 1
+        assert executed[0].success is False
+        assert executed[0].reason_code == "destination_disappeared"
+        assert new_tree is tree
+        ch3 = next(c for c in new_tree.children if c.label == "3")
+        assert [s.label for s in ch3.children if s.kind == IRNodeKind.SECTION] == ["18", "19"]
+        assert migration_ledger.events == ()
+
     def test_move_scoped_missing_source_does_not_fallback_to_other_chapter(self) -> None:
         tree = _make_body_with_chapters(
             ("3", ["18", "19"]),

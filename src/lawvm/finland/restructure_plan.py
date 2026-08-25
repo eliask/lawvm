@@ -2591,7 +2591,9 @@ def _execute_move(
             reason_code="destination_not_found",
         )
 
-    # Step 1: Remove node from current location.
+    # Step 1: Remove node from current location.  Keep the exact input tree
+    # so a failure after this staged removal cannot land the removal.
+    prestate = tree
     tree = _tops.remove_at(tree, source_found)
 
     # Step 2: Insert node at destination (sorted position).
@@ -2603,13 +2605,14 @@ def _execute_move(
         dest_container_found = _tops.find(tree, dest_path[-1][0], dest_path[-1][1])
 
     if dest_container_found is None:
-        # Destination disappeared after removal — this should not happen
-        # in well-formed plans.  Log and return tree without the source.
+        # Destination disappeared after removal — the destination was the
+        # source itself or lay inside the removed subtree.  Return the exact
+        # prestate: a failed MOVE must not land the source removal.
         logger.warning(
             "MOVE destination disappeared after source removal: %s (plan %s)",
             op.destination, op.notes,
         )
-        return tree, ExecutedOp(
+        return prestate, ExecutedOp(
             op=op,
             success=False,
             note=f"destination disappeared after source removal: {op.destination}",
