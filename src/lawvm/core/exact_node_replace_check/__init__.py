@@ -33,6 +33,7 @@ from lawvm.core.exact_node_replace_check.carriers import (
 )
 from lawvm.core.exact_node_replace_check.check import (
     ExactNodeReplaceCheckResult,
+    check_exact_node_replace_idempotent_no_write,
     check_exact_node_replace_transition,
 )
 
@@ -56,5 +57,6 @@ __all__ = [
     "ReplaceTransitionReceipt",
     "SubjectMismatch",
     "UndeclaredMutation",
+    "check_exact_node_replace_idempotent_no_write",
     "check_exact_node_replace_transition",
 ]

@@ -343,7 +343,11 @@ def _expected_candidate(
         reason = unavailable_detail
     elif not exact_match:
         eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
-        reason = "section occurrence does not match the exact closed target label"
+        reason = (
+            "section occurrence is unlabeled; the exact closed target label cannot match"
+            if not label
+            else "section occurrence does not match the exact closed target label"
+        )
     else:
         eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
         reason = "exact target predicate matched; section occurrence is eligible"

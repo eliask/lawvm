@@ -28,12 +28,15 @@ from lawvm.core.exact_node_replace_check import (
     IdentityAddressEffects,
     MutationFootprint,
     ReplaceTransitionReceipt,
+    check_exact_node_replace_idempotent_no_write,
     check_exact_node_replace_transition,
 )
 from lawvm.core.ir import IRNode
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.tree_ops import resolve
-from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.substrate.roots import leaf_hash
 
 _OPERATION_DOMAIN: Final[str] = "lawvm.exact_node_replace_check.operation.v1"
@@ -112,29 +115,29 @@ def _require_intrinsic_identity_token(node: IRNode, *, field_name: str) -> str:
     )
 
 
-def _receipt_changed_paths(receipt: WriteReceipt) -> tuple[AddressPath, ...]:
-    """Derive changed paths from the retained WriteReceipt body."""
+def _receipt_changed_paths(
+    receipt: WriteReceipt,
+    *,
+    require_nonempty: bool = True,
+) -> tuple[AddressPath, ...]:
+    """Derive changed paths from the complete retained WriteReceipt footprint.
+
+    Projects ``declared_footprint`` — the union of every category the receipt
+    declares as touched, including consumed, renumbered, and placeholder
+    paths — so no claimed mutation can hide from the detached checker behind
+    a category this adapter does not read.  A landed REPLACE must claim at
+    least one path; an idempotent no-write receipt honestly claims none, so
+    its projection passes ``require_nonempty=False``.
+    """
 
     paths = tuple(
         dict.fromkeys(
-            (
-                *tuple(
-                    _require_address_path(path, field_name="receipt.created_paths")
-                    for path in receipt.created_paths
-                ),
-                *tuple(
-                    _require_address_path(path, field_name="receipt.replaced_paths")
-                    for path in receipt.replaced_paths
-                ),
-                *tuple(
-                    _require_address_path(path, field_name="receipt.removed_paths")
-                    for path in receipt.removed_paths
-                ),
-            )
+            _require_address_path(path, field_name="receipt.declared_footprint")
+            for path in receipt.declared_footprint
         )
     )
-    if not paths:
-        raise ValueError("WriteReceipt carries no created/replaced/removed paths")
+    if require_nonempty and not paths:
+        raise ValueError("WriteReceipt carries no declared-footprint paths")
     return paths
 
 
@@ -204,16 +207,21 @@ def project_finland_exact_node_replace_transition(
     receipt: WriteReceipt,
     audit: ObservedWriteAudit,
     population_complete: bool,
+    witness_helper: str,
+    require_nonempty_receipt_paths: bool = True,
 ) -> ExactNodeReplaceTransition:
     """Translate FI seal witnesses into a language-neutral checker subject.
 
     ``payload_value_root`` / ``replace_action_root`` / ``operation_id`` must be
     the upstream compiled member commitments (before mutation), not values
-    reconstructed from the after-state.
+    reconstructed from the after-state.  ``witness_helper`` is the exact
+    helper string the sealing call site passed to the witnessed primitive.
     """
 
     if type(operation_id) is not str or not operation_id or operation_id != operation_id.strip():
         raise ValueError("operation_id must be non-empty canonical text")
+    if type(witness_helper) is not str or not witness_helper:
+        raise ValueError("witness_helper must be non-empty text")
     if type(receipt) is not WriteReceipt:
         raise TypeError("receipt must be exactly WriteReceipt")
     if type(audit) is not ObservedWriteAudit:
@@ -224,6 +232,8 @@ def project_finland_exact_node_replace_transition(
         raise TypeError("before_state_root/after_state_root must be str")
     if type(population_complete) is not bool:
         raise TypeError("population_complete must be exactly bool")
+    if type(require_nonempty_receipt_paths) is not bool:
+        raise TypeError("require_nonempty_receipt_paths must be exactly bool")
 
     expected_payload_root = _as_sha256_digest(
         payload_value_root, field_name="payload_value_root"
@@ -233,6 +243,61 @@ def project_finland_exact_node_replace_transition(
     )
 
     normalized_subject = _require_address_path(subject_path, field_name="subject_path")
+
+    # The detached transition must be built from the SAME witnessed primitive
+    # call that produced the landed or unchanged state.  Join the actual
+    # receipt/audit identity, helper, action, and target to the closed
+    # operation before any detached fact is constructed — a coherent
+    # reconstruction from the requested values alone would launder another
+    # operation's receipt into this seal.
+    if receipt.op_id != operation_id:
+        raise ValueError("witnessed receipt op_id does not join the closed operation")
+    if audit.op_id != operation_id:
+        raise ValueError("witnessed audit op_id does not join the closed operation")
+    if receipt.helper != witness_helper:
+        raise ValueError("witnessed receipt helper does not join the sealing call site")
+    if receipt.action != "replace":
+        raise ValueError("witnessed receipt action is not a closed REPLACE")
+    # The exact whole-node Replace primitive files every observed change as a
+    # replaced path; any other populated category is not this operation's
+    # receipt.  This also closes duplicate-category accounting: a deduplicated
+    # footprint union cannot hide a category entry.
+    if (
+        receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+    ):
+        raise ValueError(
+            "witnessed REPLACE receipt must file changes only as replaced paths"
+        )
+    if receipt.bound_target_path is None:
+        raise ValueError("witnessed receipt does not bind a target path")
+    bound_target = _require_address_path(
+        receipt.bound_target_path, field_name="receipt.bound_target_path"
+    )
+    if bound_target != normalized_subject:
+        raise ValueError(
+            "witnessed receipt bound target does not join the closed REPLACE subject"
+        )
+    # The witnessed Replace primitive always emits a clean audit and never
+    # names recovery/migration/fallback rules, a divergence kind, or a source
+    # anchor.  This closed profile requires exactly that shape — a matching
+    # receipt/audit pair carrying rule-id qualification would be another
+    # primitive's receipt, and carrier agreement alone is not recomputation.
+    if audit.audit_status != "clean":
+        raise ValueError("witnessed audit status does not admit a positive seal")
+    if tuple(audit.matched_rule_ids):
+        raise ValueError("clean witnessed audit cannot carry matched rule ids")
+    if receipt.named_rule_ids:
+        raise ValueError("witnessed REPLACE receipt cannot carry named rule ids")
+    if receipt.divergence_kind is not None:
+        raise ValueError("witnessed REPLACE receipt cannot carry a divergence kind")
+    if receipt.source_anchor is not None:
+        raise ValueError("witnessed REPLACE receipt cannot carry a source anchor")
+
     before_node = resolve(before_tree, normalized_subject)
     after_node = resolve(after_tree, normalized_subject)
     if type(before_node) is not IRNode:
@@ -242,15 +307,70 @@ def project_finland_exact_node_replace_transition(
 
     before_subject_root = attrs_inclusive_payload_value_root(before_node)
     after_subject_root = attrs_inclusive_payload_value_root(after_node)
+
+    # Recompute the actual structural diff from the trees themselves.  The
+    # receipt/audit populations are witnessed carriers, but carrier agreement
+    # alone is not truth: both must equal the recomputed before/after diff.
+    actual_changed = tuple(
+        dict.fromkeys(
+            _require_address_path(path, field_name="recomputed_changed_paths")
+            for path in diff_ir_paths_identity_pruned(before_tree, after_tree)
+        )
+    )
     observed_paths = tuple(
         _require_address_path(path, field_name=f"audit.observed_changed_paths[{index}]")
         for index, path in enumerate(audit.observed_changed_paths)
     )
-    receipt_paths = _receipt_changed_paths(receipt)
+    if frozenset(observed_paths) != frozenset(actual_changed):
+        raise ValueError(
+            "audit observed changed paths do not equal the recomputed tree diff"
+        )
+    # The witnessed primitive's landed-primary rule is exact: the first
+    # observed diff path when the write changed anything, else the bound
+    # target.  Prefix containment alone is not that invariant.
+    expected_landed = actual_changed[0] if actual_changed else bound_target
+    if receipt.landed_primary_path is None:
+        raise ValueError("witnessed receipt does not carry a landed primary path")
+    landed_primary = _require_address_path(
+        receipt.landed_primary_path, field_name="receipt.landed_primary_path"
+    )
+    if landed_primary != expected_landed:
+        raise ValueError(
+            "witnessed receipt landed primary path does not equal the witnessed diff rule"
+        )
+    # Receipt pre/post hashes are computed at the write from the same trees;
+    # recompute them here so a retained hash cannot describe another write.
+    expected_addresses = {receipt_address_string(path) for path in actual_changed}
+    if set(receipt.pre_hashes) != expected_addresses or set(receipt.post_hashes) != expected_addresses:
+        raise ValueError(
+            "witnessed receipt hash addresses do not equal the recomputed diff addresses"
+        )
+    for path in actual_changed:
+        address = receipt_address_string(path)
+        if receipt.pre_hashes[address] != structural_subtree_hash(resolve(before_tree, path)):
+            raise ValueError(
+                "witnessed receipt pre-hash does not recompute from the before-state"
+            )
+        if receipt.post_hashes[address] != structural_subtree_hash(resolve(after_tree, path)):
+            raise ValueError(
+                "witnessed receipt post-hash does not recompute from the after-state"
+            )
+
+    receipt_paths = _receipt_changed_paths(
+        receipt, require_nonempty=require_nonempty_receipt_paths
+    )
     receipt_declared = tuple(
         _require_address_path(path, field_name=f"audit.receipt_declared_paths[{index}]")
         for index, path in enumerate(audit.receipt_declared_paths)
     )
+    if frozenset(receipt_declared) != frozenset(receipt_paths):
+        raise ValueError(
+            "audit receipt-declared footprint does not join the witnessed receipt"
+        )
+    if frozenset(receipt_paths) != frozenset(actual_changed):
+        raise ValueError(
+            "witnessed receipt footprint does not equal the recomputed tree diff"
+        )
     declared_paths = tuple(
         dict.fromkeys((normalized_subject, *receipt_declared, *receipt_paths))
     )
@@ -328,6 +448,7 @@ def require_checked_exact_node_replace_for_applied_seal(
     receipt: WriteReceipt,
     audit: ObservedWriteAudit,
     population_complete: bool,
+    witness_helper: str,
 ) -> Checked:
     """Fail closed unless the core checker accepts the projected transition.
 
@@ -348,8 +469,58 @@ def require_checked_exact_node_replace_for_applied_seal(
         receipt=receipt,
         audit=audit,
         population_complete=population_complete,
+        witness_helper=witness_helper,
     )
     result = check_exact_node_replace_transition(transition)
+    if type(result) is not Checked:
+        raise ExactNodeReplaceSealRejected(result=result)
+    if result.replay_authorized or result.authorizes_mutation or result.grants_execution_permit:
+        raise RuntimeError("exact_node_replace Checked must remain nonauthorizing")
+    return result
+
+
+def require_checked_exact_node_replace_for_no_write_seal(
+    *,
+    operation_id: str,
+    subject_path: tuple[tuple[str, str], ...],
+    payload_value_root: str,
+    replace_action_root: str,
+    before_state_root: str,
+    after_state_root: str,
+    before_tree: IRNode,
+    after_tree: IRNode,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    population_complete: bool,
+    witness_helper: str,
+) -> Checked:
+    """Fail closed unless the core checker accepts the idempotent no-write claim.
+
+    Equal before/after roots are the unchanged-state proof, never the
+    idempotence proof: acceptance additionally requires the before-state
+    subject to already equal the closed REPLACE payload and the witnessed
+    receipt/audit to claim no mutation.  Returns ``Checked`` as evidence only
+    — never admission or mutation authority.  Projection ``TypeError``/
+    ``ValueError`` propagate as implementation defects and are not converted
+    into ``ExactNodeReplaceSealRejected``.
+    """
+
+    transition = project_finland_exact_node_replace_transition(
+        operation_id=operation_id,
+        subject_path=subject_path,
+        payload_value_root=payload_value_root,
+        replace_action_root=replace_action_root,
+        before_state_root=before_state_root,
+        after_state_root=after_state_root,
+        before_tree=before_tree,
+        after_tree=after_tree,
+        receipt=receipt,
+        audit=audit,
+        population_complete=population_complete,
+        witness_helper=witness_helper,
+        require_nonempty_receipt_paths=False,
+    )
+    result = check_exact_node_replace_idempotent_no_write(transition)
     if type(result) is not Checked:
         raise ExactNodeReplaceSealRejected(result=result)
     if result.replay_authorized or result.authorizes_mutation or result.grants_execution_permit:

@@ -29,6 +29,7 @@ from lawvm.core.exact_node_replace_check import (
     ReplaceTransitionReceipt,
     SubjectMismatch,
     UndeclaredMutation,
+    check_exact_node_replace_idempotent_no_write,
     check_exact_node_replace_transition,
 )
 from lawvm.core.exact_node_replace_check.check import (
@@ -129,12 +130,156 @@ def _valid_transition() -> ExactNodeReplaceTransition:
     )
 
 
+def _valid_no_write_transition() -> ExactNodeReplaceTransition:
+    """An idempotent no-write claim: prestate subject already equals payload."""
+
+    payload = _digest("payload")
+    operation_id = "op:section-3-idempotent-replace"
+    action = _digest("replace-action")
+    state_root = _digest("unchanged-state")
+    operation = ClosedReplaceOperation(
+        operation_id=operation_id,
+        subject_path=_SUBJECT,
+        payload_root=payload,
+        replace_action_root=action,
+        operation_root=_operation_root(
+            operation_id=operation_id,
+            subject_path=_SUBJECT,
+            payload_root=payload,
+            replace_action_root=action,
+        ),
+    )
+    return ExactNodeReplaceTransition(
+        operation=operation,
+        before=ExactStateSnapshot(
+            state_root=state_root,
+            subject_path=_SUBJECT,
+            subject_root=payload,
+        ),
+        after=ExactStateSnapshot(
+            state_root=state_root,
+            subject_path=_SUBJECT,
+            subject_root=payload,
+        ),
+        receipt=ReplaceTransitionReceipt(
+            receipt_root=_receipt_root(operation_id=operation_id, changed_paths=()),
+            operation_id=operation_id,
+            changed_paths=(),
+        ),
+        footprint=MutationFootprint(
+            declared_paths=(_SUBJECT,),
+            observed_paths=(),
+            population_complete=True,
+        ),
+        identity_effects=IdentityAddressEffects(
+            declared=(
+                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
+            ),
+            observed=(
+                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
+            ),
+        ),
+    )
+
+
 def test_exact_node_replace_accepts_valid_transition() -> None:
     result = check_exact_node_replace_transition(_valid_transition())
     assert type(result) is Checked
     assert result.replay_authorized is False
     assert result.authorizes_mutation is False
     assert result.grants_execution_permit is False
+
+
+def test_idempotent_no_write_accepts_valid_claim() -> None:
+    result = check_exact_node_replace_idempotent_no_write(_valid_no_write_transition())
+    assert type(result) is Checked
+    assert "idempotent no-write" in result.detail
+    assert result.replay_authorized is False
+    assert result.authorizes_mutation is False
+    assert result.grants_execution_permit is False
+
+
+def test_idempotent_no_write_rejects_changed_state_root() -> None:
+    transition = _valid_no_write_transition()
+    broken = replace(
+        transition,
+        after=replace(transition.after, state_root=_digest("moved-state")),
+    )
+    result = check_exact_node_replace_idempotent_no_write(broken)
+    assert type(result) is SubjectMismatch
+    assert "changed state root" in result.detail
+
+
+def test_idempotent_no_write_rejects_changed_subject_root() -> None:
+    transition = _valid_no_write_transition()
+    broken = replace(
+        transition,
+        after=replace(transition.after, subject_root=_digest("moved-subject")),
+    )
+    result = check_exact_node_replace_idempotent_no_write(broken)
+    assert type(result) is SubjectMismatch
+    assert "changed subject root" in result.detail
+
+
+def test_idempotent_no_write_rejects_payload_not_already_present() -> None:
+    """The load-bearing clause: unchanged roots alone never prove idempotence.
+
+    The witnessed primitive claims a no-op, but the requested payload differs
+    from what the state already contains — the no-write claim must fail.
+    """
+
+    transition = _valid_no_write_transition()
+    other_payload = _digest("different-requested-payload")
+    operation = ClosedReplaceOperation(
+        operation_id=transition.operation.operation_id,
+        subject_path=transition.operation.subject_path,
+        payload_root=other_payload,
+        replace_action_root=transition.operation.replace_action_root,
+        operation_root=_operation_root(
+            operation_id=transition.operation.operation_id,
+            subject_path=transition.operation.subject_path,
+            payload_root=other_payload,
+            replace_action_root=transition.operation.replace_action_root,
+        ),
+    )
+    result = check_exact_node_replace_idempotent_no_write(
+        replace(transition, operation=operation)
+    )
+    assert type(result) is PayloadMismatch
+    assert "does not prove idempotence" in result.detail
+
+
+def test_idempotent_no_write_rejects_observed_changed_paths() -> None:
+    transition = _valid_no_write_transition()
+    broken = replace(
+        transition,
+        footprint=MutationFootprint(
+            declared_paths=(_SUBJECT,),
+            observed_paths=(_SUBJECT,),
+            population_complete=True,
+        ),
+    )
+    result = check_exact_node_replace_idempotent_no_write(broken)
+    assert type(result) is UndeclaredMutation
+    assert "observed changed paths" in result.detail
+
+
+def test_idempotent_no_write_rejects_receipt_claiming_changed_paths() -> None:
+    transition = _valid_no_write_transition()
+    broken = replace(
+        transition,
+        receipt=ReplaceTransitionReceipt(
+            receipt_root=_receipt_root(
+                operation_id=transition.operation.operation_id,
+                changed_paths=(_SUBJECT,),
+            ),
+            operation_id=transition.operation.operation_id,
+            changed_paths=(_SUBJECT,),
+        ),
+    )
+    result = check_exact_node_replace_idempotent_no_write(broken)
+    assert type(result) is ReceiptMismatch
+    assert "cannot claim changed paths" in result.detail
 
 
 def test_exact_node_replace_rejects_invalid_input_type() -> None:
@@ -834,6 +979,66 @@ def test_every_checker_reject_detail_literal_is_live() -> None:
         detail = getattr(result, "detail", None)
         assert isinstance(detail, str) and detail
         observed_details.add(detail)
+
+    no_write = _valid_no_write_transition()
+    other_payload = _digest("mutant-different-payload")
+    no_write_mutants: list[object] = [
+        replace(
+            no_write,
+            after=replace(no_write.after, state_root=_digest("mutant-moved-state")),
+        ),
+        replace(
+            no_write,
+            after=replace(no_write.after, subject_root=_digest("mutant-moved-subject")),
+        ),
+        replace(
+            no_write,
+            operation=ClosedReplaceOperation(
+                operation_id=no_write.operation.operation_id,
+                subject_path=no_write.operation.subject_path,
+                payload_root=other_payload,
+                replace_action_root=no_write.operation.replace_action_root,
+                operation_root=_operation_root(
+                    operation_id=no_write.operation.operation_id,
+                    subject_path=no_write.operation.subject_path,
+                    payload_root=other_payload,
+                    replace_action_root=no_write.operation.replace_action_root,
+                ),
+            ),
+        ),
+        replace(
+            no_write,
+            footprint=MutationFootprint(
+                declared_paths=(_SUBJECT,),
+                observed_paths=(_SUBJECT,),
+                population_complete=True,
+            ),
+        ),
+        replace(
+            no_write,
+            receipt=ReplaceTransitionReceipt(
+                receipt_root=_receipt_root(
+                    operation_id=no_write.operation.operation_id,
+                    changed_paths=(_SUBJECT,),
+                ),
+                operation_id=no_write.operation.operation_id,
+                changed_paths=(_SUBJECT,),
+            ),
+        ),
+    ]
+    for mutant in no_write_mutants:
+        result = check_exact_node_replace_idempotent_no_write(
+            cast(ExactNodeReplaceTransition, mutant)
+        )
+        assert type(result) is not Checked
+        detail = getattr(result, "detail", None)
+        assert isinstance(detail, str) and detail
+        observed_details.add(detail)
+
+    # The accepted no-write detail literal is live through the accept path.
+    accepted_no_write = check_exact_node_replace_idempotent_no_write(no_write)
+    assert type(accepted_no_write) is Checked
+    observed_details.add(accepted_no_write.detail)
 
     required = _reject_detail_literals_from_check_module()
     assert required, "check.py must expose reject detail literals"

@@ -176,3 +176,85 @@ def check_exact_node_replace_transition(
         )
 
     return Checked()
+
+
+def check_exact_node_replace_idempotent_no_write(
+    transition: ExactNodeReplaceTransition,
+) -> ExactNodeReplaceCheckResult:
+    """Check one detached exact whole-node REPLACE idempotent no-write claim.
+
+    An unchanged state alone never proves a benign no-write.  The
+    family-declared idempotence proposition is checked from primitives: the
+    before-state subject root must equal the closed REPLACE payload root, the
+    witnessed write must leave every root unchanged, and the receipt/audit
+    must claim no mutation.  Acceptance never grants mutation authority.
+    """
+
+    if type(transition) is not ExactNodeReplaceTransition:
+        return InvalidInput(detail="transition must be exactly ExactNodeReplaceTransition")
+
+    operation = transition.operation
+    before = transition.before
+    after = transition.after
+    receipt = transition.receipt
+    footprint = transition.footprint
+    identity_effects = transition.identity_effects
+
+    expected_operation_root = _recompute_operation_root(transition)
+    if operation.operation_root != expected_operation_root:
+        return InvalidInput(detail="operation_root does not recompute from detached fields")
+
+    expected_receipt_root = _recompute_receipt_root(transition)
+    if receipt.receipt_root != expected_receipt_root:
+        return InvalidInput(detail="receipt_root does not recompute from detached fields")
+
+    if not footprint.population_complete:
+        return IncompletePopulation(detail="changed-path population is marked incomplete")
+
+    if operation.subject_path not in footprint.declared_paths:
+        return IncompletePopulation(
+            detail="declared footprint omits the closed REPLACE subject path"
+        )
+
+    if before.subject_path != operation.subject_path:
+        return SubjectMismatch(detail="before snapshot subject_path does not match operation")
+    if after.subject_path != operation.subject_path:
+        return SubjectMismatch(detail="after snapshot subject_path does not match operation")
+    if before.subject_root is None:
+        return SubjectMismatch(detail="exact REPLACE requires the subject to exist in before-state")
+    if before.state_root != after.state_root:
+        return SubjectMismatch(detail="idempotent no-write cannot claim a changed state root")
+    if before.subject_root != after.subject_root:
+        return SubjectMismatch(detail="idempotent no-write cannot claim a changed subject root")
+
+    if before.subject_root != operation.payload_root:
+        return PayloadMismatch(
+            detail=(
+                "before-state subject root does not equal the closed REPLACE "
+                "payload root; the unchanged state does not prove idempotence"
+            )
+        )
+
+    if footprint.observed_paths:
+        return UndeclaredMutation(
+            detail="idempotent no-write cannot carry observed changed paths",
+            undeclared_paths=footprint.observed_paths,
+        )
+
+    if receipt.operation_id != operation.operation_id:
+        return ReceiptMismatch(detail="receipt operation_id is not bound to the closed operation")
+    if receipt.changed_paths:
+        return ReceiptMismatch(detail="idempotent no-write receipt cannot claim changed paths")
+
+    declared_keys = frozenset(
+        (item.path, item.identity_token) for item in identity_effects.declared
+    )
+    observed_keys = frozenset(
+        (item.path, item.identity_token) for item in identity_effects.observed
+    )
+    if declared_keys != observed_keys:
+        return IdentityMismatch(
+            detail="declared and observed identity/address effects disagree"
+        )
+
+    return Checked(detail="exact whole-node replace idempotent no-write holds")

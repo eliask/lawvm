@@ -412,6 +412,76 @@ def test_no_exact_match_retains_the_complete_denominator() -> None:
     assert binding.selected_candidate is None
 
 
+def test_unlabeled_section_owns_a_typed_denominator_row() -> None:
+    """An unlabeled section occurrence is a denominator row, never a failure.
+
+    The complete-denominator claim requires every section occurrence in the
+    envelope to own one row; an unlabeled occurrence is typed rejected, and
+    the exact labeled target still binds.
+    """
+
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    unlabeled = IRNode(kind=IRNodeKind.SECTION, label=None, text="unlabeled occurrence", children=())
+    state = _synthetic_body(
+        unlabeled,
+        _synthetic_section(member.label, "replacement slot"),
+    )
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+    assert binding.selected_candidate is not None
+    assert binding.selected_candidate.label == member.label
+    assert len(binding.candidate_population) == 2
+    unlabeled_rows = [row for row in binding.candidate_population if row.label == ""]
+    assert len(unlabeled_rows) == 1
+    row = unlabeled_rows[0]
+    assert row.eligibility_terminal is (
+        FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+    )
+    assert "unlabeled" in row.eligibility_reason
+    assert row.resolved_path[-1] == ("section", "")
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    check_finland_exact_prestate_binding(
+        binding,
+        prestate_snapshot=ImmutableIRStateSnapshot(exclusively_owned_root=state),
+        planning_envelope=binding.planning_envelope,
+    )
+
+
+def test_unlabeled_candidate_row_can_never_be_eligible_or_exact_match() -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    state = _synthetic_body(_synthetic_section(member.label, "replacement slot"))
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert binding.selected_candidate is not None
+    template = binding.selected_candidate
+    from dataclasses import replace as dc_replace
+
+    with pytest.raises(ValueError, match="unlabeled section occurrence"):
+        dc_replace(
+            template,
+            label="",
+            resolved_path=template.resolved_path[:-1] + (("section", ""),),
+            snapshot_local_coordinate=template.snapshot_local_coordinate[:-1]
+            + (
+                dc_replace(template.snapshot_local_coordinate[-1], label=""),
+            ),
+        )
+
+
 def test_equal_duplicate_exact_rows_remain_eligible_but_binding_is_withheld() -> None:
     population, _parent_ir = _verified_closed_population()
     member = population.members[0]

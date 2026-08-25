@@ -502,8 +502,19 @@ class FinlandPlanEquivalentCandidate:
     candidate_root: str = field(init=False)
 
     def __post_init__(self) -> None:
-        if type(self.label) is not str or not self.label:
-            raise ValueError("candidate label must be non-empty text")
+        if type(self.label) is not str:
+            raise TypeError("candidate label must be text")
+        if not self.label and (
+            self.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+            or self.source_target_predicate_disposition
+            is FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+        ):
+            # An unlabeled section occurrence owns a denominator row, but the
+            # closed target label is non-empty by construction, so it can
+            # never be exact-match or eligible.
+            raise ValueError(
+                "an unlabeled section occurrence cannot be eligible or exact-match"
+            )
         if type(self.declared_target_path) is not tuple or not self.declared_target_path:
             raise ValueError("declared_target_path must be a non-empty path tuple")
         if type(self.resolved_path) is not tuple or not self.resolved_path:
@@ -1029,7 +1040,11 @@ def bind_finland_exact_prestate(
             occupancy_class = OccupancyClass.SUBSTANTIVE
             if not exact_match:
                 eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
-                reason = "section occurrence does not match the exact closed target label"
+                reason = (
+                    "section occurrence is unlabeled; the exact closed target label cannot match"
+                    if not row_label
+                    else "section occurrence does not match the exact closed target label"
+                )
             else:
                 eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
                 reason = "exact target predicate matched; section occurrence is eligible"

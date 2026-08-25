@@ -536,6 +536,679 @@ def test_witnessed_write_failure_keeps_prestate_without_candidate_root(
     check_finland_structural_replace_transition_outcome(outcome)
 
 
+def test_genuine_idempotent_replace_is_checked_benign_no_write() -> None:
+    """Replaying an already-landed exact Replace is a checked NO_WRITE.
+
+    The second transaction re-binds the landed section, the witnessed write
+    changes nothing, and the idempotence proposition holds from primitives:
+    the checked prestate subject already equals the closed payload.
+    """
+
+    population, parent_ir = _verified_closed_population()
+    member = population.members[0]
+    applied, landed_state = build_finland_structural_replace_transition(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=parent_ir,
+        state_revision=0,
+    )
+    assert applied.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
+    assert landed_state is not None
+
+    replayed, next_state = build_finland_structural_replace_transition(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=landed_state,
+        state_revision=1,
+    )
+    assert replayed.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE
+    assert replayed.after_state_root == replayed.before_state_root
+    assert "checked idempotence" in replayed.detail
+    assert next_state is landed_state
+    check_finland_structural_replace_transition_outcome(replayed)
+
+
+def test_claimed_no_op_with_differing_payload_is_not_benign_no_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unchanged roots alone must never promote NO_WRITE.
+
+    The witnessed primitive is rebound to return a valid witnessed no-op
+    (replacing the target with itself) while the requested payload differs
+    from the prestate subject.  The idempotence proposition fails from
+    primitives, so the transaction must fail and keep the exact prestate —
+    not report a benign no-write with neither payload landed.
+    """
+
+    population, parent_ir = _verified_closed_population()
+    member = population.members[0]
+    import lawvm.finland.structural_replace_transition as transition_module
+
+    original = transition_module.replace_at_witnessed
+    resolve_original = transition_module.resolve_required
+    calls = {"count": 0}
+
+    def _claimed_noop(tree, path, _content, **kwargs):
+        calls["count"] += 1
+        return original(tree, path, resolve_original(tree, path), **kwargs)
+
+    monkeypatch.setattr(transition_module, "replace_at_witnessed", _claimed_noop)
+    outcome, next_state = build_finland_structural_replace_transition(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=parent_ir,
+        state_revision=0,
+    )
+    assert calls["count"] == 1
+    assert outcome.terminal is (
+        FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
+    )
+    assert "no-write idempotence check failed" in outcome.detail
+    assert outcome.after_state_root == outcome.before_state_root
+    assert next_state is parent_ir
+    check_finland_structural_replace_transition_outcome(outcome)
+
+
+def _forging_witness(
+    transition_module,
+    receipt_forge=None,
+    audit_forge=None,
+    *,
+    self_replace: bool = False,
+):
+    """Wrap the witnessed primitive, altering its returned receipt/audit."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.tree_ops import WriteOutcome
+
+    original = transition_module.replace_at_witnessed
+    resolve_original = transition_module.resolve_required
+
+    def _witness(tree, path, content, **kwargs):
+        if self_replace:
+            content = resolve_original(tree, path)
+        out = original(tree, path, content, **kwargs)
+        receipt = receipt_forge(dc_replace, out.receipt) if receipt_forge else out.receipt
+        audit = audit_forge(dc_replace, out.audit) if audit_forge else out.audit
+        return WriteOutcome(tree=out.tree, receipt=receipt, audit=audit)
+
+    return _witness
+
+
+def _replay_on_landed(
+    monkeypatch,
+    population,
+    parent_ir,
+    *,
+    receipt_forge=None,
+    audit_forge=None,
+):
+    """Apply once genuinely, then replay the landed payload with altered carriers.
+
+    The replayed member satisfies the idempotence payload clause (the landed
+    subject equals the requested payload), so a rejection can only come from
+    the carrier join under test — the pin is guard-live.
+    """
+
+    import lawvm.finland.structural_replace_transition as transition_module
+
+    member = population.members[0]
+    applied, landed = build_finland_structural_replace_transition(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=parent_ir,
+        state_revision=0,
+    )
+    assert applied.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
+    if receipt_forge is None and audit_forge is None:
+        clean, clean_state = build_finland_structural_replace_transition(
+            member=member,
+            affected_work_id=population.request.affected_work_id,
+            immediate_state=landed,
+            state_revision=1,
+        )
+        return clean, clean_state, landed
+    monkeypatch.setattr(
+        transition_module,
+        "replace_at_witnessed",
+        _forging_witness(
+            transition_module,
+            receipt_forge=receipt_forge,
+            audit_forge=audit_forge,
+        ),
+    )
+    outcome, next_state = build_finland_structural_replace_transition(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=landed,
+        state_revision=1,
+    )
+    return outcome, next_state, landed
+
+
+def _assert_no_write_rejected(outcome, next_state, landed) -> None:
+    assert outcome.terminal is (
+        FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
+    )
+    assert "no-write idempotence check failed" in outcome.detail
+    assert outcome.after_state_root == outcome.before_state_root
+    assert next_state is landed
+
+
+def _run_applied_forge(monkeypatch, population, parent_ir, *, receipt_forge=None, audit_forge=None):
+    import lawvm.finland.structural_replace_transition as transition_module
+
+    monkeypatch.setattr(
+        transition_module,
+        "replace_at_witnessed",
+        _forging_witness(
+            transition_module,
+            receipt_forge=receipt_forge,
+            audit_forge=audit_forge,
+        ),
+    )
+    member = population.members[0]
+    return build_finland_structural_replace_transition(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=parent_ir,
+        state_revision=0,
+    )
+
+
+def _assert_applied_rejected(outcome, next_state, parent_ir) -> None:
+    assert outcome.terminal is (
+        FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
+    )
+    assert outcome.after_state_root == outcome.before_state_root
+    assert next_state is parent_ir
+
+
+def test_landed_replay_without_forgery_is_checked_no_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Control for the guard-live pins: the untouched replay is NO_WRITE."""
+
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(monkeypatch, population, parent_ir)
+    assert outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE
+    assert next_state is landed
+
+
+def test_no_write_with_foreign_receipt_op_id_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(receipt, op_id="sha256:" + "0" * 64),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_no_write_with_foreign_audit_op_id_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        audit_forge=lambda dc, audit: dc(audit, op_id="sha256:" + "0" * 64),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_no_write_with_wrong_bound_target_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(
+            receipt, bound_target_path=(("section", "999"),)
+        ),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_no_write_with_unbound_target_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root-path write shape (no bound target) must not seal NO_WRITE."""
+
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(receipt, bound_target_path=None),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_no_write_without_landed_primary_path_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witnessed no-op rule lands the bound target; None is not it."""
+
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(receipt, landed_primary_path=None),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_no_write_with_hidden_consumed_path_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(
+            receipt, consumed_paths=(receipt.bound_target_path,)
+        ),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_no_write_with_mismatched_action_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(receipt, action="insert"),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_no_write_with_forged_qualified_audit_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A qualified audit is outside the fixed primitive profile entirely."""
+
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        audit_forge=lambda dc, audit: dc(
+            audit,
+            audit_status="qualified",
+            matched_rule_ids=("fi.forged.rule",),
+        ),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_applied_with_foreign_receipt_op_id_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state = _run_applied_forge(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(receipt, op_id="sha256:" + "0" * 64),
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_hidden_consumed_path_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+
+    def _forge(dc, receipt):
+        return dc(receipt, consumed_paths=((("section", "999"),),))
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch, population, parent_ir, receipt_forge=_forge
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_unobserved_landed_primary_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A landed-primary inside the subject but not the first observed diff path."""
+
+    population, parent_ir = _verified_closed_population()
+
+    def _forge(dc, receipt):
+        forged = receipt.bound_target_path + (("subsection", "999"),)
+        return dc(receipt, landed_primary_path=forged)
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch, population, parent_ir, receipt_forge=_forge
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_forged_pre_hash_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Receipt pre/post hashes must recompute from the actual trees."""
+
+    population, parent_ir = _verified_closed_population()
+
+    def _forge(dc, receipt):
+        forged = dict(receipt.pre_hashes)
+        first = next(iter(sorted(forged)))
+        forged[first] = "sha256:" + "f" * 64
+        return dc(receipt, pre_hashes=forged)
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch, population, parent_ir, receipt_forge=_forge
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_coherent_carrier_divergence_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Receipt and audit agreeing with each other is not truth.
+
+    Both carriers gain the same foreign path (receipt replaced, audit
+    observed and declared) while the actual trees never touched it; the
+    recomputed tree diff must reject the pair.
+    """
+
+    population, parent_ir = _verified_closed_population()
+    foreign = (("section", "999"),)
+
+    def _receipt_forge(dc, receipt):
+        return dc(receipt, replaced_paths=(*receipt.replaced_paths, foreign))
+
+    def _audit_forge(dc, audit):
+        return dc(
+            audit,
+            observed_changed_paths=(*audit.observed_changed_paths, foreign),
+            receipt_declared_paths=(*audit.receipt_declared_paths, foreign),
+        )
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=_receipt_forge,
+        audit_forge=_audit_forge,
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_foreign_helper_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A receipt minted through another helper is another call site's receipt."""
+
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state = _run_applied_forge(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(
+            receipt, helper="tree_ops.replace_at_witnessed"
+        ),
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_duplicate_category_entry_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A consumed entry equal to an already-replaced path must still reject.
+
+    The deduplicated footprint union and the recomputed diff are unchanged by
+    this forge, so only the replace-only category profile rejects it — the
+    isolating pin for that guard.
+    """
+
+    population, parent_ir = _verified_closed_population()
+
+    def _forge(dc, receipt):
+        return dc(receipt, consumed_paths=(receipt.replaced_paths[0],))
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch, population, parent_ir, receipt_forge=_forge
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_forged_post_hash_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+
+    def _forge(dc, receipt):
+        forged = dict(receipt.post_hashes)
+        first = next(iter(sorted(forged)))
+        forged[first] = "sha256:" + "e" * 64
+        return dc(receipt, post_hashes=forged)
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch, population, parent_ir, receipt_forge=_forge
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_extra_hash_address_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hash key population must equal the recomputed diff addresses."""
+
+    population, parent_ir = _verified_closed_population()
+    from lawvm.core.write_receipt import receipt_address_string
+
+    def _forge(dc, receipt):
+        forged = dict(receipt.pre_hashes)
+        forged[receipt_address_string((("section", "999"),))] = "sha256:" + "d" * 64
+        return dc(receipt, pre_hashes=forged)
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch, population, parent_ir, receipt_forge=_forge
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_coherent_forged_qualification_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Matching forged rule ids on BOTH carriers must still reject.
+
+    The witnessed Replace primitive names no rules and emits a clean audit;
+    a coherent qualified pair is another primitive's shape.
+    """
+
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state = _run_applied_forge(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(
+            receipt, recovery_rule_ids=("fi.forged.rule",)
+        ),
+        audit_forge=lambda dc, audit: dc(
+            audit,
+            audit_status="qualified",
+            matched_rule_ids=("fi.forged.rule",),
+        ),
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_no_write_with_coherent_forged_qualification_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(
+            receipt, recovery_rule_ids=("fi.forged.rule",)
+        ),
+        audit_forge=lambda dc, audit: dc(
+            audit,
+            audit_status="qualified",
+            matched_rule_ids=("fi.forged.rule",),
+        ),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_applied_with_forged_divergence_kind_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witnessed primitive never computes a divergence kind."""
+
+    population, parent_ir = _verified_closed_population()
+    from lawvm.core.write_receipt import DivergenceKind
+
+    kind = next(iter(DivergenceKind))
+    outcome, next_state = _run_applied_forge(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(receipt, divergence_kind=kind),
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_applied_with_fabricated_source_anchor_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witnessed primitive never constructs a source anchor."""
+
+    population, parent_ir = _verified_closed_population()
+    from lawvm.core.provenance import SourceAnchor
+
+    anchor = SourceAnchor(
+        source_artifact_id="fi/act/9999-999",
+        byte_offset=0,
+        byte_len=8,
+        quote_hash="sha256:" + "c" * 64,
+    )
+    outcome, next_state = _run_applied_forge(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(receipt, source_anchor=anchor),
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+_NAMED_RULE_FIELDS = ("recovery_rule_ids", "migration_rule_ids", "fallback_rule_ids")
+
+
+@pytest.mark.parametrize("rule_field", _NAMED_RULE_FIELDS)
+def test_applied_with_receipt_only_named_rules_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+    rule_field: str,
+) -> None:
+    """A clean audit with receipt-only named rules must still reject.
+
+    The audit stays genuinely clean (rule ids do not enter its path
+    populations), so only the receipt named-rule guard rejects — the
+    isolating pin for that guard, per rule population.
+    """
+
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state = _run_applied_forge(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(
+            receipt, **{rule_field: ("fi.forged.rule",)}
+        ),
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+@pytest.mark.parametrize("rule_field", _NAMED_RULE_FIELDS)
+def test_no_write_with_receipt_only_named_rules_is_not_benign(
+    monkeypatch: pytest.MonkeyPatch,
+    rule_field: str,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    outcome, next_state, landed = _replay_on_landed(
+        monkeypatch,
+        population,
+        parent_ir,
+        receipt_forge=lambda dc, receipt: dc(
+            receipt, **{rule_field: ("fi.forged.rule",)}
+        ),
+    )
+    _assert_no_write_rejected(outcome, next_state, landed)
+
+
+def test_applied_with_extra_post_hash_address_does_not_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, parent_ir = _verified_closed_population()
+    from lawvm.core.write_receipt import receipt_address_string
+
+    def _forge(dc, receipt):
+        forged = dict(receipt.post_hashes)
+        forged[receipt_address_string((("section", "999"),))] = "sha256:" + "b" * 64
+        return dc(receipt, post_hashes=forged)
+
+    outcome, next_state = _run_applied_forge(
+        monkeypatch, population, parent_ir, receipt_forge=_forge
+    )
+    _assert_applied_rejected(outcome, next_state, parent_ir)
+
+
+def test_receipt_root_commits_divergence_kind_and_source_anchor() -> None:
+    """Sensitivity regression: both closure fields must move the v2 root."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.provenance import SourceAnchor
+    from lawvm.core.semantic_types import IRNodeKind as _Kind
+    from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.core.write_receipt import DivergenceKind
+    from lawvm.finland.structural_replace_transition import (
+        structural_replace_receipt_root,
+    )
+
+    section = IRNode(kind=_Kind.SECTION, label="3", text="old", children=())
+    body = IRNode(kind=_Kind.BODY, label=None, text="", children=(section,))
+    payload = IRNode(kind=_Kind.SECTION, label="3", text="new", children=())
+    out = replace_at_witnessed(body, (("section", "3"),), payload, op_id="probe")
+    base_root = structural_replace_receipt_root(out.receipt)
+    kind_root = structural_replace_receipt_root(
+        dc_replace(out.receipt, divergence_kind=next(iter(DivergenceKind)))
+    )
+    anchor_root = structural_replace_receipt_root(
+        dc_replace(
+            out.receipt,
+            source_anchor=SourceAnchor(
+                source_artifact_id="fi/act/9999-999",
+                byte_offset=0,
+                byte_len=8,
+                quote_hash="sha256:" + "c" * 64,
+            ),
+        )
+    )
+    assert base_root != kind_root
+    assert base_root != anchor_root
+    assert kind_root != anchor_root
+
+
 def test_selected_node_attrs_root_join_blocks_wrong_resolver(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -782,6 +1455,7 @@ def test_good_fixture_applied_outcomes_pass_core_checker_projection() -> None:
         if after_snap.snapshot_root == before_snap.snapshot_root:
             continue
         transition = project_finland_exact_node_replace_transition(
+            witness_helper="finland.structural_replace_transition.replace_at_witnessed",
             operation_id=member.member_identity,
             subject_path=selected,
             payload_value_root=member.payload_value_root,
@@ -853,6 +1527,7 @@ def test_checker_reject_classes_block_applied_seal_projection(
     after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
     assert after_snap.snapshot_root != before_snap.snapshot_root
     good = project_finland_exact_node_replace_transition(
+        witness_helper="probe",
         operation_id=member.member_identity,
         subject_path=selected,
         payload_value_root=member.payload_value_root,
@@ -978,6 +1653,7 @@ def test_source_owned_payload_mismatch_rejects_self_consistent_after_state() -> 
     )
     after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
     good = project_finland_exact_node_replace_transition(
+        witness_helper="probe",
         operation_id=member.member_identity,
         subject_path=selected,
         payload_value_root=member.payload_value_root,
@@ -1050,6 +1726,7 @@ def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects(
     )
     after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
     source_owned = project_finland_exact_node_replace_transition(
+        witness_helper="probe",
         operation_id=member.member_identity,
         subject_path=selected,
         payload_value_root=member.payload_value_root,
@@ -1064,6 +1741,7 @@ def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects(
     )
     foreign_action = leaf_hash("replace-assurance-4.foreign_action.v1", "B")
     foreign_action_subject = project_finland_exact_node_replace_transition(
+        witness_helper="probe",
         operation_id=member.member_identity,
         subject_path=selected,
         payload_value_root=member.payload_value_root,

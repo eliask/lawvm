@@ -50,10 +50,11 @@ from lawvm.substrate.roots import leaf_hash
 
 _OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v2"
 _POPULATION_DOMAIN = "fi.structural_replace_transition_population.v2"
-_RECEIPT_DOMAIN = "fi.structural_replace_transition_receipt.v1"
+_RECEIPT_DOMAIN = "fi.structural_replace_transition_receipt.v2"
 _AUDIT_DOMAIN = "fi.structural_replace_transition_audit.v1"
 _BOUNDARY_DOMAIN = "fi.structural_replace_transition_boundary.v1"
 _ZERO_HASH = "sha256:" + ("00" * 32)
+_WITNESS_HELPER = "finland.structural_replace_transition.replace_at_witnessed"
 
 FINLAND_STRUCTURAL_REPLACE_TRANSITION_RULE_ID = (
     "fi.structural_replace_transition.exact_whole_section.v2"
@@ -104,6 +105,13 @@ def structural_replace_receipt_root(receipt: WriteReceipt) -> str:
             "created_paths": _paths_json(receipt.created_paths),
             "replaced_paths": _paths_json(receipt.replaced_paths),
             "removed_paths": _paths_json(receipt.removed_paths),
+            "consumed_paths": _paths_json(receipt.consumed_paths),
+            "renumbered_paths": [
+                [_path_json(from_path), _path_json(to_path)]
+                for from_path, to_path in receipt.renumbered_paths
+            ],
+            "placeholder_created_paths": _paths_json(receipt.placeholder_created_paths),
+            "placeholder_consumed_paths": _paths_json(receipt.placeholder_consumed_paths),
             "pre_hashes": {
                 key: receipt.pre_hashes[key] for key in sorted(receipt.pre_hashes)
             },
@@ -113,6 +121,19 @@ def structural_replace_receipt_root(receipt: WriteReceipt) -> str:
             "recovery_rule_ids": list(receipt.recovery_rule_ids),
             "migration_rule_ids": list(receipt.migration_rule_ids),
             "fallback_rule_ids": list(receipt.fallback_rule_ids),
+            "divergence_kind": (
+                None if receipt.divergence_kind is None else receipt.divergence_kind.value
+            ),
+            "source_anchor": (
+                None
+                if receipt.source_anchor is None
+                else {
+                    "source_artifact_id": receipt.source_anchor.source_artifact_id,
+                    "byte_offset": receipt.source_anchor.byte_offset,
+                    "byte_len": receipt.source_anchor.byte_len,
+                    "quote_hash": receipt.source_anchor.quote_hash,
+                }
+            ),
         },
     )
 
@@ -860,7 +881,7 @@ def _build_finland_structural_replace_transition(
             resolved_path,
             payload,
             op_id=member.member_identity,
-            helper="finland.structural_replace_transition.replace_at_witnessed",
+            helper=_WITNESS_HELPER,
         )
     except (TypeError, ValueError, KeyError, IndexError) as error:
         detail = str(error)[:200] or "witnessed structural write failed"
@@ -937,6 +958,73 @@ def _build_finland_structural_replace_transition(
         )
 
     if after_root == before_root:
+        # Unchanged roots are only the no-op proof.  Benign no-write
+        # additionally requires the family idempotence proposition checked
+        # from primitives: the checked prestate subject already equals the
+        # closed payload and the witnessed receipt/audit claim no mutation.
+        from lawvm.finland.exact_node_replace_seal_adapter import (
+            ExactNodeReplaceSealRejected,
+            require_checked_exact_node_replace_for_no_write_seal,
+        )
+
+        try:
+            require_checked_exact_node_replace_for_no_write_seal(
+                operation_id=member.member_identity,
+                subject_path=resolved_path,
+                payload_value_root=payload_value_root,
+                replace_action_root=replace_action_root,
+                before_state_root=before_root,
+                after_state_root=after_root,
+                before_tree=before_tree,
+                after_tree=write.tree,
+                receipt=write.receipt,
+                audit=write.audit,
+                population_complete=unexplained == 0
+                and write.audit.audit_status != "violation",
+                witness_helper=_WITNESS_HELPER,
+            )
+        except ExactNodeReplaceSealRejected as error:
+            detail = f"no-write idempotence check failed: {error.detail_text()}"
+            return _finish(
+                binding=binding,
+                terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
+                account_terminal=FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT,
+                admission_decision_root=admission.decision_root,
+                admission_reason_code=admission.reason_code,
+                admission_required_proofs=admission.required_proofs,
+                detail=detail,
+                after_state_root=before_root,
+                candidate_after_state_root=after_root,
+                after_node_count=before_count,
+                receipt_root=receipt_root,
+                audit_root=audit_root,
+                audit_status=write.audit.audit_status,
+                boundary_root=boundary_root,
+                resolved=resolved_path,
+                before_tree=before_tree,
+                after_tree=write.tree,
+            )
+        except (TypeError, ValueError) as error:
+            detail = f"no-write idempotence check failed: {str(error)[:300]}"
+            return _finish(
+                binding=binding,
+                terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
+                account_terminal=FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT,
+                admission_decision_root=admission.decision_root,
+                admission_reason_code=admission.reason_code,
+                admission_required_proofs=admission.required_proofs,
+                detail=detail,
+                after_state_root=before_root,
+                candidate_after_state_root=after_root,
+                after_node_count=before_count,
+                receipt_root=receipt_root,
+                audit_root=audit_root,
+                audit_status=write.audit.audit_status,
+                boundary_root=boundary_root,
+                resolved=resolved_path,
+                before_tree=before_tree,
+                after_tree=write.tree,
+            )
         return _finish(
             binding=binding,
             terminal=FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
@@ -944,7 +1032,10 @@ def _build_finland_structural_replace_transition(
             admission_decision_root=admission.decision_root,
             admission_reason_code=admission.reason_code,
             admission_required_proofs=admission.required_proofs,
-            detail="admitted Replace is benign no-write by witnessed receipt/audit",
+            detail=(
+                "admitted Replace is benign no-write by checked idempotence "
+                "and witnessed receipt/audit"
+            ),
             after_state_root=after_root,
             after_node_count=after_count,
             receipt_root=receipt_root,
@@ -976,6 +1067,7 @@ def _build_finland_structural_replace_transition(
             receipt=write.receipt,
             audit=write.audit,
             population_complete=unexplained == 0 and write.audit.audit_status != "violation",
+            witness_helper=_WITNESS_HELPER,
         )
     except ExactNodeReplaceSealRejected as error:
         detail = error.detail_text()
