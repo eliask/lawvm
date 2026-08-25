@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 416,
+  "count": 417,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -1092,6 +1092,14 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "evidence_kernel",
       "phase": "evidence_kernel",
       "role": "barrier"
+    },
+    "COMPILE.VALUE_UNAVAILABLE": {
+      "description": "PhaseResult.output is absent; the public dossier value is unavailable, not an empty successful bundle",
+      "enforcement": "hard_fail",
+      "family": "violation",
+      "owner": "compile_facade",
+      "phase": "compile_facade",
+      "role": "obligation"
     },
     "COVERAGE.BODY_UNIT_IGNORED": {
       "description": "body coverage ignored a malformed or unlabeled source unit and preserved an explicit witness",
