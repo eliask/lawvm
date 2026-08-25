@@ -14,6 +14,7 @@ import subprocess
 import sys
 from copy import copy, deepcopy
 from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -198,6 +199,18 @@ class TestCopyDeepcopyOwnershipFalsifiers:
         assert type(copied) is FrozenDict
         assert type(copied["nested"]) is FrozenDict
         assert copied["nested"]["values"] == (1,)
+
+    def test_frozen_dict_replace_reconstructs_and_rejects_open_backing(self) -> None:
+        frozen = FrozenDict({"nested": {"values": [1]}})
+
+        rebuilt = replace(frozen)
+
+        assert type(rebuilt) is FrozenDict
+        assert rebuilt == frozen
+        assert rebuilt is not frozen
+        assert type(rebuilt["nested"]) is FrozenDict
+        with pytest.raises(TypeError, match="exact mapping proxy"):
+            replace(frozen, _data={"forged": "open"})
 
     def test_frozen_dataclass_deepcopy_does_not_admit_caller_alias(self) -> None:
         @dataclass(frozen=True, slots=True, kw_only=True)

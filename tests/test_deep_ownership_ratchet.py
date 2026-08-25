@@ -19,7 +19,7 @@ from typing import cast
 
 import pytest
 
-from scripts.inventory_deep_ownership import build_report, scan_tree
+from scripts.inventory_deep_ownership import build_report, scan_source, scan_tree
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = _REPO_ROOT / "tests/data/deep_ownership_baseline.json"
@@ -92,6 +92,103 @@ class TestDeepOwnershipRatchet:
             assert current_count <= baseline_count, (
                 f"Category {category} grew from baseline {baseline_count} to {current_count}"
             )
+
+
+class TestDeepOwnershipGuardLiveness:
+    def test_imported_mapping_population_dunders_are_not_debt(self) -> None:
+        text = """
+from collections.abc import Mapping as ImportedMapping
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FrozenMap(ImportedMapping[str, int]):
+    values: tuple[tuple[str, int], ...] = ()
+
+    def __getitem__(self, key: str) -> int:
+        raise KeyError(key)
+
+    def __iter__(self):
+        return iter(self.values)
+
+    def __len__(self) -> int:
+        return len(self.values)
+
+"""
+        sites = scan_source(
+            text,
+            path="src/lawvm/core/synthetic_mapping.py",
+            module="core.synthetic_mapping",
+        )
+        inert = {
+            site.site_id
+            for site in sites
+            if site.category == "inert_protocol_dunder"
+        }
+        assert inert == set()
+
+    def test_mapping_impostor_does_not_bank_unsafe_dunders(self) -> None:
+        text = """
+from dataclasses import dataclass
+
+class Mapping:
+    pass
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Impostor(Mapping):
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
+    def __bool__(self) -> bool:
+        return True
+"""
+        sites = scan_source(
+            text,
+            path="src/lawvm/core/synthetic_mapping_impostor.py",
+            module="core.synthetic_mapping_impostor",
+        )
+        inert = {
+            site.site_id
+            for site in sites
+            if site.category == "inert_protocol_dunder"
+        }
+        assert inert == {
+            "core.synthetic_mapping_impostor:Impostor:__iter__",
+            "core.synthetic_mapping_impostor:Impostor:__len__",
+            "core.synthetic_mapping_impostor:Impostor:__bool__",
+        }
+
+    def test_imported_mapping_does_not_exempt_status_bool(self) -> None:
+        text = """
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MappingWithStatus(Mapping[str, int]):
+    def __getitem__(self, key: str) -> int:
+        raise KeyError(key)
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
+    def __bool__(self) -> bool:
+        return True
+"""
+        sites = scan_source(
+            text,
+            path="src/lawvm/core/synthetic_mapping_status.py",
+            module="core.synthetic_mapping_status",
+        )
+        assert [
+            site.site_id
+            for site in sites
+            if site.category == "inert_protocol_dunder"
+        ] == ["core.synthetic_mapping_status:MappingWithStatus:__bool__"]
 
 
 def _update_baseline() -> None:

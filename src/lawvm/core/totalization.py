@@ -19,7 +19,7 @@ the validated frozen snapshot and total lookup semantics.  Invalid rows fail
 loudly, including recoveries with an empty ``rule_id``.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TypeVar, final, override
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -276,7 +276,15 @@ def _validate_totalization_disposition(
 
 
 @final
-@dataclass(frozen=True, slots=True, init=False, eq=False, repr=False)
+@dataclass(
+    frozen=True,
+    slots=True,
+    init=False,
+    eq=False,
+    repr=False,
+    kw_only=True,
+    match_args=False,
+)
 class _FrozenTotalizationRows(Mapping[_TotalizationCell, Disposition]):
     """Closed immutable storage for semantic totalization cells.
 
@@ -287,27 +295,65 @@ class _FrozenTotalizationRows(Mapping[_TotalizationCell, Disposition]):
     semantic boundary.
     """
 
-    _items: tuple[tuple[_TotalizationCell, Disposition], ...] = field(
-        init=False,
-        repr=False,
-    )
+    # Keep this field dataclass-init-visible so ``dataclasses.replace`` can
+    # replay the exact closed population through the validating constructor.
+    _items: tuple[tuple[_TotalizationCell, Disposition], ...]
 
     def __init_subclass__(cls, **kwargs: JsonValue) -> None:
         raise TypeError(
             "_FrozenTotalizationRows is a closed carrier and cannot be subclassed"
         )
 
-    def __init__(self, rows: Mapping[_TotalizationCell, Disposition]) -> None:
-        if not isinstance(rows, Mapping):
-            raise TypeError("_FrozenTotalizationRows requires a mapping")
-        validated: dict[_TotalizationCell, Disposition] = {}
-        for cell, disposition in rows.items():
-            typed_cell = _validate_totalization_cell(cell)
-            typed_disposition = _validate_totalization_disposition(
-                typed_cell, disposition
-            )
-            validated[typed_cell] = typed_disposition
-        object.__setattr__(self, "_items", tuple(validated.items()))
+    def __init__(
+        self,
+        rows: Mapping[_TotalizationCell, Disposition] | None = None,
+        /,
+        *,
+        _items: tuple[tuple[_TotalizationCell, Disposition], ...] | None = None,
+    ) -> None:
+        if _items is not None:
+            if rows is not None:
+                raise TypeError(
+                    "_FrozenTotalizationRows private _items reconstruction "
+                    "cannot combine with rows"
+                )
+            if type(_items) is not tuple:
+                raise TypeError(
+                    "_FrozenTotalizationRows private _items must be an exact tuple"
+                )
+            validated_items: list[tuple[_TotalizationCell, Disposition]] = []
+            seen: set[_TotalizationCell] = set()
+            for entry in _items:
+                if type(entry) is not tuple or len(entry) != 2:
+                    raise TypeError(
+                        "_FrozenTotalizationRows private _items entries must "
+                        "be exact pairs"
+                    )
+                cell, disposition = entry
+                typed_cell = _validate_totalization_cell(cell)
+                if typed_cell in seen:
+                    raise ValueError(
+                        "_FrozenTotalizationRows private _items contains a "
+                        "duplicate cell"
+                    )
+                typed_disposition = _validate_totalization_disposition(
+                    typed_cell, disposition
+                )
+                seen.add(typed_cell)
+                validated_items.append((typed_cell, typed_disposition))
+            closed_items = tuple(validated_items)
+        else:
+            if not isinstance(rows, Mapping):
+                raise TypeError("_FrozenTotalizationRows requires a mapping")
+            validated: dict[_TotalizationCell, Disposition] = {}
+            for cell, disposition in rows.items():
+                typed_cell = _validate_totalization_cell(cell)
+                typed_disposition = _validate_totalization_disposition(
+                    typed_cell, disposition
+                )
+                validated[typed_cell] = typed_disposition
+            closed_items = tuple(validated.items())
+        object.__setattr__(self, "_items", closed_items)
 
     @override
     def __getitem__(self, key: _TotalizationCell, /) -> Disposition:

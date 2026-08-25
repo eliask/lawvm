@@ -29,6 +29,7 @@ the declared table honest until that routing lands.
 """
 
 from copy import copy, deepcopy
+from dataclasses import replace
 from typing import Any, MutableMapping, cast
 
 import pytest
@@ -1232,6 +1233,27 @@ def test_table_rows_unions_reject_untyped_cells_and_dispositions() -> None:
         rows | invalid_value
     with pytest.raises(TypeError, match="must contain a Reject"):
         invalid_value | rows
+
+
+def test_table_rows_replace_reconstructs_and_rejects_forged_backing() -> None:
+    """Replace re-enters the closed rows constructor, including its checks."""
+
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    table = TotalizationTable(jurisdiction="x", rows={cell: Reject("x_absent")})
+    rows = cast(Any, table.rows)
+
+    rebuilt = replace(rows)
+
+    assert type(rebuilt) is type(rows)
+    assert rebuilt is not rows
+    assert dict(rebuilt) == dict(rows)
+    with pytest.raises(TypeError, match="StructuralAction"):
+        replace(
+            rows,
+            _items=((('not-an-action', FailureClass.TARGET_ABSENT), Reject("x")),),
+        )
+    with pytest.raises(ValueError, match="duplicate cell"):
+        replace(rows, _items=(rows._items[0], rows._items[0]))
 
 
 def test_table_rows_stdlib_copy_protocol_fails_closed() -> None:

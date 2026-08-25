@@ -1,7 +1,7 @@
 """Frozen mapping and JSON-safe value helpers used by core IR types."""
 
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum, StrEnum
 import json
 from math import isfinite
@@ -44,7 +44,15 @@ class _SupportsKeysAndGetItem(_SupportsGetItem[_UpdateValueT], Protocol[_UpdateV
 FROZEN_JSON_PROJECTION_RULE_ID = "frozen_values.json_projection_v1"
 
 @final
-@dataclass(frozen=True, slots=True, init=False, eq=False, repr=False)
+@dataclass(
+    frozen=True,
+    slots=True,
+    init=False,
+    eq=False,
+    repr=False,
+    kw_only=True,
+    match_args=False,
+)
 class FrozenDict(Mapping[str, _FrozenValueT]):
     """A closed, immutable mapping for kernel IR attrs/metadata.
 
@@ -56,7 +64,12 @@ class FrozenDict(Mapping[str, _FrozenValueT]):
     input before installing that proxy.
     """
 
-    _data: Mapping[str, FrozenDiagnosticValue] = field(init=False, repr=False)
+    # ``init=False`` on the *dataclass* keeps the ergonomic mapping constructor
+    # under this class's control, while this field remains ``init=True`` in the
+    # dataclass schema so ``dataclasses.replace`` can reconstruct the exact
+    # closed backing store.  The private keyword is accepted only for the
+    # constructor-shaped replace path below.
+    _data: Mapping[str, FrozenDiagnosticValue]
 
     def __init_subclass__(cls, **kwargs: JsonValue) -> None:
         raise TypeError("FrozenDict is a closed carrier and cannot be subclassed")
@@ -65,9 +78,23 @@ class FrozenDict(Mapping[str, _FrozenValueT]):
         self,
         mapping: Mapping[str, _FrozenValueT] | Iterable[tuple[str, _FrozenValueT]] = (),
         /,
+        *,
+        _data: Mapping[str, FrozenDiagnosticValue] | None = None,
         **kwargs: _FrozenValueT,
     ) -> None:
-        raw = dict(mapping, **kwargs)
+        if _data is not None:
+            if mapping != () or kwargs:
+                raise TypeError(
+                    "FrozenDict private _data reconstruction cannot combine "
+                    "with mapping or keyword entries"
+                )
+            if type(_data) is not MappingProxyType:
+                raise TypeError(
+                    "FrozenDict private _data must be an exact mapping proxy"
+                )
+            raw: Mapping[str, FrozenDiagnosticValue] = _data
+        else:
+            raw = dict(mapping, **kwargs)
         closed: dict[str, FrozenDiagnosticValue] = {}
         for key, value in raw.items():
             normalized_key = _require_exact_string_key(key, path="FrozenDict")

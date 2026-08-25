@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from scripts.inventory_ast_bindings import build_binding_map, resolve_callee
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_ID = "lawvm.deep_ownership_census"
 SCHEMA_VERSION = 3
@@ -295,6 +297,27 @@ def _call_is_freeze(node: ast.expr) -> bool:
     return short in _FREEZE_CALL_HINTS or name in _FREEZE_CALL_HINTS
 
 
+def _is_mapping_protocol_class(
+    node: ast.ClassDef,
+    *,
+    bindings: dict[str, str],
+) -> bool:
+    """Recognize an explicitly imported ``Mapping`` protocol base.
+
+    ``__iter__`` and ``__len__`` are required population mechanics for a
+    Mapping carrier; they do not imply a mutable nested value or a semantic
+    status override.  Keep the exemption structural and import-resolved so a
+    class merely named ``Mapping`` cannot bank arbitrary dunders.
+    """
+
+    for base in node.bases:
+        base_expr = base.value if isinstance(base, ast.Subscript) else base
+        canonical, _short = resolve_callee(base_expr, bindings)
+        if canonical in {"collections.abc.Mapping", "typing.Mapping"}:
+            return True
+    return False
+
+
 def _post_init_alias_risk(post_init: ast.FunctionDef, field_names: frozenset[str]) -> list[tuple[str, int, str]]:
     """Flag __post_init__ assignments that retain parameters without freeze calls."""
     risks: list[tuple[str, int, str]] = []
@@ -377,6 +400,7 @@ def _scan_class(
     path: str,
     module: str,
     function_names: frozenset[str],
+    bindings: dict[str, str],
 ) -> list[OwnershipSite]:
     sites: list[OwnershipSite] = []
     sites.extend(_scan_class_body_mutable_defaults(node, path=path, module=module))
@@ -394,6 +418,7 @@ def _scan_class(
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
     )
     known_functions = function_names | class_function_names
+    mapping_protocol = _is_mapping_protocol_class(node, bindings=bindings)
 
     if node.bases and not slots:
         sites.append(
@@ -506,7 +531,11 @@ def _scan_class(
                             detail=callback_detail,
                         )
                     )
-        elif isinstance(item, ast.FunctionDef) and item.name in _INERT_DUNDER_METHODS:
+        elif (
+            isinstance(item, ast.FunctionDef)
+            and item.name in _INERT_DUNDER_METHODS
+            and not (mapping_protocol and item.name in {"__iter__", "__len__"})
+        ):
             sites.append(
                 OwnershipSite(
                     site_id=f"{symbol}:{item.name}",
@@ -577,6 +606,7 @@ def scan_source(text: str, *, path: str, module: str) -> list[OwnershipSite]:
     except SyntaxError:
         return []
     function_names = _module_function_names(tree)
+    bindings = build_binding_map(tree)
     sites: list[OwnershipSite] = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
@@ -586,6 +616,7 @@ def scan_source(text: str, *, path: str, module: str) -> list[OwnershipSite]:
                     path=path,
                     module=module,
                     function_names=function_names,
+                    bindings=bindings,
                 )
             )
     sites.extend(_scan_asdict_calls(tree, path=path, module=module))
