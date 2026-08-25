@@ -34,9 +34,8 @@ from lawvm.finland.exact_prestate_binding_check import (
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.phase_local_admission import (
+    FinlandAdmissionAttemptTerminal,
     FinlandReplaceAttemptTerminal,
-    build_finland_replace_attempt_population,
-    observe_finland_replace_attempt_population,
 )
 from lawvm.finland.phase_local_admission_check import (
     check_finland_replace_attempt_population,
@@ -56,6 +55,9 @@ from lawvm.finland.source_revision_physical_occurrence import (
     FinlandPhysicalOccurrenceDisposition,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.structural_replace_transition import (
+    build_finland_structural_replace_transition_population,
+)
 from lawvm.substrate.roots import leaf_hash
 
 def _farchive_available() -> bool:
@@ -171,6 +173,25 @@ def _synthetic_section(label: str, text: str = "section text") -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text, children=())
 
 
+def _transaction_attempt_population(
+    population: FinlandAmendmentMemberEffectPopulation,
+    immediate_state: IRNode | None,
+    *,
+    state_revision: int = 0,
+):
+    """Return post-transaction attempt evidence for one sealed population."""
+
+    attempts: list = []
+    build_finland_structural_replace_transition_population(
+        member_effect_population=population,
+        immediate_state=immediate_state,
+        state_revision=state_revision,
+        replace_attempt_populations_out=attempts,
+    )
+    assert len(attempts) == 1
+    return attempts[0]
+
+
 def test_checker_modules_do_not_import_builders() -> None:
     binding_check = Path(
         "src/lawvm/finland/exact_prestate_binding_check.py"
@@ -194,8 +215,6 @@ def test_checker_modules_do_not_import_builders() -> None:
                     assert "bind_finland_exact_prestate" not in names
                 if node.module == "lawvm.finland.phase_local_admission":
                     names = {alias.name for alias in node.names}
-                    assert "build_finland_replace_attempt_population" not in names
-                    assert "observe_finland_replace_attempt_population" not in names
                     assert "build_finland_replace_attempt" not in names
 
 
@@ -213,12 +232,7 @@ def test_deleted_scaffold_paths_remain_absent() -> None:
 
 def test_real_witness_binds_and_admits_sections_sequentially() -> None:
     population, parent_ir = _verified_closed_population()
-    attempts = observe_finland_replace_attempt_population(
-        member_effect_population=population,
-        immediate_state=parent_ir,
-        state_revision=0,
-        admission_mode="observe",
-    )
+    attempts = _transaction_attempt_population(population, parent_ir)
     check_finland_replace_attempt_population(attempts)
     assert attempts.coverage_total == 2
     assert attempts.authorizes_mutation is False
@@ -235,14 +249,20 @@ def test_real_witness_binds_and_admits_sections_sequentially() -> None:
     first, second = attempts.attempts
     assert first.binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
     assert second.binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
-    assert first.admission is not None and first.admission.admitted
-    assert second.admission is not None and second.admission.admitted
+    assert first.admission_attempt is not None
+    assert first.admission_attempt.terminal is FinlandAdmissionAttemptTerminal.ADMITTED
+    assert first.admission_attempt.authorizes_mutation is False
+    assert first.admission_attempt.replay_authorized is False
+    assert first.admission_attempt.grants_execution_permit is False
+    assert second.admission_attempt is not None
+    assert second.admission_attempt.terminal is FinlandAdmissionAttemptTerminal.ADMITTED
     if first.terminal is FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED:
         assert second.before_state_root == first.after_state_root
+        assert second.binding.prestate_snapshot_root == first.after_state_root
         assert first.before_state_root != first.after_state_root
     else:
         assert second.before_state_root == first.before_state_root
-    # Live parent tree must remain untouched by observation dry-run.
+    # The source-order transaction folds private copies; serving input remains untouched.
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 
     assert (
@@ -285,6 +305,33 @@ def test_attrs_tamper_flips_prestate_commitment() -> None:
         attempt_order=0,
     )
     assert dirty.prestate_snapshot_root != clean.prestate_snapshot_root
+
+
+def test_supplied_snapshot_rejects_live_prestate_drift() -> None:
+    population, parent_ir = _verified_closed_population()
+    member = population.members[0]
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        ImmutableIRStateSnapshot,
+    )
+
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
+    drifted = IRNode(
+        kind=parent_ir.kind,
+        label=parent_ir.label,
+        text=parent_ir.text + " drift",
+        attrs=parent_ir.attrs,
+        children=parent_ir.children,
+    )
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=drifted,
+        state_revision=0,
+        attempt_order=0,
+        prestate_snapshot=snapshot,
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
+    assert "differs" in binding.detail
 
 
 def test_absent_target_is_binding_rejected_not_silent_fallback() -> None:
@@ -572,11 +619,7 @@ def test_no_eligible_and_ambiguous_bindings_share_admission_absent_path() -> Non
         _synthetic_section(first_member.label, "duplicate"),
         _synthetic_section(first_member.label, "duplicate"),
     )
-    attempts = build_finland_replace_attempt_population(
-        member_effect_population=population,
-        immediate_state=state,
-        state_revision=0,
-    )
+    attempts = _transaction_attempt_population(population, state)
     check_finland_replace_attempt_population(attempts)
     assert attempts.attempts[0].binding.terminal is (
         FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
@@ -586,18 +629,14 @@ def test_no_eligible_and_ambiguous_bindings_share_admission_absent_path() -> Non
     )
     assert all(
         attempt.terminal is FinlandReplaceAttemptTerminal.BINDING_REJECTED
-        and attempt.admission is None
+        and attempt.admission_attempt is None
         for attempt in attempts.attempts
     )
 
 
 def test_unavailable_immediate_state_is_unavailable_terminal() -> None:
     population, _parent_ir = _verified_closed_population()
-    attempts = build_finland_replace_attempt_population(
-        member_effect_population=population,
-        immediate_state=None,
-        state_revision=0,
-    )
+    attempts = _transaction_attempt_population(population, None)
     check_finland_replace_attempt_population(attempts)
     assert attempts.coverage_applied_or_no_write == 0
     assert all(
@@ -608,11 +647,7 @@ def test_unavailable_immediate_state_is_unavailable_terminal() -> None:
 
 def test_checker_rejects_forged_population_root() -> None:
     population, parent_ir = _verified_closed_population()
-    attempts = build_finland_replace_attempt_population(
-        member_effect_population=population,
-        immediate_state=parent_ir,
-        state_revision=0,
-    )
+    attempts = _transaction_attempt_population(population, parent_ir)
     check_finland_replace_attempt_population(attempts)
     object.__setattr__(
         attempts,
@@ -620,6 +655,20 @@ def test_checker_rejects_forged_population_root() -> None:
         leaf_hash("forged.domain.v1", {"x": 1}),
     )
     with pytest.raises(ValueError, match="population_root"):
+        check_finland_replace_attempt_population(attempts)
+
+
+def test_checker_rejects_forged_retained_admission_decision() -> None:
+    population, parent_ir = _verified_closed_population()
+    attempts = _transaction_attempt_population(population, parent_ir)
+    account = attempts.attempts[0].admission_attempt
+    assert account is not None
+    object.__setattr__(
+        account,
+        "decision_root",
+        leaf_hash("forged.admission.decision.v2", {"admitted": True}),
+    )
+    with pytest.raises(ValueError, match="decision root"):
         check_finland_replace_attempt_population(attempts)
 
 
@@ -679,25 +728,25 @@ def test_process_path_observation_is_noninterfering() -> None:
     assert formula_rows and formula_rows_on
 
 
-def test_without_source_formula_request_replace_attempt_builder_is_not_called(
+def test_without_source_formula_request_transaction_is_not_called(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Attempt/seal/consumer activate only on the source-formula selected-family route."""
+    """Transaction sealing activates only on the selected-family source route."""
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
-    import lawvm.finland.phase_local_admission as admission_mod
+    import lawvm.finland.structural_replace_transition as transition_mod
 
     calls = {"n": 0}
-    original = admission_mod.observe_finland_replace_attempt_population
+    original = transition_mod.seal_finland_structural_replace_transition_population
 
     def _counted(*args, **kwargs):
         calls["n"] += 1
         return original(*args, **kwargs)
 
     monkeypatch.setattr(
-        admission_mod,
-        "observe_finland_replace_attempt_population",
+        transition_mod,
+        "seal_finland_structural_replace_transition_population",
         _counted,
     )
     corpus = get_corpus()
@@ -718,25 +767,25 @@ def test_without_source_formula_request_replace_attempt_builder_is_not_called(
     assert calls["n"] == 0
 
 
-def test_source_formula_route_builds_replace_attempts_without_attempt_sink(
+def test_source_formula_route_seals_replace_transactions_without_attempt_sink(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Direct consumer seals attempts on the source-formula route even without attempt sinks."""
+    """Direct consumer seals transactions on the source-formula route."""
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
-    import lawvm.finland.phase_local_admission as admission_mod
+    import lawvm.finland.structural_replace_transition as transition_mod
 
     calls = {"n": 0}
-    original = admission_mod.observe_finland_replace_attempt_population
+    original = transition_mod.seal_finland_structural_replace_transition_population
 
     def _counted(*args, **kwargs):
         calls["n"] += 1
         return original(*args, **kwargs)
 
     monkeypatch.setattr(
-        admission_mod,
-        "observe_finland_replace_attempt_population",
+        transition_mod,
+        "seal_finland_structural_replace_transition_population",
         _counted,
     )
     corpus = get_corpus()
@@ -770,3 +819,5 @@ def test_builder_source_does_not_reference_deleted_rails() -> None:
         assert "amendment_member_admission" not in text
         assert "exact_section_replace" not in text
         assert "structural_subtree_hash" not in text
+        assert "_dry_run_after_state" not in text
+        assert "from lawvm.core.tree_ops import replace_at" not in text

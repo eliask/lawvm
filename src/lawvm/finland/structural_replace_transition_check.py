@@ -16,8 +16,8 @@ from lawvm.finland.structural_replace_transition import (
 )
 from lawvm.substrate.roots import leaf_hash
 
-_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v1"
-_POPULATION_DOMAIN = "fi.structural_replace_transition_population.v1"
+_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v2"
+_POPULATION_DOMAIN = "fi.structural_replace_transition_population.v2"
 
 def _require_hash(value: object, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
@@ -53,6 +53,7 @@ def recompute_finland_structural_replace_transition_outcome_root(
             "resolved_target_path": _path_json(outcome.resolved_target_path),
             "before_state_root": outcome.before_state_root,
             "after_state_root": outcome.after_state_root,
+            "candidate_after_state_root": outcome.candidate_after_state_root,
             "before_node_count": outcome.before_node_count,
             "after_node_count": outcome.after_node_count,
             "state_revision": outcome.state_revision,
@@ -105,6 +106,8 @@ def check_finland_structural_replace_transition_outcome(
     _require_hash(outcome.transaction_identity, "transaction_identity")
     _require_hash(outcome.before_state_root, "before_state_root")
     _require_hash(outcome.after_state_root, "after_state_root")
+    if outcome.candidate_after_state_root is not None:
+        _require_hash(outcome.candidate_after_state_root, "candidate_after_state_root")
     if outcome.admission_decision_root is not None:
         _require_hash(outcome.admission_decision_root, "admission_decision_root")
     if outcome.receipt_root is not None:
@@ -123,33 +126,37 @@ def check_finland_structural_replace_transition_outcome(
             raise ValueError("applied outcome retains unexplained boundary paths")
         if outcome.admission_decision_root is None:
             raise ValueError("applied outcome missing admission decision root")
+        if outcome.candidate_after_state_root is not None:
+            raise ValueError("applied outcome carries candidate after evidence")
     elif outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
         if outcome.before_state_root != outcome.after_state_root:
             raise ValueError("no_write outcome must prove unchanged state")
         if outcome.receipt_root is None or outcome.audit_root is None:
             raise ValueError("no_write outcome missing receipt/audit roots")
+        if outcome.candidate_after_state_root is not None:
+            raise ValueError("no_write outcome carries candidate after evidence")
     elif outcome.terminal is FinlandStructuralReplaceTransitionTerminal.ADMISSION_ABSENT:
         if outcome.before_state_root != outcome.after_state_root:
             raise ValueError("admission_absent must prove unchanged state")
         if outcome.receipt_root is not None or outcome.audit_root is not None:
             raise ValueError("admission_absent cannot carry landed receipt/audit")
+        if outcome.candidate_after_state_root is not None:
+            raise ValueError("admission_absent carries candidate after evidence")
     elif outcome.terminal is FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE:
         if outcome.before_state_root != outcome.after_state_root:
             raise ValueError("failed_before must prove unchanged state")
         if outcome.receipt_root is not None or outcome.audit_root is not None:
             raise ValueError("failed_before cannot carry landed receipt/audit")
+        if outcome.candidate_after_state_root is not None:
+            raise ValueError("failed_before carries candidate after evidence")
     elif outcome.terminal is FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT:
-        if outcome.before_state_root == outcome.after_state_root:
-            raise ValueError("failed_after_during_audit cannot claim unchanged state")
-        if outcome.receipt_root is None or outcome.audit_root is None:
-            raise ValueError("failed_after_during_audit missing receipt/audit roots")
+        if outcome.before_state_root != outcome.after_state_root:
+            raise ValueError("failed_after_during_audit must retain committed prestate")
+        if outcome.admission_decision_root is None:
+            raise ValueError("failed_after_during_audit missing admission evidence")
     elif outcome.terminal is FinlandStructuralReplaceTransitionTerminal.UNAVAILABLE:
-        if (
-            outcome.before_state_root != outcome.after_state_root
-            and outcome.before_state_root != "sha256:" + ("00" * 32)
-        ):
-            if outcome.after_state_root != outcome.before_state_root:
-                raise ValueError("unavailable must not invent divergent after-state")
+        if outcome.before_state_root != outcome.after_state_root:
+            raise ValueError("unavailable must prove unchanged state")
         if outcome.receipt_root is not None or outcome.audit_root is not None:
             raise ValueError("unavailable cannot carry landed receipt/audit")
     else:
@@ -223,6 +230,12 @@ def check_finland_structural_replace_transition_population(
                 raise ValueError(
                     "sequential witness broken: no_write must leave later "
                     "before-state on the same commitment"
+                )
+        else:
+            if current.before_state_root != prior.before_state_root:
+                raise ValueError(
+                    "sequential witness broken: failed transaction must leave "
+                    "later before-state on the same commitment"
                 )
 
     if population.authorizes_mutation or population.replay_authorized:

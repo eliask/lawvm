@@ -2071,9 +2071,6 @@ def process_muutoslaki_resolved(
                 from lawvm.core.promotion_chain_carriers.state_snapshot import (
                     ImmutableIRStateSnapshot as _ConsumerBeforeSnapshot,
                 )
-                from lawvm.finland.phase_local_admission import (
-                    observe_finland_replace_attempt_population,
-                )
                 from lawvm.finland.structural_replace_transition import (
                     seal_finland_structural_replace_transition_population,
                 )
@@ -2098,19 +2095,10 @@ def process_muutoslaki_resolved(
                 before_root = _ConsumerBeforeSnapshot(
                     exclusively_owned_root=state.ir
                 ).snapshot_root
-                attempt_population = observe_finland_replace_attempt_population(
-                    member_effect_population=population,
-                    immediate_state=state.ir,
-                    state_revision=state.revision,
-                    admission_mode="observe",
-                )
-                if replace_attempt_populations_out is not None:
-                    replace_attempt_populations_out.append(attempt_population)
                 e2_capture = None
                 if e2_shadow_histories_out is not None:
                     from lawvm.finland.e2_shadow_history import (
                         begin_finland_e2_capture_buffer,
-                        record_finland_e2_base_seed_content,
                     )
 
                     e2_capture = begin_finland_e2_capture_buffer(
@@ -2118,20 +2106,14 @@ def process_muutoslaki_resolved(
                         base_ir=state.ir,
                         temporal=None,
                     )
-                    for attempt in attempt_population.attempts:
-                        record_finland_e2_base_seed_content(
-                            e2_capture,
-                            base_ir=state.ir,
-                            address_path=attempt.binding.declared_target_path,
-                        )
                 sealed_population, fold_state = (
                     seal_finland_structural_replace_transition_population(
                         member_effect_population=population,
                         immediate_state=state.ir,
                         state_revision=state.revision,
-                        attempt_population=attempt_population,
                         admission_mode="observe",
                         e2_capture=e2_capture,
+                        replace_attempt_populations_out=replace_attempt_populations_out,
                     )
                 )
                 check_finland_structural_replace_transition_population(

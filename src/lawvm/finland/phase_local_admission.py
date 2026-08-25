@@ -1,10 +1,9 @@
-"""Finland-local phase-local admission for exact-prestate-bound Replace attempts.
+"""Finland-local phase-local admission for one Replace transaction.
 
-Consumes a closed member-effect population and exact-prestate bindings, then
-emits one ephemeral, process-local, non-portable admission decision per attempt.
-Admission decides whether **this** mutation may proceed in this process phase;
-it does not mint a portable permit, persist a capability, activate serving, or
-mutate legal state.
+The private gate is evaluated inside the structural transaction immediately
+before its one witnessed write.  This module owns only the ephemeral decision
+shape and the post-transaction attempt evidence; it never retains a positive
+admission for later replay or mutation.
 
 Reuses Core ``apply_seam`` phase-local admission vocabulary
 (``PhaseLocalAdmissionMode``, decision fields, proof-naming discipline).
@@ -18,32 +17,25 @@ from typing import ClassVar
 
 from lawvm.core.apply_seam import PhaseLocalAdmissionMode
 from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
-from lawvm.core.ir import IRNode
 from lawvm.core.occupancy import OccupancyClass
-from lawvm.core.promotion_chain_carriers.state_snapshot import (
-    ImmutableIRStateSnapshot,
-    IRStateSnapshotError,
-)
-from lawvm.core.tree_ops import replace_at
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
     FinlandAmendmentMemberEffect,
-    FinlandAmendmentMemberEffectPopulation,
 )
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBinding,
     FinlandExactPrestateBindingTerminal,
-    bind_finland_exact_prestate,
 )
 from lawvm.substrate.roots import leaf_hash
 
-_ATTEMPT_DOMAIN = "fi.replace_attempt_account.v1"
-_POPULATION_DOMAIN = "fi.replace_attempt_population.v1"
-_ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v1"
+_ATTEMPT_DOMAIN = "fi.replace_attempt_account.v2"
+_POPULATION_DOMAIN = "fi.replace_attempt_population.v2"
+_ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v2"
+_ADMISSION_ATTEMPT_DOMAIN = "fi.replace_admission_attempt_account.v2"
 _ZERO_HASH = "sha256:" + ("00" * 32)
 
 FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID = (
-    "fi.replace_attempt.phase_local_admission.exact_prestate.v1"
+    "fi.replace_attempt.phase_local_admission.exact_prestate.v2"
 )
 
 _NON_POSITIVE_EXACT_BINDING_TERMINALS = frozenset(
@@ -125,20 +117,114 @@ class FinlandPhaseLocalAdmissionDecision:
         )
 
 
+class FinlandAdmissionAttemptTerminal(StrEnum):
+    """Recorded result of one stack-local admission evaluation."""
+
+    ADMITTED = "admitted"
+    REJECTED = "rejected"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandAdmissionAttemptAccount:
+    """Detached, nonauthorizing account of one evaluated admission subject."""
+
+    terminal: FinlandAdmissionAttemptTerminal
+    rule_id: str
+    mode: PhaseLocalAdmissionMode
+    reason_code: str
+    required_proofs: tuple[str, ...]
+    member_identity: str
+    member_effect_root: str
+    binding_root: str
+    prestate_snapshot_root: str
+    operation_identity: str
+    transaction_identity: str
+    decision_root: str
+    evidence_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.terminal) is not FinlandAdmissionAttemptTerminal:
+            raise TypeError("admission attempt terminal must be exactly typed")
+        if type(self.rule_id) is not str or not self.rule_id.strip():
+            raise ValueError("admission attempt requires a rule_id")
+        if self.mode not in ("off", "observe", "block"):
+            raise ValueError("admission attempt mode must be off|observe|block")
+        if type(self.reason_code) is not str or not self.reason_code.strip():
+            raise ValueError("admission attempt requires a reason_code")
+        if type(self.required_proofs) is not tuple or not self.required_proofs:
+            raise ValueError("admission attempt requires proof facts")
+        if any(type(proof) is not str or not proof.strip() for proof in self.required_proofs):
+            raise ValueError("admission attempt proofs must be non-empty text")
+        for field_name, value in (
+            ("member_identity", self.member_identity),
+            ("member_effect_root", self.member_effect_root),
+            ("binding_root", self.binding_root),
+            ("prestate_snapshot_root", self.prestate_snapshot_root),
+            ("operation_identity", self.operation_identity),
+            ("transaction_identity", self.transaction_identity),
+            ("decision_root", self.decision_root),
+        ):
+            _require_hash(value, field_name)
+        expected_decision = leaf_hash(
+            _ADMISSION_DOMAIN,
+            {
+                "admitted": self.terminal is FinlandAdmissionAttemptTerminal.ADMITTED,
+                "rule_id": self.rule_id,
+                "reason_code": self.reason_code,
+                "required_proofs": list(self.required_proofs),
+                "mode": self.mode,
+            },
+        )
+        if expected_decision != self.decision_root:
+            raise ValueError("admission attempt decision_root does not recompute")
+        object.__setattr__(
+            self,
+            "evidence_root",
+            leaf_hash(
+                _ADMISSION_ATTEMPT_DOMAIN,
+                {
+                    "terminal": self.terminal.value,
+                    "rule_id": self.rule_id,
+                    "mode": self.mode,
+                    "reason_code": self.reason_code,
+                    "required_proofs": list(self.required_proofs),
+                    "member_identity": self.member_identity,
+                    "member_effect_root": self.member_effect_root,
+                    "binding_root": self.binding_root,
+                    "prestate_snapshot_root": self.prestate_snapshot_root,
+                    "operation_identity": self.operation_identity,
+                    "transaction_identity": self.transaction_identity,
+                    "decision_root": self.decision_root,
+                },
+            ),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class FinlandReplaceAttemptAccount:
-    """One sequential Replace attempt: exact-prestate binding + phase-local admission."""
+    """Evidence for one transaction-local Replace attempt.
+
+    The retained admission-attempt account records that a stack-local gate was
+    evaluated; it is evidence only and cannot be converted back into a gate.
+    The after-state is populated only from the witnessed transaction result,
+    never from a dry run or a second semantic executor.
+    """
 
     attempt_order: int
     label: str
     member_identity: str
     member_effect_root: str
     binding: FinlandExactPrestateBinding
-    admission: FinlandPhaseLocalAdmissionDecision | None
+    admission_attempt: FinlandAdmissionAttemptAccount | None
     before_state_root: str
     after_state_root: str
     terminal: FinlandReplaceAttemptTerminal
     detail: str
+    candidate_after_state_root: str | None = None
     attempt_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -166,12 +252,33 @@ class FinlandReplaceAttemptAccount:
             raise ValueError("attempt detail must be non-empty text of at most 400 characters")
         if type(self.terminal) is not FinlandReplaceAttemptTerminal:
             raise TypeError("attempt terminal must be exactly typed")
-        if self.admission is not None and type(self.admission) is not FinlandPhaseLocalAdmissionDecision:
-            raise TypeError("admission must be exactly FinlandPhaseLocalAdmissionDecision")
+        if self.admission_attempt is not None and type(
+            self.admission_attempt
+        ) is not FinlandAdmissionAttemptAccount:
+            raise TypeError("admission_attempt must be exactly typed")
+        if self.admission_attempt is not None:
+            if self.admission_attempt.member_identity != self.member_identity:
+                raise ValueError("admission attempt does not join member identity")
+            if self.admission_attempt.member_effect_root != self.member_effect_root:
+                raise ValueError("admission attempt does not join member effect")
+            if self.admission_attempt.binding_root != self.binding.binding_root:
+                raise ValueError("admission attempt does not join binding")
+            if self.admission_attempt.prestate_snapshot_root != self.binding.prestate_snapshot_root:
+                raise ValueError("admission attempt does not join prestate")
+            if self.admission_attempt.operation_identity != self.binding.operation_identity:
+                raise ValueError("admission attempt does not join operation")
+            if self.admission_attempt.transaction_identity != self.binding.transaction_identity:
+                raise ValueError("admission attempt does not join transaction")
+        if self.candidate_after_state_root is not None:
+            _require_hash(self.candidate_after_state_root, "candidate_after_state_root")
 
         if self.terminal is FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED:
-            if self.admission is None or not self.admission.admitted:
-                raise ValueError("applied terminal requires an admitted decision")
+            if (
+                self.admission_attempt is None
+                or self.admission_attempt.terminal
+                is not FinlandAdmissionAttemptTerminal.ADMITTED
+            ):
+                raise ValueError("applied terminal requires an admitted admission attempt")
             if (
                 self.binding.terminal
                 is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
@@ -179,9 +286,15 @@ class FinlandReplaceAttemptAccount:
                 raise ValueError("applied terminal requires candidate_selected binding")
             if self.before_state_root == self.after_state_root:
                 raise ValueError("applied terminal cannot claim unchanged state")
+            if self.candidate_after_state_root is not None:
+                raise ValueError("applied terminal cannot carry candidate after evidence")
         elif self.terminal is FinlandReplaceAttemptTerminal.NO_WRITE:
-            if self.admission is None or not self.admission.admitted:
-                raise ValueError("no_write requires an admitted decision")
+            if (
+                self.admission_attempt is None
+                or self.admission_attempt.terminal
+                is not FinlandAdmissionAttemptTerminal.ADMITTED
+            ):
+                raise ValueError("no_write requires an admitted admission attempt")
             if self.before_state_root != self.after_state_root:
                 raise ValueError("no_write requires unchanged state commitment")
             if (
@@ -189,39 +302,53 @@ class FinlandReplaceAttemptAccount:
                 is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
             ):
                 raise ValueError("no_write requires candidate_selected binding")
+            if self.candidate_after_state_root is not None:
+                raise ValueError("no_write cannot carry candidate after evidence")
         elif self.terminal is FinlandReplaceAttemptTerminal.BINDING_REJECTED:
-            if self.admission is not None:
-                raise ValueError("binding_rejected cannot carry an admission decision")
-            if (
-                self.binding.terminal not in _NON_POSITIVE_EXACT_BINDING_TERMINALS
-            ):
+            if self.admission_attempt is not None:
+                raise ValueError("binding_rejected cannot carry admission evidence")
+            if self.binding.terminal not in _NON_POSITIVE_EXACT_BINDING_TERMINALS:
                 raise ValueError(
                     "binding_rejected terminal requires a non-positive binding terminal"
                 )
             if self.before_state_root != self.after_state_root:
                 raise ValueError("binding_rejected must prove unchanged state")
+            if self.candidate_after_state_root is not None:
+                raise ValueError("binding_rejected cannot carry candidate after evidence")
         elif self.terminal is FinlandReplaceAttemptTerminal.ADMISSION_REJECTED:
-            if self.admission is None or self.admission.admitted:
-                raise ValueError("admission_rejected requires a rejected decision")
+            if (
+                self.admission_attempt is None
+                or self.admission_attempt.terminal
+                is not FinlandAdmissionAttemptTerminal.REJECTED
+            ):
+                raise ValueError("admission_rejected requires a rejected admission attempt")
             if self.before_state_root != self.after_state_root:
                 raise ValueError("admission_rejected must prove unchanged state")
+            if self.candidate_after_state_root is not None:
+                raise ValueError("admission_rejected cannot carry candidate after evidence")
         elif self.terminal is FinlandReplaceAttemptTerminal.FAILED_BEFORE:
-            if self.admission is not None and self.admission.admitted:
-                raise ValueError("failed_before cannot carry an admitted decision")
+            if self.admission_attempt is not None:
+                raise ValueError("failed_before cannot carry admission evidence")
             if self.before_state_root != self.after_state_root:
                 raise ValueError("failed_before must prove unchanged state")
+            if self.candidate_after_state_root is not None:
+                raise ValueError("failed_before cannot carry candidate after evidence")
         elif self.terminal is FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT:
-            if self.before_state_root == self.after_state_root:
-                raise ValueError(
-                    "failed_after_during_audit cannot be relabeled as unchanged"
-                )
+            if self.before_state_root != self.after_state_root:
+                raise ValueError("failed_after evidence must retain committed prestate")
+            if (
+                self.admission_attempt is None
+                or self.admission_attempt.terminal
+                is not FinlandAdmissionAttemptTerminal.ADMITTED
+            ):
+                raise ValueError("failed_after requires the evaluated admission evidence")
         elif self.terminal is FinlandReplaceAttemptTerminal.UNAVAILABLE:
-            if self.admission is not None and self.admission.admitted:
-                raise ValueError("unavailable cannot carry an admitted decision")
-            if self.before_state_root != self.after_state_root and self.before_state_root != _ZERO_HASH:
-                # Unavailable with a captured before may still prove unchanged.
-                if self.after_state_root != self.before_state_root:
-                    raise ValueError("unavailable must not invent a divergent after-state")
+            if self.admission_attempt is not None:
+                raise ValueError("unavailable cannot carry admission evidence")
+            if self.before_state_root != self.after_state_root:
+                raise ValueError("unavailable must prove unchanged state")
+            if self.candidate_after_state_root is not None:
+                raise ValueError("unavailable cannot carry candidate after evidence")
         else:
             raise ValueError(f"unhandled attempt terminal {self.terminal!r}")
 
@@ -236,16 +363,37 @@ class FinlandReplaceAttemptAccount:
                     "member_identity": self.member_identity,
                     "member_effect_root": self.member_effect_root,
                     "binding_root": self.binding.binding_root,
-                    "admission_decision_root": (
-                        None if self.admission is None else self.admission.decision_root
+                    "admission_attempt_root": (
+                        None
+                        if self.admission_attempt is None
+                        else self.admission_attempt.evidence_root
                     ),
                     "before_state_root": self.before_state_root,
                     "after_state_root": self.after_state_root,
+                    "candidate_after_state_root": self.candidate_after_state_root,
                     "terminal": self.terminal.value,
                     "detail": self.detail,
                 },
             ),
         )
+
+    @property
+    def admission_decision_root(self) -> str | None:
+        """Expose detached decision evidence, never a gate carrier."""
+
+        return (
+            None
+            if self.admission_attempt is None
+            else self.admission_attempt.decision_root
+        )
+
+    @property
+    def admission_reason_code(self) -> str | None:
+        return None if self.admission_attempt is None else self.admission_attempt.reason_code
+
+    @property
+    def admission_required_proofs(self) -> tuple[str, ...]:
+        return () if self.admission_attempt is None else self.admission_attempt.required_proofs
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,6 +460,12 @@ class FinlandReplaceAttemptPopulation:
                     raise ValueError(
                         "sequential witness broken: no_write must leave later "
                         "prestate on the same commitment"
+                    )
+            else:
+                if current.before_state_root != prior.before_state_root:
+                    raise ValueError(
+                        "sequential witness broken: failed transaction must leave "
+                        "later prestate on the same commitment"
                     )
         object.__setattr__(
             self,
@@ -395,305 +549,3 @@ def _admit_bound_attempt(
         ),
         mode=mode,
     )
-
-
-def _dry_run_after_state(
-    *,
-    before_snapshot: ImmutableIRStateSnapshot,
-    member: FinlandAmendmentMemberEffect,
-    resolved_path: tuple[tuple[str, str], ...],
-) -> tuple[ImmutableIRStateSnapshot | None, str]:
-    """Project a candidate after-state without mutating the live serving tree."""
-
-    if member.payload is None:
-        return None, "closed Replace payload is unavailable for dry-run audit"
-    if type(resolved_path) is not tuple or not resolved_path:
-        return None, "resolved target path is unavailable for dry-run audit"
-    try:
-        before_tree = before_snapshot.to_ir_node()
-        after_tree = replace_at(
-            before_tree,
-            resolved_path,
-            member.payload,
-        )
-        after_snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=after_tree)
-    except (IRStateSnapshotError, TypeError, ValueError) as error:
-        detail = str(error)
-        return None, (detail[:200] if detail else "dry-run after-state audit failed")
-    if after_snapshot.snapshot_root != after_snapshot.recompute_root():
-        return None, "dry-run after-state root is not reproducible"
-    return after_snapshot, "dry-run after-state captured"
-
-
-def build_finland_replace_attempt(
-    *,
-    member: FinlandAmendmentMemberEffect,
-    attempt_order: int,
-    affected_work_id: str,
-    immediate_state: IRNode | None,
-    state_revision: int,
-    admission_mode: PhaseLocalAdmissionMode = "observe",
-) -> FinlandReplaceAttemptAccount:
-    """Build one attempt account: bind exact prestate, then phase-local admit."""
-
-    binding = bind_finland_exact_prestate(
-        member=member,
-        affected_work_id=affected_work_id,
-        immediate_state=immediate_state,
-        state_revision=state_revision,
-        attempt_order=attempt_order,
-    )
-    before_root = binding.prestate_snapshot_root
-
-    if binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE:
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=None,
-            before_state_root=before_root,
-            after_state_root=before_root,
-            terminal=FinlandReplaceAttemptTerminal.UNAVAILABLE,
-            detail=binding.detail,
-        )
-    if binding.terminal in _NON_POSITIVE_EXACT_BINDING_TERMINALS:
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=None,
-            before_state_root=before_root,
-            after_state_root=before_root,
-            terminal=FinlandReplaceAttemptTerminal.BINDING_REJECTED,
-            detail=binding.detail,
-        )
-    if (
-        binding.terminal
-        is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
-        or type(immediate_state) is not IRNode
-        or binding.selected_candidate is None
-    ):
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=None,
-            before_state_root=before_root,
-            after_state_root=before_root,
-            terminal=FinlandReplaceAttemptTerminal.FAILED_BEFORE,
-            detail="binding did not yield a selectable candidate before admission",
-        )
-
-    selected_path = binding.selected_candidate.resolved_path
-
-    try:
-        before_snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=immediate_state)
-    except (IRStateSnapshotError, TypeError, ValueError) as error:
-        detail = str(error)
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=None,
-            before_state_root=before_root,
-            after_state_root=before_root,
-            terminal=FinlandReplaceAttemptTerminal.FAILED_BEFORE,
-            detail=(detail[:200] if detail else "prestate recapture failed before admission"),
-        )
-    if before_snapshot.snapshot_root != before_root:
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=None,
-            before_state_root=before_root,
-            after_state_root=before_root,
-            terminal=FinlandReplaceAttemptTerminal.FAILED_BEFORE,
-            detail="immediate state drifted from the bound prestate commitment",
-        )
-
-    admission = _admit_bound_attempt(
-        member=member,
-        binding=binding,
-        mode=admission_mode,
-    )
-    if not admission.admitted:
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=admission,
-            before_state_root=before_root,
-            after_state_root=before_root,
-            terminal=FinlandReplaceAttemptTerminal.ADMISSION_REJECTED,
-            detail=admission.reason_code,
-        )
-
-    after_snapshot, after_detail = _dry_run_after_state(
-        before_snapshot=before_snapshot,
-        member=member,
-        resolved_path=selected_path,
-    )
-    if after_snapshot is None:
-        # Dry-run audit failure after admission proofs: retain divergent
-        # sentinel only when we cannot prove unchanged; use before_root twice
-        # would falsely claim no-write. Mark failed-after with a distinct
-        # forged-impossible after root derived from the failure detail.
-        failed_after_root = leaf_hash(
-            "fi.replace_attempt_failed_after.v1",
-            {
-                "before_state_root": before_root,
-                "detail": after_detail,
-            },
-        )
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=admission,
-            before_state_root=before_root,
-            after_state_root=failed_after_root,
-            terminal=FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT,
-            detail=after_detail,
-        )
-
-    after_root = after_snapshot.snapshot_root
-    if after_root == before_root:
-        return FinlandReplaceAttemptAccount(
-            attempt_order=attempt_order,
-            label=member.label,
-            member_identity=member.member_identity,
-            member_effect_root=member.effect_root,
-            binding=binding,
-            admission=admission,
-            before_state_root=before_root,
-            after_state_root=after_root,
-            terminal=FinlandReplaceAttemptTerminal.NO_WRITE,
-            detail="admitted Replace is benign idempotent against exact prestate",
-        )
-    return FinlandReplaceAttemptAccount(
-        attempt_order=attempt_order,
-        label=member.label,
-        member_identity=member.member_identity,
-        member_effect_root=member.effect_root,
-        binding=binding,
-        admission=admission,
-        before_state_root=before_root,
-        after_state_root=after_root,
-        terminal=FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED,
-        detail="admitted Replace selected; dry-run after-state retained (non-serving)",
-    )
-
-
-def build_finland_replace_attempt_population(
-    *,
-    member_effect_population: FinlandAmendmentMemberEffectPopulation,
-    immediate_state: IRNode | None,
-    state_revision: int,
-    admission_mode: PhaseLocalAdmissionMode = "observe",
-) -> FinlandReplaceAttemptPopulation:
-    """Build sequential attempt accounts for one closed member-effect population.
-
-    When an earlier attempt is ``applied_candidate_selected``, the next attempt
-    binds against that dry-run after-state.  The live serving tree is never
-    mutated.  No group carrier implies atomicity.
-    """
-
-    if type(member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
-        raise TypeError(
-            "member_effect_population must be exactly FinlandAmendmentMemberEffectPopulation"
-        )
-    affected_work_id = member_effect_population.request.affected_work_id
-    current_state = immediate_state
-    current_revision = state_revision
-    attempts: list[FinlandReplaceAttemptAccount] = []
-    for order, member in enumerate(member_effect_population.members):
-        attempt = build_finland_replace_attempt(
-            member=member,
-            attempt_order=order,
-            affected_work_id=affected_work_id,
-            immediate_state=current_state,
-            state_revision=current_revision,
-            admission_mode=admission_mode,
-        )
-        attempts.append(attempt)
-        if (
-            attempt.terminal is FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED
-            and type(current_state) is IRNode
-            and member.payload is not None
-            and attempt.binding.selected_candidate is not None
-        ):
-            try:
-                before_snapshot = ImmutableIRStateSnapshot(
-                    exclusively_owned_root=current_state
-                )
-                after_snapshot, _ = _dry_run_after_state(
-                    before_snapshot=before_snapshot,
-                    member=member,
-                    resolved_path=attempt.binding.selected_candidate.resolved_path,
-                )
-            except (IRStateSnapshotError, TypeError, ValueError):
-                after_snapshot = None
-            if (
-                after_snapshot is not None
-                and after_snapshot.snapshot_root == attempt.after_state_root
-            ):
-                current_state = after_snapshot.to_ir_node()
-                current_revision = current_revision + 1
-        # NO_WRITE and rejects leave current_state unchanged.
-    applied = sum(
-        1
-        for attempt in attempts
-        if attempt.terminal
-        in {
-            FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED,
-            FinlandReplaceAttemptTerminal.NO_WRITE,
-        }
-    )
-    return FinlandReplaceAttemptPopulation(
-        member_effect_population_root=member_effect_population.population_root,
-        affected_work_id=affected_work_id,
-        attempts=tuple(attempts),
-        coverage_total=len(attempts),
-        coverage_applied_or_no_write=applied,
-        coverage_residual=len(attempts) - applied,
-    )
-
-
-def observe_finland_replace_attempt_population(
-    *,
-    member_effect_population: FinlandAmendmentMemberEffectPopulation,
-    immediate_state: IRNode | None,
-    state_revision: int,
-    admission_mode: PhaseLocalAdmissionMode = "observe",
-) -> FinlandReplaceAttemptPopulation:
-    """Observation-only builder with production-path checker liveness."""
-
-    population = build_finland_replace_attempt_population(
-        member_effect_population=member_effect_population,
-        immediate_state=immediate_state,
-        state_revision=state_revision,
-        admission_mode=admission_mode,
-    )
-    from lawvm.finland.phase_local_admission_check import (
-        check_finland_replace_attempt_population,
-    )
-
-    check_finland_replace_attempt_population(population)
-    if population.authorizes_mutation or population.replay_authorized:
-        raise RuntimeError("replace-attempt population must remain nonauthorizing")
-    return population

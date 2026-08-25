@@ -824,6 +824,7 @@ def bind_finland_exact_prestate(
     state_revision: int,
     attempt_order: int,
     branch_provenance: str = "fi.source_order.immediate",
+    prestate_snapshot: ImmutableIRStateSnapshot | None = None,
 ) -> FinlandExactPrestateBinding:
     """Select or reject one plan-equivalent candidate under exact prestate.
 
@@ -883,7 +884,7 @@ def bind_finland_exact_prestate(
             branch_provenance=branch_provenance,
         )
 
-    if type(immediate_state) is not IRNode:
+    if type(immediate_state) is not IRNode and prestate_snapshot is None:
         return _residual_binding(
             member=member,
             affected_work_id=affected_work_id,
@@ -897,21 +898,95 @@ def bind_finland_exact_prestate(
             detail="immediate legal state presentation is unavailable",
             branch_provenance=branch_provenance,
         )
-    snapshot, capture_detail = _capture_state_snapshot(immediate_state)
+    snapshot: ImmutableIRStateSnapshot | None = prestate_snapshot
+    if prestate_snapshot is None:
+        if type(immediate_state) is not IRNode:
+            return _residual_binding(
+                member=member,
+                affected_work_id=affected_work_id,
+                state_revision=state_revision,
+                attempt_order=attempt_order,
+                declared_target_path=declared_target_path,
+                prestate_snapshot_root=_ZERO_HASH,
+                prestate_node_count=None,
+                candidate_population=(),
+                terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
+                detail="immediate legal state presentation is unavailable",
+                branch_provenance=branch_provenance,
+            )
+        snapshot, capture_detail = _capture_state_snapshot(immediate_state)
+        if snapshot is None:
+            return _residual_binding(
+                member=member,
+                affected_work_id=affected_work_id,
+                state_revision=state_revision,
+                attempt_order=attempt_order,
+                declared_target_path=declared_target_path,
+                prestate_snapshot_root=_ZERO_HASH,
+                prestate_node_count=None,
+                candidate_population=(),
+                terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
+                detail=capture_detail,
+                branch_provenance=branch_provenance,
+            )
+    else:
+        if type(prestate_snapshot) is not ImmutableIRStateSnapshot:
+            raise TypeError(
+                "prestate_snapshot must be exactly ImmutableIRStateSnapshot"
+            )
+        if prestate_snapshot.snapshot_root != prestate_snapshot.recompute_root():
+            return _residual_binding(
+                member=member,
+                affected_work_id=affected_work_id,
+                state_revision=state_revision,
+                attempt_order=attempt_order,
+                declared_target_path=declared_target_path,
+                prestate_snapshot_root=_ZERO_HASH,
+                prestate_node_count=None,
+                candidate_population=(),
+                terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
+                detail="provided exact prestate snapshot root is not reproducible",
+                branch_provenance=branch_provenance,
+            )
+        if type(immediate_state) is IRNode:
+            live_snapshot, live_detail = _capture_state_snapshot(immediate_state)
+            if live_snapshot is None:
+                return _residual_binding(
+                    member=member,
+                    affected_work_id=affected_work_id,
+                    state_revision=state_revision,
+                    attempt_order=attempt_order,
+                    declared_target_path=declared_target_path,
+                    prestate_snapshot_root=_ZERO_HASH,
+                    prestate_node_count=None,
+                    candidate_population=(),
+                    terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
+                    detail=(
+                        "live immediate state could not be joined to provided "
+                        f"prestate snapshot: {live_detail}"
+                    ),
+                    branch_provenance=branch_provenance,
+                )
+            if live_snapshot.snapshot_root != prestate_snapshot.snapshot_root:
+                return _residual_binding(
+                    member=member,
+                    affected_work_id=affected_work_id,
+                    state_revision=state_revision,
+                    attempt_order=attempt_order,
+                    declared_target_path=declared_target_path,
+                    prestate_snapshot_root=_ZERO_HASH,
+                    prestate_node_count=None,
+                    candidate_population=(),
+                    terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
+                    detail=(
+                        "live immediate state differs from provided exact prestate "
+                        "snapshot"
+                    ),
+                    branch_provenance=branch_provenance,
+                )
+
     if snapshot is None:
-        return _residual_binding(
-            member=member,
-            affected_work_id=affected_work_id,
-            state_revision=state_revision,
-            attempt_order=attempt_order,
-            declared_target_path=declared_target_path,
-            prestate_snapshot_root=_ZERO_HASH,
-            prestate_node_count=None,
-            candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
-            detail=capture_detail,
-            branch_provenance=branch_provenance,
-        )
+        raise RuntimeError("FI_EXACT_PRESTATE_SNAPSHOT_UNINITIALIZED")
 
     # Release the live alias: all further select/reject uses reconstructed state.
     owned_tree = snapshot.to_ir_node()
