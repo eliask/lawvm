@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Literal
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.contracts import to_wire_jsonable
 
 from lawvm.core.build_consumption import (
     BuildRecord,
@@ -911,7 +912,12 @@ class GraphStore:
 
     def _write_json(self, path: Path, data: JsonValue) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(data, indent=2, ensure_ascii=True)
+        # Storage is the true JSON boundary.  Serializers above this seam may
+        # retain immutable nested carriers (for example GraphEdge.payload's
+        # nested FrozenDict scope); project the complete shape here rather
+        # than weakening in-memory immutability or using a string fallback.
+        wire_data = to_wire_jsonable(data, path=f"GraphStore.{path.name}")
+        text = json.dumps(wire_data, indent=2, ensure_ascii=True)
         if not path.exists():
             path.write_text(text, encoding="utf-8")
 

@@ -197,6 +197,32 @@ def test_graph_store_write_is_idempotent(tmp_path: Path) -> None:
     assert recovered.snapshot_hash == graph.snapshot_hash
 
 
+def test_graph_store_roundtrips_nested_immutable_edge_payload(tmp_path: Path) -> None:
+    """The storage boundary recursively projects nested FrozenDict carriers."""
+    store = GraphStore(tmp_path)
+    edge = GraphEdge(
+        edge_id="edge-nested-payload",
+        edge_type="validates",
+        src_node_id="source-1",
+        dst_node_id="target-1",
+        payload={
+            "scope": {
+                "statute_id": "711/2022",
+                "provision": {"kind": "section", "label": "3"},
+            }
+        },
+    )
+
+    store.write_edge(edge)
+
+    recovered = store.read_edge(edge.edge_id)
+    assert recovered.payload == edge.payload
+    assert recovered.payload["scope"]["provision"] == {
+        "kind": "section",
+        "label": "3",
+    }
+
+
 # ---------------------------------------------------------------------------
 # test_assertion_load_time_hash_check_rejects_tampered
 # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.build_consumption import (
     BuildConsumptionStatus,
     BuildRecord,
@@ -39,7 +40,12 @@ class RetractionTaintProjection:
 
 
 def _compact(obj: JsonValue) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return json.dumps(
+        to_wire_jsonable(obj, path="retraction_taint_projection"),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
 
 
 def project_retraction_taint(
