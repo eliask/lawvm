@@ -15,8 +15,11 @@ not editorial conventions. Grounded in the rule-emitting code under
 ``notes/ESTONIA_FRONTEND_LIVING_SPEC.md`` (cited as "living spec §N").
 
 Coverage is anti-drift-guarded by ``tests/test_spec_ledger_ee_catalog.py``: every
-statically discoverable EE ``witness_rule_id`` constant must have a non-empty entry,
-and every key here must map to a real constant (no dead entries).
+statically discoverable EE rule-owned witness/effect carrier must have a non-empty
+entry, and every key here must map to a real carrier (no dead entries). The discovery
+does not treat arbitrary ``ee_*`` strings as rules: schema labels, hash domains,
+identity construction families, owner/protocol names, and pair ids remain evidence
+metadata rather than believed-spec hypotheses.
 
 Honest scope note — what is and is not statically enumerable.
 
@@ -24,7 +27,8 @@ Honest scope note — what is and is not statically enumerable.
   is selected from a table or branch rather than a single module-level constant. Each
   such id still resolves to a fixed ``"ee_…"`` string literal in the estonia source, so
   the literal *is* statically enumerable and is catalogued. The test discovers the
-  authoritative set as every ``"ee_…"`` string literal under ``src/lawvm/estonia/``.
+  authoritative set at the typed rule/effect carrier fields under
+  ``src/lawvm/estonia/``.
 
 * A few ``"ee_…"`` literals are deliberately NOT rule ids and are excluded from the
   coverage denominator:
@@ -39,7 +43,8 @@ Honest scope note — what is and is not statically enumerable.
       (``ee_amending_act:<statute_id>``), whose stable rule is catalogued as
       ``ee_amending_act_authorizes_apply``.
 
-Every other ``"ee_…"`` literal maps to exactly one believed-spec hypothesis here.
+Other ``"ee_…"`` literals remain source/evidence metadata and are intentionally outside
+the believed-spec denominator.
 """
 # bound to ``_EE_*_RULE`` constants (or passed inline as ``witness_rule_id=``) across
 # ``src/lawvm/estonia/``.  Each value is a falsifiable one-line claim about the law.
@@ -249,7 +254,6 @@ _EE_RULE_SPECS: dict[str, str] = {
 
     # --- §1.7 same-moment cross-act conflict (pre-pass in ordering.py) ---------------
     "ee_same_moment_cross_act_incompatible_payload_ambiguous": "Two affecting acts that change the same target at the same effective date with incompatible whole-target payloads are surfaced as a §1.7 ambiguity (sequence-order pick unproven) until a precedence claim proves which act prevails; apply order is unchanged, the finding makes the silent pick strict-rejectable.",
-    "ee_same_moment_cross_act_incompatible_payload_withheld": "When the same-moment cross-act conflict cannot be admitted as an executable payload, EE withholds the incompatible operation with a typed conservation finding instead of selecting one act by iteration order.",
 
     # --- Temporal / commencement provenance -------------------------------------------
     "ee_old_format_commencement_whole_act_default": "An unstamped old-format op inherits the whole-act commencement default only when that default is the active reference slice (living spec §77).",
@@ -311,7 +315,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_algtekst_probe_boundary_invalid": "An algtekst probe yielding an invalid boundary is recorded as invalid rather than used.",
 
     # --- Pair / oracle classification + feed-fetch lanes ------------------------------
-    "ee_pair_classification": "An explicit base/oracle pair carries a classification of how replay and oracle differ on that pair.",
     "ee_oracle_fetch_failed": "A failure to fetch the oracle consolidation is recorded as a visible failure, not a silent pass.",
     "ee_spec_ledger_fetch_rt_xml": "A spec-ledger RT XML fetch failure while resolving an oracle as-of date is emitted as a named source-lane finding rather than swallowed to an empty date silently.",
     "ee_oracle_ref_extraction_failed": "An unexpected crash while extracting amendment references from the oracle fails loud (EEOracleRefExtractionCrash, embedding oracle id + source snippet) rather than degrading to an empty oracle.",
@@ -319,7 +322,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_consistency_check_failed": "A crash in the replay/oracle consistency check is recorded as a visible blocking adjudication so an uncompared result (no divergences computed) is never read as agreement.",
     "ee_oracle_group_mismatch": "An oracle group that does not align with the replayed group is recorded as a mismatch.",
     "ee_redactions_feed_fetch_failed": "A failure to fetch the redactions feed is recorded as a visible source-lane failure.",
-    "ee_pit": "A point-in-time materialization marker scopes the EE replay/compare to the oracle redaction's own effective date (living spec §31).",
 
     # --- Case-inflected morphology families (text_morphology.py) ----------------------
     "ee_case_inflected_ametikoht_teenistuskoht_forms": "The 'ametikoht/teenistuskoht' noun family is rewritten in all case forms for a vastavas-käändes rename.",
@@ -337,6 +339,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_replayability_frontier_classified": "Each (base, oracle) replay pair is classified into a typed replayability-frontier state (replayable / base- or oracle-source unavailable / source parse error / amendment-source unavailable / no amendments in window / other) off the EEPitResult, never silently treated as replayable.",
 
     # --- Generic structural-op families (peg.py back-fill of grafter-minted ops) -------
+    "ee_exact_whole_section_replace_payload_elaboration": "A source-shaped whole-section REPLACE candidate is admitted only when its explicit section marker matches the exact bound target and the canonical parser yields a non-empty section payload.",
     "ee_structural_replace_from_amending_act": "A target provision is replaced with the content the amending act supplies at that address.",
     "ee_structural_insert_from_amending_act": "A new provision is inserted at the address the amending act specifies, with the content it supplies.",
     "ee_structural_repeal_from_amending_act": "A target provision is repealed (declared kehtetuks) as directed by the amending act.",
