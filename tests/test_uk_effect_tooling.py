@@ -26,6 +26,7 @@ from lawvm.core.target_resolution import (
     TargetResolutionCandidate,
     TargetResolutionCoverage,
 )
+from lawvm.contracts import to_wire_jsonable
 from lawvm.tools import uk_effects
 from lawvm.tools import uk_effect
 from lawvm.tools import uk_replay
@@ -1117,7 +1118,7 @@ def test_uk_frontier_target_resolution_coverage_matches_shared_projection() -> N
             "target_resolution_not_replay_authorization": True,
         },
     ).to_diagnostic_detail()
-    expected = json.loads(json.dumps(expected))
+    expected = _json_object(to_wire_jsonable(expected))
 
     assert _json_object(work_item.to_dict())["detail"]["target_resolution_coverage"] == expected
 
