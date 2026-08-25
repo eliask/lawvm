@@ -209,7 +209,13 @@ def test_body_write_from_schedule_target_is_observed_in_full_root_frame() -> Non
     ]
     assert boundary
     detail = boundary[0].detail
-    assert "lawvm_root:body/section:1" in str(detail)
+    assert detail["boundary_status"] == "out_of_boundary"
+    assert detail["changed_paths"] == ("lawvm_root:body/section:1",)
+    assert detail["out_of_boundary_paths"] == ("lawvm_root:body/section:1",)
+    assert all(
+        path not in detail["allowed_mutation_regions"]
+        for path in detail["out_of_boundary_paths"]
+    )
 
 
 def test_rooted_recovery_covers_only_declared_compartment() -> None:
@@ -496,7 +502,11 @@ def test_whole_act_statute_metadata_escape_is_observed_and_blocked_in_strict_mod
         if finding.kind == MUTATION_BOUNDARY_FINDING_AT_OP_CODE
     ]
     assert observed_boundary
-    assert "lawvm_statute_field:title" in str(observed_boundary[0].detail)
+    detail = observed_boundary[0].detail
+    assert detail["boundary_status"] == "out_of_boundary"
+    assert detail["changed_paths"] == ("lawvm_statute_field:title",)
+    assert detail["out_of_boundary_paths"] == ("lawvm_statute_field:title",)
+    assert "lawvm_statute_field:title" not in detail["allowed_mutation_regions"]
 
     strict = apply_op(
         before,
