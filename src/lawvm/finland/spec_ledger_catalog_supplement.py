@@ -401,6 +401,10 @@ _FI_RULE_SPECS_SUPPLEMENT: dict[str, str] = {
         "source-owned section shell proved by the landed write; it does not mint "
         "unowned descendant content."
     ),
+    "fi.sv.effect_terminal_account.source_effect_reconciliation.v1": (
+        "A typed source effect with no matching operation terminal receives an "
+        "explicit unaccounted-effect receipt and remains non-authoritative for replay."
+    ),
     "fi.timeline.part_rebound_heading_projection.v1": (
         "A part-rebound heading projection preserves the typed heading payload and "
         "reparenting witness at the rebound destination without inventing address "
