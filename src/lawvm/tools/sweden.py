@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.sweden.fetch import (
     aggregate_se_official_coverage,
     analyze_se_official_replay_feasibility,
@@ -2315,7 +2316,8 @@ def _cmd_parse_current(args: "argparse.Namespace") -> None:
 
     print(f"Statute: {statute.statute_id}")
     print(f"Title:   {statute.title}")
-    print(f"Meta:    {json.dumps(statute.metadata, ensure_ascii=False)}")
+    metadata = to_wire_jsonable(statute.metadata, path="IRStatute.metadata")
+    print(f"Meta:    {json.dumps(metadata, ensure_ascii=False)}")
     print()
     for line in _irnode_summary(statute.body):
         print(line)
