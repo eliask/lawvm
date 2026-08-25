@@ -379,8 +379,10 @@ def test_manual_claim_authorization_report_is_not_replay_authority(tmp_path):
     assert data["replay_claims"] is False
     assert data_rows[0]["surface"] == "execution_authorization"
     assert data_rows[0]["subject_id"] == assertion_id
-    assert data_rows[0]["row_status"] == "evidence_policy_satisfied_non_executable"
-    assert data_rows[0]["effect_execution_authorization"] is False
+    assert data_rows[0]["row_status"] == "evidence_policy_satisfied_admission_required"
+    assert data_rows[0]["assessment_verdict"] == "unsatisfied"
+    assert "executable" not in data_rows[0]
+    assert "effect_execution_authorization" not in data_rows[0]
     assert data_rows[0]["required_proofs"] == ["phase_local_replay_authorization"]
     assert (
         "manual_claim_authorization_as_replay_authority"
@@ -388,6 +390,9 @@ def test_manual_claim_authorization_report_is_not_replay_authority(tmp_path):
     )
     assert proof_surface["surface_kind"] == "manual_claim_authorization"
     assert proof_rows[0]["row_kind"] == "execution_authorization"
+    assert proof_rows[0]["proof_status"] == (
+        "evidence_policy_satisfied_admission_required"
+    )
     assert proof_rows[0]["authorization_ref"] == "test.manual_claim.policy"
 
 
@@ -446,7 +451,8 @@ def test_manual_claim_frontier_closure_report_matches_authorized_claim_without_r
             "required_proofs": ["phase_local_replay_authorization"],
             "safe_default": "do_not_use_reference_claim_as_replay_authority",
             "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
-            "assessment_verdict": "unsatisfied",
+            "executable": False,
+            "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         },
         assertion={
@@ -542,7 +548,8 @@ def test_manual_claim_frontier_closure_report_forwards_phase_replay_gate(
             "required_proofs": ["phase_local_replay_authorization"],
             "safe_default": "do_not_use_reference_claim_as_replay_authority",
             "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
-            "assessment_verdict": "unsatisfied",
+            "executable": False,
+            "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         },
         assertion={
@@ -670,7 +677,8 @@ def test_manual_claim_frontier_closure_report_accepts_typed_provenance_assertion
             "required_proofs": ["phase_local_replay_authorization"],
             "safe_default": "do_not_use_reference_claim_as_replay_authority",
             "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
-            "assessment_verdict": "unsatisfied",
+            "executable": False,
+            "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         },
         assertion=typed_assertion_read,
@@ -752,7 +760,8 @@ def test_manual_claim_frontier_closure_report_rejects_bare_string_assertion(
                 "required_proofs": ["phase_local_replay_authorization"],
                 "safe_default": "do_not_use_reference_claim_as_replay_authority",
                 "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
-                "assessment_verdict": "unsatisfied",
+                "executable": False,
+                "effect_execution_authorization": False,
                 "authorization_status": "blocked_manual_claim_required",
             },
             assertion="bare_string_assertion",  # ty: ignore[invalid-argument-type]
