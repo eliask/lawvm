@@ -95,7 +95,11 @@ def test_irnode_freezes_nested_attrs_recursively() -> None:
         setitem(meta, "items", cast(tuple[Any, ...], meta["items"]) + ("d",))
     with pytest.raises(TypeError):
         inner = cast(FrozenDict, cast(tuple[Any, ...], meta["items"])[1])
-        setitem(inner, "inner", cast(tuple[Any, ...], inner["inner"]) + ("d",))
+        setitem(
+            cast(Any, inner),
+            "inner",
+            cast(tuple[Any, ...], inner["inner"]) + ("d",),
+        )
     with pytest.raises(AttributeError):
         cast(Any, meta["tags"]).add("z")
 
@@ -119,7 +123,9 @@ def test_frozen_dict_in_place_union_does_not_mutate() -> None:
     frozen = FrozenDict({"items": ("a",)})
 
     with pytest.raises(TypeError, match="immutable"):
-        frozen |= {"extra": "blocked"}
+        # The cast models the hostile runtime operand; the carrier's explicit
+        # ``__ior__`` implementation remains the authority for rejection.
+        frozen |= cast(Any, {"extra": "blocked"})
 
     assert frozen == {"items": ("a",)}
 
@@ -134,13 +140,13 @@ def test_frozen_dict_is_mapping_and_dict_base_descriptors_are_inapplicable() -> 
     assert not isinstance(frozen, dict)
 
     with pytest.raises(TypeError):
-        dict.__setitem__(frozen, "injected", True)
+        dict.__setitem__(cast(Any, frozen), "injected", True)
     with pytest.raises(TypeError):
-        dict.update(frozen, {"injected": True})
+        dict.update(cast(Any, frozen), cast(Any, {"injected": True}))
     with pytest.raises(TypeError):
-        dict.clear(frozen)
+        dict.clear(cast(Any, frozen))
     with pytest.raises(TypeError):
-        dict.__ior__(frozen, {"injected": True})
+        dict.__ior__(cast(Any, frozen), {"injected": True})
 
     assert frozen == {"items": ("a",)}
 

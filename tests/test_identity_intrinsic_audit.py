@@ -167,7 +167,8 @@ def test_dataclass_projection_owns_only_its_top_level_container() -> None:
 
     # The adapter's container is independent; nested values remain the owners'
     # values and are intentionally traversed by the audit consumer.
-    projected["label"] = "changed"  # type: ignore[index]
+    projected_mutable = cast(dict[str, Any], projected)
+    projected_mutable["label"] = "changed"
     assert value.label == "section"
 
 

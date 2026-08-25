@@ -1160,15 +1160,17 @@ def test_table_rows_dict_base_descriptors_are_inapplicable() -> None:
 
     assert not isinstance(rows, dict)
     with pytest.raises(TypeError):
-        dict.__setitem__(rows, cell, Reject("tampered"))
+        dict.__setitem__(cast(Any, rows), cell, Reject("tampered"))
     with pytest.raises(TypeError):
-        dict.update(rows, {cell: Reject("tampered")})
+        dict.update(cast(Any, rows), cast(Any, {cell: Reject("tampered")}))
     with pytest.raises(TypeError):
-        dict.clear(rows)
+        dict.clear(cast(Any, rows))
     with pytest.raises(TypeError):
-        dict.__ior__(rows, {cell: Reject("tampered")})
+        dict.__ior__(cast(Any, rows), {cell: Reject("tampered")})
 
-    assert table.lookup(*cell).code == "x_absent"
+    listed = table.lookup(*cell)
+    assert isinstance(listed, Reject)
+    assert listed.code == "x_absent"
 
 
 def test_table_rows_copy_and_unions_preserve_immutable_snapshots() -> None:

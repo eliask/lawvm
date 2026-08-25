@@ -302,7 +302,7 @@ class TestManualSemanticCacheCurtain:
         assert caches[0].site_key == caches[1].site_key
 
         key = caches[0].site_key
-        one_key_baseline = {
+        one_key_baseline: dict[str, object] = {
             "banked_sites": [key],
             "site_notes": {key: "synthetic duplicate witness"},
         }

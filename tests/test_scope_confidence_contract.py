@@ -263,11 +263,11 @@ def test_virtual_abc_registration_does_not_cross_the_production_waist() -> None:
 
     assert isinstance(candidate, ScopeConfidence)
     with pytest.raises(UnregisteredScopeConfidence):
-        coerce_scope_confidence(candidate)  # ty: ignore[invalid-argument-type]
+        coerce_scope_confidence(candidate)
     with pytest.raises(UnregisteredScopeConfidence):
         _make_legal_operation(scope_confidence=candidate)
     with pytest.raises(UnregisteredScopeConfidence):
-        transition_account_validation_module._detach_scope_confidence(candidate)  # ty: ignore[invalid-argument-type]
+        transition_account_validation_module._detach_scope_confidence(candidate)
 
 
 def test_scope_confidence_capture_detaches_frontend_owned_witness() -> None:

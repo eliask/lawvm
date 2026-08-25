@@ -18,6 +18,7 @@ Covers the gate as the PRIMARY / load-bearing correctness surface:
 import json
 from operator import setitem
 from collections.abc import Mapping
+from typing import Any, cast
 
 import pytest
 
@@ -202,21 +203,24 @@ def test_gate_result_freezes_current_and_baseline_snapshots():
     assert result.baseline == expected_baseline
     assert result.current["s2"]["cnf_unsupported"] == 2
     assert result.baseline["s1"]["state_index"] == 1
+    # These are deliberate hostile descriptor calls. ``operator.setitem``
+    # types its first argument as mutable, while this test proves that the
+    # immutable carrier rejects the call at runtime.
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         setitem(
-            _require_frozen_dict(result.current),
+            cast(Any, _require_frozen_dict(result.current)),
             "injected",
             {"replay_bug": 1},
         )
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         setitem(
-            _require_frozen_dict(result.baseline),
+            cast(Any, _require_frozen_dict(result.baseline)),
             "s1",
             {"state_index": 9},
         )
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         nested_current_snapshot = _require_frozen_dict(result.current["s2"])
-        setitem(nested_current_snapshot, "cnf_unsupported", 9)
+        setitem(cast(Any, nested_current_snapshot), "cnf_unsupported", 9)
 
 
 def test_gate_fails_on_new_replay_bug_residual():
