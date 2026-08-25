@@ -218,7 +218,7 @@ def _sources_to_blockers(
         if source_text == "statute_wide":
             blockers.append(
                 CompletenessBlocker(
-                    kind=_boundary_violation_kind(kind),
+                    kind=kind,
                     scope_kind="statute",
                     scope_ref="statute_wide",
                 )
