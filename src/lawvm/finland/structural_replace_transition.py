@@ -477,7 +477,7 @@ def _final_guard_ready(
         return False, "final guard: admission decision carrier is not typed"
     if (
         attempt.binding.terminal
-        is not FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+        is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
         or attempt.binding.selected_candidate is None
     ):
         return False, "final guard: exact-prestate candidate not selected"

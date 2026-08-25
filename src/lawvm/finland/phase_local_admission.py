@@ -46,6 +46,13 @@ FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID = (
     "fi.replace_attempt.phase_local_admission.exact_prestate.v1"
 )
 
+_NON_POSITIVE_EXACT_BINDING_TERMINALS = frozenset(
+    {
+        FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE,
+        FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS,
+    }
+)
+
 class FinlandReplaceAttemptTerminal(StrEnum):
     """Exclusive total terminal for one Replace prestate/admission attempt."""
 
@@ -167,7 +174,7 @@ class FinlandReplaceAttemptAccount:
                 raise ValueError("applied terminal requires an admitted decision")
             if (
                 self.binding.terminal
-                is not FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+                is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
             ):
                 raise ValueError("applied terminal requires candidate_selected binding")
             if self.before_state_root == self.after_state_root:
@@ -179,17 +186,18 @@ class FinlandReplaceAttemptAccount:
                 raise ValueError("no_write requires unchanged state commitment")
             if (
                 self.binding.terminal
-                is not FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+                is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
             ):
                 raise ValueError("no_write requires candidate_selected binding")
         elif self.terminal is FinlandReplaceAttemptTerminal.BINDING_REJECTED:
             if self.admission is not None:
                 raise ValueError("binding_rejected cannot carry an admission decision")
             if (
-                self.binding.terminal
-                is not FinlandExactPrestateBindingTerminal.BINDING_REJECTED
+                self.binding.terminal not in _NON_POSITIVE_EXACT_BINDING_TERMINALS
             ):
-                raise ValueError("binding_rejected terminal requires binding_rejected")
+                raise ValueError(
+                    "binding_rejected terminal requires a non-positive binding terminal"
+                )
             if self.before_state_root != self.after_state_root:
                 raise ValueError("binding_rejected must prove unchanged state")
         elif self.terminal is FinlandReplaceAttemptTerminal.ADMISSION_REJECTED:
@@ -333,7 +341,7 @@ def _admit_bound_attempt(
     required: list[str] = []
     if (
         binding.terminal
-        is not FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+        is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
         or binding.selected_candidate is None
     ):
         required.append("exact_prestate_candidate_selected")
@@ -437,7 +445,7 @@ def build_finland_replace_attempt(
     )
     before_root = binding.prestate_snapshot_root
 
-    if binding.terminal is FinlandExactPrestateBindingTerminal.UNAVAILABLE:
+    if binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE:
         return FinlandReplaceAttemptAccount(
             attempt_order=attempt_order,
             label=member.label,
@@ -450,7 +458,7 @@ def build_finland_replace_attempt(
             terminal=FinlandReplaceAttemptTerminal.UNAVAILABLE,
             detail=binding.detail,
         )
-    if binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_REJECTED:
+    if binding.terminal in _NON_POSITIVE_EXACT_BINDING_TERMINALS:
         return FinlandReplaceAttemptAccount(
             attempt_order=attempt_order,
             label=member.label,
@@ -465,7 +473,7 @@ def build_finland_replace_attempt(
         )
     if (
         binding.terminal
-        is not FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+        is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
         or type(immediate_state) is not IRNode
         or binding.selected_candidate is None
     ):

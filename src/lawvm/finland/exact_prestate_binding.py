@@ -31,21 +31,198 @@ from lawvm.finland.amendment_member_effect import (
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
-_BINDING_DOMAIN = "fi.exact_prestate_binding.v1"
-_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v1"
-_OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v1"
+_BINDING_DOMAIN = "fi.exact_prestate_binding.v2"
+_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v2"
+_OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v2"
+_ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v2"
 _ZERO_HASH = "sha256:" + ("00" * 32)
 
+FINLAND_EXACT_PRESTATE_PROFILE_ID = (
+    "fi.exact_prestate.closed_whole_section_body.v2"
+)
+
+# The first qualified Finland profile's planning envelope is the complete
+# immediate ``IRNode`` body.  It can therefore enumerate only section
+# occupants in-envelope.  Wrong-kind and outside-envelope rows are not
+# representable until a typed envelope/profile owner exists; they must not be
+# invented from labels or paths here.
+FINLAND_EXACT_PRESTATE_CLOSED_PROFILE_NONCLAIMS = (
+    "wrong-kind and outside-envelope rows are scoped nonclaims of the "
+    "closed whole-section body profile; checked effective-time plan membership "
+    "is not computed and this direct source-order envelope is transitional"
+)
+
 FINLAND_EXACT_PRESTATE_BINDING_RULE_ID = (
-    "fi.exact_prestate_binding.plan_equivalent_select_reject.v1"
+    "fi.exact_prestate_binding.complete_denominator_select_reject.v2"
 )
 
 class FinlandExactPrestateBindingTerminal(StrEnum):
-    """Exclusive binding-stage terminal for one Replace attempt."""
+    """Exclusive binding-stage terminal for one Replace attempt.
 
-    CANDIDATE_SELECTED = "candidate_selected"
-    BINDING_REJECTED = "binding_rejected"
+    The canonical values distinguish no eligible row from a multiplicity
+    withholding at the binding boundary.
+    """
+
+    BINDING_EXACTLY_ONE = "binding_exactly_one"
+    BINDING_NO_ELIGIBLE_CANDIDATE = "binding_no_eligible_candidate"
+    BINDING_WITHHELD_AMBIGUOUS = "binding_withheld_ambiguous"
+    BINDING_UNAVAILABLE = "binding_unavailable"
+
+class FinlandExactPrestateTargetKindDisposition(StrEnum):
+    """Target-kind fact for one denominator row."""
+
+    SECTION = "section"
+
+
+class FinlandExactPrestateScopeDisposition(StrEnum):
+    """Planning-envelope fact for one denominator row."""
+
+    IN_ENVELOPE = "in_envelope"
+
+
+class FinlandExactPrestateTargetPredicateDisposition(StrEnum):
+    """Exact source-target predicate fact for one denominator row."""
+
+    EXACT_MATCH = "exact_match"
+    REJECTED = "rejected"
+
+
+class FinlandExactPrestateEligibilityTerminal(StrEnum):
+    """Closed row-level eligibility vocabulary.
+
+    The current body profile emits ``ELIGIBLE`` for every exact-match row,
+    including duplicate rows, and ``REJECTED_BY_EXACT_PREDICATE`` for other
+    section rows.  Binding multiplicity is a separate non-positive terminal;
+    it does not rewrite row facts as ambiguity.  Wrong-kind and
+    outside-envelope cases remain scoped nonclaims of this closed profile.
+    """
+
+    ELIGIBLE = "eligible"
+    REJECTED_BY_EXACT_PREDICATE = "rejected_by_exact_predicate"
     UNAVAILABLE = "unavailable"
+
+
+class FinlandExactPrestateEnvelopeUniverse(StrEnum):
+    """Closed first-profile universe for the exact binding envelope."""
+
+    COMPLETE_BODY_SECTION_OCCURRENCES = "complete_body_section_occurrences"
+
+
+class FinlandExactPrestateTargetKindProfile(StrEnum):
+    """Target-kind profile owned by the closed first envelope."""
+
+    SECTION_ONLY = "section_only"
+
+
+class FinlandExactPrestateScopeProfile(StrEnum):
+    """Scope profile owned by the closed first envelope."""
+
+    COMPLETE_IMMEDIATE_BODY = "complete_immediate_body"
+
+
+class FinlandExactPrestateOccupancyProfile(StrEnum):
+    """Occupancy profile for the first whole-section Replace family."""
+
+    SAME_SLOT_SUBSTANTIVE = "same_slot_substantive"
+
+
+class FinlandExactPrestateEnvelopeOrigin(StrEnum):
+    """Origin of the bounded first-profile envelope."""
+
+    DIRECT_SOURCE_ORDER_TRANSITION = "direct_source_order_transition"
+
+
+class FinlandExactPrestatePlanMembershipStatus(StrEnum):
+    """Whether an effective-time plan owner has checked membership."""
+
+    NOT_COMPUTED = "not_computed"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandExactPrestatePlanningEnvelope:
+    """Typed direct-family closed-body envelope for one prestate attempt.
+
+    This is not the effective-time plan owner: its origin/status explicitly
+    record the direct source-order transition seam and uncomputed plan
+    membership until the later plan cutover.
+    """
+
+    affected_work_id: str
+    member_identity: str
+    member_effect_root: str
+    operation_identity: str
+    declared_target_path: tuple[tuple[str, str], ...]
+    prestate_snapshot_root: str
+    prestate_node_count: int
+    universe: FinlandExactPrestateEnvelopeUniverse
+    target_kind_profile: FinlandExactPrestateTargetKindProfile
+    scope_profile: FinlandExactPrestateScopeProfile
+    occupancy_profile: FinlandExactPrestateOccupancyProfile
+    origin: FinlandExactPrestateEnvelopeOrigin
+    plan_membership_status: FinlandExactPrestatePlanMembershipStatus
+    target_label: str
+    envelope_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if type(self.affected_work_id) is not str or not self.affected_work_id:
+            raise ValueError("envelope affected_work_id must be non-empty text")
+        _require_hash(self.member_identity, "envelope member_identity")
+        _require_hash(self.member_effect_root, "envelope member_effect_root")
+        _require_hash(self.operation_identity, "envelope operation_identity")
+        if type(self.declared_target_path) is not tuple or not self.declared_target_path:
+            raise ValueError("envelope declared target path must be non-empty")
+        _require_hash(self.prestate_snapshot_root, "envelope prestate_snapshot_root")
+        if type(self.prestate_node_count) is not int or self.prestate_node_count < 1:
+            raise ValueError("envelope prestate node count must be positive")
+        for name, value, enum_type in (
+            ("universe", self.universe, FinlandExactPrestateEnvelopeUniverse),
+            (
+                "target_kind_profile",
+                self.target_kind_profile,
+                FinlandExactPrestateTargetKindProfile,
+            ),
+            ("scope_profile", self.scope_profile, FinlandExactPrestateScopeProfile),
+            (
+                "occupancy_profile",
+                self.occupancy_profile,
+                FinlandExactPrestateOccupancyProfile,
+            ),
+            ("origin", self.origin, FinlandExactPrestateEnvelopeOrigin),
+            (
+                "plan_membership_status",
+                self.plan_membership_status,
+                FinlandExactPrestatePlanMembershipStatus,
+            ),
+        ):
+            if type(value) is not enum_type:
+                raise TypeError(f"envelope {name} must be exactly typed")
+        if type(self.target_label) is not str or not self.target_label:
+            raise ValueError("envelope target label must be non-empty text")
+        object.__setattr__(
+            self,
+            "envelope_root",
+            leaf_hash(
+                _ENVELOPE_DOMAIN,
+                {
+                    "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
+                    "affected_work_id": self.affected_work_id,
+                    "member_identity": self.member_identity,
+                    "member_effect_root": self.member_effect_root,
+                    "operation_identity": self.operation_identity,
+                    "declared_target_path": _path_json(self.declared_target_path),
+                    "prestate_snapshot_root": self.prestate_snapshot_root,
+                    "prestate_node_count": self.prestate_node_count,
+                    "universe": self.universe.value,
+                    "target_kind_profile": self.target_kind_profile.value,
+                    "scope_profile": self.scope_profile.value,
+                    "occupancy_profile": self.occupancy_profile.value,
+                    "origin": self.origin.value,
+                    "plan_membership_status": self.plan_membership_status.value,
+                    "target_label": self.target_label,
+                    "nonclaims": FINLAND_EXACT_PRESTATE_CLOSED_PROFILE_NONCLAIMS,
+                },
+            ),
+        )
 
 
 def _require_hash(value: object, field_name: str) -> str:
@@ -73,20 +250,116 @@ def _declared_section_target(member: FinlandAmendmentMemberEffect) -> LegalAddre
     return intent.target.address
 
 
+@dataclass(frozen=True, slots=True)
+class FinlandSnapshotLocalCoordinateStep:
+    """One snapshot-local structural coordinate step.
+
+    ``sibling_ordinal`` disambiguates equal ``(kind, label)`` siblings only
+    inside this immutable snapshot.  It is evidence for this denominator row,
+    not a provision identity and never crosses state/history boundaries.
+    """
+
+    kind: str
+    label: str
+    sibling_ordinal: int
+
+    def __post_init__(self) -> None:
+        if type(self.kind) is not str or not self.kind:
+            raise ValueError("snapshot coordinate kind must be non-empty text")
+        if type(self.label) is not str:
+            raise TypeError("snapshot coordinate label must be exactly str")
+        if type(self.sibling_ordinal) is not int or self.sibling_ordinal < 1:
+            raise ValueError("snapshot coordinate sibling ordinal must be positive")
+
+
+def _coordinate_json(
+    coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+) -> list[dict[str, JsonValue]]:
+    return [
+        {
+            "kind": step.kind,
+            "label": step.label,
+            "sibling_ordinal": step.sibling_ordinal,
+        }
+        for step in coordinate
+    ]
+
+
 def _iter_section_paths(
     node: IRNode,
-    path: tuple[tuple[str, str], ...] = (),
-) -> list[tuple[tuple[tuple[str, str], ...], IRNode]]:
-    kind = node.kind
-    label = node.label
-    kind_value = kind.value if type(kind) is IRNodeKind else str(kind)
-    label_text = "" if label is None else str(label)
-    current = path if kind_value == "body" else path + ((kind_value, label_text),)
-    found: list[tuple[tuple[tuple[str, str], ...], IRNode]] = []
-    if kind is IRNodeKind.SECTION or kind_value == "section":
-        found.append((current, node))
-    for child in node.children:
-        found.extend(_iter_section_paths(child, current))
+) -> list[
+    tuple[
+        tuple[tuple[str, str], ...],
+        IRNode,
+        tuple[FinlandSnapshotLocalCoordinateStep, ...],
+    ]
+]:
+    """Enumerate every section in the closed body envelope.
+
+    The returned coordinate is local to this captured snapshot.  It is
+    deliberately richer than a label path so duplicate labels and equal
+    subtrees remain distinct rows without being treated as cross-state
+    identity.  This helper is the producer enumerator; the independent checker
+    owns a separate reconstruction.
+    """
+
+    if type(node) is not IRNode:
+        raise TypeError("section enumeration root must be exactly IRNode")
+    found: list[
+        tuple[
+            tuple[tuple[str, str], ...],
+            IRNode,
+            tuple[FinlandSnapshotLocalCoordinateStep, ...],
+        ]
+    ] = []
+
+    def _walk(
+        current: IRNode,
+        current_path: tuple[tuple[str, str], ...],
+        current_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+    ) -> None:
+        kind_value = (
+            current.kind.value
+            if type(current.kind) is IRNodeKind
+            else str(current.kind)
+        )
+        if kind_value == "section":
+            found.append((current_path, current, current_coordinate))
+        sibling_counts: dict[tuple[str, str], int] = {}
+        for child in current.children:
+            child_kind = (
+                child.kind.value if type(child.kind) is IRNodeKind else str(child.kind)
+            )
+            child_label = "" if child.label is None else str(child.label)
+            key = (child_kind, child_label)
+            ordinal = sibling_counts.get(key, 0) + 1
+            sibling_counts[key] = ordinal
+            child_path = current_path + ((child_kind, child_label),)
+            child_coordinate = current_coordinate + (
+                FinlandSnapshotLocalCoordinateStep(
+                    kind=child_kind,
+                    label=child_label,
+                    sibling_ordinal=ordinal,
+                ),
+            )
+            _walk(child, child_path, child_coordinate)
+
+    root_kind = node.kind.value if type(node.kind) is IRNodeKind else str(node.kind)
+    if root_kind == "body":
+        _walk(node, (), ())
+    else:
+        root_label = "" if node.label is None else str(node.label)
+        _walk(
+            node,
+            ((root_kind, root_label),),
+            (
+                FinlandSnapshotLocalCoordinateStep(
+                    kind=root_kind,
+                    label=root_label,
+                    sibling_ordinal=1,
+                ),
+            ),
+        )
     return found
 
 
@@ -111,17 +384,59 @@ def plan_equivalent_candidate_root(
     declared_target_path: tuple[tuple[str, str], ...],
     resolved_path: tuple[tuple[str, str], ...],
     target_subtree_root: str,
+    prestate_snapshot_root: str = _ZERO_HASH,
+    planning_envelope_root: str = _ZERO_HASH,
+    snapshot_local_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...] = (),
+    target_kind_disposition: FinlandExactPrestateTargetKindDisposition = (
+        FinlandExactPrestateTargetKindDisposition.SECTION
+    ),
+    scope_disposition: FinlandExactPrestateScopeDisposition = (
+        FinlandExactPrestateScopeDisposition.IN_ENVELOPE
+    ),
+    source_target_predicate_disposition: FinlandExactPrestateTargetPredicateDisposition = (
+        FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+    ),
+    eligibility_terminal: FinlandExactPrestateEligibilityTerminal = (
+        FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+    ),
+    eligibility_reason: str = "eligible",
 ) -> str:
     """Recompute one plan-equivalent candidate commitment from detached fields."""
 
     _require_hash(target_subtree_root, "target_subtree_root")
+    _require_hash(prestate_snapshot_root, "prestate_snapshot_root")
+    _require_hash(planning_envelope_root, "planning_envelope_root")
+    if type(snapshot_local_coordinate) is not tuple or any(
+        type(step) is not FinlandSnapshotLocalCoordinateStep
+        for step in snapshot_local_coordinate
+    ):
+        raise TypeError("snapshot_local_coordinate must be typed coordinate steps")
+    if type(target_kind_disposition) is not FinlandExactPrestateTargetKindDisposition:
+        raise TypeError("target_kind_disposition must be exactly typed")
+    if type(scope_disposition) is not FinlandExactPrestateScopeDisposition:
+        raise TypeError("scope_disposition must be exactly typed")
+    if type(source_target_predicate_disposition) is not FinlandExactPrestateTargetPredicateDisposition:
+        raise TypeError("source_target_predicate_disposition must be exactly typed")
+    if type(eligibility_terminal) is not FinlandExactPrestateEligibilityTerminal:
+        raise TypeError("eligibility_terminal must be exactly typed")
+    if type(eligibility_reason) is not str or not eligibility_reason.strip():
+        raise ValueError("eligibility_reason must be non-empty text")
     return leaf_hash(
         _CANDIDATE_DOMAIN,
         {
+            "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
             "label": label,
             "declared_target_path": _path_json(declared_target_path),
             "resolved_path": _path_json(resolved_path),
             "target_subtree_root": target_subtree_root,
+            "prestate_snapshot_root": prestate_snapshot_root,
+            "planning_envelope_root": planning_envelope_root,
+            "snapshot_local_coordinate": _coordinate_json(snapshot_local_coordinate),
+            "target_kind_disposition": target_kind_disposition.value,
+            "scope_disposition": scope_disposition.value,
+            "source_target_predicate_disposition": source_target_predicate_disposition.value,
+            "eligibility_terminal": eligibility_terminal.value,
+            "eligibility_reason": eligibility_reason,
             "plan_equivalence": "closed_replace_node_target",
         },
     )
@@ -155,13 +470,35 @@ def occupancy_fact_root(
 
 @dataclass(frozen=True, slots=True)
 class FinlandPlanEquivalentCandidate:
-    """One finite plan-equivalent Replace target candidate under a closed NodeTarget."""
+    """One complete denominator row under the closed section profile.
+
+    The historical name is retained because phase-local admission and the
+    structural transition already consume this carrier.  Ineligible rows are
+    intentionally retained here; ``candidate_population`` is a denominator,
+    not a list of rows that the selector happened to like.
+    """
 
     label: str
     declared_target_path: tuple[tuple[str, str], ...]
     resolved_path: tuple[tuple[str, str], ...]
     target_subtree_root: str
     occupancy_class: OccupancyClass
+    prestate_snapshot_root: str = _ZERO_HASH
+    planning_envelope_root: str = _ZERO_HASH
+    snapshot_local_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...] = ()
+    target_kind_disposition: FinlandExactPrestateTargetKindDisposition = (
+        FinlandExactPrestateTargetKindDisposition.SECTION
+    )
+    scope_disposition: FinlandExactPrestateScopeDisposition = (
+        FinlandExactPrestateScopeDisposition.IN_ENVELOPE
+    )
+    source_target_predicate_disposition: FinlandExactPrestateTargetPredicateDisposition = (
+        FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+    )
+    eligibility_terminal: FinlandExactPrestateEligibilityTerminal = (
+        FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+    )
+    eligibility_reason: str = "eligible"
     candidate_root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -172,27 +509,58 @@ class FinlandPlanEquivalentCandidate:
         if type(self.resolved_path) is not tuple or not self.resolved_path:
             raise ValueError("resolved_path must be a non-empty path tuple")
         if self.resolved_path[-1] != ("section", self.label):
-            raise ValueError("resolved path leaf must be the closed section label")
-        if self.declared_target_path[-1] != ("section", self.label):
-            raise ValueError("declared target leaf must be the closed section label")
+            raise ValueError("resolved path leaf must equal the row section label")
+        if self.declared_target_path[-1][0] != "section":
+            raise ValueError("declared target leaf must be a closed section target")
         if type(self.occupancy_class) is not OccupancyClass:
             raise TypeError("occupancy_class must be exactly OccupancyClass")
+        if type(self.snapshot_local_coordinate) is not tuple or not self.snapshot_local_coordinate:
+            raise ValueError("snapshot_local_coordinate must be a non-empty tuple")
+        if any(
+            type(step) is not FinlandSnapshotLocalCoordinateStep
+            for step in self.snapshot_local_coordinate
+        ):
+            raise TypeError("snapshot_local_coordinate must contain typed coordinate steps")
+        if self.snapshot_local_coordinate[-1].kind != "section":
+            raise ValueError("snapshot_local_coordinate leaf must be a section")
+        if self.snapshot_local_coordinate[-1].label != self.label:
+            raise ValueError("snapshot coordinate leaf must join candidate label")
+        if type(self.target_kind_disposition) is not FinlandExactPrestateTargetKindDisposition:
+            raise TypeError("target_kind_disposition must be exactly typed")
+        if type(self.scope_disposition) is not FinlandExactPrestateScopeDisposition:
+            raise TypeError("scope_disposition must be exactly typed")
+        if type(self.source_target_predicate_disposition) is not FinlandExactPrestateTargetPredicateDisposition:
+            raise TypeError("source_target_predicate_disposition must be exactly typed")
+        if type(self.eligibility_terminal) is not FinlandExactPrestateEligibilityTerminal:
+            raise TypeError("eligibility_terminal must be exactly typed")
+        if type(self.eligibility_reason) is not str or not self.eligibility_reason.strip():
+            raise ValueError("eligibility_reason must be non-empty text")
         _require_hash(self.target_subtree_root, "target_subtree_root")
+        _require_hash(self.prestate_snapshot_root, "prestate_snapshot_root")
+        _require_hash(self.planning_envelope_root, "planning_envelope_root")
         expected = plan_equivalent_candidate_root(
             label=self.label,
             declared_target_path=self.declared_target_path,
             resolved_path=self.resolved_path,
             target_subtree_root=self.target_subtree_root,
+            prestate_snapshot_root=self.prestate_snapshot_root,
+            planning_envelope_root=self.planning_envelope_root,
+            snapshot_local_coordinate=self.snapshot_local_coordinate,
+            target_kind_disposition=self.target_kind_disposition,
+            scope_disposition=self.scope_disposition,
+            source_target_predicate_disposition=self.source_target_predicate_disposition,
+            eligibility_terminal=self.eligibility_terminal,
+            eligibility_reason=self.eligibility_reason,
         )
         object.__setattr__(self, "candidate_root", expected)
-
 
 @dataclass(frozen=True, slots=True)
 class FinlandExactPrestateBinding:
     """Exact-prestate select/reject account for one closed Replace member.
 
-    Retained prestate identity is ``state_revision`` + Core snapshot commitment.
-    Wrapper/cache/session/object identities are never subjects of this carrier.
+    Retained prestate identity is ``state_revision`` + Core snapshot commitment
+    plus a typed planning-envelope root.  The immutable snapshot is ephemeral
+    checker input and is never retained in this carrier.
     """
 
     label: str
@@ -211,6 +579,7 @@ class FinlandExactPrestateBinding:
     branch_provenance: str
     terminal: FinlandExactPrestateBindingTerminal
     detail: str
+    planning_envelope: FinlandExactPrestatePlanningEnvelope | None = None
     binding_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -231,6 +600,32 @@ class FinlandExactPrestateBinding:
             type(self.prestate_node_count) is not int or self.prestate_node_count < 1
         ):
             raise TypeError("prestate_node_count must be a positive int when present")
+        if self.prestate_snapshot_root == _ZERO_HASH:
+            if self.planning_envelope is not None or self.prestate_node_count is not None:
+                raise ValueError("zero prestate root cannot carry a planning envelope")
+        else:
+            if self.planning_envelope is None:
+                raise ValueError("non-zero prestate root requires a planning envelope")
+            if type(self.planning_envelope) is not FinlandExactPrestatePlanningEnvelope:
+                raise TypeError(
+                    "planning_envelope must be exactly FinlandExactPrestatePlanningEnvelope"
+                )
+            if self.prestate_node_count != self.planning_envelope.prestate_node_count:
+                raise ValueError("prestate node count does not join planning envelope")
+            if self.planning_envelope.prestate_snapshot_root != self.prestate_snapshot_root:
+                raise ValueError("planning envelope does not join prestate root")
+            if self.planning_envelope.affected_work_id != self.affected_work_id:
+                raise ValueError("planning envelope does not join affected work")
+            if self.planning_envelope.member_identity != self.member_identity:
+                raise ValueError("planning envelope does not join member identity")
+            if self.planning_envelope.member_effect_root != self.member_effect_root:
+                raise ValueError("planning envelope does not join member effect root")
+            if self.planning_envelope.operation_identity != self.operation_identity:
+                raise ValueError("planning envelope does not join operation identity")
+            if self.planning_envelope.declared_target_path != self.declared_target_path:
+                raise ValueError("planning envelope does not join declared target")
+            if self.planning_envelope.target_label != self.label:
+                raise ValueError("planning envelope does not join target label")
         if type(self.declared_target_path) is not tuple or not self.declared_target_path:
             raise ValueError("declared_target_path must be a non-empty path tuple")
         if type(self.candidate_population) is not tuple:
@@ -240,6 +635,16 @@ class FinlandExactPrestateBinding:
             for candidate in self.candidate_population
         ):
             raise TypeError("candidate_population members must be typed candidates")
+        if self.prestate_snapshot_root != _ZERO_HASH and any(
+            candidate.prestate_snapshot_root != self.prestate_snapshot_root
+            for candidate in self.candidate_population
+        ):
+            raise ValueError("candidate rows must join the exact prestate root")
+        if self.planning_envelope is not None and any(
+            candidate.planning_envelope_root != self.planning_envelope.envelope_root
+            for candidate in self.candidate_population
+        ):
+            raise ValueError("candidate rows must join the planning envelope root")
         candidate_roots = [candidate.candidate_root for candidate in self.candidate_population]
         if len(set(candidate_roots)) != len(candidate_roots):
             raise ValueError("plan-equivalent candidates must be identity-distinct")
@@ -252,17 +657,27 @@ class FinlandExactPrestateBinding:
             raise ValueError("binding detail must be non-empty text of at most 400 characters")
         if type(self.terminal) is not FinlandExactPrestateBindingTerminal:
             raise TypeError("binding terminal must be exactly typed")
-        if self.terminal is FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED:
+        if self.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE:
             if self.selected_candidate is None:
-                raise ValueError("candidate_selected requires exactly one selected candidate")
-            if len(self.candidate_population) != 1:
-                raise ValueError("candidate_selected requires a singleton candidate population")
-            if self.selected_candidate is not self.candidate_population[0]:
-                raise ValueError("selected candidate must be the sole population member")
+                raise ValueError("binding_exactly_one requires exactly one selected candidate")
+            selected_roots = tuple(
+                candidate.candidate_root
+                for candidate in self.candidate_population
+                if candidate.candidate_root == self.selected_candidate.candidate_root
+            )
+            if selected_roots != (self.selected_candidate.candidate_root,):
+                raise ValueError(
+                    "binding_exactly_one requires exactly one selected row in the denominator"
+                )
+            if (
+                self.selected_candidate.eligibility_terminal
+                is not FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+            ):
+                raise ValueError("binding_exactly_one requires an eligible selected row")
             if self.prestate_node_count is None:
-                raise ValueError("candidate_selected requires prestate node count")
+                raise ValueError("binding_exactly_one requires prestate node count")
             if self.occupancy_root == _ZERO_HASH:
-                raise ValueError("candidate_selected requires bound occupancy facts")
+                raise ValueError("binding_exactly_one requires bound occupancy facts")
             expected_occupancy = occupancy_fact_root(
                 label=self.label,
                 affected_work_id=self.affected_work_id,
@@ -274,18 +689,26 @@ class FinlandExactPrestateBinding:
         else:
             if self.selected_candidate is not None:
                 raise ValueError("non-selected terminals cannot carry a selected candidate")
-            if self.terminal is FinlandExactPrestateBindingTerminal.BINDING_REJECTED:
+            if self.terminal in {
+                FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE,
+                FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS,
+            }:
                 if self.prestate_snapshot_root == _ZERO_HASH:
-                    raise ValueError("binding_rejected requires a captured prestate commitment")
-            if self.terminal is FinlandExactPrestateBindingTerminal.UNAVAILABLE:
-                if self.candidate_population:
-                    raise ValueError("unavailable binding cannot retain candidates")
+                    raise ValueError(
+                        "non-positive binding requires a captured prestate commitment"
+                    )
+            elif self.terminal is FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE:
+                if self.prestate_snapshot_root == _ZERO_HASH and self.candidate_population:
+                    raise ValueError("unavailable binding without prestate cannot retain candidates")
+            else:
+                raise ValueError(f"unhandled binding terminal {self.terminal!r}")
         object.__setattr__(
             self,
             "binding_root",
             leaf_hash(
                 _BINDING_DOMAIN,
                 {
+                    "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
                     "label": self.label,
                     "member_identity": self.member_identity,
                     "member_effect_root": self.member_effect_root,
@@ -293,6 +716,11 @@ class FinlandExactPrestateBinding:
                     "state_revision": self.state_revision,
                     "prestate_snapshot_root": self.prestate_snapshot_root,
                     "prestate_node_count": self.prestate_node_count,
+                    "planning_envelope_root": (
+                        None
+                        if self.planning_envelope is None
+                        else self.planning_envelope.envelope_root
+                    ),
                     "declared_target_path": _path_json(self.declared_target_path),
                     "candidate_roots": [
                         candidate.candidate_root for candidate in self.candidate_population
@@ -360,6 +788,7 @@ def _residual_binding(
     terminal: FinlandExactPrestateBindingTerminal,
     detail: str,
     branch_provenance: str,
+    planning_envelope: FinlandExactPrestatePlanningEnvelope | None = None,
 ) -> FinlandExactPrestateBinding:
     return FinlandExactPrestateBinding(
         label=member.label,
@@ -383,6 +812,7 @@ def _residual_binding(
         branch_provenance=branch_provenance,
         terminal=terminal,
         detail=detail[:400],
+        planning_envelope=planning_envelope,
     )
 
 
@@ -427,7 +857,7 @@ def bind_finland_exact_prestate(
             prestate_snapshot_root=_ZERO_HASH,
             prestate_node_count=None,
             candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.UNAVAILABLE,
+            terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
             detail="member effect is not an accepted closed Replace",
             branch_provenance=branch_provenance,
         )
@@ -448,7 +878,7 @@ def bind_finland_exact_prestate(
             prestate_snapshot_root=_ZERO_HASH,
             prestate_node_count=None,
             candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.UNAVAILABLE,
+            terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
             detail="accepted member lacks a closed whole-section Replace body",
             branch_provenance=branch_provenance,
         )
@@ -463,7 +893,7 @@ def bind_finland_exact_prestate(
             prestate_snapshot_root=_ZERO_HASH,
             prestate_node_count=None,
             candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.UNAVAILABLE,
+            terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
             detail="immediate legal state presentation is unavailable",
             branch_provenance=branch_provenance,
         )
@@ -478,7 +908,7 @@ def bind_finland_exact_prestate(
             prestate_snapshot_root=_ZERO_HASH,
             prestate_node_count=None,
             candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.UNAVAILABLE,
+            terminal=FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE,
             detail=capture_detail,
             branch_provenance=branch_provenance,
         )
@@ -487,82 +917,101 @@ def bind_finland_exact_prestate(
     owned_tree = snapshot.to_ir_node()
     prestate_root = snapshot.snapshot_root
     prestate_node_count = snapshot.node_count
-
-    # Plan-equivalent population for closed whole-section Replace: unique
-    # section nodes whose leaf label matches the closed NodeTarget leaf.
-    # Nested chapter/part ancestors may extend the resolved path; label-equal
-    # ambiguity or absence is a typed reject, never a sibling/facet hijack.
-    label_matches = [
-        (path, node)
-        for path, node in _iter_section_paths(owned_tree)
-        if str(node.label or "") == member.label
-    ]
-    if not label_matches:
-        return _residual_binding(
-            member=member,
-            affected_work_id=affected_work_id,
-            state_revision=state_revision,
-            attempt_order=attempt_order,
-            declared_target_path=declared_target_path,
-            prestate_snapshot_root=prestate_root,
-            prestate_node_count=prestate_node_count,
-            candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.BINDING_REJECTED,
-            detail="no plan-equivalent section occupant matches the closed NodeTarget",
-            branch_provenance=branch_provenance,
-        )
-    if len(label_matches) != 1:
-        return _residual_binding(
-            member=member,
-            affected_work_id=affected_work_id,
-            state_revision=state_revision,
-            attempt_order=attempt_order,
-            declared_target_path=declared_target_path,
-            prestate_snapshot_root=prestate_root,
-            prestate_node_count=prestate_node_count,
-            candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.BINDING_REJECTED,
-            detail="plan-equivalent section matching the closed NodeTarget is not unique",
-            branch_provenance=branch_provenance,
-        )
-    resolved_path, target_node = label_matches[0]
-    if target_node.kind is not IRNodeKind.SECTION and str(target_node.kind) != "section":
-        return _residual_binding(
-            member=member,
-            affected_work_id=affected_work_id,
-            state_revision=state_revision,
-            attempt_order=attempt_order,
-            declared_target_path=declared_target_path,
-            prestate_snapshot_root=prestate_root,
-            prestate_node_count=prestate_node_count,
-            candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.BINDING_REJECTED,
-            detail="matched node is not a section occupancy",
-            branch_provenance=branch_provenance,
-        )
-    target_snapshot, target_detail = _capture_state_snapshot(target_node)
-    if target_snapshot is None:
-        return _residual_binding(
-            member=member,
-            affected_work_id=affected_work_id,
-            state_revision=state_revision,
-            attempt_order=attempt_order,
-            declared_target_path=declared_target_path,
-            prestate_snapshot_root=prestate_root,
-            prestate_node_count=prestate_node_count,
-            candidate_population=(),
-            terminal=FinlandExactPrestateBindingTerminal.BINDING_REJECTED,
-            detail=target_detail or "target subtree snapshot failed",
-            branch_provenance=branch_provenance,
-        )
-    selected = FinlandPlanEquivalentCandidate(
-        label=member.label,
+    operation_identity = _operation_identity(member=member)
+    planning_envelope = FinlandExactPrestatePlanningEnvelope(
+        affected_work_id=affected_work_id,
+        member_identity=member.member_identity,
+        member_effect_root=member.effect_root,
+        operation_identity=operation_identity,
         declared_target_path=declared_target_path,
-        resolved_path=resolved_path,
-        target_subtree_root=target_snapshot.snapshot_root,
-        occupancy_class=OccupancyClass.SUBSTANTIVE,
+        prestate_snapshot_root=prestate_root,
+        prestate_node_count=prestate_node_count,
+        universe=FinlandExactPrestateEnvelopeUniverse.COMPLETE_BODY_SECTION_OCCURRENCES,
+        target_kind_profile=FinlandExactPrestateTargetKindProfile.SECTION_ONLY,
+        scope_profile=FinlandExactPrestateScopeProfile.COMPLETE_IMMEDIATE_BODY,
+        occupancy_profile=FinlandExactPrestateOccupancyProfile.SAME_SLOT_SUBSTANTIVE,
+        origin=FinlandExactPrestateEnvelopeOrigin.DIRECT_SOURCE_ORDER_TRANSITION,
+        plan_membership_status=FinlandExactPrestatePlanMembershipStatus.NOT_COMPUTED,
+        target_label=member.label,
     )
-    return FinlandExactPrestateBinding(
+
+    # Complete denominator: every section in the exact closed body envelope
+    # becomes one row before the exact source-target predicate is applied.
+    # This intentionally retains nonmatching rows and equal-content duplicates.
+    enumerated = _iter_section_paths(owned_tree)
+    rows: list[FinlandPlanEquivalentCandidate] = []
+    for resolved_path, target_node, coordinate in enumerated:
+        row_label = "" if target_node.label is None else str(target_node.label)
+        exact_match = row_label == member.label
+        target_snapshot, target_detail = _capture_state_snapshot(target_node)
+        if target_snapshot is None:
+            target_root = _ZERO_HASH
+            occupancy_class = OccupancyClass.ABSENT
+            eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+            reason = target_detail or "section subtree snapshot is unavailable"
+        else:
+            target_root = target_snapshot.snapshot_root
+            occupancy_class = OccupancyClass.SUBSTANTIVE
+            if not exact_match:
+                eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+                reason = "section occurrence does not match the exact closed target label"
+            else:
+                eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+                reason = "exact target predicate matched; section occurrence is eligible"
+        rows.append(
+            FinlandPlanEquivalentCandidate(
+                label=row_label,
+                declared_target_path=declared_target_path,
+                resolved_path=resolved_path,
+                target_subtree_root=target_root,
+                occupancy_class=occupancy_class,
+                prestate_snapshot_root=prestate_root,
+                planning_envelope_root=planning_envelope.envelope_root,
+                snapshot_local_coordinate=coordinate,
+                target_kind_disposition=FinlandExactPrestateTargetKindDisposition.SECTION,
+                scope_disposition=FinlandExactPrestateScopeDisposition.IN_ENVELOPE,
+                source_target_predicate_disposition=(
+                    FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+                    if exact_match
+                    else FinlandExactPrestateTargetPredicateDisposition.REJECTED
+                ),
+                eligibility_terminal=eligibility,
+                eligibility_reason=reason,
+            )
+        )
+    candidate_population = tuple(rows)
+    eligible_rows = tuple(
+        row
+        for row in candidate_population
+        if row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+    )
+    selected = eligible_rows[0] if len(eligible_rows) == 1 else None
+    blocking_unavailable = any(
+        row.source_target_predicate_disposition
+        is FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+        and row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+        for row in candidate_population
+    )
+    terminal = (
+        FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
+        if blocking_unavailable
+        else (
+            FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+            if len(eligible_rows) == 1
+            else FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+            if not eligible_rows
+            else FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+        )
+    )
+    if blocking_unavailable:
+        detail = "exact target row unavailable; complete section denominator retained"
+    elif len(eligible_rows) == 1:
+        detail = "exact prestate bound; one eligible row selected from complete denominator"
+    elif not eligible_rows:
+        detail = "no eligible exact target row; complete section denominator retained"
+    else:
+        detail = "ambiguous exact target rows; complete section denominator retained"
+    result = FinlandExactPrestateBinding(
         label=member.label,
         member_identity=member.member_identity,
         member_effect_root=member.effect_root,
@@ -571,15 +1020,17 @@ def bind_finland_exact_prestate(
         prestate_snapshot_root=prestate_root,
         prestate_node_count=prestate_node_count,
         declared_target_path=declared_target_path,
-        candidate_population=(selected,),
+        candidate_population=candidate_population,
         selected_candidate=selected,
         occupancy_root=occupancy_fact_root(
             label=member.label,
             affected_work_id=affected_work_id,
             occupancy_class=selected.occupancy_class,
             resolved_path=selected.resolved_path,
-        ),
-        operation_identity=_operation_identity(member=member),
+        )
+        if selected is not None
+        else _ZERO_HASH,
+        operation_identity=operation_identity,
         transaction_identity=_transaction_identity(
             member_effect_root=member.effect_root,
             state_revision=state_revision,
@@ -587,9 +1038,23 @@ def bind_finland_exact_prestate(
             attempt_order=attempt_order,
         ),
         branch_provenance=branch_provenance,
-        terminal=FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED,
-        detail="exact prestate bound; one plan-equivalent candidate selected",
+        terminal=terminal,
+        detail=detail,
+        planning_envelope=planning_envelope,
     )
+    # The builder owns the ephemeral snapshot only for this call.  The checker
+    # independently enumerates it before the function releases that reference;
+    # the retained binding carries only the commitment and typed envelope root.
+    from lawvm.finland.exact_prestate_binding_check import (
+        check_finland_exact_prestate_binding,
+    )
+
+    check_finland_exact_prestate_binding(
+        result,
+        prestate_snapshot=snapshot,
+        planning_envelope=planning_envelope,
+    )
+    return result
 
 
 def binding_projection(binding: FinlandExactPrestateBinding) -> dict[str, JsonValue]:
@@ -606,6 +1071,29 @@ def binding_projection(binding: FinlandExactPrestateBinding) -> dict[str, JsonVa
         "prestate_snapshot_root": binding.prestate_snapshot_root,
         "prestate_node_count": binding.prestate_node_count,
         "declared_target_path": _path_json(binding.declared_target_path),
+        "candidate_rows": [
+            {
+                "label": candidate.label,
+                "declared_target_path": _path_json(candidate.declared_target_path),
+                "resolved_path": _path_json(candidate.resolved_path),
+                "target_subtree_root": candidate.target_subtree_root,
+                "prestate_snapshot_root": candidate.prestate_snapshot_root,
+                "planning_envelope_root": candidate.planning_envelope_root,
+                "occupancy_class": candidate.occupancy_class.value,
+                "snapshot_local_coordinate": _coordinate_json(
+                    candidate.snapshot_local_coordinate
+                ),
+                "target_kind_disposition": candidate.target_kind_disposition.value,
+                "scope_disposition": candidate.scope_disposition.value,
+                "source_target_predicate_disposition": (
+                    candidate.source_target_predicate_disposition.value
+                ),
+                "eligibility_terminal": candidate.eligibility_terminal.value,
+                "eligibility_reason": candidate.eligibility_reason,
+                "candidate_root": candidate.candidate_root,
+            }
+            for candidate in binding.candidate_population
+        ],
         "candidate_roots": [
             candidate.candidate_root for candidate in binding.candidate_population
         ],
@@ -615,11 +1103,42 @@ def binding_projection(binding: FinlandExactPrestateBinding) -> dict[str, JsonVa
             else binding.selected_candidate.candidate_root
         ),
         "occupancy_root": binding.occupancy_root,
+        "planning_envelope": (
+            None
+            if binding.planning_envelope is None
+            else {
+                "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
+                "affected_work_id": binding.planning_envelope.affected_work_id,
+                "member_identity": binding.planning_envelope.member_identity,
+                "member_effect_root": binding.planning_envelope.member_effect_root,
+                "operation_identity": binding.planning_envelope.operation_identity,
+                "declared_target_path": _path_json(
+                    binding.planning_envelope.declared_target_path
+                ),
+                "prestate_snapshot_root": binding.planning_envelope.prestate_snapshot_root,
+                "prestate_node_count": binding.planning_envelope.prestate_node_count,
+                "universe": binding.planning_envelope.universe.value,
+                "target_kind_profile": binding.planning_envelope.target_kind_profile.value,
+                "scope_profile": binding.planning_envelope.scope_profile.value,
+                "occupancy_profile": binding.planning_envelope.occupancy_profile.value,
+                "origin": binding.planning_envelope.origin.value,
+                "plan_membership_status": binding.planning_envelope.plan_membership_status.value,
+                "target_label": binding.planning_envelope.target_label,
+                "nonclaims": FINLAND_EXACT_PRESTATE_CLOSED_PROFILE_NONCLAIMS,
+                "envelope_root": binding.planning_envelope.envelope_root,
+            }
+        ),
+        "planning_envelope_root": (
+            None
+            if binding.planning_envelope is None
+            else binding.planning_envelope.envelope_root
+        ),
         "operation_identity": binding.operation_identity,
         "transaction_identity": binding.transaction_identity,
         "branch_provenance": binding.branch_provenance,
         "terminal": binding.terminal.value,
         "detail": binding.detail,
         "rule_id": FINLAND_EXACT_PRESTATE_BINDING_RULE_ID,
+        "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
         "binding_root": binding.binding_root,
     }

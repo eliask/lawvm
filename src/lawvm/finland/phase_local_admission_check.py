@@ -27,6 +27,13 @@ _ATTEMPT_DOMAIN = "fi.replace_attempt_account.v1"
 _POPULATION_DOMAIN = "fi.replace_attempt_population.v1"
 _ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v1"
 
+_NON_POSITIVE_EXACT_BINDING_TERMINALS = frozenset(
+    {
+        FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE,
+        FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS,
+    }
+)
+
 def _require_hash(value: object, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise ValueError(f"{field_name} must be a sha256 digest")
@@ -132,7 +139,7 @@ def check_finland_replace_attempt_account(
         check_finland_phase_local_admission_decision(attempt.admission)
         if (
             attempt.binding.terminal
-            is not FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+            is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
         ):
             raise ValueError("applied terminal requires selected binding")
         if unchanged:
@@ -149,8 +156,7 @@ def check_finland_replace_attempt_account(
         if not unchanged:
             raise ValueError("binding_rejected must prove unchanged state")
         if (
-            attempt.binding.terminal
-            is not FinlandExactPrestateBindingTerminal.BINDING_REJECTED
+            attempt.binding.terminal not in _NON_POSITIVE_EXACT_BINDING_TERMINALS
         ):
             raise ValueError("binding_rejected terminal/binding mismatch")
     elif attempt.terminal is FinlandReplaceAttemptTerminal.ADMISSION_REJECTED:

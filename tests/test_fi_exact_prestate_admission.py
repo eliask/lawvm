@@ -5,6 +5,7 @@ import ast
 import copy
 import os
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import lxml.etree as etree
@@ -24,6 +25,7 @@ from lawvm.finland.amendment_member_effect_check import (
 )
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.exact_prestate_binding import (
+    FinlandExactPrestateEligibilityTerminal,
     FinlandExactPrestateBindingTerminal,
     bind_finland_exact_prestate,
 )
@@ -161,10 +163,21 @@ def _verified_closed_population() -> tuple[
     return population, copy.deepcopy(context.base_ir)
 
 
+def _synthetic_body(*children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind.BODY, label=None, text="", children=children)
+
+
+def _synthetic_section(label: str, text: str = "section text") -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, text=text, children=())
+
+
 def test_checker_modules_do_not_import_builders() -> None:
     binding_check = Path(
         "src/lawvm/finland/exact_prestate_binding_check.py"
     ).read_text(encoding="utf-8")
+    assert "plan_equivalent_candidate_root" not in binding_check
+    assert "occupancy_fact_root" not in binding_check
+    assert "_iter_section_paths" not in binding_check
     admission_check = Path(
         "src/lawvm/finland/phase_local_admission_check.py"
     ).read_text(encoding="utf-8")
@@ -220,8 +233,8 @@ def test_real_witness_binds_and_admits_sections_sequentially() -> None:
         for attempt in attempts.attempts
     )
     first, second = attempts.attempts
-    assert first.binding.terminal is FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
-    assert second.binding.terminal is FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+    assert first.binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+    assert second.binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
     assert first.admission is not None and first.admission.admitted
     assert second.admission is not None and second.admission.admitted
     if first.terminal is FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED:
@@ -249,7 +262,7 @@ def test_attrs_tamper_flips_prestate_commitment() -> None:
         attempt_order=0,
     )
     check_finland_exact_prestate_binding(clean)
-    assert clean.terminal is FinlandExactPrestateBindingTerminal.CANDIDATE_SELECTED
+    assert clean.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
     from lawvm.core.frozen_values import FrozenDict
 
     def _with_attr(node: IRNode) -> IRNode:
@@ -286,8 +299,296 @@ def test_absent_target_is_binding_rejected_not_silent_fallback() -> None:
         attempt_order=0,
     )
     check_finland_exact_prestate_binding(binding)
-    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_REJECTED
+    assert (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+    )
     assert binding.selected_candidate is None
+
+
+def test_complete_denominator_retains_nonmatching_rows_and_selects_one() -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    state = _synthetic_body(
+        _synthetic_section("9", "unrelated"),
+        _synthetic_section(member.label, "replacement slot"),
+        _synthetic_section("10", "unrelated"),
+    )
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+    assert not hasattr(binding, "prestate_snapshot")
+    assert len(binding.candidate_population) == 3
+    assert sum(
+        row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+        for row in binding.candidate_population
+    ) == 1
+    assert binding.selected_candidate is not None
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    check_finland_exact_prestate_binding(
+        binding,
+        prestate_snapshot=ImmutableIRStateSnapshot(exclusively_owned_root=state),
+        planning_envelope=binding.planning_envelope,
+    )
+
+
+def test_no_exact_match_retains_the_complete_denominator() -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    state = _synthetic_body(
+        _synthetic_section("9", "unrelated"),
+        _synthetic_section("10", "unrelated"),
+    )
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+    )
+    assert len(binding.candidate_population) == 2
+    assert all(
+        row.eligibility_terminal
+        is FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+        for row in binding.candidate_population
+    )
+    assert binding.selected_candidate is None
+
+
+def test_equal_duplicate_exact_rows_remain_eligible_but_binding_is_withheld() -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    duplicate_a = _synthetic_section(member.label, "equal content")
+    duplicate_b = _synthetic_section(member.label, "equal content")
+    state = _synthetic_body(duplicate_a, duplicate_b)
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+    )
+    assert binding.selected_candidate is None
+    assert len(binding.candidate_population) == 2
+    assert all(
+        row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+        for row in binding.candidate_population
+    )
+    assert binding.candidate_population[0].snapshot_local_coordinate != (
+        binding.candidate_population[1].snapshot_local_coordinate
+    )
+    assert binding.candidate_population[0].candidate_root != (
+        binding.candidate_population[1].candidate_root
+    )
+
+
+def test_unavailable_exact_row_is_a_blocking_binding_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The producer blocker is typed; the full checker rejects forged absence."""
+
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    state = _synthetic_body(_synthetic_section(member.label, "target"))
+    import lawvm.finland.exact_prestate_binding as producer_module
+    import lawvm.finland.exact_prestate_binding_check as checker_module
+
+    original_capture = producer_module._capture_state_snapshot
+    original_check = checker_module.check_finland_exact_prestate_binding
+
+    def _unavailable_target(node: IRNode):
+        if node.kind is IRNodeKind.SECTION and node.label == member.label:
+            return None, "synthetic target snapshot unavailable"
+        return original_capture(node)
+
+    monkeypatch.setattr(producer_module, "_capture_state_snapshot", _unavailable_target)
+    monkeypatch.setattr(
+        checker_module,
+        "check_finland_exact_prestate_binding",
+        lambda *args, **kwargs: None,
+    )
+    binding = producer_module.bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
+    assert binding.selected_candidate is None
+    assert len(binding.candidate_population) == 1
+    assert (
+        binding.candidate_population[0].eligibility_terminal
+        is FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+    )
+    original_check(
+        binding,
+    )
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    with pytest.raises(ValueError, match="candidate subtree root"):
+        original_check(
+            binding,
+            prestate_snapshot=ImmutableIRStateSnapshot(exclusively_owned_root=state),
+            planning_envelope=binding.planning_envelope,
+        )
+
+
+def test_nested_section_occurrence_is_in_denominator_with_structural_coordinate() -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    nested = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="I",
+        text="chapter",
+        children=(
+            _synthetic_section(member.label, "nested target"),
+            _synthetic_section("9", "nested other"),
+        ),
+    )
+    state = _synthetic_body(nested, _synthetic_section("10", "sibling"))
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+    assert len(binding.candidate_population) == 3
+    assert binding.selected_candidate is not None
+    assert binding.selected_candidate.resolved_path == (
+        ("chapter", "I"),
+        ("section", member.label),
+    )
+
+
+def test_full_checker_rejects_a_coherently_rehashed_row_tamper() -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    state = _synthetic_body(
+        _synthetic_section(member.label, "target"),
+        _synthetic_section("9", "unrelated"),
+    )
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    forged = replace(
+        binding.candidate_population[1],
+        resolved_path=(("chapter", "forged"), ("section", "9")),
+    )
+    object.__setattr__(binding, "candidate_population", (binding.candidate_population[0], forged))
+    from lawvm.finland.exact_prestate_binding_check import (
+        recompute_finland_exact_prestate_binding_root,
+    )
+
+    object.__setattr__(binding, "binding_root", recompute_finland_exact_prestate_binding_root(binding))
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    with pytest.raises(ValueError, match="independent enumeration"):
+        check_finland_exact_prestate_binding(
+            binding,
+            prestate_snapshot=ImmutableIRStateSnapshot(exclusively_owned_root=state),
+            planning_envelope=binding.planning_envelope,
+        )
+
+
+def test_full_checker_isolated_from_producer_enumerator_and_root_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    state = _synthetic_body(_synthetic_section(member.label, "target"))
+    binding = bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    import lawvm.finland.exact_prestate_binding as producer_module
+
+    def _poison(*args, **kwargs):
+        raise AssertionError("checker called a producer helper")
+
+    monkeypatch.setattr(producer_module, "_iter_section_paths", _poison)
+    monkeypatch.setattr(producer_module, "plan_equivalent_candidate_root", _poison)
+    monkeypatch.setattr(producer_module, "occupancy_fact_root", _poison)
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    check_finland_exact_prestate_binding(
+        binding,
+        prestate_snapshot=ImmutableIRStateSnapshot(exclusively_owned_root=state),
+        planning_envelope=binding.planning_envelope,
+    )
+
+
+def test_production_binder_invokes_full_ephemeral_checker(monkeypatch: pytest.MonkeyPatch) -> None:
+    population, _parent_ir = _verified_closed_population()
+    member = population.members[0]
+    state = _synthetic_body(_synthetic_section(member.label, "target"))
+    import lawvm.finland.exact_prestate_binding_check as checker_module
+
+    calls = {"full": 0}
+    original = checker_module.check_finland_exact_prestate_binding
+
+    def _counted(*args, **kwargs):
+        assert kwargs.get("prestate_snapshot") is not None
+        assert kwargs.get("planning_envelope") is not None
+        calls["full"] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(checker_module, "check_finland_exact_prestate_binding", _counted)
+    bind_finland_exact_prestate(
+        member=member,
+        affected_work_id=population.request.affected_work_id,
+        immediate_state=state,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert calls["full"] == 1
+
+
+def test_no_eligible_and_ambiguous_bindings_share_admission_absent_path() -> None:
+    population, _parent_ir = _verified_closed_population()
+    first_member = population.members[0]
+    state = _synthetic_body(
+        _synthetic_section(first_member.label, "duplicate"),
+        _synthetic_section(first_member.label, "duplicate"),
+    )
+    attempts = build_finland_replace_attempt_population(
+        member_effect_population=population,
+        immediate_state=state,
+        state_revision=0,
+    )
+    check_finland_replace_attempt_population(attempts)
+    assert attempts.attempts[0].binding.terminal is (
+        FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+    )
+    assert attempts.attempts[1].binding.terminal is (
+        FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+    )
+    assert all(
+        attempt.terminal is FinlandReplaceAttemptTerminal.BINDING_REJECTED
+        and attempt.admission is None
+        for attempt in attempts.attempts
+    )
 
 
 def test_unavailable_immediate_state_is_unavailable_terminal() -> None:
