@@ -38,7 +38,10 @@ from lawvm.substrate.verification_identity import (
 from lawvm.tools import bench
 from lawvm.tools import bench_diagnostic_tiers
 from lawvm.tools import cli
-from lawvm.replay_adjudication import OracleCommensurabilityStatus
+from lawvm.replay_adjudication import (
+    OracleCheckpointGap,
+    OracleCommensurabilityStatus,
+)
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 
 class _DummyReplay:
@@ -3066,12 +3069,14 @@ def test_sv_base_oracle_duplicate_candidate_matches_composite_subtree_only_once(
     not Path("data/finlex.farchive").exists(),
     reason="Finlex corpus is not available",
 )
-def test_real_sv_base_source_wording_is_a_candidate_not_replay_authority() -> None:
-    """1993/1289 keeps untouched SV base wording through the FI replay.
+def test_real_sv_base_source_wording_with_keeper_skew_is_not_replay_authority() -> None:
+    """1993/1289 keeps keeper-skew evidence ahead of a source candidate.
 
     The selected 1994-06-28 consolidation changes four tiny base-expression
-    units.  The comparison account may classify them as an oracle-suspect
-    candidate, but the replay text and legal state remain source-owned.
+    units.  Its typed checkpoint has an unresolved effective-date
+    qualification, so keeper skew owns the comparison row and suppresses the
+    weaker base-source/oracle candidate.  The remaining source-typo candidate
+    is still evidence-only and never authorizes replay.
     """
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
@@ -3093,22 +3098,43 @@ def test_real_sv_base_source_wording_is_a_candidate_not_replay_authority() -> No
         lang="sv",
         collect_event_rows=True,
     )
+    commensurability = master.source_adjudication.commensurability
+    assert commensurability is not None
+    assert commensurability.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert commensurability.checkpoint_proof is not None
+    assert commensurability.checkpoint_proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
+    )
     candidates = [
         row
         for row in score.event_rows
         if row.candidate_rule_ids
         and "fi.sv.base_source_oracle_candidate.v1" in row.candidate_rule_ids
     ]
-    assert {
-        (row.section_key, row.semantic_path[-1])
-        for row in candidates
-    } >= {
+    assert candidates == []
+    affected = {
+        (row.section_key, row.semantic_path[-1]): row
+        for row in score.event_rows
+        if (row.section_key, row.semantic_path[-1]) in {
+            ("section:6", "heading"),
+            ("section:6", "subsection:2"),
+            ("section:8", "subsection:1"),
+            ("section:12", "subsection:1"),
+        }
+    }
+    assert set(affected) == {
         ("section:6", "heading"),
         ("section:6", "subsection:2"),
         ("section:8", "subsection:1"),
         ("section:12", "subsection:1"),
     }
-    assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in candidates)
+    assert all(
+        row.attribution_causes == ("SV_KEEPER_CORRECTION",)
+        and row.comparison_disposition == "penalized"
+        and "fi.sv.base_source_oracle_candidate.v1" not in row.candidate_rule_ids
+        and all("base_source:" not in ref for ref in row.candidate_witness_refs)
+        for row in affected.values()
+    )
 
 
 @pytest.mark.skipif(
@@ -3431,7 +3457,17 @@ def test_real_sv_entry_into_force_parenthetical_is_typed_presentation_residual()
     assert len(rows) == 1
     row = rows[0]
     assert row.comparison_disposition == "neutralized"
-    assert row.attribution_causes == ("SV_ORACLE_PRESENTATION",)
+    commensurability = master.source_adjudication.commensurability
+    assert commensurability is not None
+    assert commensurability.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert commensurability.checkpoint_proof is not None
+    assert commensurability.checkpoint_proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
+    )
+    assert row.attribution_causes == ("SV_KEEPER_CORRECTION",)
+    assert "SV_ORACLE_PRESENTATION" not in row.attribution_causes
+    assert row.candidate_rule_ids == ()
+    assert row.candidate_witness_refs == ()
     assert row.oracle_presentation_rule_ids == (
         "fi.finlex.oracle_amendment_entry_into_force_parenthetical.v1",
     )
