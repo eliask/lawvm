@@ -256,6 +256,13 @@ def _scan_dunder_class(
     if not opts["dataclass"]:
         return []
     frozen = opts["frozen"] is True
+    mapping_protocol = False
+    for base in node.bases:
+        base_expr = base.value if isinstance(base, ast.Subscript) else base
+        canonical_base, _short_base = resolve_callee(base_expr, bindings)
+        if canonical_base in {"collections.abc.Mapping", "typing.Mapping"}:
+            mapping_protocol = True
+            break
     hits: list[CapabilityHit] = []
 
     if opts["order"] is True:
@@ -290,23 +297,26 @@ def _scan_dunder_class(
         elif item.name == "__bool__":
             if frozen and not _function_raises_type_error(item):
                 status_bool = True
-        elif item.name in _INERT_LP1_METHODS and frozen:
+        elif item.name in _INERT_LP1_METHODS and frozen and not mapping_protocol:
             inert.add(item.name)
 
-    if frozen and (custom_eq or custom_hash or opts["eq"] is False):
-        if custom_eq or custom_hash or opts["eq"] is False:
-            hits.append(
-                CapabilityHit(
-                    gate="dunder",
-                    kind="custom_eq_hash_dunder",
-                    path=rel_path,
-                    module=module,
-                    line=node.lineno,
-                    label="custom_eq_or_hash",
-                    class_name=node.name,
-                    snippet=_snippet(source_lines, node.lineno),
-                )
+    if frozen and (
+        custom_eq
+        or custom_hash
+        or (opts["eq"] is False and not mapping_protocol)
+    ):
+        hits.append(
+            CapabilityHit(
+                gate="dunder",
+                kind="custom_eq_hash_dunder",
+                path=rel_path,
+                module=module,
+                line=node.lineno,
+                label="custom_eq_or_hash",
+                class_name=node.name,
+                snippet=_snippet(source_lines, node.lineno),
             )
+        )
 
     if ordering:
         hits.append(

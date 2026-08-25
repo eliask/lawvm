@@ -19,7 +19,7 @@ the validated frozen snapshot and total lookup semantics.  Invalid rows fail
 loudly, including recoveries with an empty ``rule_id``.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TypeVar, final, override
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -275,6 +275,8 @@ def _validate_totalization_disposition(
     return disposition
 
 
+@final
+@dataclass(frozen=True, slots=True, init=False, eq=False, repr=False)
 class _FrozenTotalizationRows(Mapping[_TotalizationCell, Disposition]):
     """Closed immutable storage for semantic totalization cells.
 
@@ -285,8 +287,10 @@ class _FrozenTotalizationRows(Mapping[_TotalizationCell, Disposition]):
     semantic boundary.
     """
 
-    __slots__ = ("_items",)
-    _items: tuple[tuple[_TotalizationCell, Disposition], ...]
+    _items: tuple[tuple[_TotalizationCell, Disposition], ...] = field(
+        init=False,
+        repr=False,
+    )
 
     def __init_subclass__(cls, **kwargs: JsonValue) -> None:
         raise TypeError(
@@ -304,9 +308,6 @@ class _FrozenTotalizationRows(Mapping[_TotalizationCell, Disposition]):
             )
             validated[typed_cell] = typed_disposition
         object.__setattr__(self, "_items", tuple(validated.items()))
-
-    def __setattr__(self, name: str, value: JsonValue) -> None:
-        raise TypeError("FrozenDict is immutable")
 
     @override
     def __getitem__(self, key: _TotalizationCell, /) -> Disposition:

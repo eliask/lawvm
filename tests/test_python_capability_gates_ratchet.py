@@ -169,6 +169,64 @@ class Status:
         )
         assert not any(hit.kind == "status_bool_dunder" for hit in hits)
 
+    def test_frozen_mapping_protocol_mechanics_are_not_semantic_dunders(self) -> None:
+        text = """
+from collections.abc import Mapping as ImportedMapping
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True, eq=False)
+class FrozenMap(ImportedMapping[str, int]):
+    values: tuple[tuple[str, int], ...] = ()
+
+    def __getitem__(self, key: str) -> int:
+        raise KeyError(key)
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self) -> int:
+        return len(self.values)
+"""
+        hits, residual = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text=text,
+            gates=frozenset({"dunder"}),
+        )
+        assert residual is None
+        assert not any(
+            hit.kind in {"custom_eq_hash_dunder", "inert_deep_ownership_dunder"}
+            for hit in hits
+        )
+
+    def test_frozen_mapping_custom_equality_remains_visible(self) -> None:
+        text = """
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True, eq=False)
+class FrozenMap(Mapping[str, int]):
+    def __getitem__(self, key: str) -> int:
+        raise KeyError(key)
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
+    def __eq__(self, other: object) -> bool:
+        return True
+"""
+        hits, residual = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text=text,
+            gates=frozenset({"dunder"}),
+        )
+        assert residual is None
+        assert any(hit.kind == "custom_eq_hash_dunder" for hit in hits)
+
     def test_docstring_runtime_parse_is_hard_zero(self) -> None:
         text = "import inspect\nvalue = inspect.getdoc(fn)\n"
         hits, _ = scan_source(

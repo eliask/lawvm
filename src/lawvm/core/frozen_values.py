@@ -1,10 +1,19 @@
 """Frozen mapping and JSON-safe value helpers used by core IR types."""
 
 from copy import deepcopy
+from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 import json
 from math import isfinite
-from typing import Protocol, Self, SupportsIndex, TypeVar, overload, override
+from typing import (
+    Protocol,
+    Self,
+    SupportsIndex,
+    TypeVar,
+    final,
+    overload,
+    override,
+)
 from collections.abc import Iterable, Iterator, Mapping
 from types import MappingProxyType
 from lawvm.substrate.canonical_json import JsonValue
@@ -34,19 +43,20 @@ class _SupportsKeysAndGetItem(_SupportsGetItem[_UpdateValueT], Protocol[_UpdateV
 
 FROZEN_JSON_PROJECTION_RULE_ID = "frozen_values.json_projection_v1"
 
+@final
+@dataclass(frozen=True, slots=True, init=False, eq=False, repr=False)
 class FrozenDict(Mapping[str, _FrozenValueT]):
     """A closed, immutable mapping for kernel IR attrs/metadata.
 
     This is deliberately *not* a ``dict`` subclass.  Overriding the mutator
     methods on a dict subclass does not close the carrier: callers can invoke
     ``dict.__setitem__``/``dict.update``/``dict.clear``/``dict.__ior__``
-    directly and mutate the supposedly frozen state.  A mapping-style carrier
-    has no dict storage for those descriptors to operate on.  The private
-    mapping proxy also prevents mutation through the carrier's own storage.
+    directly and mutate the supposedly frozen state.  The declared mapping
+    proxy is the sole storage; construction copies and recursively freezes the
+    input before installing that proxy.
     """
 
-    __slots__ = ("_data",)
-    _data: Mapping[str, FrozenDiagnosticValue]
+    _data: Mapping[str, FrozenDiagnosticValue] = field(init=False, repr=False)
 
     def __init_subclass__(cls, **kwargs: JsonValue) -> None:
         raise TypeError("FrozenDict is a closed carrier and cannot be subclassed")
@@ -66,9 +76,6 @@ class FrozenDict(Mapping[str, _FrozenValueT]):
                 path=f"FrozenDict.{normalized_key}",
             )
         object.__setattr__(self, "_data", MappingProxyType(closed))
-
-    def __setattr__(self, name: str, value: FrozenDiagnosticValue) -> None:
-        raise TypeError("FrozenDict is immutable")
 
     @override
     def __getitem__(self, key: str, /) -> _FrozenValueT:

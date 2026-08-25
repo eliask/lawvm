@@ -1092,7 +1092,6 @@ def test_table_lookup_revalidates_every_forged_disposition_field(
         object.__setattr__(forged, "rewritten_action", StructuralAction.REPLACE)
     else:
         object.__setattr__(forged, "code", "valid.code")
-    object.__setattr__(forged, field_name, forged_value)
 
     table = TotalizationTable(
         jurisdiction="x",
@@ -1103,6 +1102,8 @@ def test_table_lookup_revalidates_every_forged_disposition_field(
         object.__setattr__(table, "default", forged)
     else:
         object.__setattr__(table.rows, "_items", ((cell, forged),))
+
+    object.__setattr__(forged, field_name, forged_value)
 
     with pytest.raises(error_type, match=message):
         table.lookup(*cell)
@@ -1234,16 +1235,20 @@ def test_table_rows_unions_reject_untyped_cells_and_dispositions() -> None:
 
 
 def test_table_rows_stdlib_copy_protocol_fails_closed() -> None:
-    """stdlib shallow/deep copies cannot bypass the immutable carrier."""
+    """stdlib copies preserve the immutable mapping carrier and snapshot."""
 
     cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
     table = TotalizationTable(jurisdiction="x", rows={cell: Reject("x_absent")})
     rows = cast(Any, table.rows)
 
-    with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        copy(rows)
-    with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        deepcopy(rows)
+    copied = copy(rows)
+    deep_copied = deepcopy(rows)
+    for result in (copied, deep_copied):
+        assert type(result) is type(rows)
+        assert result is not rows
+        assert dict(result) == dict(rows)
+        with pytest.raises(TypeError):
+            cast(MutableMapping[Any, Any], result)[cell] = Reject("tampered")
 
 
 def test_table_rejects_empty_jurisdiction() -> None:
