@@ -99,9 +99,6 @@ _POST_GRAMMAR_MERGE_REPLAY_PIN_DRIFT_PREFIXES = (
     # Letter-suffix insert skips large single-chapter recodification batch —
     # replay drift on letter-suffix insert across large recodification batch.
     "tests/test_fi_session_regressions_2026_04.py::test_letter_suffix_insert_skips_large_single_chapter_recodification_batch",
-    # 2017/236 materialized state still carries expired exact temporary
-    # moments — temporal expiry materialization drift.
-    "tests/test_fi_replay_products.py::test_2017_236_materialized_state_drops_expired_exact_temporary_moments",
     # Coordinated sibling chapter still flagged by container guard —
     # totality-predicate drift on coordinated-sibling chapter flag.
     "tests/test_fi_totality_predicate.py::test_container_guard_keeps_coordinated_sibling_chapter_flagged",
