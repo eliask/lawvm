@@ -26,7 +26,15 @@ SCHEMA_VERSION = 1
 AUTHORITY = "observation_only"
 _TAIL = 4_000
 _TIMEOUT = 180
+_MUTATION_PYTHONHASHSEED = "0"
 _DEVELOPER_REPO_PATH_RE = re.compile(r"/(?:home|Users)/[^/\s]+(?:/[^/\s]+)*/lawvm/")
+_MUTATION_COPY_PATH_RE = re.compile(r"/tmp/lawvm-[^/\s]+/src/")
+_PYTHON_REPR_ADDRESS_RE = re.compile(r"(?<= at )0x[0-9A-Fa-f]+(?=>)")
+_PYTEST_DURATION_RE = re.compile(
+    r"(?m)^(?P<summary>\d+ (?:failed|passed|skipped|xfailed|xpassed)"
+    r"(?:, \d+ (?:failed|passed|skipped|xfailed|xpassed))*)"
+    r" in \d+(?:\.\d+)?s$"
+)
 _HOME_MARKER = "/" + "home" + "/"
 _USERS_MARKER = "/" + "Users" + "/"
 MutationStatus = Literal["killed", "survived", "infrastructure_error"]
@@ -109,11 +117,14 @@ class _ProcessResult:
 
 def _tail(value: str) -> str:
     # Failure receipts are persisted as tracked evidence. Keep their useful
-    # relative source location while preventing a developer checkout path
-    # from leaking into the report or release artefacts.
+    # relative source location while preventing developer paths and
+    # process-specific Python/pytest diagnostics from leaking into reports.
     sanitized = _DEVELOPER_REPO_PATH_RE.sub("<repo>/", value)
+    sanitized = _MUTATION_COPY_PATH_RE.sub("<mutation-copy>/src/", sanitized)
     sanitized = sanitized.replace(_HOME_MARKER, "<developer-home>/")
     sanitized = sanitized.replace(_USERS_MARKER, "<developer-home>/")
+    sanitized = _PYTHON_REPR_ADDRESS_RE.sub("<memory-address>", sanitized)
+    sanitized = _PYTEST_DURATION_RE.sub(r"\g<summary> in <duration>s", sanitized)
     return sanitized[-_TAIL:]
 
 
@@ -268,6 +279,9 @@ def _pytest(
         selector,
     ]
     env = os.environ.copy()
+    # Keep source-mutant receipts reproducible when a witness exposes an
+    # unordered semantic value in its assertion output.
+    env["PYTHONHASHSEED"] = _MUTATION_PYTHONHASHSEED
     if source_root is not None:
         env["PYTHONPATH"] = os.pathsep.join(
             (str(source_root), str(repo_root / "src"), env.get("PYTHONPATH", ""))

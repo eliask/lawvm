@@ -10,6 +10,7 @@ from scripts.fi_semantic_mutation_runner import (
     KERNEL,
     MutationSpecificationError,
     SourcePatch,
+    _tail,
     _apply,
     semantic_mutants,
     witness_selectors,
@@ -27,6 +28,40 @@ def test_source_patch_requires_one_exact_anchor() -> None:
         patch.apply("without the marker")
     with pytest.raises(MutationSpecificationError, match="found 2"):
         patch.apply("anchor and anchor")
+
+
+def test_tail_normalizes_process_specific_failure_receipts() -> None:
+    first = (
+        "E   value=<lawvm.core.FrozenDict object at 0x1234abcd>\n"
+        "E   value=<generator object witness.<locals>.<genexpr> at 0x1234abcd>\n"
+        "/tmp/lawvm-fi-receipt-coverage-fi_he_missing_receipt-abc123/src/"
+        "lawvm/finland/apply_resolved_op.py:10\n"
+        "1 failed in 0.95s\n"
+    )
+    second = (
+        "E   value=<lawvm.core.FrozenDict object at 0xfeedface>\n"
+        "E   value=<generator object witness.<locals>.<genexpr> at 0xfeedface>\n"
+        "/tmp/lawvm-fi-receipt-coverage-fi_he_missing_receipt-def456/src/"
+        "lawvm/finland/apply_resolved_op.py:10\n"
+        "1 failed in 12.4s\n"
+    )
+
+    assert _tail(first) == _tail(second)
+    assert _tail(first) == (
+        "E   value=<lawvm.core.FrozenDict object at <memory-address>>\n"
+        "E   value=<generator object witness.<locals>.<genexpr> at <memory-address>>\n"
+        "<mutation-copy>/src/lawvm/finland/apply_resolved_op.py:10\n"
+        "1 failed in <duration>s\n"
+    )
+    assert _tail("E   assertion mentions in 0.95s\n") == (
+        "E   assertion mentions in 0.95s\n"
+    )
+    assert _tail("E   semantic hash=0x1234abcd\n") == (
+        "E   semantic hash=0x1234abcd\n"
+    )
+    assert _tail("E   source says at 0x1234abcd\n") == (
+        "E   source says at 0x1234abcd\n"
+    )
 
 
 def test_declared_mutants_compile_and_have_distinct_witnesses() -> None:
