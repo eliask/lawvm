@@ -31,8 +31,6 @@ import pytest
 # that the underlying replay/divergence has actually re-opened.
 _POST_GRAMMAR_MERGE_REPLAY_PIN_REMOVED_PREFIXES = (
     "tests/test_fi_compile.py::test_normalize_and_compile_ops_2004_485_scopes_flat_20a_replace_from_siblings",
-    "tests/test_fi_provision_state.py::test_specimen_2009_273_section_10_drops_carried_old_subsection_text",
-    "tests/test_fi_provision_state_consumer_contract.py::test_provision_state_consumer_pin_reproduces[2009/273:section:10@2026-06-10]",
     "tests/test_fi_replay_products.py::test_replay_xml_2006_386_cited_asetus_version_replaces_chapter_three_sections",
     "tests/test_fi_session_regressions_2026_04.py::test_1994_719_2001_124_does_not_keep_or_misroute_16a_17a_cluster",
 )

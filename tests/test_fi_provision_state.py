@@ -12,6 +12,7 @@ from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_witness import source_witness_digest_coverage
+from lawvm.core.timeline_results import MaterializationUnavailableError
 from lawvm.provision_state import resolve_provision_state
 from lawvm.provision_state_response import (
     _hash_payload,
@@ -2181,21 +2182,28 @@ def test_specimen_1997_1412_section_11_drops_expired_temporary_items(
 
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
-def test_specimen_2009_273_section_10_drops_carried_old_subsection_text(
+def test_specimen_2009_273_section_10_refuses_blocking_materialization(
     live_provision_state_runtime_for_statute,
 ) -> None:
-    payload = live_provision_state_runtime_for_statute("2009/273").resolve(
-        jurisdiction="fi",
-        provision="section:10",
-        as_of="2026-06-10",
-        query_type="in_force",
-    )
+    with pytest.raises(MaterializationUnavailableError) as excinfo:
+        live_provision_state_runtime_for_statute("2009/273").resolve(
+            jurisdiction="fi",
+            provision="section:10",
+            as_of="2026-06-10",
+            query_type="in_force",
+        )
 
-    rendered = payload["text"]["rendered"]
-    assert payload["provision_status"] == "selected"
-    assert "15 a §:ssä tarkoitettu seuraamuslautakunta" in rendered
-    assert "15 §:ssä tarkoitettu uhkasakkolautakunta" not in rendered
-    assert "hallintolainkäyttölaissa (586/1996)" not in rendered
+    error = excinfo.value
+    assert error.http_status == 503
+    assert error.error_code == "LAWVM_MATERIALIZATION_UNAVAILABLE"
+    assert error.materialization_status == "degraded_timeline_issues"
+    assert error.blocking_rule_ids == (
+        "timeline.equal_rank_same_source_selection_conflict",
+    )
+    assert tuple(str(issue.address) for issue in error.blocking_issues) == (
+        "section:11a/subsection:1",
+    )
+    assert error.account.certificate is not None
 
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")

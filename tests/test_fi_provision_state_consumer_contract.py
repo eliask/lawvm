@@ -51,12 +51,8 @@ _PINS: list[tuple[str, str, str, str, str]] = [
     # --- TRACK2_GROUNDING_FACTPACK_2026-06-10.md ---
     ("2011/805", "chapter:3/section:1", _AS_OF, _QT,
      "e9fd572c841eab9671c6c77d94f7349f1be42f302d800bfc8ef0e24223f07380"),  # R1 esitutkintalaki 3 luku 1 §; current-head PIT materialization is source-owned by the latest compatible 2026/269 subsection overlay while retaining the parent temporal identity.
-    ("2009/273", "section:6", _AS_OF, _QT,
-     "dc091ad938ef246a20540eba93330ab175aa97f03670b0af9972aba189a6d5ac"),  # R3 vaalirahoituslaki 6 §
     ("2009/273", "section:6a", _AS_OF, _QT,
      "f0aae8ddd0a36fd69a53b2b7da5a9bfb2ae5ca8d20a4f2604d5192bff86538a7"),  # R4 vaalirahoituslaki 6 a § (survival witness)
-    ("2009/273", "section:10", _AS_OF, _QT,
-     "5a9befa6db18265984f0e48945e47a58bffbb94da2d744870e02bbb80ce20be1"),  # R5 vaalirahoituslaki 10 §; current-head source snapshot re-converged after the stale carried-subsection pin.
     ("2024/482", "section:7", _AS_OF, _QT,
      "5ceafd2fe47777760c7177e14f6cbd06810d7aa851ad595ce83a50e8f91608ad"),  # R7 laki 482/2024 7 §; re-pinned after payload-local fixed-term validity became typed temporal metadata (text/content hash stable; expires 2027-01-01 from "voimassa 31 päivään joulukuuta 2026").
     # --- E1_LAWVM_ROUTE_GROUNDING_HANKINTALAKI.md (hankintalaki 1397/2016 + kilpailulaki 948/2011) ---
@@ -103,6 +99,28 @@ _PINS: list[tuple[str, str, str, str, str]] = [
      "d78b126296f4b85a919684df9c89a03a35d0306613fc395fbd4644db7bab9725"),  # base, enacted 2024-07-16
     ("2019/808", "section:7", _AS_OF, _QT,
      "355d9c53d7f8ed3c681931592ab1d04b43ba7ec04972d1d6aa9ef6cf76b7ed76"),  # base, enacted 2019-07-05; current-head source snapshot reproducibly yields the canonical chapter:2/section:7 state.
+]
+
+# These consumer pins remain useful state witnesses, but the current producer
+# reports one statute-global blocking materialization issue.  They therefore
+# cannot remain in the unconditional CONFIRMED set.  The conditional canary
+# below conserves the refusal now and automatically restores the original
+# text/hash checks if the producer later becomes clean.
+_CONDITIONAL_MATERIALIZATION_PINS: list[tuple[str, str, str, str, str]] = [
+    (
+        "2009/273",
+        "section:6",
+        _AS_OF,
+        _QT,
+        "dc091ad938ef246a20540eba93330ab175aa97f03670b0af9972aba189a6d5ac",
+    ),
+    (
+        "2009/273",
+        "section:10",
+        _AS_OF,
+        _QT,
+        "5a9befa6db18265984f0e48945e47a58bffbb94da2d744870e02bbb80ce20be1",
+    ),
 ]
 
 # KNOWN DIVERGENCES (xfail). New divergences (real consolidation updates or
@@ -212,6 +230,68 @@ def test_provision_state_consumer_pin_reproduces(
         f"  current: {derived_hash}\n"
         f"This is a consolidation update or replay instability — investigate, do not re-pin blindly."
     )
+
+
+@pytest.mark.parametrize(
+    "statute_id,provision,as_of,query_type,pinned_hash",
+    _CONDITIONAL_MATERIALIZATION_PINS,
+    ids=[f"{p[0]}:{p[1]}@{p[2]}" for p in _CONDITIONAL_MATERIALIZATION_PINS],
+)
+def test_provision_state_consumer_pin_tracks_materialization_account(
+    provision_state_runtime_for_statute,
+    statute_id: str,
+    provision: str,
+    as_of: str,
+    query_type: str,
+    pinned_hash: str,
+) -> None:
+    """A blocking producer refuses; a later clean producer restores the pin."""
+    from lawvm.core.timeline import materialize_pit_ex
+    from lawvm.core.timeline_results import MaterializationUnavailableError
+
+    runtime = provision_state_runtime_for_statute(statute_id)
+    producer = materialize_pit_ex(
+        dict(runtime.timelines),
+        as_of,
+        base=runtime.base,
+        query_type=query_type,
+        admission_context=runtime.absence_admission_context,
+    )
+
+    if producer.is_degraded:
+        with pytest.raises(MaterializationUnavailableError) as excinfo:
+            runtime.resolve(
+                provision=provision,
+                as_of=as_of,
+                query_type=query_type,
+                jurisdiction="fi",
+            )
+        error = excinfo.value
+        assert error.result.account == producer.account
+        assert error.account == producer.account
+        assert error.materialization_status == "degraded_timeline_issues"
+        assert error.blocking_rule_ids == (
+            "timeline.equal_rank_same_source_selection_conflict",
+        )
+        assert tuple(str(issue.address) for issue in error.blocking_issues) == (
+            "section:11a/subsection:1",
+        )
+        return
+
+    payload = runtime.resolve(
+        provision=provision,
+        as_of=as_of,
+        query_type=query_type,
+        jurisdiction="fi",
+    )
+    assert payload["provision_status"] == "selected"
+    _assert_source_locator_span(payload)
+    assert payload["hashes"]["derived_state_hash"] == pinned_hash
+    if provision == "section:10":
+        rendered = payload["text"]["rendered"]
+        assert "15 a §:ssä tarkoitettu seuraamuslautakunta" in rendered
+        assert "15 §:ssä tarkoitettu uhkasakkolautakunta" not in rendered
+        assert "hallintolainkäyttölaissa (586/1996)" not in rendered
 
 
 @pytest.mark.parametrize(
