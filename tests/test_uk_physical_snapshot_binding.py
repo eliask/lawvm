@@ -1766,10 +1766,19 @@ def test_production_snapshot_preserves_duplicate_section_ordinal() -> None:
             target_statute="ukpga/2000/1",
         ),
     )
-    materialized = materialize_pit(timelines, "2021-01-01", base=base)
+    materialized = materialize_pit_ex(timelines, "2021-01-01", base=base)
     assert [
-        child.text for child in materialized.body.children[0].children
+        child.text for child in materialized.statute.body.children[0].children
     ] == ["first", "changed"]
+    assert materialized.materialization_status == "degraded_timeline_issues"
+    assert materialized.account.blocking_rule_ids == (
+        "timeline.duplicate_base_address_descendant_overlay",
+        "timeline.duplicate_same_label_child_carried_continuity",
+    )
+    assert tuple(issue.kind for issue in materialized.issues) == (
+        "duplicate_base_address_descendant_overlay",
+        "duplicate_same_label_child_carried_continuity",
+    )
 
 
 def test_production_snapshot_preserves_duplicate_body_section_ordinal() -> None:
@@ -1817,11 +1826,12 @@ def test_production_snapshot_preserves_duplicate_body_section_ordinal() -> None:
             target_statute="ukpga/2000/1",
         ),
     )
-    materialized = materialize_pit(timelines, "2021-01-01", base=base)
-    assert [child.text for child in materialized.body.children] == [
+    materialized = materialize_pit_ex(timelines, "2021-01-01", base=base)
+    assert [child.text for child in materialized.statute.body.children] == [
         "first",
         "changed",
     ]
+    assert materialized.materialization_status == "degraded_timeline_issues"
 
 
 def test_whole_act_text_patch_preserves_duplicate_rooted_snapshot_targets() -> None:
@@ -1913,9 +1923,10 @@ def test_whole_act_text_patch_preserves_duplicate_rooted_snapshot_targets() -> N
             target_statute=base.statute_id,
         ),
     )
-    materialized = materialize_pit(timelines, "2021-01-01", base=base)
-    assert materialized.body.children[1].text == "body local authority target"
-    assert materialized.supplements[1].text == "schedule local authority target"
+    materialized = materialize_pit_ex(timelines, "2021-01-01", base=base)
+    assert materialized.statute.body.children[1].text == "body local authority target"
+    assert materialized.statute.supplements[1].text == "schedule local authority target"
+    assert materialized.materialization_status == "degraded_timeline_issues"
 
 
 def test_ambiguous_physical_roots_do_not_choose_by_iteration_order() -> None:
