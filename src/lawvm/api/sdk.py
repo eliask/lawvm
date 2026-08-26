@@ -4,15 +4,18 @@ A thin HTTP client implementing the same :class:`~lawvm.api.service.LawVMService
 protocol so local and remote usage return the same wire data (parity contract).
 Requires ``httpx`` (part of the ``api`` extra).
 
-Slice-1 scope: methods return the canonical envelope ``data`` values (the same
-JSON the local service produces via ``to_jsonable`` / the seam payload). Typed
-domain-object reconstruction and the ergonomic ``open_local``/``connect`` SDK
-are deferred to a later iteration.
+Slice-1 scope: ordinary methods return the canonical envelope ``data`` values
+(the same JSON the local service produces via ``to_jsonable`` / the seam
+payload). PIT refusal responses are the deliberate exception: their complete
+materialization account is reconstructed into typed carriers so a remote
+consumer cannot silently treat a degraded value as clean. The ergonomic
+``open_local``/``connect`` SDK remains deferred to a later iteration.
 """
 
 import hashlib
+from dataclasses import dataclass
 from collections.abc import Mapping
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, final
 
 from lawvm.api.domain import (
     BatchItem,
@@ -51,6 +54,24 @@ from lawvm.core.akn_projection import (
     AknProjectionResult,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.core.ir import LegalAddress
+from lawvm.core.semantic_types import FacetKind
+from lawvm.core.temporary_expiry_presence import (
+    TEMPORARY_EXPIRY_PRESENCE_RULE_ID,
+    TEMPORARY_EXPIRY_PRESENCE_SCHEMA,
+    TemporaryExpiryPresenceAccount,
+    TemporaryExpiryPresenceDisposition,
+    TemporaryExpiryPresenceResidual,
+    TemporaryExpiryPresenceResidualCode,
+    TemporaryExpiryPresenceRow,
+    _recomputed_account_root,
+)
+from lawvm.core.timeline_results import (
+    MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+    MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
+    TombstoneRecord,
+)
+from lawvm.core.timeline_selection import validate_selection_query
 
 def _path_statute_id(statute_id: str) -> str:
     """Map a canonical ``num/year`` statute id to the URL-path dash form ``num-year``."""
@@ -75,6 +96,108 @@ def _str_tuple(value: object) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return ()
     return tuple(item for item in value if isinstance(item, str))
+
+
+def _wire_required_text(value: object, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"materialization account field {field_name!r} must be a non-empty string")
+    return value
+
+
+def _wire_required_string(value: object, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"materialization account field {field_name!r} must be a string")
+    return value
+
+
+def _wire_field(mapping: Mapping[str, object], key: str, field_name: str) -> object:
+    if key not in mapping:
+        raise ValueError(f"materialization account field {field_name!r} is missing")
+    return mapping[key]
+
+
+def _wire_mapping(value: object, field_name: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"materialization account field {field_name!r} must be an object")
+    return cast(Mapping[str, object], value)
+
+
+def _wire_closed_mapping(
+    value: object,
+    field_name: str,
+    allowed_keys: frozenset[str],
+) -> Mapping[str, object]:
+    mapping = _wire_mapping(value, field_name)
+    unexpected = tuple(key for key in mapping if key not in allowed_keys)
+    if unexpected:
+        raise ValueError(
+            f"{field_name} contains unsupported fields: {unexpected!r}"
+        )
+    return mapping
+
+
+def _wire_optional_text(value: object, field_name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"materialization account field {field_name!r} must be a string or null")
+    return value
+
+
+def _wire_optional_query_type(value: object, field_name: str) -> QueryType | None:
+    text = _wire_optional_text(value, field_name)
+    return None if text is None else _query_type(text)
+
+
+def _wire_required_bool(value: object, field_name: str) -> bool:
+    if type(value) is not bool:
+        raise ValueError(f"materialization account field {field_name!r} must be boolean")
+    return value
+
+
+def _wire_required_int(value: object, field_name: str) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(f"materialization account field {field_name!r} must be a non-negative integer")
+    return value
+
+
+def _wire_required_strings(value: object, field_name: str) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"materialization account field {field_name!r} must be a string sequence")
+    result = tuple(item for item in value if isinstance(item, str) and item.strip())
+    if len(result) != len(value):
+        raise ValueError(f"materialization account field {field_name!r} contains a non-string value")
+    return result
+
+
+def _wire_required_dimensions(value: object, field_name: str) -> tuple[str, ...]:
+    dimensions = _wire_required_strings(value, field_name)
+    if len(set(dimensions)) != len(dimensions):
+        raise ValueError(f"{field_name} must not contain duplicate dimensions")
+    return dimensions
+
+
+def _wire_materialization_status(value: object) -> str:
+    status = _wire_required_text(value, "materialization_status")
+    if status not in {"materialized", "degraded_missing_scope", "degraded_timeline_issues"}:
+        raise ValueError(f"materialization account has unsupported status {status!r}")
+    return status
+
+
+def _wire_sequence(value: object, field_name: str) -> tuple[object, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"materialization account field {field_name!r} must be a sequence")
+    return tuple(value)
+
+
+def _wire_optional_int(value: object, field_name: str) -> int | None:
+    if value is None:
+        return None
+    if type(value) is not int or value < 0:
+        raise ValueError(
+            f"materialization account field {field_name!r} must be a non-negative integer or null"
+        )
+    return value
 
 
 def _query_type(value: object) -> QueryType:
@@ -243,14 +366,1025 @@ def _work_versions_result(data: object, *, work_id: str, jurisdiction: str) -> W
     )
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationAddressWire:
+    """Wire projection of every identity-bearing address discriminator."""
+
+    path: tuple[tuple[str, str], ...]
+    special: str | None
+    ordinals: tuple[tuple[int, int], ...]
+    root: str | None
+    text: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationIssueWire:
+    """Typed remote projection of one timeline issue."""
+
+    kind: str
+    rule_id: str
+    phase: str
+    message: str
+    address: MaterializationAddressWire | None
+    source_statute: str
+    witness_event_ids: tuple[str, ...]
+    witness_source_statutes: tuple[str, ...]
+    witness_execution_dates: tuple[str, ...]
+    blocking: bool
+    strict_disposition: str
+    quirks_disposition: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationCertificateWire:
+    as_of: str
+    query_type: str
+    territory: str | None
+    selected_address_count: int
+    ambiguous_address_count: int
+    required_dimensions: tuple[str, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationTombstoneWire:
+    address: MaterializationAddressWire
+    kind: str
+    label: str
+    source_statute: str
+    effective: str
+    enacted: str
+    variant_kind: str
+    op_id: str
+    disposition: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationExpiryRowWire:
+    row_id: str
+    source_address: MaterializationAddressWire
+    address: MaterializationAddressWire
+    source_statute: str
+    effective: str
+    enacted: str
+    expires: str
+    content_hash: str
+    version_discriminator: str
+    disposition: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationExpiryResidualWire:
+    code: str
+    detail: str
+    address: MaterializationAddressWire | None
+    blocking: bool
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationExpiryAccountWire:
+    schema: str
+    rule_id: str
+    work_id: str
+    as_of: str
+    expiry_horizon: str
+    query_type: str
+    territory: str | None
+    rows: tuple[MaterializationExpiryRowWire, ...]
+    residuals: tuple[MaterializationExpiryResidualWire, ...]
+    account_root: str
+    replay_authorized: bool
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationResidualWire:
+    """Typed account residual, including blocking refusal evidence."""
+
+    kind: str
+    reason: str
+    scope: str
+    source_unit_id: str
+    char_start: int | None
+    char_end: int | None
+    text: str
+    blocking: bool
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationWireAccount:
+    """Typed view of the complete PIT account preserved by a remote error."""
+
+    materialization_status: str
+    statute_id: str
+    as_of: str
+    query_type: str | None
+    territory: str | None
+    required_dimensions: tuple[str, ...]
+    ambiguous_addresses: tuple[MaterializationAddressWire, ...]
+    issues: tuple[MaterializationIssueWire, ...]
+    certificate: MaterializationCertificateWire | None
+    tombstones: tuple[MaterializationTombstoneWire, ...]
+    temporary_expiry_presence_account: MaterializationExpiryAccountWire | None
+    residuals: tuple[MaterializationResidualWire, ...]
+
+    @property
+    def blocking_rule_ids(self) -> tuple[str, ...]:
+        """Derive blockers from typed issues and residuals."""
+
+        values: list[str] = []
+        for issue in self.issues:
+            if issue.blocking and issue.rule_id not in values:
+                values.append(issue.rule_id)
+        for residual in self.residuals:
+            if residual.blocking and residual.reason not in values:
+                values.append(residual.reason)
+        return tuple(values)
+
+
+def _wire_address(value: object) -> MaterializationAddressWire:
+    value = _wire_closed_mapping(
+        value,
+        "address",
+        frozenset({"path", "special", "ordinals", "root", "text"}),
+    )
+    raw_path = _wire_field(value, "path", "address.path")
+    path_values = _wire_sequence(raw_path, "address.path")
+    path: list[tuple[str, str]] = []
+    for component in path_values:
+        component = _wire_mapping(component, "address.path.component")
+        kind = _wire_required_text(
+            _wire_field(component, "kind", "address.path.kind"), "address.path.kind"
+        )
+        label = _wire_required_string(
+            _wire_field(component, "label", "address.path.label"),
+            "address.path.label",
+        )
+        path.append((kind, label))
+    raw_ordinals = _wire_sequence(
+        _wire_field(value, "ordinals", "address.ordinals"),
+        "address.ordinals",
+    )
+    ordinals: list[tuple[int, int]] = []
+    for ordinal in raw_ordinals:
+        ordinal = _wire_mapping(ordinal, "address.ordinal")
+        index = _wire_field(ordinal, "path_index", "address.ordinals.path_index")
+        number = _wire_field(ordinal, "ordinal", "address.ordinals.ordinal")
+        if type(index) is not int or type(number) is not int:
+            raise ValueError("materialization account address ordinal needs integer fields")
+        if not 0 <= index < len(path) or number < 1:
+            raise ValueError("materialization account address ordinal is out of range")
+        ordinals.append((index, number))
+    special = _wire_optional_text(
+        _wire_field(value, "special", "address.special"), "address.special"
+    )
+    root = _wire_optional_text(
+        _wire_field(value, "root", "address.root"), "address.root"
+    )
+    if root is not None and not root.strip():
+        raise ValueError("materialization account address.root must be non-empty")
+    text = _wire_required_string(
+        _wire_field(value, "text", "address.text"), "address.text"
+    )
+    try:
+        special_kind = FacetKind(special) if special is not None else None
+        legal_address = LegalAddress(
+            path=tuple(path),
+            special=special_kind,
+            ordinals=tuple(ordinals),
+            root=root,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"materialization account address violates Core identity: {exc}") from exc
+    if text != str(legal_address):
+        raise ValueError(
+            "materialization account address.text does not match its typed identity"
+        )
+    return MaterializationAddressWire(
+        path=tuple(path),
+        special=special,
+        ordinals=tuple(ordinals),
+        root=root,
+        text=text,
+    )
+
+
+def _wire_address_identity(
+    address: MaterializationAddressWire,
+) -> tuple[
+    tuple[tuple[str, str], ...],
+    str | None,
+    tuple[tuple[int, int], ...],
+    str | None,
+]:
+    return (address.path, address.special, address.ordinals, address.root)
+
+
+def _wire_issue(value: object) -> MaterializationIssueWire:
+    value = _wire_mapping(value, "issue")
+    address_value = _wire_field(value, "address", "issue.address")
+    address = _wire_address(address_value) if address_value is not None else None
+    return MaterializationIssueWire(
+        kind=_wire_required_text(_wire_field(value, "kind", "issue.kind"), "issue.kind"),
+        rule_id=_wire_required_text(
+            _wire_field(value, "rule_id", "issue.rule_id"), "issue.rule_id"
+        ),
+        phase=_wire_required_text(_wire_field(value, "phase", "issue.phase"), "issue.phase"),
+        message=_wire_required_text(
+            _wire_field(value, "message", "issue.message"), "issue.message"
+        ),
+        address=address,
+        source_statute=_wire_required_string(
+            _wire_field(value, "source_statute", "issue.source_statute"),
+            "issue.source_statute",
+        ),
+        witness_event_ids=_wire_required_strings(
+            _wire_field(value, "witness_event_ids", "issue.witness_event_ids"),
+            "issue.witness_event_ids",
+        ),
+        witness_source_statutes=_wire_required_strings(
+            _wire_field(value, "witness_source_statutes", "issue.witness_source_statutes"),
+            "issue.witness_source_statutes",
+        ),
+        witness_execution_dates=_wire_required_strings(
+            _wire_field(value, "witness_execution_dates", "issue.witness_execution_dates"),
+            "issue.witness_execution_dates",
+        ),
+        blocking=_wire_required_bool(
+            _wire_field(value, "blocking", "issue.blocking"), "issue.blocking"
+        ),
+        strict_disposition=_wire_required_text(
+            _wire_field(value, "strict_disposition", "issue.strict_disposition"),
+            "issue.strict_disposition",
+        ),
+        quirks_disposition=_wire_required_text(
+            _wire_field(value, "quirks_disposition", "issue.quirks_disposition"),
+            "issue.quirks_disposition",
+        ),
+    )
+
+
+def _wire_residual(value: object) -> MaterializationResidualWire:
+    value = _wire_mapping(value, "residual")
+    return MaterializationResidualWire(
+        kind=_wire_required_text(
+            _wire_field(value, "kind", "residual.kind"), "residual.kind"
+        ),
+        reason=_wire_required_text(
+            _wire_field(value, "reason", "residual.reason"), "residual.reason"
+        ),
+        scope=_wire_required_string(
+            _wire_field(value, "scope", "residual.scope"), "residual.scope"
+        ),
+        source_unit_id=_wire_required_string(
+            _wire_field(value, "source_unit_id", "residual.source_unit_id"),
+            "residual.source_unit_id",
+        ),
+        char_start=_wire_optional_int(
+            _wire_field(value, "char_start", "residual.char_start"),
+            "residual.char_start",
+        ),
+        char_end=_wire_optional_int(
+            _wire_field(value, "char_end", "residual.char_end"),
+            "residual.char_end",
+        ),
+        text=_wire_required_string(
+            _wire_field(value, "text", "residual.text"), "residual.text"
+        ),
+        blocking=_wire_required_bool(
+            _wire_field(value, "blocking", "residual.blocking"),
+            "residual.blocking",
+        ),
+    )
+
+
+def _wire_certificate(value: object) -> MaterializationCertificateWire | None:
+    if value is None:
+        return None
+    value = _wire_mapping(value, "certificate")
+    as_of = _wire_required_text(
+        _wire_field(value, "as_of", "certificate.as_of"), "certificate.as_of"
+    )
+    query_type = _query_type(
+        _wire_required_text(
+            _wire_field(value, "query_type", "certificate.query_type"),
+            "certificate.query_type",
+        )
+    )
+    try:
+        validate_selection_query(as_of=as_of, query_type=query_type)
+    except ValueError as exc:
+        raise ValueError(f"certificate selector is invalid: {exc}") from exc
+    return MaterializationCertificateWire(
+        as_of=as_of,
+        query_type=query_type,
+        territory=_wire_optional_text(
+            _wire_field(value, "territory", "certificate.territory"),
+            "certificate.territory",
+        ),
+        selected_address_count=_wire_required_int(
+            _wire_field(value, "selected_address_count", "certificate.selected_address_count"),
+            "certificate.selected_address_count",
+        ),
+        ambiguous_address_count=_wire_required_int(
+            _wire_field(value, "ambiguous_address_count", "certificate.ambiguous_address_count"),
+            "certificate.ambiguous_address_count",
+        ),
+        required_dimensions=_wire_required_dimensions(
+            _wire_field(value, "required_dimensions", "certificate.required_dimensions"),
+            "certificate.required_dimensions",
+        ),
+    )
+
+
+def _wire_tombstone(value: object) -> MaterializationTombstoneWire:
+    value = _wire_mapping(value, "tombstone")
+    address_wire = _wire_address(
+        _wire_field(value, "address", "tombstone.address")
+    )
+    kind = _wire_required_text(
+        _wire_field(value, "kind", "tombstone.kind"), "tombstone.kind"
+    )
+    label = _wire_required_string(
+        _wire_field(value, "label", "tombstone.label"), "tombstone.label"
+    )
+    source_statute = _wire_required_text(
+        _wire_field(value, "source_statute", "tombstone.source_statute"),
+        "tombstone.source_statute",
+    )
+    effective = _wire_required_string(
+        _wire_field(value, "effective", "tombstone.effective"), "tombstone.effective"
+    )
+    enacted = _wire_required_string(
+        _wire_field(value, "enacted", "tombstone.enacted"), "tombstone.enacted"
+    )
+    variant_kind = _wire_required_text(
+        _wire_field(value, "variant_kind", "tombstone.variant_kind"),
+        "tombstone.variant_kind",
+    )
+    op_id = _wire_required_string(
+        _wire_field(value, "op_id", "tombstone.op_id"), "tombstone.op_id"
+    )
+    disposition = _wire_required_text(
+        _wire_field(value, "disposition", "tombstone.disposition"),
+        "tombstone.disposition",
+    )
+    typed_variant_kind = cast(Literal["permanent", "temporary"], variant_kind)
+    typed_disposition = cast(Literal["repeal", "temporary_expiry"], disposition)
+    try:
+        special = FacetKind(address_wire.special) if address_wire.special is not None else None
+        legal_address = LegalAddress(
+            path=address_wire.path,
+            special=special,
+            ordinals=address_wire.ordinals,
+            root=address_wire.root,
+        )
+        TombstoneRecord(
+            address=legal_address,
+            kind=kind,
+            label=label,
+            source_statute=source_statute,
+            effective=effective,
+            enacted=enacted,
+            variant_kind=typed_variant_kind,
+            op_id=op_id,
+            disposition=typed_disposition,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"materialization account tombstone violates Core identity: {exc}"
+        ) from exc
+    return MaterializationTombstoneWire(
+        address=address_wire,
+        kind=kind,
+        label=label,
+        source_statute=source_statute,
+        effective=effective,
+        enacted=enacted,
+        variant_kind=typed_variant_kind,
+        op_id=op_id,
+        disposition=typed_disposition,
+    )
+
+
+def _wire_expiry_account(value: object) -> MaterializationExpiryAccountWire | None:
+    if value is None:
+        return None
+    value = _wire_closed_mapping(
+        value,
+        "temporary_expiry_presence_account",
+        frozenset(
+            {
+                "schema",
+                "rule_id",
+                "work_id",
+                "as_of",
+                "expiry_horizon",
+                "query_type",
+                "territory",
+                "rows",
+                "residuals",
+                "account_root",
+                "replay_authorized",
+            }
+        ),
+    )
+    schema = _wire_required_text(
+        _wire_field(value, "schema", "expiry.schema"), "expiry.schema"
+    )
+    if schema != TEMPORARY_EXPIRY_PRESENCE_SCHEMA:
+        raise ValueError(f"expiry.schema is unsupported: {schema!r}")
+    rule_id = _wire_required_text(
+        _wire_field(value, "rule_id", "expiry.rule_id"), "expiry.rule_id"
+    )
+    if rule_id != TEMPORARY_EXPIRY_PRESENCE_RULE_ID:
+        raise ValueError(f"expiry.rule_id is unsupported: {rule_id!r}")
+    work_id = _wire_required_text(
+        _wire_field(value, "work_id", "expiry.work_id"), "expiry.work_id"
+    )
+    as_of = _wire_required_text(
+        _wire_field(value, "as_of", "expiry.as_of"), "expiry.as_of"
+    )
+    expiry_horizon = _wire_required_text(
+        _wire_field(value, "expiry_horizon", "expiry.expiry_horizon"),
+        "expiry.expiry_horizon",
+    )
+    query_type = _query_type(
+        _wire_required_text(
+            _wire_field(value, "query_type", "expiry.query_type"),
+            "expiry.query_type",
+        )
+    )
+    territory = _wire_optional_text(
+        _wire_field(value, "territory", "expiry.territory"),
+        "expiry.territory",
+    )
+    account_root = _wire_required_text(
+        _wire_field(value, "account_root", "expiry.account_root"),
+        "expiry.account_root",
+    )
+    replay_authorized = _wire_required_bool(
+        _wire_field(value, "replay_authorized", "expiry.replay_authorized"),
+        "expiry.replay_authorized",
+    )
+    if replay_authorized:
+        raise ValueError("expiry.replay_authorized must be false")
+    rows: list[MaterializationExpiryRowWire] = []
+    core_rows: list[TemporaryExpiryPresenceRow] = []
+    for raw_row in _wire_sequence(
+        _wire_field(value, "rows", "expiry.rows"), "expiry.rows"
+    ):
+        raw_row = _wire_closed_mapping(
+            raw_row,
+            "expiry.row",
+            frozenset(
+                {
+                    "row_id",
+                    "source_address",
+                    "address",
+                    "source_statute",
+                    "effective",
+                    "enacted",
+                    "expires",
+                    "content_hash",
+                    "version_discriminator",
+                    "disposition",
+                }
+            ),
+        )
+        row_id = _wire_required_text(
+            _wire_field(raw_row, "row_id", "expiry.row.row_id"),
+            "expiry.row.row_id",
+        )
+        source_address = _wire_address(
+            _wire_field(raw_row, "source_address", "expiry.row.source_address")
+        )
+        address = _wire_address(
+            _wire_field(raw_row, "address", "expiry.row.address")
+        )
+        source_statute = _wire_required_text(
+            _wire_field(raw_row, "source_statute", "expiry.row.source_statute"),
+            "expiry.row.source_statute",
+        )
+        effective = _wire_required_text(
+            _wire_field(raw_row, "effective", "expiry.row.effective"),
+            "expiry.row.effective",
+        )
+        enacted = _wire_required_string(
+            _wire_field(raw_row, "enacted", "expiry.row.enacted"),
+            "expiry.row.enacted",
+        )
+        expires = _wire_required_text(
+            _wire_field(raw_row, "expires", "expiry.row.expires"),
+            "expiry.row.expires",
+        )
+        content_hash = _wire_required_text(
+            _wire_field(raw_row, "content_hash", "expiry.row.content_hash"),
+            "expiry.row.content_hash",
+        )
+        version_discriminator = _wire_required_text(
+            _wire_field(
+                raw_row,
+                "version_discriminator",
+                "expiry.row.version_discriminator",
+            ),
+            "expiry.row.version_discriminator",
+        )
+        disposition = _wire_required_text(
+            _wire_field(raw_row, "disposition", "expiry.row.disposition"),
+            "expiry.row.disposition",
+        )
+        try:
+            core_row = TemporaryExpiryPresenceRow(
+                source_address=LegalAddress(
+                    path=source_address.path,
+                    special=(
+                        FacetKind(source_address.special)
+                        if source_address.special is not None
+                        else None
+                    ),
+                    ordinals=source_address.ordinals,
+                    root=source_address.root,
+                ),
+                address=LegalAddress(
+                    path=address.path,
+                    special=(
+                        FacetKind(address.special)
+                        if address.special is not None
+                        else None
+                    ),
+                    ordinals=address.ordinals,
+                    root=address.root,
+                ),
+                source_statute=source_statute,
+                effective=effective,
+                enacted=enacted,
+                expires=expires,
+                content_hash=content_hash,
+                disposition=TemporaryExpiryPresenceDisposition(disposition),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"expiry.row violates Core invariants: {exc}") from exc
+        if core_row.row_id != row_id:
+            raise ValueError("expiry.row.row_id does not match the typed row")
+        if core_row.version_discriminator != version_discriminator:
+            raise ValueError(
+                "expiry.row.version_discriminator does not match the typed row"
+            )
+        core_rows.append(core_row)
+        rows.append(
+            MaterializationExpiryRowWire(
+                row_id=row_id,
+                source_address=source_address,
+                address=address,
+                source_statute=source_statute,
+                effective=effective,
+                enacted=enacted,
+                expires=expires,
+                content_hash=content_hash,
+                version_discriminator=version_discriminator,
+                disposition=disposition,
+            )
+        )
+    residuals: list[MaterializationExpiryResidualWire] = []
+    core_residuals: list[TemporaryExpiryPresenceResidual] = []
+    for raw_residual in _wire_sequence(
+        _wire_field(value, "residuals", "expiry.residuals"), "expiry.residuals"
+    ):
+        raw_residual = _wire_closed_mapping(
+            raw_residual,
+            "expiry.residual",
+            frozenset({"code", "detail", "address", "blocking"}),
+        )
+        raw_address = _wire_field(raw_residual, "address", "expiry.residual.address")
+        code = _wire_required_text(
+            _wire_field(raw_residual, "code", "expiry.residual.code"),
+            "expiry.residual.code",
+        )
+        detail = _wire_required_text(
+            _wire_field(raw_residual, "detail", "expiry.residual.detail"),
+            "expiry.residual.detail",
+        )
+        address = _wire_address(raw_address) if raw_address is not None else None
+        blocking = _wire_required_bool(
+            _wire_field(raw_residual, "blocking", "expiry.residual.blocking"),
+            "expiry.residual.blocking",
+        )
+        try:
+            core_residuals.append(
+                TemporaryExpiryPresenceResidual(
+                    code=TemporaryExpiryPresenceResidualCode(code),
+                    detail=detail,
+                    address=(
+                        LegalAddress(
+                            path=address.path,
+                            special=(
+                                FacetKind(address.special)
+                                if address.special is not None
+                                else None
+                            ),
+                            ordinals=address.ordinals,
+                            root=address.root,
+                        )
+                        if address is not None
+                        else None
+                    ),
+                    blocking=blocking,
+                )
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"expiry.residual violates Core invariants: {exc}") from exc
+        residuals.append(
+            MaterializationExpiryResidualWire(
+                code=code,
+                detail=detail,
+                address=address,
+                blocking=blocking,
+            )
+        )
+    try:
+        core_account = TemporaryExpiryPresenceAccount(
+            work_id=work_id,
+            as_of=as_of,
+            expiry_horizon=expiry_horizon,
+            query_type=query_type,
+            territory=territory,
+            account_root=account_root,
+            rows=tuple(core_rows),
+            residuals=tuple(core_residuals),
+            schema=schema,
+            replay_authorized=replay_authorized,
+        )
+        if _recomputed_account_root(core_account) != account_root:
+            raise ValueError("expiry.account_root does not match the typed account")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"expiry account violates Core invariants: {exc}") from exc
+    return MaterializationExpiryAccountWire(
+        schema=schema,
+        rule_id=rule_id,
+        work_id=work_id,
+        as_of=as_of,
+        expiry_horizon=expiry_horizon,
+        query_type=query_type,
+        territory=territory,
+        rows=tuple(rows),
+        residuals=tuple(residuals),
+        account_root=account_root,
+        replay_authorized=replay_authorized,
+    )
+
+
+def _wire_materialization_account(value: object) -> MaterializationWireAccount:
+    """Parse and validate the nested PIT account before outer reconciliation."""
+
+    value = _wire_mapping(value, "materialization")
+    ambiguous = tuple(
+        _wire_address(item)
+        for item in _wire_sequence(
+            _wire_field(value, "ambiguous_addresses", "ambiguous_addresses"),
+            "ambiguous_addresses",
+        )
+    )
+    if len({_wire_address_identity(address) for address in ambiguous}) != len(ambiguous):
+        raise ValueError(
+            "materialization account ambiguous_addresses must have unique addresses"
+        )
+    issues = tuple(
+        _wire_issue(item)
+        for item in _wire_sequence(
+            _wire_field(value, "issues", "issues"), "issues"
+        )
+    )
+    tombstones = tuple(
+        _wire_tombstone(item)
+        for item in _wire_sequence(
+            _wire_field(value, "tombstones", "tombstones"), "tombstones"
+        )
+    )
+    if (
+        len({_wire_address_identity(tombstone.address) for tombstone in tombstones})
+        != len(tombstones)
+    ):
+        raise ValueError(
+            "materialization account tombstones must have unique addresses"
+        )
+    residuals = tuple(
+        _wire_residual(item)
+        for item in _wire_sequence(
+            _wire_field(value, "residuals", "residuals"), "residuals"
+        )
+    )
+    for residual in residuals:
+        if residual.kind != "unowned_violation":
+            raise ValueError(
+                "materialization account residual.kind must be unowned_violation"
+            )
+        if residual.reason not in {
+            MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
+            MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+        }:
+            raise ValueError(
+                f"unsupported materialization account residual reason {residual.reason!r}"
+            )
+        if not residual.blocking:
+            raise ValueError(
+                "materialization account residuals at a refusal boundary must block"
+            )
+        if (
+            residual.char_start is not None
+            and residual.char_end is not None
+            and residual.char_end < residual.char_start
+        ):
+            raise ValueError("materialization account residual char range is inverted")
+    account = MaterializationWireAccount(
+        materialization_status=_wire_materialization_status(
+            _wire_field(value, "materialization_status", "materialization_status")
+        ),
+        statute_id=_wire_required_text(
+            _wire_field(value, "statute_id", "statute_id"), "statute_id"
+        ),
+        as_of=_wire_required_text(
+            _wire_field(value, "as_of", "as_of"), "as_of"
+        ),
+        query_type=_wire_optional_query_type(
+            _wire_field(value, "query_type", "query_type"), "query_type"
+        ),
+        territory=_wire_optional_text(
+            _wire_field(value, "territory", "territory"), "territory"
+        ),
+        required_dimensions=_wire_required_dimensions(
+            _wire_field(value, "required_dimensions", "required_dimensions"),
+            "required_dimensions",
+        ),
+        ambiguous_addresses=ambiguous,
+        issues=issues,
+        certificate=_wire_certificate(
+            _wire_field(value, "certificate", "certificate")
+        ),
+        tombstones=tombstones,
+        temporary_expiry_presence_account=_wire_expiry_account(
+            _wire_field(
+                value,
+                "temporary_expiry_presence_account",
+                "temporary_expiry_presence_account",
+            )
+        ),
+        residuals=residuals,
+    )
+    if account.query_type is None:
+        raise ValueError("materialization account query_type is required")
+    try:
+        validate_selection_query(
+            as_of=account.as_of,
+            query_type=account.query_type,
+        )
+    except ValueError as exc:
+        raise ValueError(f"materialization account selector is invalid: {exc}") from exc
+    _validate_materialization_account_shape(account)
+    return account
+
+
+def _validate_materialization_account_shape(
+    account: MaterializationWireAccount,
+) -> None:
+    """Reject an internally inconsistent nested materialization account."""
+
+    certificate = account.certificate
+    if certificate is not None:
+        if certificate.ambiguous_address_count != len(account.ambiguous_addresses):
+            raise ValueError(
+                "materialization account certificate ambiguous address count disagrees"
+            )
+        if certificate.required_dimensions != account.required_dimensions:
+            raise ValueError(
+                "materialization account certificate required dimensions disagree"
+            )
+        if certificate.as_of != account.as_of:
+            raise ValueError(
+                "materialization account certificate as_of disagrees"
+            )
+        if account.query_type != certificate.query_type:
+            raise ValueError(
+                "materialization account certificate query_type disagrees"
+            )
+        if account.territory != certificate.territory:
+            raise ValueError(
+                "materialization account certificate territory disagrees"
+            )
+    expiry = account.temporary_expiry_presence_account
+    if expiry is not None:
+        if expiry.as_of != account.as_of:
+            raise ValueError("temporary-expiry account as_of disagrees")
+        if expiry.query_type != account.query_type:
+            raise ValueError("temporary-expiry account query_type disagrees")
+        if expiry.territory != account.territory:
+            raise ValueError("temporary-expiry account territory disagrees")
+    reasons = {residual.reason for residual in account.residuals}
+    if account.materialization_status == "degraded_missing_scope":
+        if not account.required_dimensions and not account.ambiguous_addresses:
+            raise ValueError(
+                "degraded_missing_scope account must name required dimensions"
+            )
+        if MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON not in reasons:
+            raise ValueError(
+                "degraded_missing_scope account must carry its blocking residual"
+            )
+    elif MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON in reasons:
+        raise ValueError(
+            "missing-scope residual cannot accompany another materialization status"
+        )
+    if account.certificate is None:
+        if MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON not in reasons:
+            raise ValueError(
+                "account without a certificate must carry its blocking residual"
+            )
+    elif MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON in reasons:
+        raise ValueError(
+            "coverage-certificate residual cannot accompany a certificate"
+        )
+    if account.materialization_status == "degraded_timeline_issues":
+        if not account.blocking_rule_ids:
+            raise ValueError("degraded_timeline_issues account must carry a blocker")
+        if not any(issue.blocking for issue in account.issues):
+            raise ValueError(
+                "degraded_timeline_issues account must carry a blocking issue"
+            )
+    if account.materialization_status == "materialized" and any(
+        reason != MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON
+        for reason in account.blocking_rule_ids
+    ):
+        raise ValueError("materialized account carries an unsupported blocker")
+
+
 class RemoteServiceError(RuntimeError):
     """A transport/HTTP error from the remote LawVM service."""
 
-    def __init__(self, status_code: int, code: str, detail: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        detail: str,
+        *,
+        payload: Mapping[str, object] | None = None,
+    ) -> None:
         self.status_code = status_code
         self.code = code
         self.detail = detail
+        self.payload = payload
         super().__init__(f"HTTP {status_code} {code}: {detail}")
+
+
+class MaterializationRemoteError(RemoteServiceError):
+    """Remote PIT refusal retaining its complete materialization account."""
+
+    materialization: MaterializationWireAccount
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        detail: str,
+        *,
+        payload: Mapping[str, object],
+    ) -> None:
+        super().__init__(status_code, code, detail, payload=payload)
+        self.materialization = _wire_materialization_account(
+            _wire_field(payload, "materialization", "materialization")
+        )
+        outer_status = _wire_materialization_status(
+            _wire_field(payload, "materialization_status", "materialization_status")
+        )
+        outer_statute_id = _wire_required_text(
+            _wire_field(payload, "statute_id", "statute_id"), "statute_id"
+        )
+        outer_as_of = _wire_required_text(
+            _wire_field(payload, "as_of", "as_of"), "as_of"
+        )
+        outer_query_type = _wire_optional_text(
+            _wire_field(payload, "query_type", "query_type"), "query_type"
+        )
+        outer_territory = _wire_optional_text(
+            _wire_field(payload, "territory", "territory"), "territory"
+        )
+        outer_dimensions = _wire_required_dimensions(
+            _wire_field(payload, "required_dimensions", "required_dimensions"),
+            "required_dimensions",
+        )
+        outer_ambiguous = tuple(
+            _wire_address(item)
+            for item in _wire_sequence(
+                _wire_field(payload, "ambiguous_addresses", "ambiguous_addresses"),
+                "ambiguous_addresses",
+            )
+        )
+        outer_issues = tuple(
+            _wire_issue(item)
+            for item in _wire_sequence(
+                _wire_field(payload, "issues", "issues"), "issues"
+            )
+        )
+        outer_residuals = tuple(
+            _wire_residual(item)
+            for item in _wire_sequence(
+                _wire_field(payload, "residuals", "residuals"), "residuals"
+            )
+        )
+        outer_blockers = _wire_required_strings(
+            _wire_field(payload, "blocking_rule_ids", "blocking_rule_ids"),
+            "blocking_rule_ids",
+        )
+        nested = self.materialization
+        if outer_status != nested.materialization_status:
+            raise ValueError("outer and nested materialization statuses disagree")
+        if outer_statute_id != nested.statute_id:
+            raise ValueError("outer and nested materialization statute ids disagree")
+        if outer_as_of != nested.as_of:
+            raise ValueError("outer and nested materialization as_of values disagree")
+        if outer_query_type != nested.query_type:
+            raise ValueError("outer and nested materialization query types disagree")
+        if outer_territory != nested.territory:
+            raise ValueError("outer and nested materialization territories disagree")
+        if outer_dimensions != nested.required_dimensions:
+            raise ValueError("outer and nested materialization dimensions disagree")
+        if outer_ambiguous != nested.ambiguous_addresses:
+            raise ValueError("outer and nested ambiguous addresses disagree")
+        if outer_issues != nested.issues:
+            raise ValueError("outer and nested materialization issues disagree")
+        if outer_residuals != nested.residuals:
+            raise ValueError("outer and nested materialization residuals disagree")
+        if outer_blockers != nested.blocking_rule_ids:
+            raise ValueError("outer blocking_rule_ids disagree with typed account")
+        if code == "LAWVM_MATERIALIZATION_SCOPE_REQUIRED":
+            if status_code != 422 or nested.materialization_status != "degraded_missing_scope":
+                raise ValueError("scope refusal must be HTTP 422 degraded_missing_scope")
+        elif code == "LAWVM_MATERIALIZATION_UNAVAILABLE":
+            if status_code != 503:
+                raise ValueError("materialization unavailable must be HTTP 503")
+            missing_certificate = (
+                nested.materialization_status == "materialized"
+                and nested.certificate is None
+                and MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON
+                in nested.blocking_rule_ids
+            )
+            if (
+                nested.materialization_status != "degraded_timeline_issues"
+                and not missing_certificate
+            ):
+                raise ValueError(
+                    "HTTP 503 materialization refusal has an unsupported status"
+                )
+        else:
+            raise ValueError(f"unsupported materialization refusal code {code!r}")
+
+    @property
+    def materialization_status(self) -> str:
+        return self.materialization.materialization_status
+
+    @property
+    def required_dimensions(self) -> tuple[str, ...]:
+        return self.materialization.required_dimensions
+
+    @property
+    def blocking_rule_ids(self) -> tuple[str, ...]:
+        return self.materialization.blocking_rule_ids
+
+    @property
+    def account(self) -> MaterializationWireAccount:
+        return self.materialization
+
+
+def _remote_error(
+    status_code: int,
+    code: str,
+    detail: str,
+    payload: Mapping[str, object] | None,
+) -> RemoteServiceError:
+    if payload is not None and code in {
+        "LAWVM_MATERIALIZATION_SCOPE_REQUIRED",
+        "LAWVM_MATERIALIZATION_UNAVAILABLE",
+    }:
+        try:
+            return MaterializationRemoteError(
+                status_code,
+                code,
+                detail,
+                payload=payload,
+            )
+        except (TypeError, ValueError) as exc:
+            return RemoteServiceError(
+                status_code,
+                "LAWVM_MATERIALIZATION_ACCOUNT_INVALID",
+                str(exc),
+                payload=payload,
+            )
+    return RemoteServiceError(status_code, code, detail, payload=payload)
 
 
 class RemoteService:
@@ -277,7 +1411,12 @@ class RemoteService:
         if response.status_code >= 400:
             code = str(payload.get("code") or "LAWVM_ERROR") if isinstance(payload, dict) else "LAWVM_ERROR"
             detail = str(payload.get("detail") or "") if isinstance(payload, dict) else ""
-            raise RemoteServiceError(response.status_code, code, detail)
+            raise _remote_error(
+                response.status_code,
+                code,
+                detail,
+                payload if isinstance(payload, Mapping) else None,
+            )
         if not isinstance(payload, dict) or "data" not in payload:
             raise RemoteServiceError(response.status_code, "LAWVM_BAD_ENVELOPE", "missing envelope data")
         return payload
@@ -622,7 +1761,12 @@ class RemoteService:
                 payload = {}
             code = str(payload.get("code") or "LAWVM_ERROR") if isinstance(payload, dict) else "LAWVM_ERROR"
             detail = str(payload.get("detail") or "") if isinstance(payload, dict) else response.text[:400]
-            raise RemoteServiceError(response.status_code, code, detail)
+            raise _remote_error(
+                response.status_code,
+                code,
+                detail,
+                payload if isinstance(payload, Mapping) else None,
+            )
         content = bytes(response.content)
         etag = response.headers.get("etag", "").strip('"')
         digest = etag if len(etag) == 64 else hashlib.sha256(content).hexdigest()

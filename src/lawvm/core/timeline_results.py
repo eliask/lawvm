@@ -1,7 +1,7 @@
 """Shared timeline/materialization result carriers."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, final, get_args
 
@@ -1670,6 +1670,77 @@ def _address_wire_path(address: LegalAddress | None) -> tuple[dict[str, str], ..
     return tuple({"kind": kind, "label": label} for kind, label in address.path)
 
 
+def _address_wire_full(address: LegalAddress) -> dict[str, JsonValue]:
+    """Project every identity-bearing LegalAddress discriminator."""
+
+    special = address.special.value if address.special is not None else None
+    return {
+        "path": tuple({"kind": kind, "label": label} for kind, label in address.path),
+        "special": special,
+        "ordinals": tuple(
+            {"path_index": index, "ordinal": ordinal}
+            for index, ordinal in address.ordinals
+        ),
+        "root": address.root,
+        "text": str(address),
+    }
+
+
+def _timeline_issue_wire_full(issue: "TimelineIssue") -> dict[str, JsonValue]:
+    """Project a timeline issue with its complete address identity."""
+
+    payload = issue.to_jsonable_dict()
+    if issue.address is not None:
+        payload["address"] = _address_wire_full(issue.address)
+    return payload
+
+
+def _tombstone_wire_full(tombstone: "TombstoneRecord") -> dict[str, JsonValue]:
+    """Project a tombstone without dropping LegalAddress identity."""
+
+    payload = tombstone.to_jsonable_dict()
+    payload["address"] = _address_wire_full(tombstone.address)
+    return payload
+
+
+def _temporary_expiry_account_wire_full(
+    account: "TemporaryExpiryPresenceAccount",
+) -> dict[str, JsonValue]:
+    """Project temporary-expiry evidence with full address-bearing rows."""
+
+    payload = dict(account.to_wire())
+    rows: list[dict[str, JsonValue]] = []
+    for row in account.rows:
+        row_payload = dict(row.to_wire())
+        row_payload["source_address"] = _address_wire_full(row.source_address)
+        row_payload["address"] = _address_wire_full(row.address)
+        rows.append(row_payload)
+    payload["rows"] = tuple(rows)
+    residuals: list[dict[str, JsonValue]] = []
+    for residual in account.residuals:
+        residual_payload = dict(residual.to_wire())
+        if residual.address is not None:
+            residual_payload["address"] = _address_wire_full(residual.address)
+        residuals.append(residual_payload)
+    payload["residuals"] = tuple(residuals)
+    return payload
+
+
+def _materialization_residual_wire(residual: Residual) -> dict[str, JsonValue]:
+    """Project one materialization account residual at the JSON boundary."""
+
+    return {
+        "kind": residual.kind,
+        "reason": residual.reason,
+        "scope": residual.scope,
+        "source_unit_id": residual.source_unit_id,
+        "char_start": residual.char_start,
+        "char_end": residual.char_end,
+        "text": residual.text,
+        "blocking": residual.blocking,
+    }
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineIssue:
@@ -1944,13 +2015,15 @@ class TombstoneRecord:
         )
 
     def to_jsonable_dict(self) -> dict[str, WireValue]:
-        """Return the complete wire representation of this typed absence.
+        """Return the legacy standalone wire representation of this absence.
 
         Tombstones are evidence for materialization-time absences, not nodes in
         the legal-state tree.  They nevertheless belong in every durable
         materialization artifact: omitting one at this boundary would make a
         sourced repeal or temporary expiry indistinguishable from an
-        unaccounted drop.
+        unaccounted drop.  The standalone artifact keeps its historical
+        path-only address shape; :class:`MaterializationAccount` owns the
+        full-address serving projection.
         """
         return {
             "address": to_wire_jsonable(_address_wire_path(self.address)),
@@ -1963,6 +2036,22 @@ class TombstoneRecord:
             "op_id": self.op_id,
             "disposition": self.disposition,
         }
+
+
+def _validate_temporary_expiry_selector(
+    account: "TemporaryExpiryPresenceAccount",
+    *,
+    as_of: str,
+    query_type: str,
+    territory: str | None,
+    owner: str,
+) -> None:
+    if account.as_of != as_of:
+        raise ValueError(f"{owner} temporary-expiry account as_of must match")
+    if account.query_type != query_type:
+        raise ValueError(f"{owner} temporary-expiry account query_type must match")
+    if account.territory != territory:
+        raise ValueError(f"{owner} temporary-expiry account territory must match")
 
 
 @final
@@ -2032,6 +2121,14 @@ class MaterializationResult:
                     "MaterializationResult.temporary_expiry_presence_account must be "
                     "TemporaryExpiryPresenceAccount or None"
                 )
+            if self.certificate is not None:
+                _validate_temporary_expiry_selector(
+                    self.temporary_expiry_presence_account,
+                    as_of=self.certificate.as_of,
+                    query_type=self.certificate.query_type,
+                    territory=self.certificate.territory,
+                    owner="MaterializationResult",
+                )
         tombstone_addresses = tuple(tomb.address for tomb in self.tombstones)
         if len(set(tombstone_addresses)) != len(tombstone_addresses):
             raise ValueError("MaterializationResult.tombstones must have unique addresses")
@@ -2061,7 +2158,28 @@ class MaterializationResult:
 
     @property
     def is_degraded(self) -> bool:
-        return self.materialization_status != "materialized"
+        # A positive status without its coverage denominator is not a clean
+        # serving value.  Keep the producer status intact for diagnosis, but
+        # let value-only consumers treat the missing certificate as blocking.
+        return (
+            self.materialization_status != "materialized"
+            or self.certificate is None
+        )
+
+    @property
+    def account(self) -> "MaterializationAccount":
+        """Return the complete non-authorizing account for this result.
+
+        The statute value is deliberately not part of this carrier.  A
+        materializer may retain that value as diagnostic evidence, but a
+        serving boundary must carry the status, certificate, issues, and
+        absence evidence alongside it rather than reducing the result to a
+        status string and a few rule ids.  Missing scope and missing coverage
+        certificates are named blocking residuals in that account even when
+        no timeline issue was emitted.
+        """
+
+        return MaterializationAccount.from_result(self)
 
     def to_wire_artifact(
         self,
@@ -2113,6 +2231,524 @@ class MaterializationResult:
             },
             processing_status=status,
         )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MaterializationAccount:
+    """Typed account transported with a PIT materialization decision.
+
+    This is an evidence carrier, not a permit to serve or mutate the retained
+    statute.  It intentionally keeps the complete result account at a waist:
+    status, selector dimensions, ambiguous addresses, every timeline issue,
+    coverage certificate, and typed absence records all travel together.
+    """
+
+    materialization_status: MaterializationStatus
+    statute_id: str
+    as_of: str | None = None
+    query_type: str | None = None
+    territory: str | None = None
+    required_dimensions: tuple[str, ...] = ()
+    ambiguous_addresses: tuple[LegalAddress, ...] = ()
+    issues: tuple[TimelineIssue, ...] = ()
+    certificate: MaterializationCoverage | None = None
+    tombstones: tuple[TombstoneRecord, ...] = ()
+    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None
+    residuals: tuple[Residual, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.materialization_status not in _MATERIALIZATION_STATUSES:
+            raise ValueError("MaterializationAccount.materialization_status is not supported")
+        if not isinstance(self.statute_id, str) or not self.statute_id.strip():
+            raise ValueError("MaterializationAccount.statute_id must be non-empty")
+        if self.as_of is not None and not isinstance(self.as_of, str):
+            raise TypeError("MaterializationAccount.as_of must be a string or None")
+        if self.query_type is not None and not isinstance(self.query_type, str):
+            raise TypeError("MaterializationAccount.query_type must be a string or None")
+        if (self.as_of is None) != (self.query_type is None):
+            raise ValueError(
+                "MaterializationAccount.as_of and query_type must be supplied together"
+            )
+        if self.query_type is not None:
+            if self.query_type not in _MATERIALIZATION_QUERY_TYPES:
+                raise ValueError("MaterializationAccount.query_type is not supported")
+            validate_selection_query(as_of=self.as_of or "", query_type=self.query_type)
+        if self.territory is not None and not isinstance(self.territory, str):
+            raise TypeError("MaterializationAccount.territory must be a string or None")
+
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "MaterializationAccount.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
+        dimensions = tuple(self.required_dimensions)
+        object.__setattr__(self, "required_dimensions", dimensions)
+        if any(not isinstance(dimension, str) or not dimension for dimension in dimensions):
+            raise ValueError("MaterializationAccount.required_dimensions must contain strings")
+        if len(set(dimensions)) != len(dimensions):
+            raise ValueError("MaterializationAccount.required_dimensions must be unique")
+
+        ambiguous_addresses = tuple(self.ambiguous_addresses)
+        object.__setattr__(self, "ambiguous_addresses", ambiguous_addresses)
+        if any(not isinstance(address, LegalAddress) for address in ambiguous_addresses):
+            raise TypeError(
+                "MaterializationAccount.ambiguous_addresses must contain LegalAddress"
+            )
+        if len(set(ambiguous_addresses)) != len(ambiguous_addresses):
+            raise ValueError("MaterializationAccount.ambiguous_addresses must be unique")
+
+        issues = tuple(self.issues)
+        object.__setattr__(self, "issues", issues)
+        if any(not isinstance(issue, TimelineIssue) for issue in issues):
+            raise TypeError("MaterializationAccount.issues must contain TimelineIssue")
+
+        if self.certificate is not None and not isinstance(
+            self.certificate, MaterializationCoverage
+        ):
+            raise TypeError(
+                "MaterializationAccount.certificate must be MaterializationCoverage or None"
+            )
+        if self.certificate is not None:
+            certificate = self.certificate
+            if self.as_of != certificate.as_of:
+                raise ValueError("MaterializationAccount.as_of must match certificate")
+            if self.query_type != certificate.query_type:
+                raise ValueError("MaterializationAccount.query_type must match certificate")
+            if self.territory != certificate.territory:
+                raise ValueError("MaterializationAccount.territory must match certificate")
+            if self.required_dimensions != certificate.required_dimensions:
+                raise ValueError(
+                    "MaterializationAccount.required_dimensions must match certificate"
+                )
+            if certificate.ambiguous_address_count != len(ambiguous_addresses):
+                raise ValueError(
+                    "MaterializationAccount certificate ambiguous address count must match"
+                )
+
+        tombstones = tuple(self.tombstones)
+        object.__setattr__(self, "tombstones", tombstones)
+        if any(not isinstance(tombstone, TombstoneRecord) for tombstone in tombstones):
+            raise TypeError("MaterializationAccount.tombstones must contain TombstoneRecord")
+        tombstone_addresses = tuple(tombstone.address for tombstone in tombstones)
+        if len(set(tombstone_addresses)) != len(tombstone_addresses):
+            raise ValueError("MaterializationAccount.tombstones must have unique addresses")
+
+        if self.temporary_expiry_presence_account is not None:
+            from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
+
+            if not isinstance(
+                self.temporary_expiry_presence_account,
+                TemporaryExpiryPresenceAccount,
+            ):
+                raise TypeError(
+                    "MaterializationAccount.temporary_expiry_presence_account must be "
+                    "TemporaryExpiryPresenceAccount or None"
+                )
+            if self.as_of is not None and self.query_type is not None:
+                _validate_temporary_expiry_selector(
+                    self.temporary_expiry_presence_account,
+                    as_of=self.as_of,
+                    query_type=self.query_type,
+                    territory=self.territory,
+                    owner="MaterializationAccount",
+                )
+
+        residuals = tuple(self.residuals)
+        object.__setattr__(self, "residuals", residuals)
+        if any(not isinstance(residual, Residual) for residual in residuals):
+            raise TypeError("MaterializationAccount.residuals must contain Residual")
+        residual_reasons = {residual.reason for residual in residuals}
+        blocking_residual_reasons = {
+            residual.reason for residual in residuals if residual.blocking
+        }
+        if self.certificate is None:
+            if MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON not in blocking_residual_reasons:
+                raise ValueError(
+                    "MaterializationAccount without a certificate must carry its "
+                    "blocking coverage residual"
+                )
+        elif MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON in residual_reasons:
+            raise ValueError(
+                "MaterializationAccount with a certificate cannot carry its "
+                "missing-certificate residual"
+            )
+        if self.materialization_status == "degraded_missing_scope":
+            if not dimensions and not ambiguous_addresses:
+                raise ValueError(
+                    "MaterializationAccount degraded_missing_scope requires dimensions"
+                )
+            if MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON not in blocking_residual_reasons:
+                raise ValueError(
+                    "MaterializationAccount degraded_missing_scope must carry its "
+                    "blocking scope residual"
+                )
+        elif MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON in residual_reasons:
+            raise ValueError(
+                "MaterializationAccount missing-scope residual has an incompatible status"
+            )
+
+        blocking_issues = tuple(issue for issue in issues if issue.blocking)
+        if self.materialization_status == "materialized" and blocking_issues:
+            raise ValueError(
+                "MaterializationAccount materialized status cannot carry blocking issues"
+            )
+        if self.materialization_status == "materialized" and any(
+            residual.blocking
+            and residual.reason != MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON
+            for residual in residuals
+        ):
+            raise ValueError(
+                "MaterializationAccount materialized status cannot carry blocking residuals"
+            )
+        if self.materialization_status == "degraded_timeline_issues" and not blocking_issues:
+            raise ValueError(
+                "MaterializationAccount degraded_timeline_issues requires blocking issues"
+            )
+
+    @classmethod
+    def from_result(cls, result: MaterializationResult) -> "MaterializationAccount":
+        certificate = result.certificate
+        residuals: list[Residual] = []
+        if result.materialization_status == "degraded_missing_scope":
+            residuals.append(
+                Residual(
+                    kind="unowned_violation",
+                    reason=MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
+                    scope=result.statute.statute_id,
+                    text=(
+                        "PIT selection degraded by missing scope: "
+                        f"{', '.join(result.required_dimensions)}"
+                    ),
+                    blocking=True,
+                )
+            )
+        if certificate is None:
+            residuals.append(
+                Residual(
+                    kind="unowned_violation",
+                    reason=MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+                    scope=result.statute.statute_id,
+                    text=(
+                        "Materialization result has no coverage certificate; "
+                        "selected-address accounting is unavailable."
+                    ),
+                    blocking=True,
+                )
+            )
+        return cls(
+            materialization_status=result.materialization_status,
+            statute_id=result.statute.statute_id,
+            as_of=certificate.as_of if certificate is not None else None,
+            query_type=certificate.query_type if certificate is not None else None,
+            territory=certificate.territory if certificate is not None else None,
+            required_dimensions=result.required_dimensions,
+            ambiguous_addresses=result.ambiguous_addresses,
+            issues=result.issues,
+            certificate=certificate,
+            tombstones=result.tombstones,
+            temporary_expiry_presence_account=result.temporary_expiry_presence_account,
+            residuals=tuple(residuals),
+        )
+
+    @property
+    def is_degraded(self) -> bool:
+        return (
+            self.materialization_status != "materialized"
+            or self.certificate is None
+            or any(issue.blocking for issue in self.issues)
+            or any(residual.blocking for residual in self.residuals)
+        )
+
+    @property
+    def blocking_rule_ids(self) -> tuple[str, ...]:
+        """Derive blockers from typed issues and named account residuals."""
+
+        values: list[str] = []
+        for issue in self.issues:
+            if issue.blocking and issue.rule_id not in values:
+                values.append(issue.rule_id)
+        for residual in self.residuals:
+            if residual.blocking and residual.reason not in values:
+                values.append(residual.reason)
+        return tuple(values)
+
+    def to_jsonable_dict(self) -> dict[str, JsonValue]:
+        """Project the complete account at an explicit JSON boundary."""
+
+        temporary_expiry: JsonValue = None
+        if self.temporary_expiry_presence_account is not None:
+            temporary_expiry = _temporary_expiry_account_wire_full(
+                self.temporary_expiry_presence_account
+            )
+        certificate: JsonValue = None
+        if self.certificate is not None:
+            certificate = {
+                "as_of": self.certificate.as_of,
+                "query_type": self.certificate.query_type,
+                "territory": self.certificate.territory,
+                "selected_address_count": self.certificate.selected_address_count,
+                "ambiguous_address_count": self.certificate.ambiguous_address_count,
+                "required_dimensions": self.certificate.required_dimensions,
+            }
+        return {
+            "materialization_status": self.materialization_status,
+            "statute_id": self.statute_id,
+            "as_of": self.as_of,
+            "query_type": self.query_type,
+            "territory": self.territory,
+            "required_dimensions": self.required_dimensions,
+            "ambiguous_addresses": tuple(
+                _address_wire_full(address) for address in self.ambiguous_addresses
+            ),
+            "issues": tuple(_timeline_issue_wire_full(issue) for issue in self.issues),
+            "certificate": certificate,
+            "tombstones": tuple(_tombstone_wire_full(tombstone) for tombstone in self.tombstones),
+            "temporary_expiry_presence_account": temporary_expiry,
+            "residuals": tuple(
+                _materialization_residual_wire(residual)
+                for residual in self.residuals
+            ),
+        }
+
+
+class MaterializationSelectorContextMismatch(ValueError):
+    """A refusal context disagrees with the result's typed selector."""
+
+    field: str
+    requested: str | None
+    observed: str | None
+
+    def __init__(
+        self,
+        *,
+        field: str,
+        requested: str | None,
+        observed: str | None,
+    ) -> None:
+        self.field = field
+        self.requested = requested
+        self.observed = observed
+        super().__init__(
+            f"materialization selector {field!r} disagrees with the typed "
+            f"result: requested={requested!r}, observed={observed!r}"
+        )
+
+
+def _reconcile_selector_value(
+    *,
+    field: str,
+    requested: str | None,
+    observed: str | None,
+) -> str | None:
+    if requested is not None and observed is not None and requested != observed:
+        raise MaterializationSelectorContextMismatch(
+            field=field,
+            requested=requested,
+            observed=observed,
+        )
+    return requested if requested is not None else observed
+
+
+class MaterializationUnavailableError(RuntimeError):
+    """A value-only consumer attempted to use a non-clean PIT result.
+
+    The core owns this refusal and its complete account.  API adapters may
+    choose an HTTP representation, but they must not replace the account with
+    a status-only exception.  Missing selector scope is a request problem
+    (422), while blocking timeline evidence or a missing coverage certificate
+    is temporary unavailability (503). Selector overrides are reconciled
+    against the typed certificate; a mismatch is rejected rather than copied
+    into a contradictory account.
+
+    Production callers pass the result so no evidence is lost; adapters must
+    construct a real typed result when testing the refusal path.
+    """
+
+    result: MaterializationResult
+    account: MaterializationAccount
+    consumer: str
+    as_of: str
+    statute_id: str
+    query_type: str | None
+    territory: str | None
+    materialization_status: MaterializationStatus
+    required_dimensions: tuple[str, ...]
+    ambiguous_addresses: tuple[LegalAddress, ...]
+    issues: tuple[TimelineIssue, ...]
+    certificate: MaterializationCoverage | None
+    tombstones: tuple[TombstoneRecord, ...]
+    residuals: tuple[Residual, ...]
+    blocking_rule_ids: tuple[str, ...]
+    error_code: str
+    http_status: int
+
+    def __init__(
+        self,
+        result: MaterializationResult,
+        *,
+        consumer: str = "",
+        as_of: str | None = None,
+        statute_id: str | None = None,
+        query_type: str | None = None,
+        territory: str | None = None,
+    ) -> None:
+        if not consumer.strip():
+            raise ValueError("MaterializationUnavailableError.consumer must be non-empty")
+        if not result.is_degraded:
+            raise ValueError(
+                "MaterializationUnavailableError requires a blocking materialization result"
+            )
+        account = result.account
+        effective_status = result.materialization_status
+        effective_statute_id = (
+            statute_id if statute_id is not None else result.statute.statute_id
+        )
+        if not effective_statute_id.strip():
+            raise ValueError("MaterializationUnavailableError.statute_id must be non-empty")
+        effective_as_of = _reconcile_selector_value(
+            field="as_of",
+            requested=as_of,
+            observed=account.as_of,
+        ) or ""
+        effective_query_type = _reconcile_selector_value(
+            field="query_type",
+            requested=query_type,
+            observed=account.query_type,
+        )
+        effective_territory = _reconcile_selector_value(
+            field="territory",
+            requested=territory,
+            observed=account.territory,
+        )
+        if not effective_as_of:
+            raise ValueError("MaterializationUnavailableError.as_of must be non-empty")
+        if effective_query_type is None:
+            raise ValueError("MaterializationUnavailableError.query_type must be non-empty")
+        if effective_query_type not in _MATERIALIZATION_QUERY_TYPES:
+            raise ValueError("MaterializationUnavailableError.query_type is unsupported")
+        try:
+            validate_selection_query(
+                as_of=effective_as_of,
+                query_type=effective_query_type,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"MaterializationUnavailableError selector is invalid: {exc}"
+            ) from exc
+        if account.certificate is not None:
+            certificate = account.certificate
+            for field, requested_value, observed_value in (
+                ("as_of", effective_as_of, certificate.as_of),
+                ("query_type", effective_query_type, certificate.query_type),
+                ("territory", effective_territory, certificate.territory),
+            ):
+                if requested_value != observed_value:
+                    raise MaterializationSelectorContextMismatch(
+                        field=field,
+                        requested=requested_value,
+                        observed=observed_value,
+                    )
+        account = replace(
+            account,
+            statute_id=effective_statute_id,
+            as_of=effective_as_of,
+            query_type=effective_query_type,
+            territory=effective_territory,
+        )
+        self.result = result
+        self.account = account
+        self.consumer = consumer
+        self.as_of = effective_as_of
+        self.statute_id = effective_statute_id
+        self.query_type = effective_query_type
+        self.territory = effective_territory
+        self.materialization_status = effective_status
+        self.required_dimensions = account.required_dimensions
+        self.ambiguous_addresses = account.ambiguous_addresses
+        self.issues = account.issues
+        self.certificate = account.certificate
+        self.tombstones = account.tombstones
+        self.residuals = account.residuals
+        self.blocking_rule_ids = account.blocking_rule_ids
+        if self.materialization_status == "degraded_missing_scope":
+            self.error_code = "LAWVM_MATERIALIZATION_SCOPE_REQUIRED"
+            self.http_status = 422
+            detail = "requires explicit selector scope"
+        elif any(
+            residual.reason == MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON
+            and residual.blocking
+            for residual in account.residuals
+        ):
+            self.error_code = "LAWVM_MATERIALIZATION_UNAVAILABLE"
+            self.http_status = 503
+            detail = "has no coverage certificate"
+        else:
+            self.error_code = "LAWVM_MATERIALIZATION_UNAVAILABLE"
+            self.http_status = 503
+            detail = "has blocking timeline evidence"
+        super().__init__(
+            f"PIT materialization for {self.statute_id} as of {self.as_of} "
+            f"{detail}; status={self.materialization_status!r}; "
+            f"consumer={consumer!r}"
+        )
+
+    @property
+    def blocking_issues(self) -> tuple[TimelineIssue, ...]:
+        return tuple(issue for issue in self.issues if issue.blocking)
+
+    def to_jsonable_dict(self) -> dict[str, JsonValue]:
+        """Return the full refusal account for an outward transport."""
+
+        return {
+            "code": self.error_code,
+            "statute_id": self.statute_id,
+            "as_of": self.as_of,
+            "consumer": self.consumer,
+            "query_type": self.query_type,
+            "territory": self.territory,
+            "materialization": self.account.to_jsonable_dict(),
+            "required_dimensions": self.required_dimensions,
+            "ambiguous_addresses": tuple(
+                _address_wire_full(address) for address in self.ambiguous_addresses
+            ),
+            "issues": tuple(_timeline_issue_wire_full(issue) for issue in self.issues),
+            "blocking_rule_ids": self.blocking_rule_ids,
+            "residuals": tuple(
+                _materialization_residual_wire(residual)
+                for residual in self.residuals
+            ),
+            "materialization_status": self.materialization_status,
+            "detail": str(self),
+        }
+
+
+def require_materialized_statute(
+    result: MaterializationResult,
+    *,
+    consumer: str,
+    as_of: str | None = None,
+    statute_id: str | None = None,
+    query_type: str | None = None,
+    territory: str | None = None,
+) -> IRStatute:
+    """Admit a PIT statute only when its materialization status is clean.
+
+    This is the shared refusal owner for value-only consumers.  Diagnostic or
+    state-accounting callers must consume :class:`MaterializationResult`
+    directly and carry :attr:`MaterializationResult.account` forward.
+    """
+
+    if result.is_degraded:
+        raise MaterializationUnavailableError(
+            result,
+            consumer=consumer,
+            as_of=as_of,
+            statute_id=statute_id,
+            query_type=query_type,
+            territory=territory,
+        )
+    return result.statute
 
 
 def materialization_result_to_stage_account(

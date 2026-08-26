@@ -59,7 +59,6 @@ from lawvm.api.domain import (
     ExportsResult,
     FlatDocumentResult,
     FlatDocumentRow,
-    MaterializationDegradedError,
     ProvisionHistoryResult,
     ProvisionHistoryVersion,
     ProvisionLinksResult,
@@ -134,7 +133,10 @@ from lawvm.core.akn_projection import (
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.regime_history import RegimeValidationError
 from lawvm.core.statute_family import FamilyTransitionEffect
-from lawvm.core.timeline_results import MaterializationResult
+from lawvm.core.timeline_results import (
+    MaterializationResult,
+    require_materialized_statute,
+)
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.provision_state import ProvisionStateRuntime
 
@@ -3457,21 +3459,19 @@ class LocalService:
             query_type=query_type,
             territory=territory,
         )
-        if materialized.materialization_status != "materialized":
-            # Replay engines use the engine-oriented year/number id; the wire
-            # refusal must expose the jurisdiction-canonical work id, exactly
-            # like the successful document responses.
-            raise MaterializationDegradedError(
-                statute_id=self._adapter(jurisdiction).canonical_work_id(
-                    materialized.statute.statute_id
-                ),
-                as_of=as_of,
-                materialization_status=materialized.materialization_status,
-                blocking_rule_ids=tuple(
-                    issue.rule_id for issue in materialized.issues if issue.blocking
-                ),
-            )
-        return materialized.statute.body
+        # Replay engines use the engine-oriented year/number id; the shared
+        # Core refusal carries the jurisdiction-canonical id at this adapter
+        # boundary, exactly like successful document responses.
+        return require_materialized_statute(
+            materialized,
+            consumer="api._pit_tree",
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            statute_id=self._adapter(jurisdiction).canonical_work_id(
+                materialized.statute.statute_id
+            ),
+        ).body
 
     def akn_document(
         self,
@@ -3552,6 +3552,21 @@ class LocalService:
             )
             for issue in materialized.issues
         )
+        if materialized.is_degraded:
+            account = materialized.account
+            materialization_diagnostics += (
+                AknProjectionDiagnostic(
+                    code="AKN.PIT_MATERIALIZATION_STATUS",
+                    path="materialization",
+                    detail=(
+                        "PIT materialization is not clean: "
+                        f"status={account.materialization_status}; "
+                        f"required_dimensions={account.required_dimensions!r}; "
+                        f"blocking_rule_ids={account.blocking_rule_ids!r}"
+                    ),
+                    blocking=True,
+                ),
+            )
         lifecycle, lifecycle_diagnostics = _pit_lifecycle_events(
             self._runtime_for(engine),
             canonical=canonical,

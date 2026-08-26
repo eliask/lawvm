@@ -6,7 +6,8 @@ requires identical wire data.
 """
 
 from pathlib import Path
-from typing import Any
+from dataclasses import replace as dc_replace
+from typing import Any, cast
 
 import pytest
 
@@ -59,7 +60,21 @@ from lawvm.api.domain import (
     to_jsonable,
 )
 from lawvm.api.service import LocalService, LocalServiceConfig
-from lawvm.api.sdk import RemoteService, RemoteServiceError
+from lawvm.api.sdk import MaterializationRemoteError, RemoteService, RemoteServiceError
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.timeline_results import (
+    MaterializationCoverage,
+    MaterializationResult,
+    MaterializationUnavailableError,
+    TimelineIssue,
+    TombstoneRecord,
+)
+from lawvm.core.temporary_expiry_presence import (
+    TemporaryExpiryPresenceAccount,
+    TemporaryExpiryPresenceRow,
+    _recomputed_account_root,
+)
 
 from tests.api_support import make_synthetic_family_db, make_transition_dir, serve_app
 
@@ -479,11 +494,39 @@ def test_healthz(client) -> None:
     assert resp.text == "ok"
 
 
-def test_degraded_materialization_maps_to_409_with_blocking_rules() -> None:
+def test_degraded_materialization_maps_to_503_with_complete_account() -> None:
     """The wire refusal carries the degradation status and blocking rule ids."""
     from fastapi.testclient import TestClient
 
-    from lawvm.api.domain import MaterializationDegradedError
+    address = LegalAddress(
+        path=(("section", "1"), ("paragraph", "a")),
+        special=FacetKind.HEADING,
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+    statute = IRStatute(
+        statute_id="2023/9",
+        title="Test law",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+    )
+    issue = TimelineIssue(
+        kind="selected_absence_missing_replay_origin",
+        message="selected absence has no sealed replay origin",
+        address=address,
+    )
+    result = MaterializationResult(
+        materialization_status="degraded_timeline_issues",
+        statute=statute,
+        ambiguous_addresses=(address,),
+        issues=(issue,),
+        certificate=MaterializationCoverage(
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_address_count=1,
+            ambiguous_address_count=1,
+            required_dimensions=(),
+        ),
+    )
 
     class _DegradedService(_FakeService):
         def document(
@@ -496,11 +539,11 @@ def test_degraded_materialization_maps_to_409_with_blocking_rules() -> None:
             query_type: str = "governing",
             territory: str | None = None,
         ) -> DocumentResult:
-            raise MaterializationDegradedError(
+            raise MaterializationUnavailableError(
+                result,
+                consumer="test._DegradedService.document",
                 statute_id="9/2023",
                 as_of=as_of or "",
-                materialization_status="degraded_timeline_issues",
-                blocking_rule_ids=("timeline.selected_absence_missing_replay_origin",),
             )
 
     app = create_app(_DegradedService())
@@ -509,12 +552,613 @@ def test_degraded_materialization_maps_to_409_with_blocking_rules() -> None:
             "/v1/works/9-2023/document",
             params={"jurisdiction": "fi", "language": "fi", "as_of": "2024-06-01"},
         )
-    assert resp.status_code == 409
+    assert resp.status_code == 503
     body = resp.json()
-    assert body["code"] == "LAWVM_MATERIALIZATION_DEGRADED"
+    assert body["code"] == "LAWVM_MATERIALIZATION_UNAVAILABLE"
     assert body["materialization_status"] == "degraded_timeline_issues"
     assert body["blocking_rule_ids"] == ["timeline.selected_absence_missing_replay_origin"]
     assert body["as_of"] == "2024-06-01"
+    assert body["materialization"]["statute_id"] == "9/2023"
+    assert body["materialization"]["as_of"] == "2024-06-01"
+    wire_address = body["materialization"]["issues"][0]["address"]
+    assert wire_address["root"] == "supplements"
+    assert wire_address["special"] == "heading"
+    assert wire_address["ordinals"] == [{"path_index": 1, "ordinal": 2}]
+    assert body["ambiguous_addresses"][0] == body["materialization"]["ambiguous_addresses"][0]
+
+
+def _valid_materialization_refusal_payload() -> dict[str, object]:
+    address = LegalAddress(path=(("section", "1"),))
+    issue = TimelineIssue(
+        kind="selected_absence_missing_replay_origin",
+        message="selected absence has no sealed replay origin",
+        address=address,
+    )
+    result = MaterializationResult(
+        materialization_status="degraded_timeline_issues",
+        statute=IRStatute(
+            statute_id="2023/9",
+            title="Test law",
+            body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        ),
+        ambiguous_addresses=(address,),
+        issues=(issue,),
+        certificate=MaterializationCoverage(
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_address_count=1,
+            ambiguous_address_count=1,
+            required_dimensions=(),
+        ),
+    )
+    return MaterializationUnavailableError(
+        result,
+        consumer="test.sdk",
+        statute_id="9/2023",
+        as_of="2024-06-01",
+        query_type="governing",
+        territory=None,
+    ).to_jsonable_dict()
+
+
+def test_remote_sdk_preserves_missing_certificate_refusal() -> None:
+    """A materialized status without a certificate remains a typed refusal."""
+    import httpx
+
+    result = MaterializationResult(
+        materialization_status="materialized",
+        statute=IRStatute(
+            statute_id="2023/9",
+            title="Test law",
+            body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        ),
+        certificate=None,
+    )
+    payload = MaterializationUnavailableError(
+        result,
+        consumer="test.sdk.missing_certificate",
+        statute_id="9/2023",
+        as_of="2024-06-01",
+        query_type="governing",
+        territory=None,
+    ).to_jsonable_dict()
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json=payload)
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(MaterializationRemoteError) as excinfo:
+        remote._get("/v1/works/9-2023/document")
+    assert excinfo.value.materialization_status == "materialized"
+    assert excinfo.value.blocking_rule_ids == (
+        "materialization_missing_coverage_certificate",
+    )
+    assert excinfo.value.account.certificate is None
+    assert excinfo.value.account.residuals[0].reason == (
+        "materialization_missing_coverage_certificate"
+    )
+
+
+def test_remote_sdk_rejects_inconsistent_materialization_account() -> None:
+    """The SDK refuses forged outer/nested accounts and category mismatches."""
+    import copy
+    import httpx
+
+    baseline = _valid_materialization_refusal_payload()
+    cases: list[tuple[str, dict[str, object], int]] = []
+
+    outer_statute = copy.deepcopy(baseline)
+    outer_statute["statute_id"] = "wrong/1"
+    cases.append(("statute ids", outer_statute, 503))
+
+    outer_as_of = copy.deepcopy(baseline)
+    outer_as_of["as_of"] = "2024-06-02"
+    cases.append(("as_of values", outer_as_of, 503))
+
+    outer_status = copy.deepcopy(baseline)
+    outer_status["materialization_status"] = "degraded_missing_scope"
+    cases.append(("statuses", outer_status, 503))
+
+    outer_dimensions = copy.deepcopy(baseline)
+    outer_dimensions["required_dimensions"] = ["territory"]
+    cases.append(("dimensions", outer_dimensions, 503))
+
+    outer_issues = copy.deepcopy(baseline)
+    outer_issues["issues"] = []
+    cases.append(("issues", outer_issues, 503))
+
+    outer_blockers = copy.deepcopy(baseline)
+    outer_blockers["blocking_rule_ids"] = []
+    cases.append(("blockers", outer_blockers, 503))
+
+    certificate_count = copy.deepcopy(baseline)
+    nested = cast(dict[str, object], certificate_count["materialization"])
+    certificate = cast(dict[str, object], nested["certificate"])
+    certificate["ambiguous_address_count"] = 99
+    cases.append(("certificate counts", certificate_count, 503))
+
+    certificate_dimensions = copy.deepcopy(baseline)
+    nested = cast(dict[str, object], certificate_dimensions["materialization"])
+    certificate = cast(dict[str, object], nested["certificate"])
+    certificate["required_dimensions"] = ["territory"]
+    cases.append(("certificate dimensions", certificate_dimensions, 503))
+
+    code_status = copy.deepcopy(baseline)
+    code_status["code"] = "LAWVM_MATERIALIZATION_SCOPE_REQUIRED"
+    cases.append(("code/status category", code_status, 422))
+
+    degraded_without_blockers = copy.deepcopy(baseline)
+    nested = cast(dict[str, object], degraded_without_blockers["materialization"])
+    nested["issues"] = []
+    nested["residuals"] = []
+    degraded_without_blockers["issues"] = []
+    degraded_without_blockers["residuals"] = []
+    degraded_without_blockers["blocking_rule_ids"] = []
+    cases.append(("degraded blockers", degraded_without_blockers, 503))
+
+    clean_nested = copy.deepcopy(baseline)
+    nested = cast(dict[str, object], clean_nested["materialization"])
+    nested["materialization_status"] = "materialized"
+    clean_nested["materialization_status"] = "materialized"
+    cases.append(("clean refusal", clean_nested, 503))
+
+    selector_mismatch = copy.deepcopy(baseline)
+    nested = cast(dict[str, object], selector_mismatch["materialization"])
+    nested["as_of"] = "2024-06-02"
+    cases.append(("certificate selector", selector_mismatch, 503))
+
+    for label, payload, status_code in cases:
+        def handler(
+            _request: httpx.Request,
+            *,
+            body: dict[str, object] = payload,
+            response_status: int = status_code,
+        ) -> httpx.Response:
+            return httpx.Response(response_status, json=body)
+
+        remote = RemoteService(
+            "http://lawvm-test",
+            transport=httpx.MockTransport(handler),
+        )
+        with pytest.raises(RemoteServiceError) as excinfo:
+            remote._get("/v1/works/9-2023/document")
+        assert excinfo.value.code == "LAWVM_MATERIALIZATION_ACCOUNT_INVALID", label
+
+
+@pytest.mark.parametrize("location", ("outer", "nested", "certificate"))
+def test_remote_sdk_rejects_duplicate_required_dimensions(location: str) -> None:
+    """Every SDK account dimension carrier rejects duplicate names."""
+    import copy
+    import httpx
+
+    payload = _valid_materialization_refusal_payload()
+    duplicate_dimensions = ["territory", "territory"]
+    if location == "outer":
+        payload["required_dimensions"] = duplicate_dimensions
+    elif location == "nested":
+        nested = cast(dict[str, object], payload["materialization"])
+        nested["required_dimensions"] = duplicate_dimensions
+    else:
+        nested = cast(dict[str, object], payload["materialization"])
+        certificate = cast(dict[str, object], nested["certificate"])
+        certificate["required_dimensions"] = duplicate_dimensions
+
+    malformed = copy.deepcopy(payload)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json=malformed)
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(RemoteServiceError) as excinfo:
+        remote._get("/v1/works/9-2023/document")
+    assert excinfo.value.code == "LAWVM_MATERIALIZATION_ACCOUNT_INVALID"
+    assert "duplicate dimensions" in excinfo.value.detail
+
+
+@pytest.mark.parametrize("location", ("ambiguous_addresses", "tombstones"))
+def test_remote_sdk_rejects_duplicate_materialization_addresses(location: str) -> None:
+    """The SDK applies Core uniqueness to every account address collection."""
+    import copy
+    import httpx
+
+    payload = _valid_materialization_refusal_payload()
+    nested = cast(dict[str, object], payload["materialization"])
+    if location == "ambiguous_addresses":
+        addresses = cast(tuple[object, ...], nested[location])
+        nested[location] = [copy.deepcopy(addresses[0]), copy.deepcopy(addresses[0])]
+    else:
+        tombstone = {
+            "address": {
+                "path": [{"kind": "section", "label": "1"}],
+                "special": None,
+                "ordinals": [],
+                "root": None,
+                "text": "section:1",
+            },
+            "kind": "section",
+            "label": "1",
+            "source_statute": "2024/1",
+            "effective": "",
+            "enacted": "",
+            "variant_kind": "permanent",
+            "op_id": "",
+            "disposition": "repeal",
+        }
+        nested[location] = [copy.deepcopy(tombstone), copy.deepcopy(tombstone)]
+    malformed = copy.deepcopy(payload)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json=malformed)
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(RemoteServiceError) as excinfo:
+        remote._get("/v1/works/9-2023/document")
+    assert excinfo.value.code == "LAWVM_MATERIALIZATION_ACCOUNT_INVALID"
+    assert "unique addresses" in excinfo.value.detail, location
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (("as_of", "not-a-date"), ("query_type", None)),
+)
+def test_remote_sdk_validates_selector_without_certificate(
+    field: str, value: object
+) -> None:
+    """Missing certificates do not exempt the remote selector from validation."""
+    import copy
+    import httpx
+
+    # Start from a certificate-bearing account, then use the real missing-
+    # certificate refusal producer so the remaining account shape is complete.
+    result = MaterializationResult(
+        materialization_status="materialized",
+        statute=IRStatute(
+            statute_id="2023/9",
+            title="Test law",
+            body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        ),
+        certificate=None,
+    )
+    payload = MaterializationUnavailableError(
+        result,
+        consumer="test.sdk.selector",
+        statute_id="9/2023",
+        as_of="2024-06-01",
+        query_type="governing",
+        territory=None,
+    ).to_jsonable_dict()
+    payload[field] = value
+    nested = cast(dict[str, object], payload["materialization"])
+    nested[field] = value
+    malformed = copy.deepcopy(payload)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json=malformed)
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(RemoteServiceError) as excinfo:
+        remote._get("/v1/works/9-2023/document")
+    assert excinfo.value.code == "LAWVM_MATERIALIZATION_ACCOUNT_INVALID"
+    assert "selector" in excinfo.value.detail or field in excinfo.value.detail
+
+
+def test_remote_sdk_does_not_infer_materialization_from_unknown_error_code() -> None:
+    """An unrelated error containing a materialization key stays generic."""
+    import httpx
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            500,
+            json={
+                "code": "LAWVM_INTERNAL_ERROR",
+                "detail": "unrelated failure",
+                "materialization": {"opaque": True},
+            },
+        )
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(RemoteServiceError) as excinfo:
+        remote._get("/v1/works/9-2023/document")
+    assert type(excinfo.value) is RemoteServiceError
+    assert excinfo.value.code == "LAWVM_INTERNAL_ERROR"
+
+
+def test_remote_sdk_round_trips_all_materialization_address_identity() -> None:
+    """The HTTP refusal wire path preserves address identity in every account row."""
+    import copy
+    import httpx
+
+    ambiguous = LegalAddress(
+        path=(("section", "1"), ("paragraph", "a")),
+        special=FacetKind.HEADING,
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+    tombstone_address = LegalAddress(
+        path=(("section", "2"), ("paragraph", "b")),
+        special=FacetKind.INTRO,
+        ordinals=((1, 3),),
+        root="annexes",
+    )
+    expiry_source = LegalAddress(
+        path=(("section", "3"), ("paragraph", "c")),
+        special=FacetKind.TABLE,
+        ordinals=((1, 4),),
+        root="schedules",
+    )
+    expiry_address = LegalAddress(
+        path=(("section", "4"), ("paragraph", "d")),
+        special=FacetKind.FOOTNOTE,
+        ordinals=((1, 5),),
+        root="schedules",
+    )
+    issue = TimelineIssue(
+        kind="selected_absence_missing_replay_origin",
+        message="selected absence has no sealed replay origin",
+        address=ambiguous,
+    )
+    expiry_row = TemporaryExpiryPresenceRow(
+        source_address=expiry_source,
+        address=expiry_address,
+        source_statute="2024/2",
+        effective="2024-01-01",
+        enacted="",
+        expires="2024-12-31",
+        content_hash="content-hash",
+    )
+    expiry_account = TemporaryExpiryPresenceAccount(
+        work_id="2023/9",
+        as_of="2024-06-01",
+        expiry_horizon="2024-06-01",
+        query_type="governing",
+        territory=None,
+        account_root="expiry-account-root",
+        rows=(expiry_row,),
+    )
+    expiry_account = dc_replace(
+        expiry_account,
+        account_root=_recomputed_account_root(expiry_account),
+    )
+    statute = IRStatute(
+        statute_id="2023/9",
+        title="Test law",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+    )
+    result = MaterializationResult(
+        materialization_status="degraded_timeline_issues",
+        statute=statute,
+        ambiguous_addresses=(ambiguous,),
+        issues=(issue,),
+        certificate=MaterializationCoverage(
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_address_count=1,
+            ambiguous_address_count=1,
+            required_dimensions=(),
+        ),
+        tombstones=(
+            TombstoneRecord(
+                address=tombstone_address,
+                kind="paragraph",
+                label="b",
+                source_statute="2024/3",
+                effective="2024-02-01",
+                enacted="2024-01-01",
+                op_id="repeal-1",
+            ),
+        ),
+        temporary_expiry_presence_account=expiry_account,
+    )
+    refusal = MaterializationUnavailableError(
+        result,
+        consumer="test.remote_sdk",
+        statute_id="9/2023",
+        as_of="2024-06-01",
+        query_type="governing",
+        territory=None,
+    )
+    account = refusal.account.to_jsonable_dict()
+    assert "blocking_rule_ids" not in account
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            503,
+            json={
+                **refusal.to_jsonable_dict(),
+            },
+        )
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(MaterializationRemoteError) as excinfo:
+        remote.document(
+            "9/2023",
+            jurisdiction="fi",
+            language="fi",
+            as_of="2024-06-01",
+        )
+
+    account = excinfo.value.account
+    assert account.blocking_rule_ids == ("timeline.selected_absence_missing_replay_origin",)
+    assert account.ambiguous_addresses[0].root == "supplements"
+    assert account.ambiguous_addresses[0].special == "heading"
+    assert account.ambiguous_addresses[0].ordinals == ((1, 2),)
+    assert account.issues[0].address is not None
+    assert account.issues[0].address.root == "supplements"
+    assert account.tombstones[0].address.root == "annexes"
+    assert account.tombstones[0].address.special == "intro"
+    assert account.tombstones[0].address.ordinals == ((1, 3),)
+    expiry = account.temporary_expiry_presence_account
+    assert expiry is not None
+    assert expiry.rows[0].source_address.root == "schedules"
+    assert expiry.rows[0].source_address.special == "table"
+    assert expiry.rows[0].source_address.ordinals == ((1, 4),)
+    assert expiry.rows[0].address.root == "schedules"
+    assert expiry.rows[0].address.special == "footnote"
+    assert expiry.rows[0].address.ordinals == ((1, 5),)
+
+    base_payload = refusal.to_jsonable_dict()
+    expiry_cases = (
+        ("replay_authorized", lambda expiry: expiry.update(replay_authorized=True)),
+        ("schema", lambda expiry: expiry.update(schema="other.schema")),
+        ("closed schema", lambda expiry: expiry.update(extra_field=True)),
+        ("query_type", lambda expiry: expiry.update(query_type="unsupported")),
+        ("as_of", lambda expiry: expiry.update(as_of="not-a-date")),
+        ("expiry_horizon", lambda expiry: expiry.update(expiry_horizon="not-a-date")),
+        (
+            "row disposition",
+            lambda expiry: cast(dict[str, object], expiry["rows"][0]).update(
+                disposition="unsupported"
+            ),
+        ),
+    )
+    for label, mutate in expiry_cases:
+        malformed = copy.deepcopy(base_payload)
+        malformed_expiry = cast(
+            dict[str, object],
+            cast(dict[str, object], malformed["materialization"])[
+                "temporary_expiry_presence_account"
+            ],
+        )
+        mutate(malformed_expiry)
+
+        def handler(_request: httpx.Request, *, body: dict[str, object] = malformed) -> httpx.Response:
+            return httpx.Response(503, json=body)
+
+        remote = RemoteService(
+            "http://lawvm-test",
+            transport=httpx.MockTransport(handler),
+        )
+        with pytest.raises(RemoteServiceError) as excinfo:
+            remote._get("/v1/works/9-2023/document")
+        assert excinfo.value.code == "LAWVM_MATERIALIZATION_ACCOUNT_INVALID", label
+
+    identity_cases = (
+        (
+            "duplicate ordinals",
+            lambda account: cast(
+                dict[str, object],
+                cast(tuple[object, ...], account["ambiguous_addresses"])[0],
+            ).update(ordinals=[{"path_index": 1, "ordinal": 2}, {"path_index": 1, "ordinal": 3}]),
+        ),
+        (
+            "ordinal out of range",
+            lambda account: cast(
+                dict[str, object],
+                cast(tuple[object, ...], account["ambiguous_addresses"])[0],
+            ).update(ordinals=[{"path_index": 99, "ordinal": 2}]),
+        ),
+        (
+            "empty root",
+            lambda account: cast(
+                dict[str, object],
+                cast(tuple[object, ...], account["ambiguous_addresses"])[0],
+            ).update(root=""),
+        ),
+        (
+            "unknown special",
+            lambda account: cast(
+                dict[str, object],
+                cast(tuple[object, ...], account["ambiguous_addresses"])[0],
+            ).update(special="unknown"),
+        ),
+        (
+            "tombstone leaf",
+            lambda account: cast(
+                dict[str, object],
+                cast(tuple[object, ...], account["tombstones"])[0],
+            ).update(kind="section"),
+        ),
+        (
+            "tombstone disposition",
+            lambda account: cast(
+                dict[str, object],
+                cast(tuple[object, ...], account["tombstones"])[0],
+            ).update(disposition="unsupported"),
+        ),
+    )
+    for label, mutate in identity_cases:
+        malformed = copy.deepcopy(base_payload)
+        nested = cast(dict[str, object], malformed["materialization"])
+        mutate(nested)
+
+        def handler(_request: httpx.Request, *, body: dict[str, object] = malformed) -> httpx.Response:
+            return httpx.Response(503, json=body)
+
+        remote = RemoteService(
+            "http://lawvm-test",
+            transport=httpx.MockTransport(handler),
+        )
+        with pytest.raises(RemoteServiceError) as excinfo:
+            remote._get("/v1/works/9-2023/document")
+        assert excinfo.value.code == "LAWVM_MATERIALIZATION_ACCOUNT_INVALID", label
+
+
+@pytest.mark.parametrize(
+    ("account", "field"),
+    (
+        ({"materialization_status": "degraded_timeline_issues"}, "ambiguous_addresses"),
+        (
+            {
+                "materialization_status": "degraded_timeline_issues",
+                "statute_id": "2023/9",
+                "as_of": "2024-06-01",
+                "query_type": "governing",
+                "territory": None,
+                "required_dimensions": (),
+                "ambiguous_addresses": [
+                    {"path": [], "special": None, "ordinals": [], "root": None}
+                ],
+                "issues": [],
+                "certificate": None,
+                "tombstones": [],
+                "temporary_expiry_presence_account": None,
+            },
+            "address.text",
+        ),
+    ),
+)
+def test_remote_sdk_rejects_malformed_materialization_account(
+    account: dict[str, object], field: str
+) -> None:
+    """Required account fields never become plausible defaults at the SDK waist."""
+    import httpx
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            503,
+            json={
+                "code": "LAWVM_MATERIALIZATION_UNAVAILABLE",
+                "detail": "malformed fixture",
+                "materialization": account,
+            },
+        )
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(RemoteServiceError) as excinfo:
+        remote._get("/v1/works/9-2023/document")
+    assert excinfo.value.code == "LAWVM_MATERIALIZATION_ACCOUNT_INVALID"
+    assert field in excinfo.value.detail
 
 
 def test_readyz(client) -> None:

@@ -33,7 +33,7 @@ from lawvm.core.statute_validity import (
 )
 from lawvm.core.statute_validity_checker import check_statute_validity_account
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
-from lawvm.core.timeline import materialize_pit, materialize_pit_ex
+from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
 from lawvm.core.timeline_lineage import lineage_address_chain
 from lawvm.core.timeline_selection import (
@@ -42,7 +42,10 @@ from lawvm.core.timeline_selection import (
     select_active_version_ex,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
-from lawvm.core.timeline_results import TimelineAbsenceAdmissionContext
+from lawvm.core.timeline_results import (
+    TimelineAbsenceAdmissionContext,
+    require_materialized_statute,
+)
 from lawvm.core.tree_ops import resolve as resolve_tree
 from lawvm.roman import arabic_to_roman
 from lawvm.timeline_integrity import (
@@ -1171,13 +1174,18 @@ def _resolve_materialized_descendant_for_query(
         territory=str(territory) if territory is not None else None,
         admission_context=admission_context,
     )
-    if materialized_result.materialization_status != "materialized":
-        return None
+    materialized_statute = require_materialized_statute(
+        materialized_result,
+        consumer="state._resolve_materialized_descendant_for_query",
+        as_of=as_of,
+        query_type=query_type,
+        territory=str(territory) if territory is not None else None,
+    )
 
     target_len = len(target.path)
     materialized_candidates = tuple(
         (address, node)
-        for address, node in _iter_statute_nodes_with_address(materialized_result.statute)
+        for address, node in _iter_statute_nodes_with_address(materialized_statute)
         if len(address.path) >= target_len
         and address.path[-target_len:] == target.path
         and address.root is None
@@ -1532,13 +1540,20 @@ def _materialized_payload_version(
         return version, None
     if not any(candidate.has_prefix(address) and candidate != address for candidate in timelines):
         return version, None
-    materialized = materialize_pit(
+    materialized_result = materialize_pit_ex(
         dict(timelines),
         as_of=as_of,
         base=base,
         query_type=query_type,
         territory=str(territory) if territory is not None else None,
         admission_context=admission_context,
+    )
+    materialized = require_materialized_statute(
+        materialized_result,
+        consumer="state._materialized_payload_version",
+        as_of=as_of,
+        query_type=query_type,
+        territory=str(territory) if territory is not None else None,
     )
     materialized_content = resolve_tree(materialized.body, address.path)
     if materialized_content is None:

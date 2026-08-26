@@ -24,7 +24,6 @@ from lawvm.api.domain import (
     DETAIL_STANDARD,
     EffectSetQuery,
     EventsQuery,
-    MaterializationDegradedError,
     QueryValidationError,
     ResolveQuery,
     SearchQuery,
@@ -46,6 +45,7 @@ from lawvm.api.service import (
     statute_id_from_path,
 )
 from lawvm.core.akn_projection import AKN_SOURCE_PROFILE, AknDiagnosticMode
+from lawvm.core.timeline_results import MaterializationUnavailableError
 
 
 class MalformedJsonError(ValueError):
@@ -290,18 +290,28 @@ def create_app(
             status_code=413,
         )
 
-    @app.exception_handler(MaterializationDegradedError)
-    async def _degraded_handler(request: Request, exc: MaterializationDegradedError) -> JSONResponse:  # noqa: ARG001
+    @app.exception_handler(MaterializationUnavailableError)
+    async def _degraded_handler(request: Request, exc: MaterializationUnavailableError) -> JSONResponse:  # noqa: ARG001
+        account = exc.account.to_jsonable_dict()
         return JSONResponse(
             {
-                "code": "LAWVM_MATERIALIZATION_DEGRADED",
+                "code": exc.error_code,
                 "statute_id": exc.statute_id,
                 "as_of": exc.as_of,
+                "query_type": exc.query_type,
+                "territory": exc.territory,
                 "materialization_status": exc.materialization_status,
                 "blocking_rule_ids": list(exc.blocking_rule_ids),
+                "required_dimensions": list(exc.required_dimensions),
+                # These rows are owned by the complete account.  Do not
+                # rebuild them from path-only legacy projections at HTTP.
+                "ambiguous_addresses": account["ambiguous_addresses"],
+                "issues": account["issues"],
+                "residuals": account["residuals"],
+                "materialization": account,
                 "detail": str(exc),
             },
-            status_code=409,
+            status_code=exc.http_status,
         )
 
     @app.exception_handler(WorkNotFoundError)

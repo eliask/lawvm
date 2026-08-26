@@ -136,7 +136,6 @@ from lawvm.core.timeline_results import (
     MaterializationCoverage,
     MaterializationLineagePlan,
     MaterializationResult,
-    MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
     MaterializationStatus,
     TimelineBaseSeedAccount,
     TimelineAbsenceAdmissionContext,
@@ -153,6 +152,7 @@ from lawvm.core.timeline_results import (
     _ordered_temporal_event_population_root,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
+    require_materialized_statute,
 )
 
 from lawvm.core.timeline_plan import (
@@ -5287,13 +5287,12 @@ def materialize_pit(
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> IRStatute:
-    """Materialize a PIT statute or fail when required scope is omitted.
+    """Materialize a clean PIT statute or raise the shared typed refusal.
 
-    Thin value-only wrapper over :func:`materialize_pit_staged` so the dominant
-    callers stay byte-identical; the staged form also carries the coverage
-    account for callers that need the complete result.
+    Consumers that need the retained diagnostic value and its complete account
+    must call :func:`materialize_pit_ex` or :func:`materialize_pit_staged`.
     """
-    staged = materialize_pit_staged(
+    result = materialize_pit_ex(
         timelines,
         as_of,
         base=base,
@@ -5305,21 +5304,13 @@ def materialize_pit(
         lineage_plan=lineage_plan,
         admission_context=admission_context,
     )
-    # A blocking ``unowned_violation`` residual carries the
-    # degraded-missing-scope condition. The value-only wrapper reads that
-    # typed account rather than deriving the condition from a raw status.
-    for residual in staged.residuals:
-        if (
-            residual.kind == "unowned_violation"
-            and residual.blocking
-            and residual.reason == MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON
-        ):
-            raise ValueError(
-                "materialize_pit requires explicit scope when PIT selection is "
-                "degraded; use materialize_pit_staged()/materialize_pit_ex() for an "
-                f"explicit degradation result ({residual.reason})."
-            )
-    return staged.value
+    return require_materialized_statute(
+        result,
+        consumer="core.materialize_pit",
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+    )
 
 
 def materialize_pit_staged(

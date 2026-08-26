@@ -40,7 +40,6 @@ from lawvm.api.domain import (
     ExportsResult,
     FlatDocumentResult,
     FlatDocumentRow,
-    MaterializationDegradedError,
     ProvisionHistoryResult,
     ProvisionHistoryVersion,
     ProvisionLinksResult,
@@ -119,7 +118,12 @@ from lawvm.api.service import (
     WorkNotFoundError,
     default_release,
 )
-from lawvm.api.sdk import RemoteService, RemoteServiceError
+from lawvm.api.sdk import (
+    MaterializationRemoteError,
+    MaterializationWireAccount,
+    RemoteService,
+    RemoteServiceError,
+)
 
 __all__ = [
     "BatchItem",
@@ -168,7 +172,8 @@ __all__ = [
     "ExportsResult",
     "FlatDocumentResult",
     "FlatDocumentRow",
-    "MaterializationDegradedError",
+    "MaterializationRemoteError",
+    "MaterializationWireAccount",
     "JurisdictionAdapter",
     "InvariantSeverity",
     "SourceEidCoverage",

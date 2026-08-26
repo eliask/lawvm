@@ -1,4 +1,4 @@
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace as dc_replace
 from typing import Any, cast
 
 import pytest
@@ -41,8 +41,10 @@ from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     MaterializationLineageDecision,
     MaterializationLineagePlan,
+    MaterializationAccount,
     MaterializationCoverage,
     MaterializationResult,
+    MaterializationUnavailableError,
     TimelineBaseSeedAccount,
     TombstoneRecord,
     TimelineCompilationInputAccount,
@@ -50,6 +52,8 @@ from lawvm.core.timeline_results import (
     TimelineIssue,
     TimelineIssueFindingDetail,
 )
+from lawvm.core.stage_result import Residual
+from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelineDiagnosticExplanation,
@@ -67,6 +71,17 @@ def _statute() -> IRStatute:
         statute_id="test/results",
         title="Results",
         body=IRNode(kind=IRNodeKind.BODY),
+    )
+
+
+def _expiry_account() -> TemporaryExpiryPresenceAccount:
+    return TemporaryExpiryPresenceAccount(
+        work_id="test/results",
+        as_of="2024-01-01",
+        expiry_horizon="2024-01-01",
+        query_type="governing",
+        territory=None,
+        account_root="expiry-root",
     )
 
 
@@ -1271,6 +1286,149 @@ def test_materialization_result_rejects_materialized_with_blocking_issue() -> No
 
     with pytest.raises(ValueError, match="blocking issues"):
         MaterializationResult(materialization_status="materialized", statute=_statute(), issues=(issue,))
+
+
+def test_materialization_account_rejects_unaccounted_missing_certificate() -> None:
+    with pytest.raises(ValueError, match="blocking coverage residual"):
+        MaterializationAccount(
+            materialization_status="materialized",
+            statute_id="test/results",
+        )
+
+
+def test_materialization_account_rejects_materialized_blocking_issue() -> None:
+    issue = TimelineIssue(kind="missing_replace_target", message="target missing")
+    certificate = MaterializationCoverage(
+        as_of="2024-01-01",
+        query_type="governing",
+    )
+    with pytest.raises(ValueError, match="cannot carry blocking issues"):
+        MaterializationAccount(
+            materialization_status="materialized",
+            statute_id="test/results",
+            as_of="2024-01-01",
+            query_type="governing",
+            certificate=certificate,
+            issues=(issue,),
+        )
+
+
+def test_materialization_account_missing_certificate_is_degraded_when_accounted() -> None:
+    account = MaterializationAccount(
+        materialization_status="materialized",
+        statute_id="test/results",
+        residuals=(
+            Residual(
+                kind="unowned_violation",
+                reason=MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+                scope="test/results",
+                blocking=True,
+            ),
+        ),
+    )
+
+    assert account.is_degraded
+    assert account.blocking_rule_ids == (
+        MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+    )
+
+
+@pytest.mark.parametrize(
+    ("as_of", "query_type", "match"),
+    [
+        ("not-a-date", "governing", "as_of"),
+        ("2024-01-01", None, "query_type"),
+    ],
+)
+def test_materialization_unavailable_validates_selector_without_certificate(
+    as_of: str, query_type: str | None, match: str
+) -> None:
+    result = MaterializationResult(
+        materialization_status="materialized",
+        statute=_statute(),
+        certificate=None,
+    )
+
+    with pytest.raises(ValueError, match=match):
+        MaterializationUnavailableError(
+            result,
+            consumer="test.selector",
+            as_of=as_of,
+            query_type=query_type,
+        )
+
+
+def test_materialization_account_preserves_ambiguous_missing_scope_without_dimensions() -> None:
+    address = _address()
+    result = MaterializationResult(
+        materialization_status="degraded_missing_scope",
+        statute=_statute(),
+        ambiguous_addresses=(address,),
+        certificate=MaterializationCoverage(
+            as_of="2024-01-01",
+            query_type="governing",
+            ambiguous_address_count=1,
+        ),
+    )
+
+    account = result.account
+
+    assert account.required_dimensions == ()
+    assert account.ambiguous_addresses == (address,)
+    assert account.is_degraded
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (("as_of", "2024-01-02"), ("query_type", "in_force"), ("territory", "FI")),
+)
+def test_materialization_result_rejects_expiry_selector_drift(
+    field: str, value: object
+) -> None:
+    certificate = MaterializationCoverage(
+        as_of="2024-01-01",
+        query_type="governing",
+        territory=None,
+    )
+    expiry_account = dc_replace(_expiry_account(), **{field: value})
+    issue = TimelineIssue(kind="missing_replace_target", message="target missing")
+
+    with pytest.raises(ValueError, match=f"temporary-expiry account {field}"):
+        MaterializationResult(
+            materialization_status="degraded_timeline_issues",
+            statute=_statute(),
+            issues=(issue,),
+            certificate=certificate,
+            temporary_expiry_presence_account=expiry_account,
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (("as_of", "2024-01-02"), ("query_type", "in_force"), ("territory", "FI")),
+)
+def test_materialization_account_rejects_expiry_selector_drift(
+    field: str, value: object
+) -> None:
+    certificate = MaterializationCoverage(
+        as_of="2024-01-01",
+        query_type="governing",
+        territory=None,
+    )
+    expiry_account = dc_replace(_expiry_account(), **{field: value})
+    issue = TimelineIssue(kind="missing_replace_target", message="target missing")
+
+    with pytest.raises(ValueError, match=f"temporary-expiry account {field}"):
+        MaterializationAccount(
+            materialization_status="degraded_timeline_issues",
+            statute_id="test/results",
+            as_of="2024-01-01",
+            query_type="governing",
+            territory=None,
+            certificate=certificate,
+            issues=(issue,),
+            temporary_expiry_presence_account=expiry_account,
+        )
 
 
 def test_materialization_result_rejects_missing_scope_without_dimensions() -> None:

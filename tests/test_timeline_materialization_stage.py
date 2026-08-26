@@ -55,9 +55,13 @@ from lawvm.core.timeline import (
 )
 from lawvm.core.timeline_results import (
     MaterializationCoverage,
+    MaterializationSelectorContextMismatch,
+    MaterializationUnavailableError,
     MaterializationResult,
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+    TimelineIssue,
     materialization_result_to_stage_account,
+    require_materialized_statute,
 )
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionProjection,
@@ -1252,8 +1256,8 @@ def test_incomplete_materialization_partition_forbids_verify_consumer() -> None:
         _verify_materialization_stage_clean([committed])
 
 
-def test_plain_materialization_only_raises_for_missing_scope_degradation() -> None:
-    """A timeline issue remains accounted without masquerading as missing scope."""
+def test_plain_materialization_refuses_any_degraded_result() -> None:
+    """The shared value waist refuses timeline degradation as well as scope gaps."""
     statute = IRStatute(
         statute_id="test/duplicate-parts",
         title="Duplicate parts",
@@ -1283,13 +1287,18 @@ def test_plain_materialization_only_raises_for_missing_scope_degradation() -> No
         "2025-01-01",
         base=statute,
     )
-    plain = materialize_pit(
-        timelines,
-        "2025-01-01",
-        base=statute,
-    )
+    with pytest.raises(MaterializationUnavailableError) as excinfo:
+        materialize_pit(
+            timelines,
+            "2025-01-01",
+            base=statute,
+        )
 
-    assert staged.value == plain
+    assert excinfo.value.materialization_status == "degraded_timeline_issues"
+    assert excinfo.value.http_status == 503
+    assert "timeline.duplicate_same_label_child_carried_continuity" in (
+        issue.rule_id for issue in excinfo.value.blocking_issues
+    )
     continuity_residuals = tuple(
         residual
         for residual in staged.residuals
@@ -1302,6 +1311,38 @@ def test_plain_materialization_only_raises_for_missing_scope_degradation() -> No
         for child in staged.value.body.children
         if child.kind is IRNodeKind.PART
     ) == (("2", "First part"), ("2", "Second part"))
+
+
+def test_refusal_selector_override_cannot_diverge_from_certificate() -> None:
+    """A caller cannot relabel a refusal with a different PIT selector."""
+    statute = IRStatute(
+        statute_id="test/selector",
+        title="Selector",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+    )
+    result = MaterializationResult(
+        materialization_status="degraded_timeline_issues",
+        statute=statute,
+        issues=(
+            TimelineIssue(
+                kind="selected_absence_missing_replay_origin",
+                message="selected absence has no sealed replay origin",
+            ),
+        ),
+        certificate=MaterializationCoverage(
+            as_of="2025-01-01",
+            query_type="governing",
+            selected_address_count=0,
+            ambiguous_address_count=0,
+        ),
+    )
+    with pytest.raises(MaterializationSelectorContextMismatch, match="query_type"):
+        require_materialized_statute(
+            result,
+            consumer="tests.selector",
+            as_of="2025-01-01",
+            query_type="in_force",
+        )
 
 
 def test_rooted_supplement_duplicate_continuity_keeps_root_and_both_siblings() -> None:

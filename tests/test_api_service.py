@@ -29,12 +29,12 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline import compile_timelines_ex
+from lawvm.core.timeline_results import MaterializationUnavailableError
 from lawvm.api.domain import (
     BatchItem,
     CompareQuery,
     EffectSetQuery,
     EventsQuery,
-    MaterializationDegradedError,
     QueryValidationError,
     ResolveQuery,
     SearchQuery,
@@ -867,12 +867,29 @@ def test_blocking_degraded_pit_is_refused_on_every_document_affordance(
         ),
     )
     for surface in surfaces:
-        with pytest.raises(MaterializationDegradedError) as excinfo:
+        with pytest.raises(MaterializationUnavailableError) as excinfo:
             surface()
         err = excinfo.value
         assert err.materialization_status == "degraded_timeline_issues"
+        assert err.http_status == 503
+        assert err.error_code == "LAWVM_MATERIALIZATION_UNAVAILABLE"
         assert "timeline.selected_absence_missing_replay_origin" in err.blocking_rule_ids
         assert err.as_of == "2024-06-01"
+
+    akn = service.akn_document(
+        "9/2023",
+        jurisdiction="fi",
+        language="fi",
+        as_of="2024-06-01",
+        query_type="in_force",
+        territory="FI",
+    )
+    assert akn.status == "qualified"
+    assert any(
+        diagnostic.code == "AKN.PIT_MATERIALIZATION_STATUS"
+        and diagnostic.blocking
+        for diagnostic in akn.diagnostics
+    )
 
 
 def test_admitted_repeal_pit_serves_clean_through_document_affordances(
@@ -955,10 +972,13 @@ def test_missing_scope_pit_from_a_compiled_territory_fixture_is_refused(
     runtime.absence_admission_context = compiled.absence_admission_context
     monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
 
-    with pytest.raises(MaterializationDegradedError) as excinfo:
+    with pytest.raises(MaterializationUnavailableError) as excinfo:
         service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
     err = excinfo.value
     assert err.materialization_status == "degraded_missing_scope"
+    assert err.http_status == 422
+    assert err.error_code == "LAWVM_MATERIALIZATION_SCOPE_REQUIRED"
+    assert err.required_dimensions == ("territory",)
     assert err.statute_id == "9/2023"
 
 
@@ -993,18 +1013,113 @@ def test_missing_scope_refusal_does_not_depend_on_issue_presence(
     assert synthetic.issues == ()
     monkeypatch.setattr(service, "_pit_materialization", lambda *a, **k: synthetic)
 
-    with pytest.raises(MaterializationDegradedError) as excinfo:
+    with pytest.raises(MaterializationUnavailableError) as excinfo:
         service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
     err = excinfo.value
     assert err.materialization_status == "degraded_missing_scope"
-    assert err.blocking_rule_ids == ()
+    assert err.http_status == 422
+    assert err.error_code == "LAWVM_MATERIALIZATION_SCOPE_REQUIRED"
+    assert err.blocking_rule_ids == ("materialization_degraded_missing_scope",)
+    assert err.account.residuals[0].reason == "materialization_degraded_missing_scope"
+    assert err.account.statute_id == "9/2023"
+    assert err.account.as_of == "2024-06-01"
     assert err.statute_id == "9/2023"
+
+
+def test_missing_coverage_certificate_refuses_values_and_qualifies_akn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A materialized status without its denominator is still not clean."""
+    from lawvm.core.timeline_results import MaterializationResult
+
+    service = _bilingual_service(tmp_path)
+    statute = IRStatute(
+        statute_id="2023/9",
+        title="Test law",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+    )
+    synthetic = MaterializationResult(
+        materialization_status="materialized",
+        statute=statute,
+        certificate=None,
+    )
+    monkeypatch.setattr(service, "_pit_materialization", lambda *a, **k: synthetic)
+    selector = {
+        "as_of": "2024-06-01",
+        "query_type": "in_force",
+        "territory": "FI",
+    }
+    surfaces = (
+        lambda: service.document("9/2023", jurisdiction="fi", language="fi", **selector),
+        lambda: service.flat_document("9/2023", jurisdiction="fi", language="fi", **selector),
+        lambda: service.document_node(
+            "9/2023",
+            jurisdiction="fi",
+            language="fi",
+            address="chapter:1/section:1",
+            **selector,
+        ),
+        lambda: service.provision_text(
+            "9/2023",
+            jurisdiction="fi",
+            language="fi",
+            address="chapter:1/section:1",
+            **selector,
+        ),
+        lambda: service.structure(
+            StructureQuery(
+                statute_id="9/2023",
+                as_of="2024-06-01",
+                jurisdiction="fi",
+                query_type="in_force",
+                territory="FI",
+            )
+        ),
+    )
+    for surface in surfaces:
+        with pytest.raises(MaterializationUnavailableError) as excinfo:
+            surface()
+        error = excinfo.value
+        assert error.materialization_status == "materialized"
+        assert error.http_status == 503
+        assert error.error_code == "LAWVM_MATERIALIZATION_UNAVAILABLE"
+        assert error.blocking_rule_ids == (
+            "materialization_missing_coverage_certificate",
+        )
+        assert error.account.residuals[0].reason == (
+            "materialization_missing_coverage_certificate"
+        )
+        assert error.account.statute_id == "9/2023"
+        assert error.account.as_of == "2024-06-01"
+        assert error.account.query_type == "in_force"
+        assert error.account.territory == "FI"
+
+    # AKN carries the retained value plus a qualification diagnostic and still
+    # needs a runtime for lifecycle projection.  Keep that production path
+    # corpus-independent by using the fixture's compiled runtime.
+    monkeypatch.setattr(
+        service,
+        "_runtime_for",
+        lambda _engine: _compiled_pit_runtime(service, strip_replay_origin=False),
+    )
+    akn = service.akn_document(
+        "9/2023",
+        jurisdiction="fi",
+        language="fi",
+        **selector,
+    )
+    assert akn.status == "qualified"
+    assert any(
+        diagnostic.code == "AKN.PIT_MATERIALIZATION_STATUS"
+        and diagnostic.blocking
+        for diagnostic in akn.diagnostics
+    )
 
 
 def test_degraded_pit_refusal_reaches_the_wire_through_the_real_service(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The waist-to-HTTP join is live: a degraded LocalService replay maps to 409."""
+    """The waist-to-HTTP join is live: a degraded LocalService replay maps to 503."""
     from fastapi.testclient import TestClient
 
     from lawvm.api.app import create_app
@@ -1024,9 +1139,9 @@ def test_degraded_pit_refusal_reaches_the_wire_through_the_real_service(
                 "territory": "FI",
             },
         )
-    assert resp.status_code == 409
+    assert resp.status_code == 503
     body = resp.json()
-    assert body["code"] == "LAWVM_MATERIALIZATION_DEGRADED"
+    assert body["code"] == "LAWVM_MATERIALIZATION_UNAVAILABLE"
     assert body["statute_id"] == "9/2023"
     assert body["materialization_status"] == "degraded_timeline_issues"
     assert "timeline.selected_absence_missing_replay_origin" in body["blocking_rule_ids"]
