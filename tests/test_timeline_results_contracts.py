@@ -44,6 +44,7 @@ from lawvm.core.timeline_results import (
     MaterializationAccount,
     MaterializationCoverage,
     MaterializationResult,
+    MaterializationSelectorContextMismatch,
     MaterializationUnavailableError,
     TimelineBaseSeedAccount,
     TombstoneRecord,
@@ -1369,6 +1370,50 @@ def test_materialization_account_projections_recompute_on_replace() -> None:
         dc_replace(clean, account=degraded.account)
     with pytest.raises(TypeError, match="init=False"):
         dc_replace(degraded.account, blocking_rule_ids=())
+
+
+def test_materialization_account_selector_successor_recomputes_projections() -> None:
+    certificate = MaterializationCoverage(
+        as_of="2024-01-01",
+        query_type="governing",
+    )
+    result = MaterializationResult(
+        materialization_status="materialized",
+        statute=_statute(),
+        certificate=certificate,
+    )
+
+    successor = result.account.with_selector_context(
+        statute_id="test/results-successor",
+        as_of="2024-01-01",
+        query_type="governing",
+        territory=None,
+    )
+
+    assert successor is not result.account
+    assert successor.statute_id == "test/results-successor"
+    assert successor.certificate is result.account.certificate
+    assert successor.is_degraded is False
+    assert successor.blocking_rule_ids == ()
+
+
+def test_materialization_account_selector_successor_rejects_certificate_drift() -> None:
+    account = MaterializationResult(
+        materialization_status="materialized",
+        statute=_statute(),
+        certificate=MaterializationCoverage(
+            as_of="2024-01-01",
+            query_type="governing",
+        ),
+    ).account
+
+    with pytest.raises(MaterializationSelectorContextMismatch, match="as_of"):
+        account.with_selector_context(
+            statute_id=account.statute_id,
+            as_of="2024-01-02",
+            query_type="governing",
+            territory=None,
+        )
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,7 @@
 """Shared timeline/materialization result carriers."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, final, get_args
 
@@ -1686,7 +1686,7 @@ def _address_wire_full(address: LegalAddress) -> dict[str, JsonValue]:
     }
 
 
-def _timeline_issue_wire_full(issue: "TimelineIssue") -> dict[str, JsonValue]:
+def _timeline_issue_wire_full(issue: TimelineIssue) -> dict[str, JsonValue]:
     """Project a timeline issue with its complete address identity."""
 
     payload = issue.to_jsonable_dict()
@@ -1695,7 +1695,7 @@ def _timeline_issue_wire_full(issue: "TimelineIssue") -> dict[str, JsonValue]:
     return payload
 
 
-def _tombstone_wire_full(tombstone: "TombstoneRecord") -> dict[str, JsonValue]:
+def _tombstone_wire_full(tombstone: TombstoneRecord) -> dict[str, JsonValue]:
     """Project a tombstone without dropping LegalAddress identity."""
 
     payload = tombstone.to_jsonable_dict()
@@ -1704,7 +1704,7 @@ def _tombstone_wire_full(tombstone: "TombstoneRecord") -> dict[str, JsonValue]:
 
 
 def _temporary_expiry_account_wire_full(
-    account: "TemporaryExpiryPresenceAccount",
+    account: "TemporaryExpiryPresenceAccount",  # pep649-forward-ref: import cycle with temporary_expiry_presence
 ) -> dict[str, JsonValue]:
     """Project temporary-expiry evidence with full address-bearing rows."""
 
@@ -2039,7 +2039,7 @@ class TombstoneRecord:
 
 
 def _validate_temporary_expiry_selector(
-    account: "TemporaryExpiryPresenceAccount",
+    account: "TemporaryExpiryPresenceAccount",  # pep649-forward-ref: import cycle with temporary_expiry_presence
     *,
     as_of: str,
     query_type: str,
@@ -2075,7 +2075,7 @@ class MaterializationResult:
     # Internal typed evidence for temporary-expiry absences.  Optional keeps
     # the legacy wire shape unchanged when no candidate was selected.
     temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None  # pep649-forward-ref: import cycle with temporary_expiry_presence
-    account: "MaterializationAccount" = field(init=False, repr=False)
+    account: MaterializationAccount = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.materialization_status not in _MATERIALIZATION_STATUSES:
@@ -2241,7 +2241,7 @@ class MaterializationAccount:
     issues: tuple[TimelineIssue, ...] = ()
     certificate: MaterializationCoverage | None = None
     tombstones: tuple[TombstoneRecord, ...] = ()
-    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None
+    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None  # pep649-forward-ref: import cycle with temporary_expiry_presence
     residuals: tuple[Residual, ...] = ()
     is_degraded: bool = field(init=False)
     blocking_rule_ids: tuple[str, ...] = field(init=False)
@@ -2414,8 +2414,53 @@ class MaterializationAccount:
             ),
         )
 
+    def with_selector_context(
+        self,
+        *,
+        statute_id: str,
+        as_of: str,
+        query_type: str,
+        territory: str | None,
+    ) -> MaterializationAccount:
+        """Build a validated successor with an explicit refusal selector.
+
+        A refusal may receive selector context from an adapter even when the
+        producer's account had no coverage certificate. This successor keeps
+        every evidence-bearing field and lets the account constructor
+        recompute its derived degradation and blocking projections. A
+        certificate, when present, remains authoritative for its selector;
+        contradictory context is rejected before the successor is created.
+        """
+
+        if self.certificate is not None:
+            for field, requested_value, observed_value in (
+                ("as_of", as_of, self.certificate.as_of),
+                ("query_type", query_type, self.certificate.query_type),
+                ("territory", territory, self.certificate.territory),
+            ):
+                if requested_value != observed_value:
+                    raise MaterializationSelectorContextMismatch(
+                        field=field,
+                        requested=requested_value,
+                        observed=observed_value,
+                    )
+        return MaterializationAccount(
+            materialization_status=self.materialization_status,
+            statute_id=statute_id,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            required_dimensions=self.required_dimensions,
+            ambiguous_addresses=self.ambiguous_addresses,
+            issues=self.issues,
+            certificate=self.certificate,
+            tombstones=self.tombstones,
+            temporary_expiry_presence_account=self.temporary_expiry_presence_account,
+            residuals=self.residuals,
+        )
+
     @classmethod
-    def from_result(cls, result: MaterializationResult) -> "MaterializationAccount":
+    def from_result(cls, result: MaterializationResult) -> MaterializationAccount:
         certificate = result.certificate
         residuals: list[Residual] = []
         if result.materialization_status == "degraded_missing_scope":
@@ -2622,21 +2667,7 @@ class MaterializationUnavailableError(RuntimeError):
             raise ValueError(
                 f"MaterializationUnavailableError selector is invalid: {exc}"
             ) from exc
-        if account.certificate is not None:
-            certificate = account.certificate
-            for field, requested_value, observed_value in (
-                ("as_of", effective_as_of, certificate.as_of),
-                ("query_type", effective_query_type, certificate.query_type),
-                ("territory", effective_territory, certificate.territory),
-            ):
-                if requested_value != observed_value:
-                    raise MaterializationSelectorContextMismatch(
-                        field=field,
-                        requested=requested_value,
-                        observed=observed_value,
-                    )
-        account = replace(
-            account,
+        account = account.with_selector_context(
             statute_id=effective_statute_id,
             as_of=effective_as_of,
             query_type=effective_query_type,
