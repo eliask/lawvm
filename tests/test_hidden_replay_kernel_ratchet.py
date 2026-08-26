@@ -101,7 +101,7 @@ class TestHiddenReplayKernelRatchet:
                 "semantics. A frontend must CALL core, not grow its own replay "
                 "kernel: do not add a mutable IRNode-shadow dataclass (route edits "
                 "through core/tree_ops on frozen IRNode), and do not hand-rebuild a "
-                "point-in-time (call core/timeline.materialize_pit). If this is a "
+                "point-in-time (call core/timeline.materialize_pit_ex). If this is a "
                 "deliberate, reviewed exception, record it in the baseline with a "
                 "stated reason via `uv run python "
                 "scripts/inventory_architecture_smells.py --ratchet hidden_kernel "
@@ -242,6 +242,24 @@ class TestHiddenReplayKernelGuardLiveness:
             "    timelines = compile_timelines(base)\n"
             "    pit = materialize_pit(timelines, as_of=as_of)\n"
             "    return IRStatute(statute_id='x', title='t', body=pit)\n"
+        )
+        assert self._scan(text) == []
+
+    def test_adapter_calling_core_typed_materialize_pit_ex_is_silent(self) -> None:
+        """The typed Core PIT entry is an allowed frontend delegation.
+
+        The adapter still constructs its frontend result wrapper, so this drives
+        the same IR-construction discriminator as ``replay_ee_to_pit`` rather
+        than merely proving a no-construction helper is ignored.
+        """
+        text = (
+            "from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex\n"
+            "def replay_fe_to_pit(base, as_of):\n"
+            "    compiled = compile_timelines_ex(base)\n"
+            "    materialization = materialize_pit_ex(\n"
+            "        compiled.timelines, as_of=as_of\n"
+            "    )\n"
+            "    return IRStatute(statute_id='x', title='t', body=materialization)\n"
         )
         assert self._scan(text) == []
 

@@ -839,7 +839,8 @@ def witness_liveness_baseline_snapshot(repo_root: Path | None = None) -> dict[st
 #       ``*_to_pit`` / ``compile_timelines`` / ``fold_timeline``) that REBUILDS a
 #       legal-state tree by HAND — it constructs an ``IRNode(...)`` / ``IRStatute
 #       (...)`` directly in its own body — AND does NOT delegate to core (no call
-#       to a core PIT/timeline entry ``materialize_pit`` / ``compile_timelines``
+#       to a core PIT/timeline entry ``materialize_pit`` / ``materialize_pit_ex``
+#       / ``compile_timelines`` / ``compile_timelines_ex``
 #       nor a core ``tree_ops`` mutator ``replace_at`` / ``remove_at`` /
 #       ``insert_sorted`` …). The direct-construction clause is what separates a
 #       genuine hand-rolled PIT re-derivation (SE ``_materialize_irnode_as_of`` /
@@ -880,7 +881,9 @@ _HIDDEN_KERNEL_FRONTEND_ROOTS: tuple[str, ...] = (
 _CORE_TIMELINE_ENTRIES = frozenset(
     {
         "materialize_pit",
+        "materialize_pit_ex",
         "compile_timelines",
+        "compile_timelines_ex",
         "materialize_irnode_as_of",
         "materialize_ir_statute_as_of",
     }
@@ -1116,8 +1119,8 @@ def hidden_replay_kernel_baseline_snapshot(
             "core IRNode (children + attrs/text), the substrate of an in-place "
             "edit kernel; (2) frontend_pit_materialization — a "
             "materialize_*/*_to_pit/compile_timelines/fold_timeline function that "
-            "does NOT delegate to a core PIT/timeline entry (materialize_pit / "
-            "compile_timelines) nor a core tree_ops mutator (replace_at / "
+            "does NOT delegate to a core PIT/timeline entry (materialize_pit[_ex] / "
+            "compile_timelines[_ex]) nor a core tree_ops mutator (replace_at / "
             "remove_at / insert_sorted …). The baseline is the ACTUAL current "
             "state (this row had zero prior coverage): existing debt is recorded "
             "per-file with a reason in `_findings`, NOT failed/refactored — the "
