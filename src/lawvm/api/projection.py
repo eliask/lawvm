@@ -15,6 +15,7 @@ A lower detail level may omit data but never improves a claim, coverage, or
 certificate disposition. Detail level does not change any hash.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -35,7 +36,7 @@ def _truncate(text: str, limit: int = 400) -> str:
 
 
 def _state_summary(payload: Any) -> dict[str, JsonValue]:
-    if not isinstance(payload, dict):
+    if not isinstance(payload, Mapping):
         return {}
     out: dict[str, JsonValue] = {}
     for key in ("schema", "spec_version", "provision_status", "jurisdiction", "statute_id", "title"):
@@ -44,30 +45,41 @@ def _state_summary(payload: Any) -> dict[str, JsonValue]:
     out["query"] = to_jsonable(payload.get("query"))
     out["resolved_address"] = to_jsonable(payload.get("resolved_address"))
     version = payload.get("version")
-    if isinstance(version, dict):
+    if isinstance(version, Mapping):
         out["version"] = {
             key: to_jsonable(version[key])
             for key in ("effective", "enacted", "expires", "variant_kind", "content_state")
             if key in version
         }
+    elif "version" in payload:
+        # The explicit null is part of the §7.5 withholding contract: a
+        # blocking summary must still decode through StateResult.
+        out["version"] = None
     hashes = payload.get("hashes")
-    if isinstance(hashes, dict):
+    if isinstance(hashes, Mapping):
         out["hashes"] = {
             key: to_jsonable(hashes[key]) for key in ("content_hash", "derived_state_hash") if key in hashes
         }
     text = payload.get("text")
-    if isinstance(text, dict):
+    if isinstance(text, Mapping):
         rendered = text.get("rendered")
         out["text"] = {
             "available": to_jsonable(text.get("available")),
             "rendered": _truncate(str(rendered)) if isinstance(rendered, str) else None,
         }
     selection = payload.get("selection")
-    if isinstance(selection, dict):
+    if isinstance(selection, Mapping):
         out["selection"] = {"status": to_jsonable(selection.get("status"))}
     lineage = payload.get("lineage")
-    if isinstance(lineage, dict):
+    if isinstance(lineage, Mapping):
         out["lineage"] = {"status": to_jsonable(lineage.get("status"))}
+    # Carry the materialization-integrity projection verbatim: lower detail
+    # may omit data but never improves a claim, and this member is
+    # control-plane evidence for the non-selected statuses. (Core alone
+    # conserves the complete account; this is its named lossy projection.)
+    integrity = payload.get("materialization_integrity")
+    if isinstance(integrity, Mapping):
+        out["materialization_integrity"] = to_jsonable(integrity)
     return out
 
 
@@ -116,14 +128,21 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
             "title": value.get("title"),
         }
     if kind == "compare":
-        return {
+        summary = {
             "statute_id": value.get("statute_id"),
             "provision": value.get("provision"),
             "left_status": value.get("left_status"),
             "right_status": value.get("right_status"),
+            "comparison_status": value.get("comparison_status"),
+            "blocking_sides": value.get("blocking_sides", []),
             "diff": value.get("diff"),
             "atom_count": len(value.get("change_atoms", [])),
         }
+        # Conserve the side accounts: lower detail never improves a claim.
+        for key in ("left_materialization_integrity", "right_materialization_integrity"):
+            if value.get(key) is not None:
+                summary[key] = value.get(key)
+        return summary
     if kind == "search":
         return {
             "q": value.get("q"),

@@ -11,7 +11,8 @@ import subprocess
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal
+from types import MappingProxyType
+from typing import Any, Literal, get_args
 from collections.abc import Callable, Mapping
 
 from lawvm.corpus_store import statute_url
@@ -19,7 +20,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, Pr
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.statute_validity import (
@@ -42,9 +43,17 @@ from lawvm.core.timeline_selection import (
     select_active_version_ex,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
+from lawvm.core.stage_result import Residual
+from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 from lawvm.core.timeline_results import (
+    MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+    MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
+    MaterializationAccount,
+    MaterializationCoverage,
+    MaterializationResult,
+    MaterializationStatus,
     TimelineAbsenceAdmissionContext,
-    require_materialized_statute,
+    TimelineIssue,
 )
 from lawvm.core.tree_ops import resolve as resolve_tree
 from lawvm.roman import arabic_to_roman
@@ -56,7 +65,7 @@ from lawvm.timeline_integrity import (
 )
 
 SCHEMA = "lawvm.provision_state.v1"
-SPEC_VERSION = "0.3"
+SPEC_VERSION = "0.4"
 DUMP_SCHEMA = "lawvm.dump.v1"
 
 _FI_PROSE_SECTION_RE = re.compile(r"^\s{0,16}(?P<number>\d{1,6})\s{0,8}(?P<letter>[A-Za-z])?\s{0,8}§\s{0,16}$")
@@ -125,6 +134,10 @@ class AddressResolution:
     mode: str = ""
     projection_origin_address: LegalAddress | None = None
     projection_metadata_address: LegalAddress | None = None
+    # Bound projection of a whole-statute materialization attempted while
+    # resolving (embedded-descendant projection); conserved into the response
+    # so a blocking materialization overrides address_not_found.
+    materialization_integrity: BoundMaterializationIntegrity | None = None
 
 
 def main(args: Any) -> None:
@@ -258,6 +271,7 @@ def build_provision_state_response(
         query_type=_query_type_literal(query_type),
         territory=territory,
         base=base,
+        statute_id=statute_id,
         admission_context=admission_context,
     )
     if not _timeline_integrity_enabled():
@@ -270,7 +284,33 @@ def build_provision_state_response(
     )
     tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(relevant_breaks, as_of)
     if resolution.resolution_status != "resolved":
-        status = "timeline_unverified" if tl_blocking else resolution.resolution_status
+        mat_integrity = resolution.materialization_integrity
+        mat_wire: dict[str, Any] | None = None
+        if mat_integrity is not None:
+            # Derivation + wire-relation check before status selection and
+            # hash construction; the returned decoded value is the ONE
+            # admitted wire that both the hash and the emission consume.
+            mat_wire = _verify_materialization_projection(
+                mat_integrity.account,
+                mat_integrity.projection,
+                statute_id=statute_id,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+                wire_json=mat_integrity.wire_json,
+            )
+        mat_blocking = mat_integrity is not None and mat_integrity.account.is_degraded
+        if mat_blocking:
+            # A blocking whole-statute materialization makes even
+            # "address_not_found" unprovable: the degraded materialization
+            # could own the very node the query addresses. When BOTH blockers
+            # fire, materialization blocking controls the status and the
+            # timeline-break evidence stays conserved on the payload.
+            status = "materialization_unverified"
+        elif tl_blocking:
+            status = "timeline_unverified"
+        else:
+            status = resolution.resolution_status
         if tl_block is not None:
             # Preserve the resolution outcome as data: a blocking break means
             # even "address_not_found" is unprovable (the breaking amendment
@@ -305,6 +345,7 @@ def build_provision_state_response(
                 content_hash="",
                 timeline_broken_at=tl_marker,
                 timeline_integrity=tl_block,
+                materialization_integrity=mat_wire,
             ),
             "engine": _engine_payload(),
             "source_locator": None,
@@ -316,6 +357,13 @@ def build_provision_state_response(
         if tl_block is not None:
             payload["timeline_broken_at"] = tl_marker
             payload["timeline_integrity"] = tl_block
+        if mat_integrity is not None:
+            payload["materialization_integrity"] = mat_wire
+            if mat_blocking:
+                # §7.5 withholding contract members are explicit even on the
+                # unresolved branch: null version, unavailable text.
+                payload["version"] = None
+                payload["text"] = {"rendered": "", "available": False}
         return payload
 
     assert resolution.timeline is not None
@@ -1071,6 +1119,7 @@ def resolve_address_for_query(
     query_type: Literal["governing", "in_force"],
     territory: Any,
     base: IRStatute | None = None,
+    statute_id: str | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> AddressResolution:
     """Resolve a public provision query with PIT-aware exact/suffix evidence.
@@ -1083,6 +1132,11 @@ def resolve_address_for_query(
 
     resolution = resolve_address(timelines, provision)
     if resolution.resolution_status == "address_not_found" and base is not None:
+        if statute_id is None:
+            raise ValueError(
+                "resolve_address_for_query requires statute_id to bind an "
+                "attempted materialization to its response selector"
+            )
         projected = _resolve_materialized_descendant_for_query(
             timelines,
             provision,
@@ -1090,10 +1144,16 @@ def resolve_address_for_query(
             query_type=query_type,
             territory=territory,
             base=base,
+            statute_id=statute_id,
             admission_context=admission_context,
         )
-        if projected is not None:
-            return projected
+        if projected.resolution is not None:
+            return projected.resolution
+        if projected.integrity is not None:
+            # Conserve the attempted materialization's account onto the
+            # original not-found outcome (suggestions preserved); a blocking
+            # account overrides address_not_found downstream.
+            return replace(resolution, materialization_integrity=projected.integrity)
     if resolution.resolution_status != "resolved" or resolution.address is None or resolution.timeline is None:
         return resolution
     target = _parse_addr(provision)
@@ -1131,6 +1191,19 @@ def resolve_address_for_query(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class MaterializedDescendantResolution:
+    """Typed embedded-descendant resolution outcome with its bound projection.
+
+    ``integrity is None`` means no materialization was attempted; a blocking
+    integrity with ``resolution is None`` means the query cannot be answered
+    ``address_not_found`` — the degraded materialization could own the node.
+    """
+
+    resolution: AddressResolution | None
+    integrity: BoundMaterializationIntegrity | None
+
+
 def _resolve_materialized_descendant_for_query(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     provision: str,
@@ -1139,8 +1212,9 @@ def _resolve_materialized_descendant_for_query(
     query_type: Literal["governing", "in_force"],
     territory: Any,
     base: IRStatute,
+    statute_id: str,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
-) -> AddressResolution | None:
+) -> MaterializedDescendantResolution:
     """Resolve a node owned by PIT materialization but absent as a root timeline.
 
     Some source folds own a whole chapter and retain only descendant timelines
@@ -1162,9 +1236,9 @@ def _resolve_materialized_descendant_for_query(
 
     target = _parse_addr(provision)
     if target is None or target.root is not None or target.special is not None:
-        return None
+        return MaterializedDescendantResolution(None, None)
     if not target.path or target.ordinals:
-        return None
+        return MaterializedDescendantResolution(None, None)
 
     materialized_result = materialize_pit_ex(
         dict(timelines),
@@ -1174,13 +1248,19 @@ def _resolve_materialized_descendant_for_query(
         territory=str(territory) if territory is not None else None,
         admission_context=admission_context,
     )
-    materialized_statute = require_materialized_statute(
+    clean_no_value = _bound_materialization_integrity(
         materialized_result,
-        consumer="state._resolve_materialized_descendant_for_query",
+        statute_id=statute_id,
         as_of=as_of,
         query_type=query_type,
-        territory=str(territory) if territory is not None else None,
+        territory=territory,
+        value_disposition="no_value",
     )
+    if clean_no_value.projection.blocking:
+        # The bound account is degraded: the derived projection already
+        # carries value_disposition="withheld"; no embedded value may serve.
+        return MaterializedDescendantResolution(None, clean_no_value)
+    materialized_statute = materialized_result.statute
 
     target_len = len(target.path)
     materialized_candidates = tuple(
@@ -1191,13 +1271,17 @@ def _resolve_materialized_descendant_for_query(
         and address.root is None
     )
     if not materialized_candidates:
-        return None
+        return MaterializedDescendantResolution(None, clean_no_value)
     if len(materialized_candidates) != 1:
-        return AddressResolution(
-            resolution_status="ambiguous_address",
-            requested=provision,
-            candidates=tuple(sorted((address for address, _node in materialized_candidates), key=str)),
-            mode="embedded_descendant_ambiguity",
+        return MaterializedDescendantResolution(
+            AddressResolution(
+                resolution_status="ambiguous_address",
+                requested=provision,
+                candidates=tuple(sorted((address for address, _node in materialized_candidates), key=str)),
+                mode="embedded_descendant_ambiguity",
+                materialization_integrity=clean_no_value,
+            ),
+            clean_no_value,
         )
 
     materialized_address, materialized_node = materialized_candidates[0]
@@ -1217,11 +1301,11 @@ def _resolve_materialized_descendant_for_query(
         if resolve_tree(selected.content, relative_path) is not None:
             ancestor_candidates.append((address, selected))
     if not ancestor_candidates:
-        return None
+        return MaterializedDescendantResolution(None, clean_no_value)
     deepest_depth = max(len(address.path) for address, _version in ancestor_candidates)
     deepest = tuple(item for item in ancestor_candidates if len(item[0].path) == deepest_depth)
     if len(deepest) != 1:
-        return None
+        return MaterializedDescendantResolution(None, clean_no_value)
     origin_address, _origin_version = deepest[0]
     contributor = _latest_materialized_contributor(
         timelines,
@@ -1244,14 +1328,26 @@ def _resolve_materialized_descendant_for_query(
         address=materialized_address,
         versions=(projected_version,),
     )
-    return AddressResolution(
-        resolution_status="resolved",
-        requested=provision,
-        address=materialized_address,
-        timeline=projected_timeline,
-        mode="embedded_descendant_projection",
-        projection_origin_address=origin_address,
-        projection_metadata_address=metadata_address,
+    embedded_integrity = _bound_materialization_integrity(
+        materialized_result,
+        statute_id=statute_id,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        value_disposition="embedded_projection",
+    )
+    return MaterializedDescendantResolution(
+        AddressResolution(
+            resolution_status="resolved",
+            requested=provision,
+            address=materialized_address,
+            timeline=projected_timeline,
+            mode="embedded_descendant_projection",
+            projection_origin_address=origin_address,
+            projection_metadata_address=metadata_address,
+            materialization_integrity=embedded_integrity,
+        ),
+        embedded_integrity,
     )
 
 
@@ -1385,8 +1481,13 @@ def _selected_response(
     blocked = overlay is not None and overlay.disposition is ValidityDisposition.UNRESOLVED
     payload_version = None if (expired or blocked or timeline_blocking) else version
     content_derivation: dict[str, Any] | None = None
-    if payload_version is not None:
-        payload_version, content_derivation = _materialized_payload_version(
+    materialization = resolution.materialization_integrity
+    # An embedded-descendant projection is ALREADY materialized content with
+    # its own bound projection; running the composite-ancestor projection
+    # again would overwrite it (and re-derive from an ephemeral timeline).
+    materialized_target_absent = False
+    if payload_version is not None and resolution.mode != "embedded_descendant_projection":
+        projection = _materialized_payload_version(
             timelines=timelines,
             base=base,
             address=address,
@@ -1394,10 +1495,54 @@ def _selected_response(
             as_of=str(query["as_of"]),
             query_type=_query_type_literal(str(query["query_type"])),
             territory=query.get("territory"),
+            statute_id=statute_id,
             admission_context=admission_context,
         )
+        if projection.integrity is not None:
+            materialization = projection.integrity
+        if projection.integrity is not None and projection.version is None:
+            # Clean-account target absence: the authoritative materialized
+            # tree supplies no node at the selected address. The existing
+            # non-selected target-resolution outcome is emitted below; the
+            # unreconciled timeline version is never served.
+            materialized_target_absent = True
+        payload_version = projection.version
+        content_derivation = projection.content_derivation
+    materialization_wire: dict[str, Any] | None = None
+    if materialization is not None:
+        # Derivation + wire-relation check before status selection and hash
+        # construction: a projection that does not stand in the exact
+        # derivation relation to its selector-bound core account — or a
+        # carrier whose bound bytes are not the canonical serialization of
+        # that verified projection — can neither select a status nor enter
+        # the hash preimage. The returned decoded value is the ONE admitted
+        # wire that both the hash and the emission consume.
+        materialization_wire = _verify_materialization_projection(
+            materialization.account,
+            materialization.projection,
+            statute_id=statute_id,
+            as_of=str(query["as_of"]),
+            query_type=str(query["query_type"]),
+            territory=query.get("territory"),
+            wire_json=materialization.wire_json,
+        )
+    # Status is decided from the VERIFIED bound account, never from an
+    # overridable projection property.
+    materialization_blocking = (
+        materialization is not None and materialization.account.is_degraded
+    )
+    if materialization_blocking:
+        # A blocking whole-statute materialization withholds the asserted
+        # value entirely: never fall back to the originally selected
+        # composite version, and never serve substituted content.
+        payload_version = None
+        content_derivation = None
     content_hash = _content_hash(payload_version)
-    if timeline_blocking:
+    if materialization_blocking:
+        # Materialization refusal takes precedence over the other non-value
+        # status labels; their evidence stays conserved on the payload.
+        status = "materialization_unverified"
+    elif timeline_blocking:
         # A governing timeline break makes ANY selection outcome unprovable —
         # the compiled timeline this selection ran over is itself unproven at
         # as_of. Never read as a legal fact.
@@ -1406,6 +1551,11 @@ def _selected_response(
         status = "expired"
     elif blocked:
         status = "expiry_unverified"
+    elif materialized_target_absent:
+        # The existing non-selected target-resolution outcome: the CLEAN
+        # materialized whole-statute state supplies no active node at the
+        # selected address at as_of.
+        status = "absent"
     else:
         status = "selected" if version is not None else selection.selection_status
     expiry_block = _expiry_block(overlay, statute_id, address)
@@ -1446,6 +1596,7 @@ def _selected_response(
             content_state_override=("expired" if expired else None),
             timeline_broken_at=timeline_broken_at,
             timeline_integrity=timeline_integrity,
+            materialization_integrity=materialization_wire,
         ),
         "text": _text_payload(payload_version),
         "source": _source_payload(payload_version),
@@ -1467,6 +1618,12 @@ def _selected_response(
     if timeline_integrity is not None:
         payload["timeline_broken_at"] = timeline_broken_at
         payload["timeline_integrity"] = timeline_integrity
+    if materialization is not None:
+        # Every attempted whole-statute materialization emits its projection,
+        # clean or blocking, and the complete projection enters the hash —
+        # hash and emission consume the SAME verifier-admitted decoded value
+        # (proved against the bind-time canonical bytes above).
+        payload["materialization_integrity"] = materialization_wire
     temporal_schedule = _temporal_schedule_payload(
         _relevant_temporal_schedule_deltas(
             temporal_schedule_deltas,
@@ -1523,6 +1680,725 @@ def _query_type_literal(value: str) -> Literal["governing", "in_force"]:
     return "governing"
 
 
+MaterializationCauseScopeKind = Literal[
+    "timeline_issue",
+    "missing_scope",
+    "missing_coverage_certificate",
+]
+
+
+def _cause_address_wire(address: LegalAddress) -> dict[str, Any]:
+    """Project EVERY identity-bearing LegalAddress discriminator.
+
+    Mirrors Core's full address projection (`path`, `special`, `ordinals`,
+    `root`, `text`): two addresses differing only in an ordinal or a
+    compartment root are distinct legal identities and must never collide
+    on the wire or in the hash preimage. Exact-type gate: a subclass could
+    render differently between hashing and emission.
+    """
+    if type(address) is not LegalAddress:
+        raise TypeError("cause address must be exactly LegalAddress")
+    return {
+        "path": [{"kind": kind, "label": label} for kind, label in address.path],
+        "special": address.special.value if address.special is not None else None,
+        "ordinals": [
+            {"path_index": index, "ordinal": ordinal}
+            for index, ordinal in address.ordinals
+        ],
+        "root": address.root,
+        "text": str(address),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializationBlockingCause:
+    """One typed cause that blocks reliance on a whole-statute materialization."""
+
+    rule_id: str
+    scope_kind: MaterializationCauseScopeKind
+    address: LegalAddress | None = None
+
+    def to_wire(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "scope_kind": self.scope_kind,
+            "address": (
+                _cause_address_wire(self.address) if self.address is not None else None
+            ),
+        }
+
+MATERIALIZATION_INTEGRITY_PROJECTION_SCHEMA = (
+    "lawvm.materialization_integrity_projection.v1"
+)
+
+# Selector fields are ALIASED to hash-committed top-level response members,
+# never repeated inside the projection; this binding descriptor names the
+# alias targets and is itself hash-committed with the projection.
+MATERIALIZATION_SELECTOR_BINDING: tuple[tuple[str, str], ...] = (
+    ("statute_id", "statute_id"),
+    ("as_of", "query.as_of"),
+    ("query_type", "query.query_type"),
+    ("territory", "query.territory"),
+)
+
+_BLOCKING_RESIDUAL_SCOPE_KIND_ROWS: dict[str, MaterializationCauseScopeKind] = {
+    MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON: "missing_scope",
+    MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON: "missing_coverage_certificate",
+}
+_MATERIALIZATION_BLOCKING_RESIDUAL_SCOPE_KINDS: Mapping[
+    str, MaterializationCauseScopeKind
+] = MappingProxyType(_BLOCKING_RESIDUAL_SCOPE_KIND_ROWS)
+
+@dataclass(frozen=True, slots=True)
+class MaterializationAccountLedgerDisposition:
+    """One typed omission-ledger row for one core-account field."""
+
+    kind: Literal[
+        "SERIALIZED_EXACTLY",
+        "SUMMARIZED_IN",
+        "ALIASED_TO_TOP_LEVEL",
+        "OMITTED_NON_RELIANCE",
+    ]
+    targets: tuple[str, ...] = ()
+
+
+# Per-field disposition of every canonical core ``MaterializationAccount``
+# member, including the derived ``init=False`` projections. Dispositions are
+# closed (DETAIL_SURFACE_ONLY and NOT_APPLICABLE_TO_PROJECTION are reserved
+# and currently unused). Omitted evidence remains conserved in core; the seam
+# does not claim it traveled outward. The completeness ratchet reflects over
+# the core dataclass and fails on any undispositioned present-or-future field
+# and on any target that is not a real projection member / aliased query
+# member.
+_D = MaterializationAccountLedgerDisposition
+_MATERIALIZATION_ACCOUNT_LEDGER: Mapping[str, MaterializationAccountLedgerDisposition] = (
+    MappingProxyType(
+        {
+            "materialization_status": _D(
+                "SUMMARIZED_IN", ("blocking_status", "blocking_causes")
+            ),
+            "statute_id": _D("ALIASED_TO_TOP_LEVEL", ("statute_id",)),
+            "as_of": _D("ALIASED_TO_TOP_LEVEL", ("query.as_of",)),
+            "query_type": _D("ALIASED_TO_TOP_LEVEL", ("query.query_type",)),
+            "territory": _D("ALIASED_TO_TOP_LEVEL", ("query.territory",)),
+            "required_dimensions": _D("SERIALIZED_EXACTLY", ("required_dimensions",)),
+            "ambiguous_addresses": _D("SERIALIZED_EXACTLY", ("ambiguous_addresses",)),
+            "issues": _D("SUMMARIZED_IN", ("blocking_causes",)),
+            "certificate": _D("SUMMARIZED_IN", ("coverage_status",)),
+            "tombstones": _D("OMITTED_NON_RELIANCE"),
+            "temporary_expiry_presence_account": _D("OMITTED_NON_RELIANCE"),
+            "residuals": _D("SUMMARIZED_IN", ("blocking_causes",)),
+            "is_degraded": _D("SERIALIZED_EXACTLY", ("blocking_status",)),
+            "blocking_rule_ids": _D("SUMMARIZED_IN", ("blocking_causes",)),
+        }
+    )
+)
+del _D
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializationIntegrityProjection:
+    """Named lossy projection of one selector-bound core account.
+
+    Core's ``MaterializationAccount`` remains the sole owner of
+    materialization status, selectors, issues, residuals, ambiguity,
+    coverage, and degradation. This carrier serializes only the seam's
+    reliance proposition and is derived — never independently recomputed —
+    from the bound account (``_MATERIALIZATION_ACCOUNT_LEDGER`` dispositions
+    every core field). It is emitted and hash-committed on EVERY attempted
+    whole-statute materialization, clean or blocking;
+    ``provision_status == "selected"`` requires ``blocking_status == "clean"``.
+    """
+
+    blocking_status: Literal["blocking", "clean"]
+    value_disposition: Literal[
+        "substituted",
+        "equal_no_substitution",
+        "embedded_projection",
+        "no_value",
+        "withheld",
+    ]
+    blocking_causes: tuple[MaterializationBlockingCause, ...]
+    required_dimensions: tuple[str, ...]
+    # Preserved ambiguous addresses, projected on EVERY account shape (the
+    # core preserves ambiguity even without a missing-scope owner, e.g. under
+    # degraded_timeline_issues): serialized exactly, never silently dropped,
+    # never invented into a blocker.
+    ambiguous_addresses: tuple[LegalAddress, ...]
+    coverage_status: Literal["present", "absent"]
+    projection_schema: str = MATERIALIZATION_INTEGRITY_PROJECTION_SCHEMA
+    selector_binding: tuple[tuple[str, str], ...] = MATERIALIZATION_SELECTOR_BINDING
+
+    @property
+    def blocking(self) -> bool:
+        return self.blocking_status == "blocking"
+
+    def to_wire(self) -> dict[str, Any]:
+        return {
+            "projection_schema": self.projection_schema,
+            "blocking_status": self.blocking_status,
+            "value_disposition": self.value_disposition,
+            "blocking_causes": [cause.to_wire() for cause in self.blocking_causes],
+            "required_dimensions": list(self.required_dimensions),
+            "ambiguous_addresses": [
+                _cause_address_wire(address) for address in self.ambiguous_addresses
+            ],
+            "coverage_status": self.coverage_status,
+            "selector_binding": dict(self.selector_binding),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class BoundMaterializationIntegrity:
+    """A selector-bound core account paired with its derived projection.
+
+    The account never reaches the wire; it travels with the projection so
+    every consumer of the carrier can re-verify the derivation relation
+    before selecting a status or committing the projection into a hash.
+    ``wire_json`` is the ONE canonical serialization, fixed at bind time
+    under the closure-held witness codec (a divergence between the module
+    codec and the witness refuses at bind, so rebinding a serialization
+    helper cannot silently change the bytes). There is deliberately no
+    decoded-view convenience member: the only admitted decoded value is
+    the one the closure-held verifier returns after re-proving the
+    wire_json-to-projection relation at the consumption site.
+    """
+
+    account: MaterializationAccount
+    projection: MaterializationIntegrityProjection
+    wire_json: str
+
+
+def _address_identity_key(address: LegalAddress | None) -> tuple[Any, ...]:
+    """Deterministic FULL-identity order key: display text omits ordinals,
+    so ordering must use every structural discriminator, never ``str()``."""
+    if address is None:
+        return (0, "", (), "", ())
+    return (
+        1,
+        address.root or "",
+        address.path,
+        address.special.value if address.special is not None else "",
+        address.ordinals,
+    )
+
+
+def _cause_sort_key(
+    cause: MaterializationBlockingCause,
+) -> tuple[str, str, tuple[Any, ...]]:
+    return (cause.scope_kind, cause.rule_id, _address_identity_key(cause.address))
+
+
+def _materialization_integrity_projection(
+    account: MaterializationAccount,
+    *,
+    value_disposition: Literal[
+        "substituted",
+        "equal_no_substitution",
+        "embedded_projection",
+        "no_value",
+        "withheld",
+    ],
+) -> MaterializationIntegrityProjection:
+    """Derive the wire projection from the bound account — the only builder.
+
+    Blocking causes map every blocking issue and blocking residual, and
+    every preserved ambiguous address projects into the dedicated
+    ``ambiguous_addresses`` member on EVERY account shape (ambiguity
+    projects even when ``required_dimensions`` is empty and even without a
+    missing-scope owner). Rows are canonically ordered with exact
+    duplicates collapsed and distinct addresses preserved. An unmapped
+    blocking residual fails loudly: silently dropping a blocking cause
+    would be a second blocking policy.
+    """
+    causes: list[MaterializationBlockingCause] = []
+    for issue in account.issues:
+        if issue.blocking:
+            causes.append(
+                MaterializationBlockingCause(
+                    rule_id=issue.rule_id,
+                    scope_kind="timeline_issue",
+                    address=issue.address,
+                )
+            )
+    for residual in account.residuals:
+        if not residual.blocking:
+            continue
+        scope_kind = _MATERIALIZATION_BLOCKING_RESIDUAL_SCOPE_KINDS.get(residual.reason)
+        if scope_kind is None:
+            raise ValueError(
+                f"unmapped blocking materialization residual: {residual.reason}"
+            )
+        causes.append(
+            MaterializationBlockingCause(
+                rule_id=residual.reason,
+                scope_kind=scope_kind,
+                address=None,
+            )
+        )
+    canonical = tuple(sorted(set(causes), key=_cause_sort_key))
+    return MaterializationIntegrityProjection(
+        blocking_status="blocking" if account.is_degraded else "clean",
+        value_disposition="withheld" if account.is_degraded else value_disposition,
+        blocking_causes=canonical,
+        required_dimensions=tuple(account.required_dimensions),
+        ambiguous_addresses=tuple(
+            sorted(account.ambiguous_addresses, key=_address_identity_key)
+        ),
+        coverage_status="present" if account.certificate is not None else "absent",
+    )
+
+
+_PROJECTION_VALUE_DISPOSITIONS = frozenset(
+    {
+        "substituted",
+        "equal_no_substitution",
+        "embedded_projection",
+        "no_value",
+        "withheld",
+    }
+)
+_PROJECTION_SCOPE_KINDS = frozenset(
+    {"timeline_issue", "missing_scope", "missing_coverage_certificate"}
+)
+
+
+def _validate_exact_address_leaves(address: LegalAddress, *, member: str) -> None:
+    """Exact-runtime-type gate over every LegalAddress leaf.
+
+    Dataclass equality delegates the decisive comparison to leaf ``__eq__``,
+    and Python gives a *subclass* right-operand priority — so a lying
+    ``str``/``int`` subclass inside an untrusted carrier could compare equal
+    to the canonical derivation and still serialize a different value.
+    Every leaf must therefore be the exact primitive type before equality
+    is allowed to prove anything.
+    """
+    if type(address) is not LegalAddress:
+        raise TypeError(f"{member} address must be exactly LegalAddress")
+    if type(address.path) is not tuple:
+        raise TypeError(f"{member} address path must be a tuple")
+    for step in address.path:
+        if (
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+        ):
+            raise TypeError(
+                f"{member} address path steps must be exact (str, str) pairs"
+            )
+    if address.special is not None and type(address.special) is not FacetKind:
+        raise TypeError(f"{member} address special must be exactly FacetKind or None")
+    if type(address.ordinals) is not tuple:
+        raise TypeError(f"{member} address ordinals must be a tuple")
+    for pair in address.ordinals:
+        if (
+            type(pair) is not tuple
+            or len(pair) != 2
+            or type(pair[0]) is not int
+            or type(pair[1]) is not int
+        ):
+            raise TypeError(
+                f"{member} address ordinals must be exact (int, int) pairs"
+            )
+    if address.root is not None and type(address.root) is not str:
+        raise TypeError(f"{member} address root must be exactly str or None")
+
+
+def _validate_projection_exact_leaf_types(
+    projection: MaterializationIntegrityProjection,
+) -> None:
+    """Exact-runtime-type gate over every projection leaf (see above)."""
+    if type(projection.blocking_status) is not str or projection.blocking_status not in (
+        "blocking",
+        "clean",
+    ):
+        raise TypeError("projection blocking_status must be an exact closed string")
+    if (
+        type(projection.value_disposition) is not str
+        or projection.value_disposition not in _PROJECTION_VALUE_DISPOSITIONS
+    ):
+        raise TypeError("projection value_disposition must be an exact closed string")
+    if (
+        type(projection.coverage_status) is not str
+        or projection.coverage_status not in ("present", "absent")
+    ):
+        raise TypeError("projection coverage_status must be an exact closed string")
+    if type(projection.projection_schema) is not str:
+        raise TypeError("projection schema must be an exact str")
+    if type(projection.blocking_causes) is not tuple:
+        raise TypeError("projection blocking_causes must be a tuple")
+    for cause in projection.blocking_causes:
+        if type(cause) is not MaterializationBlockingCause:
+            raise TypeError(
+                "projection causes must be exactly MaterializationBlockingCause"
+            )
+        if type(cause.rule_id) is not str:
+            raise TypeError("projection cause rule_id must be an exact str")
+        if (
+            type(cause.scope_kind) is not str
+            or cause.scope_kind not in _PROJECTION_SCOPE_KINDS
+        ):
+            raise TypeError("projection cause scope_kind must be an exact closed string")
+        if cause.address is not None:
+            _validate_exact_address_leaves(cause.address, member="blocking cause")
+    if type(projection.required_dimensions) is not tuple or any(
+        type(d) is not str for d in projection.required_dimensions
+    ):
+        raise TypeError("projection required_dimensions must be exact strings")
+    if type(projection.ambiguous_addresses) is not tuple:
+        raise TypeError("projection ambiguous_addresses must be a tuple")
+    for ambiguous in projection.ambiguous_addresses:
+        _validate_exact_address_leaves(ambiguous, member="ambiguous")
+    if type(projection.selector_binding) is not tuple or any(
+        type(row) is not tuple
+        or len(row) != 2
+        or type(row[0]) is not str
+        or type(row[1]) is not str
+        for row in projection.selector_binding
+    ):
+        raise TypeError("projection selector_binding must be exact (str, str) rows")
+
+
+def _build_materialization_binding() -> tuple[
+    Callable[..., "dict[str, Any] | None"],
+    Callable[..., BoundMaterializationIntegrity],
+]:
+    """Fix the derivation relation in ONE shared closure cell at import time.
+
+    The verifier and the binder both consume the ``derive`` cell captured
+    here; rebinding the module globals (``_materialization_integrity_projection``,
+    ``_verify_materialization_projection``) after import cannot swap either
+    side of the claimed relation. A def-time default or module alias is not
+    enough: an alias read at call time is itself a rebindable decision
+    surface at this waist. The closure also holds a WITNESS copy of the
+    wire codec: the bind-time serialization must equal the module codec's
+    output (divergence refuses fail-closed), and the resulting canonical
+    JSON string — not any callable resolved later — is what hashing and
+    emission consume. The JSON encode/decode primitives are captured here
+    too, and the verifier re-proves the wire_json-to-projection relation
+    at every consumption site, returning the ONE admitted decoded value.
+    """
+    derive = _materialization_integrity_projection
+    encode_json = json.dumps
+    decode_json = json.loads
+    account_status_vocabulary = frozenset(get_args(MaterializationStatus))
+
+    def _validate_account_exact_carrier_types(account: MaterializationAccount) -> None:
+        """Exact-type gate over the account's behavior-bearing carriers.
+
+        Core admits TimelineIssue/Residual/MaterializationCoverage
+        subclasses through isinstance, and ``@final`` is not a runtime
+        seal — a lying subclass could decide ``is_degraded``, the blocking
+        cause population, coverage presence, or selector validity before
+        any projection leaf exists to gate. Refuse them at this waist.
+        """
+        if type(account.issues) is not tuple:
+            raise TypeError("account issues must be a tuple")
+        for issue in account.issues:
+            if type(issue) is not TimelineIssue:
+                raise TypeError("account issues must be exactly TimelineIssue")
+            if type(issue.kind) is not str:
+                raise TypeError("account issue kinds must be exact str")
+            if issue.address is not None:
+                _validate_exact_address_leaves(issue.address, member="account issue")
+        if type(account.residuals) is not tuple:
+            raise TypeError("account residuals must be a tuple")
+        for residual in account.residuals:
+            if type(residual) is not Residual:
+                raise TypeError("account residuals must be exactly Residual")
+            if type(residual.reason) is not str:
+                raise TypeError("account residual reasons must be exact str")
+            if type(residual.blocking) is not bool:
+                raise TypeError("account residual blocking must be exact bool")
+        certificate = account.certificate
+        if certificate is not None:
+            if type(certificate) is not MaterializationCoverage:
+                raise TypeError(
+                    "account certificate must be exactly MaterializationCoverage"
+                )
+            if type(certificate.as_of) is not str or type(certificate.query_type) is not str:
+                raise TypeError("certificate selector leaves must be exact str")
+            if certificate.territory is not None and type(certificate.territory) is not str:
+                raise TypeError("certificate territory must be exact str or None")
+            if type(certificate.required_dimensions) is not tuple or any(
+                type(d) is not str for d in certificate.required_dimensions
+            ):
+                raise TypeError("certificate required_dimensions must be exact strings")
+        expiry_account = account.temporary_expiry_presence_account
+        if expiry_account is not None:
+            if type(expiry_account) is not TemporaryExpiryPresenceAccount:
+                raise TypeError(
+                    "account temporary-expiry presence must be exactly "
+                    "TemporaryExpiryPresenceAccount"
+                )
+            for leaf_name, leaf in (
+                ("work_id", expiry_account.work_id),
+                ("as_of", expiry_account.as_of),
+                ("expiry_horizon", expiry_account.expiry_horizon),
+                ("query_type", expiry_account.query_type),
+            ):
+                if type(leaf) is not str:
+                    raise TypeError(
+                        f"temporary-expiry account {leaf_name} must be exact str"
+                    )
+            if expiry_account.territory is not None and type(expiry_account.territory) is not str:
+                raise TypeError("temporary-expiry account territory must be exact str or None")
+        if type(account.ambiguous_addresses) is not tuple:
+            raise TypeError("account ambiguous_addresses must be a tuple")
+        for ambiguous in account.ambiguous_addresses:
+            _validate_exact_address_leaves(ambiguous, member="account ambiguous")
+        if type(account.required_dimensions) is not tuple or any(
+            type(d) is not str for d in account.required_dimensions
+        ):
+            raise TypeError("account required_dimensions must be exact strings")
+        if type(account.materialization_status) is not str:
+            raise TypeError("account materialization_status must be exact str")
+        if account.materialization_status not in account_status_vocabulary:
+            raise ValueError("account materialization_status is not a registered status")
+        if type(account.is_degraded) is not bool:
+            raise TypeError("account is_degraded must be exact bool")
+        # Core derives is_degraded through the status leaf's own comparison
+        # methods, so the stored value cannot witness its own derivation:
+        # recompute the degradation relation from the exact-gated primitives
+        # (mirrors MaterializationAccount.__post_init__).
+        recomputed_degraded = (
+            account.materialization_status != "materialized"
+            or account.certificate is None
+            or any(issue.blocking for issue in account.issues)
+            or any(residual.blocking for residual in account.residuals)
+        )
+        if account.is_degraded is not recomputed_degraded:
+            raise ValueError(
+                "account is_degraded does not match the degradation relation "
+                "recomputed from its exact-gated carriers"
+            )
+
+    def _witness_address_wire(address: LegalAddress) -> dict[str, Any]:
+        if type(address) is not LegalAddress:
+            raise TypeError("cause address must be exactly LegalAddress")
+        return {
+            "path": [{"kind": kind, "label": label} for kind, label in address.path],
+            "special": address.special.value if address.special is not None else None,
+            "ordinals": [
+                {"path_index": index, "ordinal": ordinal}
+                for index, ordinal in address.ordinals
+            ],
+            "root": address.root,
+            "text": str(address),
+        }
+
+    def _witness_projection_wire(
+        projection: MaterializationIntegrityProjection,
+    ) -> dict[str, Any]:
+        return {
+            "projection_schema": projection.projection_schema,
+            "blocking_status": projection.blocking_status,
+            "value_disposition": projection.value_disposition,
+            "blocking_causes": [
+                {
+                    "rule_id": cause.rule_id,
+                    "scope_kind": cause.scope_kind,
+                    "address": (
+                        _witness_address_wire(cause.address)
+                        if cause.address is not None
+                        else None
+                    ),
+                }
+                for cause in projection.blocking_causes
+            ],
+            "required_dimensions": list(projection.required_dimensions),
+            "ambiguous_addresses": [
+                _witness_address_wire(address)
+                for address in projection.ambiguous_addresses
+            ],
+            "coverage_status": projection.coverage_status,
+            "selector_binding": dict(projection.selector_binding),
+        }
+
+    def _verify(
+        account: MaterializationAccount,
+        projection: MaterializationIntegrityProjection,
+        *,
+        statute_id: str,
+        as_of: str,
+        query_type: str,
+        territory: Any,
+        wire_json: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Deterministic account-to-projection derivation check.
+
+        Runs on every materialization path before status selection and
+        before hash construction: a forged or drifted projection can
+        neither select a status nor enter the hash preimage. This
+        validates the derivation relation against the single builder; it
+        never recomputes a second blocking policy. Exact runtime types are
+        required down to every primitive leaf (a lying subclass could
+        answer differently to validation and use — including through
+        reflected-operator priority inside dataclass equality), and the
+        derivation primitive lives in a closure cell fixed at import.
+        """
+        if type(account) is not MaterializationAccount:
+            raise TypeError("bound account must be exactly MaterializationAccount")
+        if type(projection) is not MaterializationIntegrityProjection:
+            raise TypeError(
+                "projection must be exactly MaterializationIntegrityProjection"
+            )
+        _validate_projection_exact_leaf_types(projection)
+        _validate_account_exact_carrier_types(account)
+        # Exact-gate the ACCOUNT selector leaves before the binding
+        # comparison: core admits str subclasses through isinstance, and a
+        # lying left operand controls ordinary equality.
+        for leaf_name, leaf in (
+            ("statute_id", account.statute_id),
+            ("as_of", account.as_of),
+            ("query_type", account.query_type),
+        ):
+            if type(leaf) is not str:
+                raise TypeError(f"account {leaf_name} must be an exact str")
+        if account.territory is not None and type(account.territory) is not str:
+            raise TypeError("account territory must be an exact str or None")
+        if projection.projection_schema != MATERIALIZATION_INTEGRITY_PROJECTION_SCHEMA:
+            raise ValueError("materialization projection schema mismatch")
+        if projection.selector_binding != MATERIALIZATION_SELECTOR_BINDING:
+            raise ValueError("materialization projection selector binding mismatch")
+        territory_text = str(territory) if territory is not None else None
+        if (
+            account.statute_id != statute_id
+            or account.as_of != as_of
+            or account.query_type != query_type
+            or account.territory != territory_text
+        ):
+            raise ValueError(
+                "materialization account is not bound to the response selector"
+            )
+        if (projection.blocking_status == "blocking") != account.is_degraded:
+            raise ValueError(
+                "materialization projection blocking status diverges from the bound account"
+            )
+        if account.is_degraded and projection.value_disposition != "withheld":
+            raise ValueError("blocking materialization must withhold its value")
+        if not account.is_degraded and projection.value_disposition == "withheld":
+            raise ValueError("clean materialization cannot claim a withheld value")
+        expected = derive(account, value_disposition=projection.value_disposition)
+        # The DERIVED side inherits the account's leaves: gate it exactly
+        # like the supplied side, so no subclass leaf can decide the
+        # equality from EITHER operand (fail-closed on a corrupt account).
+        _validate_projection_exact_leaf_types(expected)
+        if expected != projection:
+            raise ValueError(
+                "materialization projection is not derived from the bound account"
+            )
+        if wire_json is None:
+            return None
+        # Prove the admitted bytes belong to THIS verified projection —
+        # publicly constructed carriers with arbitrary wire_json refuse
+        # here — and return the ONE decoded value that hashing and
+        # emission must consume (decoded through the captured primitive,
+        # not a later-resolved module global).
+        if type(wire_json) is not str:
+            raise TypeError("wire_json must be an exact str")
+        expected_json = encode_json(
+            _witness_projection_wire(projection),
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        if wire_json != expected_json:
+            raise ValueError(
+                "bound wire bytes are not the canonical serialization of the "
+                "verified projection"
+            )
+        decoded: dict[str, Any] = decode_json(wire_json)
+        return decoded
+
+    def _bind(
+        result: MaterializationResult,
+        *,
+        statute_id: str,
+        as_of: str,
+        query_type: str,
+        territory: Any,
+        value_disposition: Literal[
+            "substituted",
+            "equal_no_substitution",
+            "embedded_projection",
+            "no_value",
+            "withheld",
+        ],
+    ) -> BoundMaterializationIntegrity:
+        """Bind the canonical account to the exact response selector and project.
+
+        ``with_selector_context`` rejects certificate drift and revalidates
+        certificate-absent temporary-expiry selector context, so the
+        projection can never account for evidence belonging to a different
+        query.
+        """
+        # Gate the carriers BEFORE selector-context validation: the
+        # certificate/expiry comparisons inside with_selector_context would
+        # otherwise delegate to a lying nested leaf.
+        if type(result.account) is not MaterializationAccount:
+            raise TypeError("result account must be exactly MaterializationAccount")
+        _validate_account_exact_carrier_types(result.account)
+        account = result.account.with_selector_context(
+            statute_id=statute_id,
+            as_of=as_of,
+            query_type=query_type,
+            territory=str(territory) if territory is not None else None,
+        )
+        projection = derive(account, value_disposition=value_disposition)
+        _verify(
+            account,
+            projection,
+            statute_id=statute_id,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+        witness_wire = _witness_projection_wire(projection)
+        if projection.to_wire() != witness_wire:
+            raise ValueError(
+                "materialization projection wire serialization diverged from "
+                "the closure-held witness codec"
+            )
+        wire_json = encode_json(
+            witness_wire,
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return BoundMaterializationIntegrity(
+            account=account, projection=projection, wire_json=wire_json
+        )
+
+    return _verify, _bind
+
+
+_verify_materialization_projection, _bound_materialization_integrity = (
+    _build_materialization_binding()
+)
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializedPayloadProjection:
+    """Typed outcome of the composite-ancestor materialized-read projection.
+
+    ``integrity is None`` means no whole-statute materialization was attempted
+    for this read; otherwise the bound projection is present on every path —
+    equality, substitution, no-value, and withheld alike. ``version is None``
+    with a CLEAN integrity means the authoritative materialized tree supplies
+    no node at the selected address: the unreconciled timeline version is
+    never served, and the caller emits the existing non-selected
+    target-resolution outcome.
+    """
+
+    version: ProvisionVersion | None
+    content_derivation: dict[str, Any] | None
+    integrity: BoundMaterializationIntegrity | None
+
+
 def _materialized_payload_version(
     *,
     timelines: Mapping[LegalAddress, ProvisionTimeline],
@@ -1532,14 +2408,15 @@ def _materialized_payload_version(
     as_of: str,
     query_type: Literal["governing", "in_force"],
     territory: Any,
+    statute_id: str,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
-) -> tuple[ProvisionVersion, dict[str, Any] | None]:
+) -> MaterializedPayloadProjection:
     """Use PIT-materialized content for reads of composite ancestor provisions."""
 
     if base is None or version.content is None:
-        return version, None
+        return MaterializedPayloadProjection(version, None, None)
     if not any(candidate.has_prefix(address) and candidate != address for candidate in timelines):
-        return version, None
+        return MaterializedPayloadProjection(version, None, None)
     materialized_result = materialize_pit_ex(
         dict(timelines),
         as_of=as_of,
@@ -1548,18 +2425,41 @@ def _materialized_payload_version(
         territory=str(territory) if territory is not None else None,
         admission_context=admission_context,
     )
-    materialized = require_materialized_statute(
+    bound_no_value = _bound_materialization_integrity(
         materialized_result,
-        consumer="state._materialized_payload_version",
+        statute_id=statute_id,
         as_of=as_of,
         query_type=query_type,
-        territory=str(territory) if territory is not None else None,
+        territory=territory,
+        value_disposition="no_value",
     )
-    materialized_content = resolve_tree(materialized.body, address.path)
+    if bound_no_value.projection.blocking:
+        # Degraded bound account: the derived projection already carries
+        # value_disposition="withheld"; the caller withholds the value.
+        return MaterializedPayloadProjection(version, None, bound_no_value)
+    materialized_content = resolve_tree(materialized_result.statute.body, address.path)
     if materialized_content is None:
-        return version, None
+        # A clean bound account whose materialized tree lacks the selected
+        # composite node is a state-specific no-value outcome, not a
+        # materialization blocker: degradation is owned by core alone. The
+        # authoritative materialized whole-statute state supplies no node at
+        # this address, so NO version is served — the caller emits the
+        # existing non-selected target-resolution outcome with the clean
+        # projection carried.
+        return MaterializedPayloadProjection(None, None, bound_no_value)
     if materialized_content.to_jsonable_dict() == version.content.to_jsonable_dict():
-        return version, None
+        return MaterializedPayloadProjection(
+            version,
+            None,
+            _bound_materialization_integrity(
+                materialized_result,
+                statute_id=statute_id,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+                value_disposition="equal_no_substitution",
+            ),
+        )
 
     selected_hash = _content_hash(version)
     materialized_hash = irnode_content_hash(materialized_content)
@@ -1601,7 +2501,18 @@ def _materialized_payload_version(
             "latest compatible selected descendant contributor; "
             "parent temporal identity retained"
         )
-    return materialized_version, derivation
+    return MaterializedPayloadProjection(
+        materialized_version,
+        derivation,
+        _bound_materialization_integrity(
+            materialized_result,
+            statute_id=statute_id,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            value_disposition="substituted",
+        ),
+    )
 
 
 _SELECTED_DIAGNOSTIC_CODES = frozenset(
@@ -2034,6 +2945,7 @@ def _hash_payload(
     content_state_override: str | None = None,
     timeline_broken_at: Mapping[str, Any] | None = None,
     timeline_integrity: Mapping[str, Any] | None = None,
+    materialization_integrity: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     structured_content_hash = _structured_content_hash(version)
     derived_input = {
@@ -2056,6 +2968,11 @@ def _hash_payload(
     if timeline_integrity is not None:
         derived_input["timeline_broken_at"] = timeline_broken_at
         derived_input["timeline_integrity"] = timeline_integrity
+    # The materialization-integrity projection is legal-state identity on
+    # EVERY attempted whole-statute materialization, clean or blocking; only
+    # responses that never attempt one hash byte-identically to 0.3.
+    if materialization_integrity is not None:
+        derived_input["materialization_integrity"] = materialization_integrity
     return {
         "content_hash": content_hash,
         "content_hash_semantics": "sha256(irnode_to_text(content)); text-only; empty for absent/tombstone",
@@ -2068,7 +2985,9 @@ def _hash_payload(
         "derived_state_hash_semantics": (
             "sha256(canonical lawvm.provision_state.v1 state: status, query, "
             "resolved address, lineage control fields, version temporal metadata, "
-            "applicability, content_hash)"
+            "applicability, content_hash; plus, when present, the conditional "
+            "expiry, timeline-integrity, and materialization-integrity "
+            "projection control members)"
         ),
     }
 
@@ -3123,7 +4042,11 @@ def _require_address(resolution: AddressResolution) -> LegalAddress:
 
 
 def _sha256_canonical(value: Mapping[str, Any]) -> str:
-    encoded = json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    # allow_nan=False: a nonfinite number must fail loudly rather than hash
+    # non-standard NaN/Infinity tokens an independent consumer cannot parse.
+    encoded = json.dumps(
+        value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
     return _sha256_text(encoded)
 
 

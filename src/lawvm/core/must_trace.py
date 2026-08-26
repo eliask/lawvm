@@ -442,7 +442,7 @@ _MUST_BLOCKING_FINDING_LIVENESS = MustClause(
 
 # --------------------------------------------------------------------------- #
 # The seam contract MUSTs (notes/SEAM_SPEC_PROVISION_STATE.md, spec_version    #
-# 0.3). The seam is the public, consumer-facing provision-state query surface. #
+# 0.4). The seam is the public, consumer-facing provision-state query surface. #
 # Its normative MUSTs split cleanly: ENGINE-SIDE requirements LawVM verifies    #
 # (address/query validation, hash field exclusion, fail-loud resolution) map   #
 # to live checker steps; CONSUMER/MAINTAINER behavioural obligations the seam   #
@@ -700,6 +700,98 @@ _MUST_SEAM_TREAT_AS_SEMANTIC_73 = MustClause(
         "LawVM cannot enforce — the §7.3 timeline-integrity surfacing widens the "
         "status enum and hashed member set for break-carrying rows; the seam "
         "cannot compel a consumer to treat the change as semantic"
+    ),
+)
+
+# §2.1/§2.5/§7.5 — the 0.4 producer invariant: a blocking materialization
+# projection can never ride under a selected status. Enforced:
+# _selected_response withholds the value and forces materialization_unverified
+# whenever the bound account is degraded, and the unresolved branch overrides
+# address_not_found the same way.
+_MUST_SEAM_NO_SELECTED_WITH_BLOCKING_MATERIALIZATION = MustClause(
+    must_id="SEAM-MUST-16",
+    spec_source=_S,
+    excerpt=(
+        "The producer MUST NOT emit `selected` together\n"
+        "with a blocking materialization projection."
+    ),
+    mapping_kind="checker_step",
+    target_ref="lawvm.provision_state_response:_selected_response",
+)
+
+# §2.5 — the materialization integrity requirement: selected requires a
+# non-degraded selector-bound account unless a recognized query-scope proof
+# profile validates (0.4 recognizes none). Same enforcement point as
+# SEAM-MUST-16: _selected_response consumes bound_account.is_degraded through
+# the verified projection and never emits selected over a degraded account.
+_MUST_SEAM_SELECTED_REQUIRES_NONDEGRADED_ACCOUNT = MustClause(
+    must_id="SEAM-MUST-17",
+    spec_source=_S,
+    excerpt=(
+        "A response MUST NOT\n"
+        'emit `provision_status="selected"` when its exact-selector-bound core\n'
+        "`MaterializationAccount.is_degraded` is true"
+    ),
+    mapping_kind="checker_step",
+    target_ref="lawvm.provision_state_response:_selected_response",
+)
+
+# §2.5 — the consumer restatement of the single control rule for the new
+# status; a consumer READING obligation LawVM cannot enforce in the
+# consumer's process (same disposition as SEAM-MUST-04).
+_MUST_SEAM_CONSUMER_NON_SELECTED_25 = MustClause(
+    must_id="SEAM-MUST-18",
+    spec_source=_S,
+    excerpt=(
+        "Consumers MUST treat every non-`selected` status as making\n"
+        "no text-state assertion"
+    ),
+    mapping_kind="deferred_with_owner",
+    target_ref=(
+        "owner=downstream seam consumers (e.g. MeVM); reason=consumer READING "
+        "obligation LawVM cannot enforce in the consumer's process; the seam "
+        "emits the typed closed status set and refuses to mint text on "
+        "non-selected"
+    ),
+)
+
+# §2.5 — consumers may not treat a non-selected status as stable across
+# evidence/checker/proof-profile revisions; a declared non-guarantee: the
+# seam reserves the right to serve a later independently proven read.
+_MUST_SEAM_NON_SELECTED_NOT_STABLE = MustClause(
+    must_id="SEAM-MUST-19",
+    spec_source=_S,
+    excerpt=(
+        "MUST NOT assume that a request returning a\n"
+        "non-`selected` status will return the same status under a later evidence,\n"
+        "checker, or proof-profile revision."
+    ),
+    mapping_kind="deferred_with_owner",
+    target_ref=(
+        "owner=downstream seam consumers (e.g. MeVM); reason=a consumer "
+        "CACHING/REPLAY obligation LawVM cannot enforce in the consumer's "
+        "process — non-selected statuses are not stable across evidence, "
+        "checker, or proof-profile revisions, and a future versioned "
+        "owner-ratified query-scope proof profile may serve a previously "
+        "refused read as selected (spec section 2.5 forward reservation)"
+    ),
+)
+
+# §2.5 — the essential-influence rule: every reliance-affecting core-account
+# field is serialized, aliased, or summarized into a hash-committed projected
+# member. Enforced by the seam's explicit ledger mapping plus the reflection
+# completeness ratchet over the core dataclass.
+_MUST_SEAM_ESSENTIAL_INFLUENCE_PROJECTED = MustClause(
+    must_id="SEAM-MUST-20",
+    spec_source=_S,
+    excerpt=(
+        "MUST be serialized exactly, aliased, or\n"
+        "summarized into a hash-committed projected member"
+    ),
+    mapping_kind="checker_step",
+    target_ref=(
+        "tests.test_fi_provision_state:"
+        "test_materialization_account_ledger_dispositions_every_core_field"
     ),
 )
 
@@ -1071,7 +1163,7 @@ _TRACE_MUST_CLAUSES: tuple[MustClause, ...] = (
 
 #: The v2 curated MUST-trace ledger rows (pipeline contract + provision-state
 #: seam contract + certified tree-transition trace). The first 12 are the v0
-#: pipeline-contract rows; the 15 SEAM-MUST-* rows are the v1 widening onto the
+#: pipeline-contract rows; the 16 SEAM-MUST-* rows are the v1 widening onto the
 #: seam contract; the 19 TRACE-MUST-* rows are the v2 widening onto the
 #: certified tree-transition trace (one per normative MUST token of its spec,
 #: less the single waived RFC-2119 notation sentence). The ``V1_*`` name is
@@ -1104,6 +1196,11 @@ MUST_CLAUSES: tuple[MustClause, ...] = (
     _MUST_SEAM_RERUN_CANARIES_72,
     _MUST_SEAM_TREAT_AS_SEMANTIC_72,
     _MUST_SEAM_TREAT_AS_SEMANTIC_73,
+    _MUST_SEAM_NO_SELECTED_WITH_BLOCKING_MATERIALIZATION,
+    _MUST_SEAM_SELECTED_REQUIRES_NONDEGRADED_ACCOUNT,
+    _MUST_SEAM_CONSUMER_NON_SELECTED_25,
+    _MUST_SEAM_NON_SELECTED_NOT_STABLE,
+    _MUST_SEAM_ESSENTIAL_INFLUENCE_PROJECTED,
     *_TRACE_MUST_CLAUSES,
 )
 

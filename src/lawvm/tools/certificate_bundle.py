@@ -8,8 +8,8 @@ experimental-writer boundary of certificate spec §11.3:
 * one Finnish legal work, ``closed_interval`` time scope, subsection or
   section granularity;
 * all source bytes bundled from the local corpus (no URL-only references);
-* one projection family: seam rows (``lawvm.provision_state.v1`` / seam
-  spec 0.2);
+* one projection family: seam rows (``lawvm.provision_state.v1`` / the
+  seam contract version owned by ``lawvm.provision_state_response``);
 * transitions are DERIVED FROM OBSERVED STATE DIFFS (the certificate spec
   §10 experimental carve-out) — the engine's covering-state evolution per
   change date, exactly the shape ``export_transition_graph`` computes.
@@ -47,6 +47,7 @@ from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.stage_result import StageResult
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
+from lawvm.provision_state_response import SPEC_VERSION as _SEAM_CONTRACT_VERSION
 
 if TYPE_CHECKING:
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
@@ -71,7 +72,9 @@ from lawvm.tools.export_transition_graph import (
 CERTIFICATE_SCHEMA = "lawvm.certificate.v0"
 CERTIFICATE_SPEC_VERSION = "0.4.1"
 TRACE_SPEC_VERSION = "0.3"
-SEAM_SPEC_VERSION = "0.2"
+# One canonical owner for the seam contract version: certified projections
+# must never disagree with the version the seam itself serves and hashes.
+SEAM_SPEC_VERSION = _SEAM_CONTRACT_VERSION
 SEAM_SCHEMA = "lawvm.provision_state.v1"
 PROFILE_ID = "fi.strict.current"
 POLICY_ID = "lawvm.fi.default.v1"
@@ -1533,7 +1536,8 @@ def residual_effect(residual: Mapping[str, Any], profile_id: str) -> str:
 
 
 _SEAM_TO_CERTIFICATION = {
-    # §5.5 normative mapping for seam 0.2 statuses.
+    # §5.5 normative mapping over the seam status set (0.2 base; 0.4 adds the
+    # blocking materialization_unverified status, which can never certify).
     "selected": "confirmed",
     "absent": "confirmed",
     "expired": "confirmed",  # confirmed NON-LIVE temporal state, never live text
@@ -1543,6 +1547,7 @@ _SEAM_TO_CERTIFICATION = {
     "invalid_address": "blocked",
     "ambiguous_missing_scope": "blocked",
     "ambiguous_equal_rank": "blocked",
+    "materialization_unverified": "blocked",
     "unsupported_jurisdiction": "not_applicable",
 }
 
@@ -3262,6 +3267,112 @@ def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise BundleSelfCheckError(message)
+
+
+def _seam_hash_member(mapping: Any, key: str, context: str) -> Any:
+    if not isinstance(mapping, Mapping) or key not in mapping:
+        raise BundleSelfCheckError(
+            f"seam row {context} lacks required derived_state_hash preimage member {key!r}"
+        )
+    return mapping[key]
+
+
+def _seam_hash_block(mapping: Any, keys: Tuple[str, ...], context: str) -> Dict[str, Any]:
+    """Project EXACTLY the named preimage keys; extra members refuse loudly."""
+    block = {key: _seam_hash_member(mapping, key, context) for key in keys}
+    extra = set(mapping) - set(keys)
+    if extra:
+        raise BundleSelfCheckError(
+            f"seam row {context} carries members outside the documented "
+            f"derived_state_hash preimage: {sorted(extra)}"
+        )
+    return block
+
+
+def seam_payload_derived_state_hash(payload: Mapping[str, Any]) -> str:
+    """Independently recompute a seam payload's ``derived_state_hash``.
+
+    Seam spec §3 preimage over EXACTLY the documented members as emitted:
+    ``schema``, ``provision_status``, ``jurisdiction``, ``statute_id``, the
+    echoed ``query`` {statute_id, provision, as_of, query_type, territory},
+    ``resolved_address`` {path, special, text} | null, ``lineage``
+    {lineage_status, address_chain, migration_event_count_considered} | null
+    (null for unresolved responses even though a lineage block is emitted;
+    the emitted ``lineage.fingerprint*`` members are excluded), ``version``
+    {effective, enacted, expires, variant_kind, content_state, applicability}
+    | null, ``content_hash``, plus the conditional ``expiry`` /
+    ``timeline_broken_at``+``timeline_integrity`` /
+    ``materialization_integrity`` members exactly as emitted. Canonical
+    encoding: ``json.dumps(ensure_ascii=True, sort_keys=True,
+    separators=(",", ":"), allow_nan=False)`` then sha256 of the UTF-8
+    bytes.
+    """
+    query = _seam_hash_block(
+        _seam_hash_member(payload, "query", "payload"),
+        ("statute_id", "provision", "as_of", "query_type", "territory"),
+        "query",
+    )
+    resolved_address = _seam_hash_member(payload, "resolved_address", "payload")
+    if resolved_address is not None:
+        resolved_address = _seam_hash_block(
+            resolved_address, ("path", "special", "text"), "resolved_address"
+        )
+        # Hashed lineage is the reduced control block; it is null for
+        # unresolved responses even though those emit a lineage wire block.
+        lineage: Optional[Dict[str, Any]] = {
+            key: _seam_hash_member(
+                _seam_hash_member(payload, "lineage", "payload"), key, "lineage"
+            )
+            for key in (
+                "lineage_status",
+                "address_chain",
+                "migration_event_count_considered",
+            )
+        }
+    else:
+        lineage = None
+    version = payload.get("version")
+    if version is not None:
+        version = _seam_hash_block(
+            version,
+            (
+                "effective",
+                "enacted",
+                "expires",
+                "variant_kind",
+                "content_state",
+                "applicability",
+            ),
+            "version",
+        )
+    preimage: Dict[str, Any] = {
+        "schema": _seam_hash_member(payload, "schema", "payload"),
+        "provision_status": _seam_hash_member(payload, "provision_status", "payload"),
+        "jurisdiction": _seam_hash_member(payload, "jurisdiction", "payload"),
+        "statute_id": _seam_hash_member(payload, "statute_id", "payload"),
+        "query": query,
+        "resolved_address": resolved_address,
+        "lineage": lineage,
+        "version": version,
+        "content_hash": _seam_hash_member(
+            _seam_hash_member(payload, "hashes", "payload"), "content_hash", "hashes"
+        ),
+    }
+    if "expiry" in payload:
+        preimage["expiry"] = payload["expiry"]
+    if "timeline_integrity" in payload:
+        preimage["timeline_broken_at"] = payload.get("timeline_broken_at")
+        preimage["timeline_integrity"] = payload["timeline_integrity"]
+    if "materialization_integrity" in payload:
+        preimage["materialization_integrity"] = payload["materialization_integrity"]
+    encoded = json.dumps(
+        preimage,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:

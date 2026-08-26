@@ -811,7 +811,11 @@ def test_seam_rows_carry_parentage_and_payload_only_hash(bundle_482: Path) -> No
         parentage = wrapper["certificate"]
         assert parentage["certificate_id"] == envelope["certificate_id"]
         assert parentage["projection_schema"] == "lawvm.provision_state.v1"
-        assert parentage["projection_spec_version"] == "0.2"
+        # One canonical owner: the certified projection must carry exactly the
+        # seam contract version the seam itself serves.
+        from lawvm.provision_state_response import SPEC_VERSION as seam_spec_version
+
+        assert parentage["projection_spec_version"] == seam_spec_version
         # §3.4: only the payload's hash view is hashed; parentage and the
         # run-provenance engine block never feed the hash.
         assert parentage["projection_hash"] == projection_payload_hash(

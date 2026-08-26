@@ -637,8 +637,11 @@ def create_app(
         query = CompareQuery.from_dict(body)
         result = await run_in_threadpool(svc.compare, query)
         data, provided, note = project_detail("compare", result, query.detail)
+        # v2: diff became str|null behind a comparison_status control signal —
+        # a wire-type change, so the envelope version bumps rather than
+        # silently mutating v1.
         return _respond(
-            "lawvm.compare.v1",
+            "lawvm.compare.v2",
             data,
             _request_id(request),
             detail_requested=query.detail,

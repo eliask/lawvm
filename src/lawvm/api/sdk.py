@@ -6,9 +6,11 @@ Requires ``httpx`` (part of the ``api`` extra).
 
 Slice-1 scope: ordinary methods return the canonical envelope ``data`` values
 (the same JSON the local service produces via ``to_jsonable`` / the seam
-payload). PIT refusal responses are the deliberate exception: their complete
-materialization account is reconstructed into typed carriers so a remote
-consumer cannot silently treat a degraded value as clean. The ergonomic
+payload). PIT refusal responses are the deliberate exception: their document-waist
+materialization refusal account is reconstructed into typed carriers so a
+remote consumer cannot silently treat a degraded value as clean. (State
+payloads carry the seam's named lossy materialization-integrity projection;
+the complete account is conserved in Core alone.) The ergonomic
 ``open_local``/``connect`` SDK remains deferred to a later iteration.
 """
 
@@ -26,6 +28,9 @@ from lawvm.api.domain import (
     FlatDocumentRow,
     Readiness,
     ReleaseIdentity,
+    check_compare_wire_invariant,
+    check_state_payload_materialization_invariant,
+    frozen_state_payload_snapshot,
     ResolveQuery,
     ResolveResult,
     ProvisionHistoryResult,
@@ -1535,12 +1540,67 @@ class RemoteService:
             amendment_url=str(data.get("amendment_url") or ""),
         )
 
-    def batch(self, items: tuple[BatchItem, ...]) -> dict[str, Any]:
+    def batch(self, items: tuple[BatchItem, ...]) -> Mapping[str, Any]:
+        # Validation is correlated by the SUBMITTED key→op mapping, never by
+        # the response's own op label: a mislabelled response item cannot
+        # opt out of the §7.5 invariant. The boundary is freeze-first and
+        # strict: exactly one result per submitted key, no duplicates, no
+        # extras, no silently tolerated malformed members, and the EXACT
+        # validated snapshot is what the caller receives.
+        submitted_ops = {i.key: i.op for i in items}
+        if len(submitted_ops) != len(items):
+            raise ValueError("batch keys must be unique for response correlation")
         payload = self._post(
             "/v1/batch",
             {"items": [{"key": i.key, "op": i.op, "query": to_jsonable(i.query)} for i in items]},
         )
-        return payload["data"]
+        raw = payload["data"]
+        if not isinstance(raw, Mapping):
+            raise ValueError("batch response data must be an object")
+        data = frozen_state_payload_snapshot(cast("Mapping[str, Any]", raw))
+        raw_items = data.get("items")
+        # The frozen snapshot admits only the closed JSON carrier grammar, so
+        # a sequence here is exactly a rebuilt tuple — a caller-owned custom
+        # Sequence was already rejected at the freeze boundary.
+        if type(raw_items) is not tuple:
+            raise ValueError("batch response items must be a list")
+        seen_keys: set[str] = set()
+        for raw_item in raw_items:
+            if not isinstance(raw_item, Mapping):
+                raise ValueError("every batch response item must be an object")
+            item = cast("Mapping[str, object]", raw_item)
+            raw_key = item.get("key")
+            if not isinstance(raw_key, str) or raw_key not in submitted_ops:
+                raise ValueError(
+                    f"batch response carries an unrequested item key {raw_key!r}"
+                )
+            key = raw_key
+            if key in seen_keys:
+                raise ValueError(
+                    f"batch response carries a duplicate item key {key!r}"
+                )
+            seen_keys.add(key)
+            ok = item.get("ok")
+            if not isinstance(ok, bool):
+                raise ValueError("every batch response item must carry ok as a Boolean")
+            item_data = item.get("data")
+            if ok:
+                if not isinstance(item_data, Mapping):
+                    raise ValueError(
+                        "a successful batch item must carry an object payload"
+                    )
+                if submitted_ops[key] == "state":
+                    check_state_payload_materialization_invariant(
+                        cast("Mapping[str, object]", item_data)
+                    )
+            elif item_data is not None and not isinstance(item_data, Mapping):
+                raise ValueError("a failed batch item may carry only an object payload")
+        missing = set(submitted_ops) - seen_keys
+        if missing:
+            raise ValueError(
+                f"batch response is missing submitted item keys {sorted(missing)!r}"
+            )
+        return data
 
     # -- slice 2/3: wire-data accessors (typed reconstruction deferred, Q10) --
 
@@ -1549,10 +1609,15 @@ class RemoteService:
         assert isinstance(body, dict)
         return self._post("/v1/structure/query", body)["data"]
 
-    def compare(self, query: Any) -> dict[str, Any]:
+    def compare(self, query: Any) -> Mapping[str, Any]:
         body = to_jsonable(query)
         assert isinstance(body, dict)
-        return self._post("/v1/compare", body)["data"]
+        data = self._post("/v1/compare", body)["data"]
+        # Raw-dict boundary (typed reconstruction deferred): the same
+        # status/diff/sides/account invariants as CompareResult construction.
+        # Freeze-first: the validator snapshots once and the caller receives
+        # that EXACT validated snapshot, never the original live Mapping.
+        return check_compare_wire_invariant(data)
 
     def documents(self, reference: str | None = None) -> dict[str, Any]:
         payload = self._post("/v1/documents/query", {"reference": reference})

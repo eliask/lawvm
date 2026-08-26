@@ -51,18 +51,18 @@ _QT = "in_force"
 _PINS: list[tuple[str, str, str, str, str]] = [
     # --- TRACK2_GROUNDING_FACTPACK_2026-06-10.md ---
     ("2011/805", "chapter:3/section:1", _AS_OF, _QT,
-     "e9fd572c841eab9671c6c77d94f7349f1be42f302d800bfc8ef0e24223f07380"),  # R1 esitutkintalaki 3 luku 1 §; current-head PIT materialization is source-owned by the latest compatible 2026/269 subsection overlay while retaining the parent temporal identity.
+     "59fd111c2d37efd4b81b5c797a61c0d5cab494eb84db045f2ed00e524ef55550"),  # R1 esitutkintalaki 3 luku 1 §; current-head PIT materialization is source-owned by the latest compatible 2026/269 subsection overlay while retaining the parent temporal identity.
     ("2009/273", "section:6a", _AS_OF, _QT,
      "f0aae8ddd0a36fd69a53b2b7da5a9bfb2ae5ca8d20a4f2604d5192bff86538a7"),  # R4 vaalirahoituslaki 6 a § (survival witness)
     ("2024/482", "section:7", _AS_OF, _QT,
-     "5ceafd2fe47777760c7177e14f6cbd06810d7aa851ad595ce83a50e8f91608ad"),  # R7 laki 482/2024 7 §; re-pinned after payload-local fixed-term validity became typed temporal metadata (text/content hash stable; expires 2027-01-01 from "voimassa 31 päivään joulukuuta 2026").
+     "cc1f011f72de7fb270c4630893d09417be4a160386595d9ae439ff5a5db5b956"),  # R7 laki 482/2024 7 §; re-pinned after payload-local fixed-term validity became typed temporal metadata (text/content hash stable; expires 2027-01-01 from "voimassa 31 päivään joulukuuta 2026").
     # --- E1_LAWVM_ROUTE_GROUNDING_HANKINTALAKI.md (hankintalaki 1397/2016 + kilpailulaki 948/2011) ---
     ("2011/948", "section:30a", _AS_OF, _QT,
-     "30b540140108da7c8dc57482fb9411f2fbe436e44ed4a6bd965251379e8c562e"),  # kilpailulaki 30a §; re-pinned after 2021/546 chapter-start migration evidence was corrected from five bogus moves to one owned move; text/content hash and selected version stayed stable.
+     "c39a4feccbb8bb530ef6f7d70e09f55d5353614ddd3617138d1e0cf9dd8a587d"),  # kilpailulaki 30a §; re-pinned after 2021/546 chapter-start migration evidence was corrected from five bogus moves to one owned move; text/content hash and selected version stayed stable.
     ("2011/948", "section:30b", _AS_OF, _QT,
-     "18f22106a672aeecd242bb2d2f227f94cf482ca29a3f7d56e0628f3f1111d900"),  # kilpailulaki 30b §; same 2011/948 lineage-count re-pin, no text-state drift.
+     "e2c8ca0177e4b679673385447e2e2eeabe8002f2fbd9744b6f344b80f1f206b1"),  # kilpailulaki 30b §; same 2011/948 lineage-count re-pin, no text-state drift.
     ("2011/948", "section:30c", _AS_OF, _QT,
-     "e54944fd6d6c298664c87a977ed16421a48f0441f45ca99caae71db2df57569b"),  # kilpailulaki 30c §; same 2011/948 lineage-count re-pin, no text-state drift.
+     "f8eee6d46493ca284b74c090464b2165a42976032849e313eecb81c9d608e819"),  # kilpailulaki 30c §; same 2011/948 lineage-count re-pin, no text-state drift.
     # --- RE-CONVERGED original-enactment-base pins (see history note below) ---
     # These were a single instability class: every pin whose governing version is
     # the ORIGINAL-ENACTMENT BASE. The build briefly seeded base-provision
@@ -77,51 +77,29 @@ _PINS: list[tuple[str, str, str, str, str]] = [
     #   - laki 482/2024 §4: enacted 2024-07-16
     #   - hallintoprosessilaki 808/2019 §7: enacted 2019-07-05
     ("2023/703", "section:17", _AS_OF, _QT,
-     "2cde1c71ef8d235079b866422e429db5a999cd8eb75bb8a0a25f85ef93706fcb"),  # base, enacted 2023-04-14; current corpus snapshot reproducibly yields this selected base state at canonical part:1/chapter:4/section:17.
+     "322471b0175c767b22157e7b0229935464e9dd566903185dbf50975369f19a64"),  # base, enacted 2023-04-14; current corpus snapshot reproducibly yields this selected base state at canonical part:1/chapter:4/section:17.
     ("2016/1397", "section:132", _AS_OF, _QT,
-     "081408162630503e3c3801d1b71a414272639e848a9d39fe892617640721f3ca"),  # base, enacted 2016-12-29; re-converged on the current corpus and promoted out of the stale-divergence list.
+     "af197e910ebf9ddb5221ae2dab3b16fb7b87e36acfa8c2ad50c8a7951afe214b"),  # base, enacted 2016-12-29; re-converged on the current corpus and promoted out of the stale-divergence list.
     ("2016/1397", "section:75", _AS_OF, _QT,
-     "2fb2545240a170a101a93d9bad62ddae6a63554efcfd6841047071a8b69ef0dd"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "7a1b3b40f552f0d725b24fbafae990cb01e55c0a38824811587b4125fa79d17a"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:124", _AS_OF, _QT,
-     "aff9cbef8805548c72d661afa94caf3588ea40723936e48830c6f79b333452c9"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "32bf132b4daa9975e1c5dd72c43c50cfaaf0b24579ea38d4f04b4f0c81ed604a"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:133", _AS_OF, _QT,
-     "d6b1a51856203763501a6a6384c9a0ad769d36df87e40ec8c7353dabc64754be"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "db254c43636d4547033961666fe6d1bc985cabd77d9960b5a898171e59f627c3"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:134", _AS_OF, _QT,
-     "f7f179fd9bcecd864adc162cb81b13762f5dc38acbd2ff57a41b2d10e46e00f8"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "c1f4978560dc043b451f3487a68dad9f859f51a765971cb82defda0e9b3bd267"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:139", _AS_OF, _QT,
-     "ce097e6e1e30d0d0ecd5c5a0231926e43c2f448938cf7c7a0ee5d364e9188cee"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "a986f6f7d2865ef92938945b12668c0ebdc1eaf23ff534c8a732d0e6c1f6923e"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:146", _AS_OF, _QT,
-     "276be539bc5e011590904ee2c7f5197ae01b0af6f948a580bfa56b7e09e37f43"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "d9c88bcd69b767c36685bd4282d9d2167caf4288e596af70daa499d6a62872de"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:154", _AS_OF, _QT,
-     "35175973efa427ad627b220893f2737d3b8ddb5c74214c84c6ad626bc7ec5d9d"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "7d255ffda812786844d0a9cfa812461202e41b117d711fea7bec56c1951a32d1"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:163", _AS_OF, _QT,
-     "e2a1d2cbec86b96adb8a04c0d30735f0c46fe6fc82cfbb990b8d62fd1bb52127"),  # base, enacted 2016-12-29; re-converged on the current corpus.
+     "5bfe2d811d82ba0c96ddeb166953c753d7accac5846566da05158b01d70f9ee7"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2024/482", "section:4", _AS_OF, _QT,
-     "d78b126296f4b85a919684df9c89a03a35d0306613fc395fbd4644db7bab9725"),  # base, enacted 2024-07-16
+     "f2d6c3608cfc7d1701481bc9850c84886ecc9cadc14f64b85fbdc955c8d9d577"),  # base, enacted 2024-07-16
     ("2019/808", "section:7", _AS_OF, _QT,
-     "355d9c53d7f8ed3c681931592ab1d04b43ba7ec04972d1d6aa9ef6cf76b7ed76"),  # base, enacted 2019-07-05; current-head source snapshot reproducibly yields the canonical chapter:2/section:7 state.
-]
-
-# These consumer pins remain useful state witnesses, but the current producer
-# reports one statute-global blocking materialization issue.  They therefore
-# cannot remain in the unconditional CONFIRMED set.  The conditional canary
-# below conserves the refusal now and automatically restores the original
-# text/hash checks if the producer later becomes clean.
-_CONDITIONAL_MATERIALIZATION_PINS: list[tuple[str, str, str, str, str]] = [
-    (
-        "2009/273",
-        "section:6",
-        _AS_OF,
-        _QT,
-        "dc091ad938ef246a20540eba93330ab175aa97f03670b0af9972aba189a6d5ac",
-    ),
-    (
-        "2009/273",
-        "section:10",
-        _AS_OF,
-        _QT,
-        "5a9befa6db18265984f0e48945e47a58bffbb94da2d744870e02bbb80ce20be1",
-    ),
+     "37c477024692bdd63dfb2cc6952edd5666185106e7a888217b6e54e754ff092e"),  # base, enacted 2019-07-05; current-head source snapshot reproducibly yields the canonical chapter:2/section:7 state.
 ]
 
 # KNOWN DIVERGENCES (xfail). New divergences (real consolidation updates or
@@ -136,7 +114,7 @@ _KNOWN_DIVERGENT: list[tuple[str, str, str, str, str, str]] = [
         _QT,
         "3fc5276b4c9956e9968898440e8a6b943f42a6cd450360e4cae7efe66ba6af0e",
         "current-corpus divergence reproduced on clean HEAD; current derived "
-        "8ecc4836a49e190cda92d77150480c0873e7f8e0a94bea5cac73dcfd11bb17a9, "
+        "7d426795e7c6dedf2bf7beaff0a7887164a0193c1c2ca9e084a7d9fabe31a500, "
         "content b1cba16bb1455fc16228f11ad988f589b213500c3a82b4b55d56a789dd4d47a4",
     ),
 ]
@@ -197,6 +175,100 @@ def _assert_source_locator_span(payload: dict) -> None:
         raise AssertionError(f"unexpected source locator artifact_kind: {artifact_kind!r}")
 
 
+# Composite reads whose whole-statute materialization currently carries a
+# blocking account (seam 0.4: one equal_rank_same_source_selection_conflict at
+# 2009/273 §11a degrades the whole statute). Out of positive CONFIRMED
+# eligibility per the §7.5 producer invariant — NOT re-pinned as permanent
+# blockers: the pinned hash remains the recovery target, and when the blocking
+# cause is repaired these rows must reproduce as selected with that hash.
+_MATERIALIZATION_GATED: list[tuple[str, str, str, str, str]] = [
+    ("2009/273", "section:6", _AS_OF, _QT,
+     "dc091ad938ef246a20540eba93330ab175aa97f03670b0af9972aba189a6d5ac"),  # R3 vaalirahoituslaki 6 §
+    ("2009/273", "section:10", _AS_OF, _QT,
+     "5a9befa6db18265984f0e48945e47a58bffbb94da2d744870e02bbb80ce20be1"),  # R5 vaalirahoituslaki 10 §; earlier re-converged after the stale carried-subsection pin.
+]
+
+
+@pytest.mark.parametrize(
+    "statute_id,provision,as_of,query_type,pinned_hash",
+    _MATERIALIZATION_GATED,
+    ids=[f"{p[0]}:{p[1]}@{p[2]}" for p in _MATERIALIZATION_GATED],
+)
+def test_materialization_gated_pin_refuses_and_matches_the_producer_account(
+    provision_state_runtime_for_statute,
+    statute_id: str,
+    provision: str,
+    as_of: str,
+    query_type: Literal["governing", "in_force"],
+    pinned_hash: str,
+) -> None:
+    """Unconditional refusal pin plus producer-to-seam derivation equivalence.
+
+    273/2009 at 2026-06-10 carries one whole-statute blocker; both composite
+    reads pin the conservative blanket refusal AND its exact derivation from
+    the independently computed producer account (seam blocking iff
+    MaterializationAccount.is_degraded). The pinned hash stays documented as
+    the recovery target: when the section:11a conflict is repaired this test
+    fails loudly and the row must be deliberately moved back into _PINS. It
+    does not assert that a future certified query-scope proof profile (spec
+    S2.5) must keep refusing.
+    """
+    from lawvm.core.timeline import materialize_pit_ex
+
+    runtime = provision_state_runtime_for_statute(statute_id)
+    producer = materialize_pit_ex(
+        dict(runtime.timelines),
+        as_of,
+        base=runtime.base,
+        query_type=query_type,
+        admission_context=runtime.absence_admission_context,
+    )
+    assert producer.is_degraded, (
+        "the producer became clean: move this row back into _PINS with its "
+        f"recovery hash {pinned_hash}"
+    )
+
+    payload = runtime.resolve(
+        provision=provision,
+        as_of=as_of,
+        query_type=query_type,
+        jurisdiction="fi",
+    )
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is None
+    assert payload["text"]["available"] is False
+    assert payload["text"]["rendered"] == ""
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["value_disposition"] == "withheld"
+    # COMPLETE producer-to-seam derivation equivalence: the emitted wire
+    # equals the projection independently derived from the producer account
+    # bound to this exact selector — every member (schema, selector binding,
+    # structured cause addresses, ambiguity, dimensions, coverage), not a
+    # rule-id set summary.
+    from lawvm.provision_state_response import _materialization_integrity_projection
+
+    expected_wire = _materialization_integrity_projection(
+        producer.account.with_selector_context(
+            statute_id=statute_id,
+            as_of=as_of,
+            query_type=query_type,
+            territory=None,
+        ),
+        value_disposition="withheld",
+    ).to_wire()
+    assert account == expected_wire
+    # The exact current blocker, address included.
+    assert [cause["rule_id"] for cause in account["blocking_causes"]] == [
+        "timeline.equal_rank_same_source_selection_conflict"
+    ]
+    assert account["blocking_causes"][0]["address"]["text"] == (
+        "section:11a/subsection:1"
+    )
+    # The refusal is never the recovery identity.
+    assert payload["hashes"]["derived_state_hash"] != pinned_hash
+
+
 @pytest.mark.parametrize(
     "statute_id,provision,as_of,query_type,pinned_hash",
     _PINS,
@@ -224,6 +296,16 @@ def test_provision_state_consumer_pin_reproduces(
     assert status == "selected", (
         f"{statute_id} {provision}: expected status 'selected' (CONFIRMED-eligible), got {status!r}"
     )
+    # A selected row that attempted whole-statute materialization pins a
+    # CLEAN value-bearing projection; the hash pin alone does not say so.
+    attempted = payload.get("materialization_integrity")
+    if attempted is not None:
+        assert attempted["blocking_status"] == "clean"
+        assert attempted["value_disposition"] in (
+            "substituted",
+            "equal_no_substitution",
+            "embedded_projection",
+        )
     _assert_source_locator_span(payload)
     assert derived_hash == pinned_hash, (
         f"{statute_id} {provision} @{as_of}/{query_type}: derived_state_hash DIVERGED.\n"
@@ -231,68 +313,6 @@ def test_provision_state_consumer_pin_reproduces(
         f"  current: {derived_hash}\n"
         f"This is a consolidation update or replay instability — investigate, do not re-pin blindly."
     )
-
-
-@pytest.mark.parametrize(
-    "statute_id,provision,as_of,query_type,pinned_hash",
-    _CONDITIONAL_MATERIALIZATION_PINS,
-    ids=[f"{p[0]}:{p[1]}@{p[2]}" for p in _CONDITIONAL_MATERIALIZATION_PINS],
-)
-def test_provision_state_consumer_pin_tracks_materialization_account(
-    provision_state_runtime_for_statute,
-    statute_id: str,
-    provision: str,
-    as_of: str,
-    query_type: Literal["governing", "in_force"],
-    pinned_hash: str,
-) -> None:
-    """A blocking producer refuses; a later clean producer restores the pin."""
-    from lawvm.core.timeline import materialize_pit_ex
-    from lawvm.core.timeline_results import MaterializationUnavailableError
-
-    runtime = provision_state_runtime_for_statute(statute_id)
-    producer = materialize_pit_ex(
-        dict(runtime.timelines),
-        as_of,
-        base=runtime.base,
-        query_type=query_type,
-        admission_context=runtime.absence_admission_context,
-    )
-
-    if producer.is_degraded:
-        with pytest.raises(MaterializationUnavailableError) as excinfo:
-            runtime.resolve(
-                provision=provision,
-                as_of=as_of,
-                query_type=query_type,
-                jurisdiction="fi",
-            )
-        error = excinfo.value
-        assert error.result.account == producer.account
-        assert error.account == producer.account
-        assert error.materialization_status == "degraded_timeline_issues"
-        assert error.blocking_rule_ids == (
-            "timeline.equal_rank_same_source_selection_conflict",
-        )
-        assert tuple(str(issue.address) for issue in error.blocking_issues) == (
-            "section:11a/subsection:1",
-        )
-        return
-
-    payload = runtime.resolve(
-        provision=provision,
-        as_of=as_of,
-        query_type=query_type,
-        jurisdiction="fi",
-    )
-    assert payload["provision_status"] == "selected"
-    _assert_source_locator_span(payload)
-    assert payload["hashes"]["derived_state_hash"] == pinned_hash
-    if provision == "section:10":
-        rendered = payload["text"]["rendered"]
-        assert "15 a §:ssä tarkoitettu seuraamuslautakunta" in rendered
-        assert "15 §:ssä tarkoitettu uhkasakkolautakunta" not in rendered
-        assert "hallintolainkäyttölaissa (586/1996)" not in rendered
 
 
 @pytest.mark.parametrize(

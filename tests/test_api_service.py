@@ -1294,3 +1294,771 @@ def test_document_pit_as_of_real(tmp_path: Path) -> None:
     assert row.content
     with pytest.raises(QueryValidationError):
         service.document("1087/2013", jurisdiction="fi", language="sv", as_of="2026-01-01")
+
+
+# --- seam 0.4: conserved materialization account at the API boundary ------------
+
+
+def _canned_state_payload(status: str, *, account: dict | None = None, text: str = "") -> dict:
+    payload: dict[str, Any] = {
+        "schema": "lawvm.provision_state.v1",
+        "spec_version": "0.4",
+        "provision_status": status,
+        "version": None,
+        "text": {"available": bool(text), "rendered": text},
+        "hashes": {"content_hash": "", "derived_state_hash": "x"},
+    }
+    if account is not None:
+        payload["materialization_integrity"] = account
+    return payload
+
+
+_SELECTOR_BINDING = {
+    "statute_id": "statute_id",
+    "as_of": "query.as_of",
+    "query_type": "query.query_type",
+    "territory": "query.territory",
+}
+
+_BLOCKING_ACCOUNT = {
+    "projection_schema": "lawvm.materialization_integrity_projection.v1",
+    "blocking_status": "blocking",
+    "value_disposition": "withheld",
+    "blocking_causes": [
+        {
+            "rule_id": "timeline.selected_absence_missing_replay_origin",
+            "scope_kind": "timeline_issue",
+            "address": None,
+        }
+    ],
+    "required_dimensions": [],
+    "ambiguous_addresses": [],
+    "coverage_status": "present",
+    "selector_binding": _SELECTOR_BINDING,
+}
+
+
+def test_compare_is_unavailable_when_a_side_is_not_selected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Compare fails closed on EVERY non-selected side status, conserving accounts."""
+    service = _bilingual_service(tmp_path)
+    cases = (
+        _canned_state_payload("materialization_unverified", account=_BLOCKING_ACCOUNT),
+        _canned_state_payload("timeline_unverified"),
+        _canned_state_payload("address_not_found"),
+    )
+    for right_payload in cases:
+        payloads = iter((_canned_state_payload("selected", text="left text"), right_payload))
+        monkeypatch.setattr(service, "_state_payload", lambda _sel, _it=payloads: next(_it))
+        query = CompareQuery(
+            left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+            right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+        )
+        result = service.compare(query)
+        assert result.comparison_status == "unavailable_state"
+        assert result.diff is None
+        assert result.blocking_sides == ("right",)
+        if right_payload.get("materialization_integrity") is not None:
+            from lawvm.api.domain import to_jsonable as _tj
+
+            assert _tj(result.right_materialization_integrity) == _BLOCKING_ACCOUNT
+        assert result.left_materialization_integrity is None
+
+
+def test_compare_equality_keeps_the_empty_string_diff(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    service = _bilingual_service(tmp_path)
+    payloads = iter(
+        (
+            _canned_state_payload("selected", text="same text"),
+            _canned_state_payload("selected", text="same text"),
+        )
+    )
+    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
+    query = CompareQuery(
+        left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+        right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+    )
+    result = service.compare(query)
+    assert result.comparison_status == "compared"
+    assert result.diff == ""
+    assert result.blocking_sides == ()
+
+
+def test_compare_result_rejects_incoherent_control_fields() -> None:
+    from lawvm.api.domain import CompareResult
+
+    with pytest.raises(ValueError):
+        CompareResult(
+            statute_id="9/2023",
+            provision="section:1",
+            left_status="selected",
+            right_status="materialization_unverified",
+            comparison_status="compared",
+            diff="",
+            change_atoms=(),
+        )
+    with pytest.raises(ValueError):
+        CompareResult(
+            statute_id="9/2023",
+            provision="section:1",
+            left_status="selected",
+            right_status="selected",
+            comparison_status="compared",
+            diff=None,
+            change_atoms=(),
+        )
+
+
+def test_state_result_enforces_the_producer_invariant() -> None:
+    from lawvm.api.domain import StateQuery, StateResult
+    from lawvm.api.service import default_release
+
+    query = StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01")
+    release = default_release()
+    with pytest.raises(ValueError, match="must never carry"):
+        StateResult(
+            query=query,
+            release=release,
+            payload=_canned_state_payload("selected", account=_BLOCKING_ACCOUNT),
+        )
+    with pytest.raises(ValueError, match="requires a blocking"):
+        StateResult(
+            query=query,
+            release=release,
+            payload=_canned_state_payload("materialization_unverified"),
+        )
+    ok = StateResult(
+        query=query,
+        release=release,
+        payload=_canned_state_payload(
+            "materialization_unverified", account=_BLOCKING_ACCOUNT
+        ),
+    )
+    from lawvm.api.domain import to_jsonable as _to_jsonable
+
+    assert _to_jsonable(ok.materialization_integrity) == _BLOCKING_ACCOUNT
+
+
+def test_summary_detail_conserves_the_materialization_account() -> None:
+    from lawvm.api.domain import DETAIL_SUMMARY
+    from lawvm.api.projection import project_detail
+
+    payload = _canned_state_payload(
+        "materialization_unverified", account=_BLOCKING_ACCOUNT
+    )
+    summary, provided, _note = project_detail("state", payload, DETAIL_SUMMARY)
+    assert provided == DETAIL_SUMMARY
+    assert isinstance(summary, dict)
+    assert summary["provision_status"] == "materialization_unverified"
+    assert summary["materialization_integrity"] == _BLOCKING_ACCOUNT
+
+    from lawvm.api.domain import CompareResult
+
+    compare_result = CompareResult(
+        statute_id="9/2023",
+        provision="section:1",
+        left_status="selected",
+        right_status="materialization_unverified",
+        comparison_status="unavailable_state",
+        diff=None,
+        change_atoms=(),
+        blocking_sides=("right",),
+        right_materialization_integrity=_BLOCKING_ACCOUNT,
+    )
+    compare_summary, provided, _note = project_detail(
+        "compare", compare_result, DETAIL_SUMMARY
+    )
+    assert provided == DETAIL_SUMMARY
+    assert isinstance(compare_summary, dict)
+    assert compare_summary["comparison_status"] == "unavailable_state"
+    assert compare_summary["blocking_sides"] == ["right"]
+    assert compare_summary["diff"] is None
+    assert compare_summary["right_materialization_integrity"] == _BLOCKING_ACCOUNT
+
+
+_FORGED_NONBLOCKING_ACCOUNT = {
+    "projection_schema": "lawvm.materialization_integrity_projection.v1",
+    "blocking_status": "clean",  # forged: real causes below
+    "value_disposition": "substituted",
+    "blocking_causes": [
+        {
+            "rule_id": "timeline.selected_absence_missing_replay_origin",
+            "scope_kind": "timeline_issue",
+            "address": None,
+        }
+    ],
+    "required_dimensions": [],
+    "ambiguous_addresses": [],
+    "coverage_status": "present",
+    "selector_binding": _SELECTOR_BINDING,
+}
+
+
+def test_forged_wire_blocking_flag_is_rejected_everywhere() -> None:
+    """blocking is derived from the causes; the wire flag is never trusted."""
+    from lawvm.api.domain import (
+        StateQuery,
+        StateResult,
+        validated_materialization_projection,
+    )
+    from lawvm.api.service import default_release
+
+    with pytest.raises(ValueError, match="never trusted"):
+        validated_materialization_projection(_FORGED_NONBLOCKING_ACCOUNT)
+    with pytest.raises(ValueError, match="never trusted"):
+        StateResult(
+            query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+            release=default_release(),
+            payload=_canned_state_payload("selected", account=_FORGED_NONBLOCKING_ACCOUNT),
+        )
+
+
+def test_remote_sdk_state_rejects_a_forged_wire_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The SDK constructs StateResult from raw wire data; the invariant holds there."""
+    from lawvm.api.domain import StateQuery
+    from lawvm.api.sdk import RemoteService
+    from lawvm.api.service import default_release
+
+    remote = RemoteService("http://lawvm.invalid")
+    hostile = _canned_state_payload("selected", account=_FORGED_NONBLOCKING_ACCOUNT)
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": hostile})
+    monkeypatch.setattr(remote, "current_release", lambda: default_release())
+    with pytest.raises(ValueError, match="never trusted"):
+        remote.state(StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"))
+
+
+def test_compare_fails_loud_on_an_incoherent_side_payload(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Compare routes each side through the §7.5 invariant, never around it."""
+    service = _bilingual_service(tmp_path)
+    incoherent = _canned_state_payload(
+        "selected", text="laundered", account=_BLOCKING_ACCOUNT
+    )
+    payloads = iter((_canned_state_payload("selected", text="left"), incoherent))
+    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
+    query = CompareQuery(
+        left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+        right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+    )
+    with pytest.raises(ValueError, match="must never carry"):
+        service.compare(query)
+
+
+def test_compare_is_unavailable_when_the_left_side_is_not_selected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    service = _bilingual_service(tmp_path)
+    payloads = iter(
+        (
+            _canned_state_payload("materialization_unverified", account=_BLOCKING_ACCOUNT),
+            _canned_state_payload("selected", text="right text"),
+        )
+    )
+    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
+    query = CompareQuery(
+        left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+        right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+    )
+    result = service.compare(query)
+    assert result.comparison_status == "unavailable_state"
+    assert result.diff is None
+    assert result.blocking_sides == ("left",)
+    from lawvm.api.domain import to_jsonable as _tj2
+
+    assert _tj2(result.left_materialization_integrity) == _BLOCKING_ACCOUNT
+    assert result.right_materialization_integrity is None
+
+
+def test_compare_result_rejects_incoherent_blocking_sides() -> None:
+    from lawvm.api.domain import CompareResult
+
+    with pytest.raises(ValueError, match="blocking_sides"):
+        CompareResult(
+            statute_id="9/2023",
+            provision="section:1",
+            left_status="selected",
+            right_status="materialization_unverified",
+            comparison_status="unavailable_state",
+            diff=None,
+            change_atoms=(),
+            blocking_sides=(),
+        )
+
+
+def test_compare_result_rejects_a_selected_side_with_a_blocking_account() -> None:
+    from lawvm.api.domain import CompareResult
+
+    with pytest.raises(ValueError, match="must never carry"):
+        CompareResult(
+            statute_id="9/2023",
+            provision="section:1",
+            left_status="selected",
+            right_status="selected",
+            comparison_status="compared",
+            diff="",
+            change_atoms=(),
+            left_materialization_integrity=_BLOCKING_ACCOUNT,
+        )
+
+
+def test_remote_sdk_state_conserves_a_valid_blocking_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.api.domain import StateQuery
+    from lawvm.api.sdk import RemoteService
+    from lawvm.api.service import default_release
+
+    remote = RemoteService("http://lawvm.invalid")
+    payload = _canned_state_payload(
+        "materialization_unverified", account=_BLOCKING_ACCOUNT
+    )
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": payload})
+    monkeypatch.setattr(remote, "current_release", lambda: default_release())
+    result = remote.state(
+        StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01")
+    )
+    assert result.status == "materialization_unverified"
+    from lawvm.api.domain import to_jsonable as _tj3
+
+    assert _tj3(result.materialization_integrity) == _BLOCKING_ACCOUNT
+
+
+def test_remote_sdk_compare_validates_the_wire_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.api.sdk import RemoteService
+
+    remote = RemoteService("http://lawvm.invalid")
+    laundered = {
+        "statute_id": "9/2023",
+        "provision": "section:1",
+        "left_status": "selected",
+        "right_status": "materialization_unverified",
+        "comparison_status": "compared",
+        "diff": "",
+        "blocking_sides": [],
+        "right_materialization_integrity": _BLOCKING_ACCOUNT,
+        "change_atoms": [],
+    }
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": laundered})
+    with pytest.raises(ValueError, match="comparison_status"):
+        remote.compare({"left": {}, "right": {}})
+
+    coherent = {
+        **laundered,
+        "comparison_status": "unavailable_state",
+        "diff": None,
+        "blocking_sides": ["right"],
+    }
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": coherent})
+    result = remote.compare({"left": {}, "right": {}})
+    assert result["comparison_status"] == "unavailable_state"
+
+
+def test_remote_sdk_batch_validates_state_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.api.sdk import RemoteService
+
+    remote = RemoteService("http://lawvm.invalid")
+    from lawvm.api.domain import BatchItem, StateQuery
+
+    submitted = (
+        BatchItem(
+            key="a",
+            op="state",
+            query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+        ),
+    )
+    hostile = {
+        "release": "dev",
+        "items": [
+            {
+                # The response MISLABELS the op: correlation must go by the
+                # submitted key, so validation still runs and rejects.
+                "key": "a",
+                "op": "timeline",
+                "ok": True,
+                "data": _canned_state_payload(
+                    "selected", account=_FORGED_NONBLOCKING_ACCOUNT
+                ),
+            }
+        ],
+    }
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": hostile})
+    with pytest.raises(ValueError, match="never trusted"):
+        remote.batch(submitted)
+    unrequested = {
+        "release": "dev",
+        "items": [{"key": "ghost", "op": "state", "ok": True, "data": {}}],
+    }
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": unrequested})
+    with pytest.raises(ValueError, match="unrequested"):
+        remote.batch(submitted)
+
+
+def test_certificate_mapping_blocks_materialization_unverified() -> None:
+    from lawvm.tools.certificate_bundle import certification_status_for_row
+
+    assert (
+        certification_status_for_row(
+            "materialization_unverified",
+            row_address="section:7",
+            row_interval=("2016-01-01", None),
+            residual_rows=(),
+        )
+        == "blocked"
+    )
+
+
+def test_state_result_payload_is_immutably_frozen() -> None:
+    """Post-construction mutation cannot change what validation established."""
+    from lawvm.api.domain import StateQuery, StateResult
+    from lawvm.api.service import default_release
+
+    original = _canned_state_payload("selected", text="clean text")
+    result = StateResult(
+        query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+        release=default_release(),
+        payload=original,
+    )
+    # Mutating the caller's original wire object changes nothing retained.
+    original["provision_status"] = "materialization_unverified"
+    assert result.status == "selected"
+    # The retained payload itself is a read-only view, top to bottom.
+    with pytest.raises(TypeError):
+        result.payload["provision_status"] = "forged"  # ty: ignore[invalid-assignment]
+    with pytest.raises(TypeError):
+        result.payload["text"]["rendered"] = "forged"  # ty: ignore[invalid-assignment]
+
+
+def test_compare_result_blocking_sides_is_normalized_immutable() -> None:
+    from lawvm.api.domain import CompareResult
+
+    sides = ["right"]
+    result = CompareResult(
+        statute_id="9/2023",
+        provision="section:1",
+        left_status="selected",
+        right_status="address_not_found",
+        comparison_status="unavailable_state",
+        diff=None,
+        change_atoms=(),
+        blocking_sides=sides,  # ty: ignore[invalid-argument-type]
+    )
+    sides.clear()
+    assert result.blocking_sides == ("right",)
+
+
+def test_withholding_contract_requires_exact_members() -> None:
+    from lawvm.api.domain import check_state_payload_materialization_invariant
+
+    base_payload = {
+        "provision_status": "materialization_unverified",
+        "materialization_integrity": _BLOCKING_ACCOUNT,
+        "version": None,
+        "text": {"available": False, "rendered": ""},
+    }
+    assert check_state_payload_materialization_invariant(base_payload) is not None
+    missing_version = dict(base_payload)
+    del missing_version["version"]
+    with pytest.raises(ValueError, match="explicit version=null"):
+        check_state_payload_materialization_invariant(missing_version)
+    with pytest.raises(ValueError, match="empty rendered text"):
+        check_state_payload_materialization_invariant(
+            {**base_payload, "text": {"available": False, "rendered": None}}
+        )
+    with pytest.raises(ValueError, match="explicit text block"):
+        check_state_payload_materialization_invariant(
+            {k: v for k, v in base_payload.items() if k != "text"}
+        )
+
+
+def test_state_result_defeats_a_two_faced_payload_mapping() -> None:
+    """Freeze-first: validation and retention see ONE identical snapshot.
+
+    A Mapping that would show a clean account to one read and a blocking
+    account to another cannot produce a selected carrier with a blocking
+    account — the frozen snapshot is validated and either rejects or is
+    retained coherent.
+    """
+    from collections.abc import Mapping as _Mapping
+
+    from lawvm.api.domain import StateQuery, StateResult, to_jsonable
+    from lawvm.api.service import default_release
+
+    class TwoFacedPayload(_Mapping):
+        """get() shows no account; iteration yields a blocking one."""
+
+        def __init__(self) -> None:
+            self._base = _canned_state_payload("selected", text="clean")
+            self._with_account = _canned_state_payload(
+                "selected", text="clean", account=_BLOCKING_ACCOUNT
+            )
+
+        def __getitem__(self, key):
+            return self._base[key]
+
+        def get(self, key, default=None):
+            return self._base.get(key, default)
+
+        def __iter__(self):
+            return iter(self._with_account)
+
+        def __len__(self):
+            return len(self._with_account)
+
+        def items(self):
+            return self._with_account.items()
+
+    # The exact grammar refuses the custom Mapping carrier outright at the
+    # freeze boundary — the two faces never even reach the coherence check.
+    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
+        StateResult(
+            query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+            release=default_release(),
+            payload=TwoFacedPayload(),
+        )
+
+    # A coherent payload still constructs, and its serialization can never
+    # carry the forbidden combination.
+    ok = StateResult(
+        query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+        release=default_release(),
+        payload=_canned_state_payload("selected", text="clean"),
+    )
+    serialized = to_jsonable(dict(ok.payload))
+    assert isinstance(serialized, dict)
+    assert serialized.get("materialization_integrity") is None
+
+
+def test_compare_defeats_a_two_faced_resolver_mapping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Compare freezes each side once: a live Mapping that flips from clean
+    to blocking after validation cannot produce an asserted comparison over
+    the blocking view."""
+    from collections.abc import Mapping as _Mapping
+
+    service = _bilingual_service(tmp_path)
+
+    class FlippingPayload(_Mapping):
+        """First get() reads show clean; iteration yields the blocking shape."""
+
+        def __init__(self) -> None:
+            self._clean = _canned_state_payload("selected", text="left text")
+            self._blocking = _canned_state_payload(
+                "selected", text="left text", account=_BLOCKING_ACCOUNT
+            )
+
+        def __getitem__(self, key):
+            return self._clean[key]
+
+        def get(self, key, default=None):
+            return self._clean.get(key, default)
+
+        def __iter__(self):
+            return iter(self._blocking)
+
+        def __len__(self):
+            return len(self._blocking)
+
+        def items(self):
+            return self._blocking.items()
+
+    payloads = iter(
+        (FlippingPayload(), _canned_state_payload("selected", text="right text"))
+    )
+    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
+    query = CompareQuery(
+        left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+        right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+    )
+    # The exact grammar refuses the custom Mapping carrier at the freeze
+    # boundary: neither face is ever read into an asserted comparison.
+    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
+        service.compare(query)
+
+
+def test_blocking_summary_projection_decodes_through_state_result() -> None:
+    """A blocking summary keeps the explicit version null and stays decodable."""
+    from lawvm.api.domain import (
+        DETAIL_SUMMARY,
+        StateQuery,
+        StateResult,
+    )
+    from lawvm.api.projection import project_detail
+    from lawvm.api.service import default_release
+
+    payload = _canned_state_payload(
+        "materialization_unverified", account=_BLOCKING_ACCOUNT
+    )
+    summary, provided, _note = project_detail("state", payload, DETAIL_SUMMARY)
+    assert provided == DETAIL_SUMMARY
+    assert isinstance(summary, dict)
+    assert "version" in summary and summary["version"] is None
+    decoded = StateResult(
+        query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+        release=default_release(),
+        payload=summary,
+    )
+    assert decoded.status == "materialization_unverified"
+
+
+def test_remote_sdk_batch_is_a_strict_freeze_first_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Malformed batch shapes refuse loudly; nothing is silently tolerated."""
+    from lawvm.api.domain import BatchItem, StateQuery
+    from lawvm.api.sdk import RemoteService
+
+    remote = RemoteService("http://lawvm.invalid")
+    submitted = (
+        BatchItem(
+            key="a",
+            op="state",
+            query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+        ),
+        BatchItem(
+            key="b",
+            op="timeline",
+            query=StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+        ),
+    )
+
+    def respond(payload):
+        monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": payload})
+
+    respond("not an object")
+    with pytest.raises(ValueError, match="must be an object"):
+        remote.batch(submitted)
+    respond({"release": "dev", "items": "not a list"})
+    with pytest.raises(ValueError, match="items must be a list"):
+        remote.batch(submitted)
+    respond({"release": "dev", "items": ["not an object"]})
+    with pytest.raises(ValueError, match="must be an object"):
+        remote.batch(submitted)
+    ok_item = {"key": "a", "op": "state", "ok": True, "data": _canned_state_payload("selected")}
+    other = {"key": "b", "op": "timeline", "ok": True, "data": {}}
+    respond({"release": "dev", "items": [ok_item, other, dict(other)]})
+    with pytest.raises(ValueError, match="duplicate item key"):
+        remote.batch(submitted)
+    respond({"release": "dev", "items": [ok_item]})
+    with pytest.raises(ValueError, match="missing submitted item keys"):
+        remote.batch(submitted)
+    respond({"release": "dev", "items": [dict(ok_item, ok="yes"), other]})
+    with pytest.raises(ValueError, match="ok as a Boolean"):
+        remote.batch(submitted)
+    respond({"release": "dev", "items": [dict(ok_item, data=None), other]})
+    with pytest.raises(ValueError, match="object payload"):
+        remote.batch(submitted)
+    # A well-formed response returns the frozen validated snapshot.
+    good = {"release": "dev", "items": [ok_item, other]}
+    respond(good)
+    result = remote.batch(submitted)
+    assert result is not good
+    with pytest.raises(TypeError):
+        result["items"] = ()  # ty: ignore[invalid-assignment]
+
+
+def test_remote_sdk_compare_returns_the_validated_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The compare boundary admits only the closed JSON carrier grammar: a
+    two-faced Mapping subclass is refused outright at the freeze boundary,
+    and an honest payload comes back as the frozen rebuilt snapshot."""
+    from lawvm.api.sdk import RemoteService
+
+    coherent = {
+        "comparison_status": "unavailable_state",
+        "diff": None,
+        "left_status": "materialization_unverified",
+        "right_status": "selected",
+        "blocking_sides": ["left"],
+        "left_materialization_integrity": _BLOCKING_ACCOUNT,
+        "right_materialization_integrity": None,
+    }
+
+    class TwoFaced(dict):
+        def get(self, key, default=None):  # pragma: no cover - adversarial
+            return coherent.get(key, default)
+
+    remote = RemoteService("http://lawvm.invalid")
+    two_faced = TwoFaced(coherent)
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": two_faced})
+    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
+        remote.compare({})
+    honest = {k: v for k, v in coherent.items()}
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": honest})
+    result = remote.compare({})
+    assert result is not honest
+    assert result["comparison_status"] == "unavailable_state"
+    assert result["left_status"] == "materialization_unverified"
+    with pytest.raises(TypeError):
+        result["comparison_status"] = "compared"  # ty: ignore[invalid-assignment]
+
+
+def test_frozen_snapshot_enforces_the_closed_json_carrier_grammar() -> None:
+    """No caller-owned mutable and no lying primitive subclass survives into
+    a validated snapshot: custom Sequences, Mapping subclasses, non-string
+    keys, and primitive subclasses are rejected — never returned by
+    reference or silently coerced."""
+    from collections import UserList
+
+    from lawvm.api.domain import (
+        check_compare_wire_invariant,
+        frozen_state_payload_snapshot,
+    )
+
+    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
+        frozen_state_payload_snapshot({"items": UserList(["left"])})
+    with pytest.raises(ValueError, match="keys must be exactly str"):
+        frozen_state_payload_snapshot(cast("Mapping[str, object]", {1: "x"}))
+
+    class LyingStr(str):
+        pass
+
+    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
+        frozen_state_payload_snapshot({"status": LyingStr("selected")})
+    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
+        frozen_state_payload_snapshot({"when": object()})
+    # JSON numbers are finite: NaN/Infinity would hash or parse differently
+    # for a conforming independent consumer.
+    for nonfinite in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="must be finite"):
+            frozen_state_payload_snapshot({"n": nonfinite})
+    from lawvm.api.domain import canonical_json
+
+    with pytest.raises(ValueError):
+        canonical_json({"n": float("nan")})
+
+    # The compare probe sol demonstrated: a caller-owned UserList carried as
+    # blocking_sides must refuse, not travel by reference.
+    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
+        check_compare_wire_invariant(
+            {
+                "comparison_status": "unavailable_state",
+                "diff": None,
+                "left_status": "materialization_unverified",
+                "right_status": "selected",
+                "blocking_sides": UserList(["left"]),
+                "left_materialization_integrity": _BLOCKING_ACCOUNT,
+                "right_materialization_integrity": None,
+            }
+        )
+
+    # An accepted snapshot shares NO container with the caller's input:
+    # post-validation mutation of the input never changes the snapshot.
+    live: dict[str, Any] = {"inner": {"list": [1, 2]}, "flag": True}
+    snapshot = frozen_state_payload_snapshot(live)
+    live["inner"]["list"].append(3)
+    live["flag"] = False
+    inner = cast("Mapping[str, object]", snapshot["inner"])
+    assert inner["list"] == (1, 2)
+    assert snapshot["flag"] is True

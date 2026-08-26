@@ -132,14 +132,17 @@ class _FakeService:
             release=TEST_RELEASE,
             payload={
                 "schema": "lawvm.provision_state.v1",
-                "spec_version": "0.3",
+                "spec_version": "0.4",
                 "provision_status": "absent",
                 "statute_id": query.statute_id,
                 "provision": query.provision,
                 "as_of": query.as_of,
                 "source_locator": {"artifact": "x"},
-                "version": {"effective": "0000-00-00", "content_state": "live"},
-                "hashes": {"content_hash": "c", "derived_state_hash": "d"},
+                # An honest absent shape: §7.5 withholding is enforced at
+                # StateResult admission, so the canned fake must not carry
+                # a version value or a non-empty content hash.
+                "version": None,
+                "hashes": {"content_hash": "", "derived_state_hash": "d"},
                 "text": {"available": False, "rendered": ""},
                 "selection": {"status": "none"},
             },
@@ -214,6 +217,7 @@ class _FakeService:
             provision=query.left.provision,
             left_status="selected",
             right_status="selected",
+            comparison_status="compared",
             diff="",
             change_atoms=(),
         )
@@ -1206,7 +1210,7 @@ def test_state_typed_200_outcome(client) -> None:
     body = resp.json()
     # legal absence is a successful typed outcome, not an HTTP error
     assert body["data"]["provision_status"] == "absent"
-    assert body["data"]["spec_version"] == "0.3"
+    assert body["data"]["spec_version"] == "0.4"
 
 
 def test_state_invalid_query_422(client) -> None:
@@ -1349,7 +1353,9 @@ def test_compare_route(client) -> None:
         },
     )
     assert resp.status_code == 200
-    assert resp.json()["schema"] == "lawvm.compare.v1"
+    body = resp.json()
+    assert body["schema"] == "lawvm.compare.v2"
+    assert body["data"]["comparison_status"] == "compared"
 
 
 def test_documents_routes(client) -> None:
@@ -1696,7 +1702,7 @@ def test_provision_history_route(client) -> None:
 def _fake_state_resolver(engine_id, provision, as_of, jurisdiction, query_type, territory):
     return {
         "schema": "lawvm.provision_state.v1",
-        "spec_version": "0.3",
+        "spec_version": "0.4",
         "provision_status": "selected",
         "statute_id": engine_id,
         "provision": provision,

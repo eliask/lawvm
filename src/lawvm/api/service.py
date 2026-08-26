@@ -41,6 +41,8 @@ from lawvm.api.domain import (
     BatchResultItem,
     CapabilitiesResult,
     ChangeAtom,
+    check_state_payload_materialization_invariant,
+    frozen_state_payload_snapshot,
     CompareQuery,
     CompareResult,
     Document,
@@ -3859,11 +3861,36 @@ class LocalService:
             raise QueryValidationError("compare: left/right must reference the same statute")
         if query.left.provision != query.right.provision:
             raise QueryValidationError("compare: left/right must reference the same provision")
-        left_payload = self._state_payload(query.left)
-        right_payload = self._state_payload(query.right)
-        left_text = _rendered_text(left_payload)
-        right_text = _rendered_text(right_payload)
-        diff = _unified_diff(left_text, right_text) if (left_text or right_text) else ""
+        # Freeze each side ONCE before validation, status selection, and text
+        # extraction: a live resolver Mapping cannot show one shape to the
+        # invariant and another to the comparison.
+        left_payload = frozen_state_payload_snapshot(self._state_payload(query.left))
+        right_payload = frozen_state_payload_snapshot(self._state_payload(query.right))
+        # Each side runs through the SAME §7.5 invariant as StateResult
+        # construction: a forged account or a blocking account under selected
+        # fails loud here instead of laundering into a clean-looking diff.
+        left_account = check_state_payload_materialization_invariant(left_payload)
+        right_account = check_state_payload_materialization_invariant(right_payload)
+        left_status = _status_of(left_payload)
+        right_status = _status_of(right_payload)
+        # A comparison is asserted only over two ASSERTED text-states: any
+        # non-selected side (timeline/materialization unverified, absence,
+        # ambiguity, invalid query, ...) makes the comparison unavailable —
+        # never a clean-looking empty diff over unasserted text.
+        blocking_sides = tuple(
+            side
+            for side, status in (("left", left_status), ("right", right_status))
+            if status != "selected"
+        )
+        diff: str | None
+        if blocking_sides:
+            comparison_status = "unavailable_state"
+            diff = None
+        else:
+            comparison_status = "compared"
+            left_text = _rendered_text(left_payload)
+            right_text = _rendered_text(right_payload)
+            diff = _unified_diff(left_text, right_text) if (left_text or right_text) else ""
         atoms: tuple[ChangeAtom, ...] = ()
         if self._reader is not None:
             from_date = min(query.left.as_of, query.right.as_of)
@@ -3872,10 +3899,14 @@ class LocalService:
         return CompareResult(
             statute_id=domain_statute_canonical(query.left.statute_id),
             provision=query.left.provision,
-            left_status=_status_of(left_payload),
-            right_status=_status_of(right_payload),
+            left_status=left_status,
+            right_status=right_status,
+            comparison_status=comparison_status,
             diff=diff,
             change_atoms=atoms,
+            blocking_sides=blocking_sides,
+            left_materialization_integrity=left_account,
+            right_materialization_integrity=right_account,
             derived=True,
         )
 

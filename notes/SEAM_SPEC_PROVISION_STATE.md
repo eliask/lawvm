@@ -1,8 +1,8 @@
-> **Status (2026-06-22):** Current. Kind: Normative (versioned consumer contract, spec_version 0.3). All cited modules/tests verified: provision_state.py (`lawvm.provision_state.v1`), consumer-contract + fixed-term-expiry test suites, timeline_integrity tool, core/timeline_selection.py. Embedded code-vs-notes block is accurate.
+> **Status (2026-08-26):** Draft candidate — spec_version 0.4 is PENDING OWNER RATIFICATION; **0.3 remains the canonical outward contract** until the owner ratifies the outward change, and the front-matter status stays `draft`. Kind: Normative (versioned consumer contract). All cited modules/tests verified: provision_state.py (`lawvm.provision_state.v1`), consumer-contract + fixed-term-expiry test suites, timeline_integrity tool, core/timeline_selection.py. Embedded code-vs-notes block is accurate. 0.4 adds the blocking `materialization_unverified` status and the `materialization_integrity` projection (§2.1, §2.5, §7.5) — a breaking fail-closed change: reads that previously returned `selected` from a blocking-degraded whole-statute materialization now return no asserted text-state, and every attempted materialization now enters `derived_state_hash`.
 
 ---
 title: LawVM Provision-State Seam — Consumer Contract
-spec_version: 0.3
+spec_version: 0.4
 status: draft
 schema: lawvm.provision_state.v1
 ---
@@ -43,9 +43,11 @@ NOT:
 ## 2. Response envelope
 
 Every response is a JSON object carrying `schema`, `spec_version`,
-`jurisdiction`, `statute_id`, `status`, and the echoed `query`. The
-`spec_version` field is the seam contract version (`"0.3"` for this document).
-The `status` field is the primary control signal.
+`jurisdiction`, `statute_id`, `provision_status` (the wire status field), and
+the echoed `query`. The
+`spec_version` field is the seam contract version (`"0.4"` for this document).
+The `provision_status` field is the primary control signal (this document's
+status tables name its values).
 
 ### 2.1 Top-level statuses
 
@@ -54,6 +56,7 @@ The `status` field is the primary control signal.
 | `selected` | A version was resolved AND selected at `as_of`. Full `version`, `text`, `hashes`, `resolved_address` present. |
 | `absent` | Compatibility result: the serving timeline resolves the address but supplies no active version at `as_of`. It is not yet a public claim backed uniformly by the target checked legal-negative-state owner. |
 | `ambiguous_missing_scope` | Address resolved, active candidates differ along a scope dimension (e.g. `territory`) not supplied in the query. `selection.required_dimensions` lists what is missing. |
+| `ambiguous_equal_rank` | Address resolved, but two (or more) active versions tie at equal effective/enacted rank at `as_of` and no owned tie-break applies. **Blocking selection refusal**: `version` is null, `text.available=false`, and the typed equal-rank selection evidence is carried on `selection`. Never a silent order-based pick. |
 | `address_not_found` | No exact and no unique-suffix address match. **Safe failure.** |
 | `ambiguous_address` | Address matched ≥2 timelines by suffix; `address_candidates` lists them. Never a silent pick. |
 | `invalid_address` | The provision string did not parse into any `kind:label` segment. |
@@ -62,6 +65,7 @@ The `status` field is the primary control signal.
 | `expired` | (since 0.2) A whole-statute fixed-term validity bound has lapsed at `as_of`. `version` is null, `text.available=false`; top-level `valid_until` (inclusive) and `expires` (exclusive) dates plus an `expiry` provenance block are present (§6.1). |
 | `expiry_unverified` | (since 0.2) A whole-law fixed-term expiry clause was recognised on the governing version but its validity end could not be determined (unparseable date, conflicting bounds, or ambiguous anaphoric year). **Blocking**: `version` is null and the `expiry` block carries the blocking diagnostic code. Never read as confirmed-live. |
 | `timeline_unverified` | (since 0.2.x, §7.3; narrowed in 0.3 for proved temporary-twin windows, §7.4) The replayed timeline this query runs over carries break evidence governing at `as_of` — e.g. an occupancy-contract violation at amendment X, a failed op targeting the queried provision, or a temporary-twin window whose payload, bounds, or deferred occupant cannot be proved. **Blocking**: `version` is null, `text.available=false`; top-level `timeline_broken_at` `{amendment_id, diagnostic_code}` plus a `timeline_integrity` block enumerate the typed breaks. Never read as a legal fact — neither presence NOR absence of the provision is asserted. |
+| `materialization_unverified` | (since 0.4, §2.5, §7.5) The whole-statute PIT materialization attempted for this read (composite-ancestor overlay or embedded-descendant projection) is degraded under its selector-bound core account — a blocking timeline issue, a missing required scope dimension (missing-scope degradation may rest on preserved ambiguous addresses, serialized in the projection), or a missing coverage certificate. **Blocking**: `version` is null, `text.available=false`; the top-level `materialization_integrity` projection enumerates the typed blocking causes. The producer never emits `selected` together with a blocking materialization projection (the §7.5 producer invariant), and materialization refusal takes precedence over the other non-value statuses (`timeline_unverified`, `expired`, `expiry_unverified`) while their evidence stays conserved on the payload. A blocking projection also overrides `address_not_found` on the embedded-descendant path — the degraded materialization could own the queried node. Never read as a legal fact — neither presence NOR absence of the provision is asserted. |
 
 Consumers MUST treat any status other than `selected` as "no asserted
 text-state". In particular `address_not_found`, `ambiguous_address`, and
@@ -91,7 +95,7 @@ either live text or expiry when the stated bound cannot be proven.
   materialized tree but has no root timeline of its own. Its
   `content_derivation` records the selected owning ancestor and latest
   compatible contributor metadata; it never grants replay authority.
-- `lineage` — `{status, address_chain, migration_event_count_considered,
+- `lineage` — `{lineage_status, address_chain, migration_event_count_considered,
   fingerprint, fingerprint_algorithm, fingerprint_semantics}`. `status` ∈
   `self_only | migration_chain | unresolved_address`. The `address_chain`
   traces renumbering/migration history considered at `as_of`. `fingerprint` is
@@ -184,6 +188,138 @@ nested `artifact_span_status` explain why. This is quote-footing only: it does
 not identify the amended target provision inside the amending act, and it does
 not authorize replay.
 
+### 2.5 Materialization integrity projection (since 0.4)
+
+**Materialization integrity requirement (normative).** A response MUST NOT
+emit `provision_status="selected"` when its exact-selector-bound core
+`MaterializationAccount.is_degraded` is true, unless the governing
+specification version recognizes a versioned query-scope proof profile and a
+phase-local typed admission validates that proof for the exact subject and
+selector. **Version 0.4 recognizes no such profile.** Consequently, under
+0.4, every degraded bound account produces
+`provision_status="materialization_unverified"` with no asserted version,
+text, or derivation. A later versioned, owner-ratified contract revision may
+define accepted query-scope proof profiles; when such a proof is present and
+valid, the response may use the existing `selected` status. This does not
+weaken or redefine `selected`; it enlarges only the set of requests for
+which the existing assertion has been proven. A proof's mere presence never
+mints authority. Consumers MUST treat every non-`selected` status as making
+no text-state assertion and MUST NOT assume that a request returning a
+non-`selected` status will return the same status under a later evidence,
+checker, or proof-profile revision.
+
+**The projection.** `materialization_integrity` is a NAMED LOSSY PROJECTION
+(`projection_schema="lawvm.materialization_integrity_projection.v1"`) of the
+selector-bound core `MaterializationAccount`. Core remains the sole owner of
+materialization status, selectors, issues, residuals, ambiguity, coverage,
+and degradation; the seam derives the projection from the bound account and
+never recomputes a second blocking policy. It is emitted on EVERY response
+whose read attempted a whole-statute materialization, clean or blocking,
+with exactly these members:
+
+- `projection_schema` — the constant above.
+- `blocking_status` — `blocking` iff the bound account `is_degraded`, else
+  `clean`. Derived; a wire label disagreeing with the cause population is
+  invalid.
+- `value_disposition` — `substituted` | `equal_no_substitution` |
+  `embedded_projection` | `no_value` | `withheld`; `withheld` iff blocking.
+- `blocking_causes` — one row `{rule_id, scope_kind, address}` per blocking
+  issue and blocking residual of the bound account; `scope_kind` ∈
+  `timeline_issue` | `missing_scope` | `missing_coverage_certificate`;
+  `address` is the canonical FULL structured address projection
+  (`{path, special, ordinals, root, text}` — every identity-bearing
+  discriminator; display `text` must equal the canonical rendering of the
+  structured members and is never identity) or null. The legal core
+  address shapes decode exactly: an EMPTY path (whole-statute or
+  compartment-root address) and an empty label are valid; only an empty
+  path-step kind is refused, as core itself refuses it. Residual-owned
+  rule ids may not masquerade as timeline issues; a `timeline_issue`
+  `rule_id` must be `timeline.{kind}` over the registered kinds that
+  core's OWN `TimelineIssue.blocking` predicate declares blocking — the
+  projection language is blocking-only, so a registered nonblocking kind
+  can never mint a blocking cause (the set is reflected through core's
+  predicate, never a second blocking policy); the coverage cause never
+  carries an address. Rows are
+  canonically ordered by structural identity
+  `(scope_kind, rule_id, root, path, special, ordinals)` with exact
+  duplicates collapsed and distinct addresses (including ordinal-only or
+  root-only differences) preserved.
+- `required_dimensions` — the bound account's, exactly.
+- `ambiguous_addresses` — every preserved ambiguous address of the bound
+  account, serialized exactly with the full address projection, canonically
+  ordered, on EVERY account shape — including shapes with no missing-scope
+  owner (e.g. `degraded_timeline_issues` with preserved ambiguity) and even
+  when `required_dimensions` is empty. Ambiguity is never silently dropped
+  and never invented into a blocking cause.
+- `coverage_status` — `present`/`absent` for the account's coverage
+  certificate; `absent` carries its `missing_coverage_certificate` cause.
+- `selector_binding` — the aliasing descriptor
+  `{statute_id: statute_id, as_of: query.as_of, query_type:
+  query.query_type, territory: query.territory}`. Selector values are
+  ALIASED to those hash-committed top-level members, never repeated inside
+  the projection; the producer binds the account to the exact response
+  selector (rejecting certificate drift, including certificate-absent
+  temporary-expiry context) before projecting. Before that binding — and
+  again at every consumption re-verification — the seam exact-type-gates
+  the account's behavior-bearing carriers (issues, residuals, the coverage
+  certificate, the temporary-expiry account) and their decision leaves,
+  including `materialization_status` itself (exact `str` in the closed
+  registered vocabulary): core admits carrier subclasses through
+  `isinstance` and validates the status leaf only by set membership, so a
+  lying nested carrier or status leaf could otherwise decide degradation,
+  the blocking population, coverage, or selector validity before any
+  projection leaf exists to gate. The derived `is_degraded` leaf is never
+  its own witness: the waist recomputes the degradation relation from the
+  exact-gated primitives (status, coverage presence, blocking issues and
+  residuals — mirroring core's own derivation) and refuses a stored value
+  that disagrees.
+
+**Clean target absence.** When the bound account is clean but the
+materialized whole-statute tree supplies no node at the selected composite
+address, the response emits the EXISTING non-selected target-resolution
+outcome (`absent`) with `version` null, unavailable text, no derivation,
+and the clean projection carried at `value_disposition="no_value"`. The
+unreconciled timeline version is never served, and the seam never invents
+a materialization blocker for this shape — degradation is owned by core
+alone.
+
+**Omission ledger (normative, exhaustive).** Every canonical core-account
+field has exactly one disposition; the closed classes are
+`SERIALIZED_EXACTLY`, `SUMMARIZED_IN`, `ALIASED_TO_TOP_LEVEL`,
+`OMITTED_NON_RELIANCE` (plus reserved, currently unused
+`DETAIL_SURFACE_ONLY` and `NOT_APPLICABLE_TO_PROJECTION`):
+
+| core `MaterializationAccount` field | disposition |
+|---|---|
+| `materialization_status` | SUMMARIZED_IN: `blocking_status`, `blocking_causes` |
+| `statute_id` | ALIASED_TO_TOP_LEVEL: `statute_id` |
+| `as_of` | ALIASED_TO_TOP_LEVEL: `query.as_of` |
+| `query_type` | ALIASED_TO_TOP_LEVEL: `query.query_type` |
+| `territory` | ALIASED_TO_TOP_LEVEL: `query.territory` |
+| `required_dimensions` | SERIALIZED_EXACTLY: `required_dimensions` |
+| `ambiguous_addresses` | SERIALIZED_EXACTLY: `ambiguous_addresses` |
+| `issues` | SUMMARIZED_IN: `blocking_causes` (blocking issues; non-blocking issues conserved in core only) |
+| `certificate` | SUMMARIZED_IN: `coverage_status` (detail conserved in core only) |
+| `tombstones` | OMITTED_NON_RELIANCE |
+| `temporary_expiry_presence_account` | OMITTED_NON_RELIANCE (after exact selector validation) |
+| `residuals` | SUMMARIZED_IN: `blocking_causes` (blocking residuals; non-blocking conserved in core only) |
+| `is_degraded` (derived) | SERIALIZED_EXACTLY: `blocking_status` |
+| `blocking_rule_ids` (derived) | SUMMARIZED_IN: `blocking_causes` |
+
+**Essential-influence rule.** Any core-account field capable of changing the
+reliance result (status, value availability, comparison availability,
+selector validity, or hash identity) MUST be serialized exactly, aliased, or
+summarized into a hash-committed projected member — never merely omitted.
+Omitted evidence remains conserved in core; the seam does not claim it
+traveled outward. **Completeness rule.** A core-account field (present or
+future, including derived fields) with no ledger disposition is a contract
+violation; the producer's completeness ratchet fails on it.
+
+**No detail surface, no whole-account commitment.** 0.4 defines no companion
+detail endpoint and no canonical whole-account commitment; neither is a
+prerequisite for this contract. A later surface must bind cryptographically
+to the hashed seam response under its own reviewed contract version.
+
 ## 3. derived_state_hash
 
 `hashes.derived_state_hash` is the consumer's stable commitment to a
@@ -191,15 +327,19 @@ text-state. It is `sha256` of the canonical JSON encoding of EXACTLY these
 fields, in this nesting:
 
 - `schema`
-- `status`
+- `provision_status` (the wire status field; this list names the exact
+  canonical preimage keys)
 - `jurisdiction`
 - `statute_id`
 - `query` — the full echoed query object: `statute_id`, `provision` (the RAW
   requested provision string), `as_of`, `query_type`, `territory`.
 - `resolved_address` — `{path, special, text}`, or null.
-- `lineage` — `{status, address_chain, migration_event_count_considered}`.
-  The emitted `lineage.fingerprint*` fields are derived from these fields plus
-  jurisdiction/statute id and are excluded from this hash input.
+- `lineage` — `{lineage_status, address_chain,
+  migration_event_count_considered}` (the exact preimage keys; the wire block
+  carries the same values). Null for unresolved responses even though they
+  emit a lineage block. The emitted `lineage.fingerprint*` fields are derived
+  from these fields plus jurisdiction/statute id and are excluded from this
+  hash input.
 - `version` — `{effective, enacted, expires, variant_kind, content_state,
   applicability}`, or null.
 - `content_hash`
@@ -216,10 +356,20 @@ fields, in this nesting:
   must notice that the statute's timeline is broken even when the pre-break
   answer is servable. Responses without relevant break evidence hash EXACTLY
   as before — the members are absent, not null.
-- `temporal_schedule` — (since 0.3, §7.4) present IFF a proved legal-time
-  scheduler interval was materialized for the selected version. It is an
-  evidence/control block and is excluded from `derived_state_hash`; the
-  selected version metadata and `content_hash` carry the hashed state change.
+- `materialization_integrity` — (since 0.4, §2.5, §7.5) present IFF the read
+  attempted a whole-statute materialization, clean or blocking, and then the
+  COMPLETE projection: `projection_schema`, `blocking_status`,
+  `value_disposition`, `blocking_causes`, `required_dimensions`,
+  `ambiguous_addresses`, `coverage_status`, `selector_binding`. Only responses that never attempt a
+  materialization hash EXACTLY as under 0.3 — the member is absent, not
+  null.
+
+Excluded from this hash (evidence/control members): `temporal_schedule`
+(since 0.3, §7.4 — present IFF a proved legal-time scheduler interval was
+materialized for the selected version; the selected version metadata and
+`content_hash` carry the hashed state change), the `lineage.fingerprint*`
+fields, `engine`, `source_locator`, diagnostics, and every other member not
+named in the list above.
 
 Canonical encoding: `json.dumps(..., ensure_ascii=True, sort_keys=True,
 separators=(",", ":"))` then `sha256` of the UTF-8 bytes.
@@ -586,6 +736,95 @@ splice before answering:
   boundary is satisfied. Consumers that pinned 0.2.x window rows must rerun
   their canaries. The diagnostic code remains visible inside
   `temporal_schedule.deltas[*].diagnostic_code` for traceability.
+
+### 7.5 Changes 0.3 → 0.4: derived materialization-integrity projection
+
+A breaking fail-closed change; the complete contract is §2.5. Whenever
+answering a query attempts a whole-statute PIT materialization — the
+composite-ancestor descendant overlay or the embedded-descendant projection
+— the response derives an exhaustive reliance projection from the
+selector-bound core `MaterializationAccount` and a degraded bound account
+withholds the asserted value entirely.
+
+- **New status** `materialization_unverified` (§2.1), taking precedence over
+  the other non-value statuses; on the embedded-descendant path a blocking
+  projection overrides `address_not_found`.
+- **New top-level member** `materialization_integrity` (§2.5), a named lossy
+  projection derived from the bound core account, emitted on every attempted
+  materialization.
+- **Producer invariant.** The producer MUST NOT emit `selected` together
+  with a blocking materialization projection. The single consumer control
+  rule is unchanged: any status other than `selected` means no asserted
+  text-state. Consumers never need to reinterpret `selected` by consulting
+  a sibling field.
+- **Clean-state relation (consumer-checkable).** The clean dispositions are
+  bound to their producer outcomes, so a coherently re-hashed payload
+  cannot relabel a clean no-value outcome as an asserted value:
+  `value_disposition="no_value"` is legal ONLY under `absent`, a
+  non-value status that outranks absence on the status ladder
+  (`timeline_unverified`, `expired`, `expiry_unverified`), or the honest
+  unresolved conserve shapes (`address_not_found`, `ambiguous_address` —
+  an attempted clean materialization whose tree supplies no unique
+  candidate conserves its projection onto the original resolution
+  outcome, and such payloads may carry no `version` member at all); a
+  present `version` member must be null, and no content derivation may
+  accompany `no_value`. `absent` with an attempted materialization
+  carries exactly `no_value`; `selected` with an attempted
+  materialization requires a value-bearing clean disposition
+  (`substituted` | `equal_no_substitution` | `embedded_projection`), a
+  present `version`, and `text.available=true`; the REVERSE relation is
+  closed to the producer's exact state machine: `substituted` and
+  `equal_no_substitution` are minted only by the composite
+  materialization pass, which never runs when a ladder refusal outranks
+  (the producer nulls the version first), so `selected` is the ONLY
+  status that may carry them, while `embedded_projection` is bound at
+  RESOLUTION, before status precedence, and may therefore honestly
+  accompany `selected` OR a higher-priority ladder refusal
+  (`timeline_unverified`, `expired`, `expiry_unverified`) that withholds
+  the value while conserving the already-materialized clean embedded
+  account. Every other status — unresolved conserve shapes, selection
+  refusals (`ambiguous_equal_rank`, `ambiguous_missing_scope`), and
+  early invalid/unsupported outcomes — refuses every value-bearing
+  disposition in both directions and only ever conserves `no_value` (or
+  `withheld` under blocking). The status/disposition CONTROL relation
+  holds on every carrier shape including compare side pairs; only the
+  version/text member checks are scoped to full payloads. On full
+  payloads the no-asserted-value relation also closes the structured
+  `ir` member: `ir` is a separately served state value deliberately
+  OUTSIDE the `derived_state_hash` preimage (§3), so a refusal carrier
+  given a selected response's `ir` would stay hash-coherent — every
+  non-selected status, with or without an attempted materialization,
+  therefore requires `ir` absent or null (on refusals the producer
+  emits null or omits the member entirely, depending on the branch).
+  The complete no-asserted-value relation runs at every full
+  state-carrier admission (StateResult, SDK single and batch
+  admission, the bundle-row codec), including the never-attempting
+  route that carries no materialization account at all — a
+  non-selected full payload never bypasses withholding by simply
+  lacking the account member.
+- **Consumer wire boundary (exact carrier grammar).** Validating consumers
+  (state carriers, compare, batch) take ONE immutable freeze-first
+  snapshot rebuilt under the exact closed JSON grammar — containers are
+  exactly objects/arrays, keys exactly strings, leaves exactly
+  string/FINITE number/boolean/null (NaN and infinities are refused: a
+  nonfinite value would verify locally while hashing or parsing
+  differently for a conforming independent consumer, and the canonical
+  JSON/hash encoders set `allow_nan=False`). Custom containers, primitive
+  subclasses, and non-string keys are refused, never returned by
+  reference or silently coerced, so a caller-owned mutable can never show
+  validation one shape and the consumer another.
+- **Hash preimage change.** The complete projection is committed into
+  `derived_state_hash` on every attempted materialization, clean or
+  blocking (§3); only responses that never attempt one hash byte-identically
+  with 0.3.
+- **Why breaking.** Reads that previously returned `selected` substituted
+  or retained text from a blocking-degraded materialization (e.g. a
+  composite parent in a statute with one unrelated selection conflict) now
+  return `materialization_unverified` with no asserted text. This is a
+  deliberate availability false-negative: it neither re-serves carried
+  stale text nor mints a clean-looking state from a degraded whole-statute
+  materialization. A future query-scope proof profile requires its own
+  versioned, owner-ratified contract revision (§2.5).
 
 <!--
 CODE-VS-NOTES DISAGREEMENTS (code wins, flagged per task instructions):

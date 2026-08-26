@@ -7,12 +7,18 @@ from types import SimpleNamespace
 from lxml import etree
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ScopePredicate,
+)
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_witness import source_witness_digest_coverage
-from lawvm.core.timeline_results import MaterializationUnavailableError
 from lawvm.provision_state import resolve_provision_state
 from lawvm.provision_state_response import (
     _hash_payload,
@@ -77,7 +83,7 @@ def test_provision_state_response_exposes_text_hash_and_temporal_pin() -> None:
     )
 
     assert payload["schema"] == "lawvm.provision_state.v1"
-    assert payload["spec_version"] == "0.3"
+    assert payload["spec_version"] == "0.4"
     assert payload["provision_status"] == "selected"
     assert payload["resolved_address"]["text"] == "chapter:1/section:1"
     assert payload["address_match"]["mode"] == "unique_suffix"
@@ -802,6 +808,7 @@ def test_query_address_resolution_projects_unique_materialized_descendant() -> N
         query_type="in_force",
         territory=None,
         base=base,
+        statute_id="2000/embedded",
     )
 
     assert resolution.resolution_status == "resolved"
@@ -865,6 +872,7 @@ def test_query_address_resolution_keeps_embedded_suffix_ambiguity_visible() -> N
         query_type="governing",
         territory=None,
         base=base,
+        statute_id="2000/embedded-ambiguous",
     )
 
     assert resolution.resolution_status == "ambiguous_address"
@@ -1201,7 +1209,7 @@ def test_public_resolve_provision_state_reports_unsupported_jurisdiction_without
     )
 
     assert payload["schema"] == "lawvm.provision_state.v1"
-    assert payload["spec_version"] == "0.3"
+    assert payload["spec_version"] == "0.4"
     assert payload["provision_status"] == "unsupported_jurisdiction"
     assert payload["supported_jurisdictions"] == ["fi"]
 
@@ -1268,7 +1276,7 @@ def test_public_resolve_provision_state_rejects_finnish_prose_selector_before_re
     )
 
     assert payload["provision_status"] == "invalid_address"
-    assert payload["spec_version"] == "0.3"
+    assert payload["spec_version"] == "0.4"
     assert payload["diagnostic"]["code"] == "FI_PROVISION_SELECTOR_UNSUPPORTED_PROSE_NOTATION"
     assert payload["diagnostic"]["suggestions"] == ["section:127a"]
     assert payload["source_locator_status"] == "unavailable_invalid_provision"
@@ -2182,28 +2190,43 @@ def test_specimen_1997_1412_section_11_drops_expired_temporary_items(
 
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
-def test_specimen_2009_273_section_10_refuses_blocking_materialization(
-    live_provision_state_runtime_for_statute,
+@pytest.mark.parametrize("provision", ["section:6", "section:10"])
+def test_specimen_2009_273_remote_conflict_pins_blanket_refusal(
+    live_provision_state_runtime_for_statute, provision: str
 ) -> None:
-    with pytest.raises(MaterializationUnavailableError) as excinfo:
-        live_provision_state_runtime_for_statute("2009/273").resolve(
-            jurisdiction="fi",
-            provision="section:10",
-            as_of="2026-06-10",
-            query_type="in_force",
-        )
+    """273/2009 at 2026-06-10: both remote reads pin the conservative refusal.
 
-    error = excinfo.value
-    assert error.http_status == 503
-    assert error.error_code == "LAWVM_MATERIALIZATION_UNAVAILABLE"
-    assert error.materialization_status == "degraded_timeline_issues"
-    assert error.blocking_rule_ids == (
-        "timeline.equal_rank_same_source_selection_conflict",
+    The statute carries exactly one whole-statute blocker
+    (equal_rank_same_source_selection_conflict at section:11a/subsection:1),
+    remote to both queried subtrees. These pins intentionally freeze the
+    current blanket fail-closed behavior: 0.4 recognizes no query-scope
+    proof profile (spec S2.5), so even provably-unaffected-looking reads
+    refuse. They do not assert that a future certified scoped result must
+    remain blocked under a later owner-ratified contract revision.
+    """
+    payload = live_provision_state_runtime_for_statute("2009/273").resolve(
+        jurisdiction="fi",
+        provision=provision,
+        as_of="2026-06-10",
+        query_type="in_force",
     )
-    assert tuple(str(issue.address) for issue in error.blocking_issues) == (
-        "section:11a/subsection:1",
-    )
-    assert error.account.certificate is not None
+
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is None
+    assert payload["text"]["available"] is False
+    assert payload["text"]["rendered"] == ""
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["value_disposition"] == "withheld"
+    causes = account["blocking_causes"]
+    assert [cause["rule_id"] for cause in causes] == [
+        "timeline.equal_rank_same_source_selection_conflict"
+    ]
+    assert causes[0]["scope_kind"] == "timeline_issue"
+    assert causes[0]["address"]["text"] == "section:11a/subsection:1"
+    # The producer preserves ambiguity on this degraded_timeline_issues
+    # shape; the projection exhibits it instead of dropping or crashing.
+    assert all(entry["text"] for entry in account["ambiguous_addresses"])
 
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
@@ -2678,3 +2701,2619 @@ def test_specimen_2002_1290_repealed_section_insert_occupancy_is_governed_by_sna
 
     assert payload["provision_status"] in ("selected", "absent")
     assert "timeline_integrity" not in payload
+
+
+# --- seam 0.4: conserved materialization account --------------------------------
+
+
+def _composite_read_fixture(
+    *,
+    parent_children: tuple[IRNode, ...],
+    child_2_text: str | None = "later child 2",
+    child_2_applicability: tuple[ScopePredicate, ...] = (),
+    blocking_absence: bool = False,
+) -> tuple[dict[LegalAddress, ProvisionTimeline], IRStatute]:
+    """A composite parent read: selected parent, optional descendant overlay.
+
+    ``blocking_absence`` adds a selected null-content version with no sealed
+    write origin at an unrelated address, so absence admission fails and the
+    whole-statute materialization carries a blocking cause.
+    """
+    parent_address = LegalAddress(path=(("chapter", "1"), ("section", "7")))
+    child_2_address = LegalAddress(path=(*parent_address.path, ("subsection", "2")))
+    absent_address = LegalAddress(path=(("chapter", "1"), ("section", "8")))
+    base_section = _numbered_section(
+        "7",
+        (_subsection("1", "base child 1"), _subsection("2", "base child 2")),
+    )
+    base = IRStatute(
+        statute_id="2000/1",
+        title="Base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(base_section,)),),
+        ),
+    )
+    parent = _numbered_section("7", parent_children)
+    timelines = {
+        parent_address: ProvisionTimeline(
+            address=parent_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2010-01-01",
+                    enacted="2010-01-01",
+                    content=parent,
+                    content_hash=irnode_content_hash(parent),
+                )
+            ],
+        ),
+    }
+    if child_2_text is not None:
+        timelines[child_2_address] = ProvisionTimeline(
+            address=child_2_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2015-01-01",
+                    enacted="2015-01-01",
+                    content=_subsection("2", child_2_text),
+                    applicability=child_2_applicability,
+                )
+            ],
+        )
+    if blocking_absence:
+        timelines[absent_address] = ProvisionTimeline(
+            address=absent_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2012-01-01",
+                    enacted="2012-01-01",
+                    content=None,
+                )
+            ],
+        )
+    return timelines, base
+
+
+def _composite_payload(
+    timelines: dict[LegalAddress, ProvisionTimeline], base: IRStatute
+) -> dict:
+    return build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:1/section:7",
+        as_of="2016-01-01",
+        base=base,
+        include_ir=True,
+    )
+
+
+def test_clean_substitution_emits_a_non_blocking_account() -> None:
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "selected"
+    assert "later child 2" in payload["text"]["rendered"]
+    assert payload["content_derivation"]["mode"] == "pit_materialized_descendant_overlays"
+    account = payload["materialization_integrity"]
+    assert account["projection_schema"] == "lawvm.materialization_integrity_projection.v1"
+    assert account["blocking_status"] == "clean"
+    assert account["blocking_causes"] == []
+    assert account["coverage_status"] == "present"
+    assert account["value_disposition"] == "substituted"
+    assert account["selector_binding"] == {
+        "statute_id": "statute_id",
+        "as_of": "query.as_of",
+        "query_type": "query.query_type",
+        "territory": "query.territory",
+    }
+
+
+def test_degraded_substitution_is_withheld_entirely() -> None:
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        blocking_absence=True,
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is None
+    assert payload["text"]["available"] is False
+    assert payload["text"]["rendered"] == ""
+    assert "content_derivation" not in payload
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["value_disposition"] == "withheld"
+    assert any(
+        cause["rule_id"] == "timeline.selected_absence_missing_replay_origin"
+        for cause in account["blocking_causes"]
+    )
+
+
+def test_clean_equality_emits_the_account_without_substitution() -> None:
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "base child 1"),
+            _subsection("2", "later child 2"),
+        ),
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "selected"
+    assert "content_derivation" not in payload
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "clean"
+    assert account["value_disposition"] == "equal_no_substitution"
+
+
+def test_degraded_equality_never_serves_the_retained_value() -> None:
+    """The equality early-return must not erase the blocking account."""
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "base child 1"),
+            _subsection("2", "later child 2"),
+        ),
+        blocking_absence=True,
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is None
+    assert payload["text"]["available"] is False
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["value_disposition"] == "withheld"
+
+
+def test_missing_scope_read_is_unverified_with_dimensions() -> None:
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        child_2_applicability=(
+            ScopePredicate(dimension="territory", includes=frozenset({"England"})),
+        ),
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["required_dimensions"] == ["territory"]
+    assert any(
+        cause["scope_kind"] == "missing_scope" for cause in account["blocking_causes"]
+    )
+
+
+def test_certificate_absence_blocks_even_when_materialized(monkeypatch) -> None:
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    real = psr.materialize_pit_ex
+
+    def certificateless(*args, **kwargs):
+        return dc_replace(real(*args, **kwargs), certificate=None)
+
+    monkeypatch.setattr(psr, "materialize_pit_ex", certificateless)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    account = payload["materialization_integrity"]
+    assert account["coverage_status"] == "absent"
+    assert any(
+        cause["rule_id"] == "materialization_missing_coverage_certificate"
+        for cause in account["blocking_causes"]
+    )
+
+
+def test_attempted_materialization_is_hash_committed_clean_or_blocking() -> None:
+    from lawvm.provision_state_response import (
+        MaterializationBlockingCause,
+        MaterializationIntegrityProjection,
+    )
+
+    # Full path: an attempted-but-equal clean materialization is legal-state
+    # identity. It must NOT hash identically with the same read where no
+    # materialization was attempted at all (no descendant timeline): only
+    # never-attempting responses hash byte-identically with 0.3 (spec S3).
+    with_attempt, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "base child 1"),
+            _subsection("2", "later child 2"),
+        ),
+    )
+    without_attempt, _ = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "base child 1"),
+            _subsection("2", "later child 2"),
+        ),
+        child_2_text=None,
+    )
+    attempted = _composite_payload(with_attempt, base)
+    unattempted = _composite_payload(without_attempt, base)
+    assert "materialization_integrity" in attempted
+    assert "materialization_integrity" not in unattempted
+    assert (
+        attempted["hashes"]["derived_state_hash"]
+        != unattempted["hashes"]["derived_state_hash"]
+    )
+
+    # Hash sensitivity: every projection member is committed, including the
+    # value disposition of a CLEAN attempt and each blocking-cause member.
+    clean_wire = MaterializationIntegrityProjection(
+        blocking_status="clean",
+        value_disposition="equal_no_substitution",
+        blocking_causes=(),
+        required_dimensions=(),
+        ambiguous_addresses=(),
+        coverage_status="present",
+    ).to_wire()
+    blocking_wire = MaterializationIntegrityProjection(
+        blocking_status="blocking",
+        value_disposition="withheld",
+        blocking_causes=(
+            MaterializationBlockingCause(
+                rule_id="timeline.selected_absence_missing_replay_origin",
+                scope_kind="timeline_issue",
+                address=None,
+            ),
+        ),
+        required_dimensions=(),
+        ambiguous_addresses=(),
+        coverage_status="present",
+    ).to_wire()
+
+    def _hash(materialization_integrity: dict | None = None) -> dict[str, str]:
+        return _hash_payload(
+            payload_status="materialization_unverified",
+            statute_id="2000/1",
+            jurisdiction="fi",
+            query={"as_of": "2016-01-01", "query_type": "in_force", "territory": None},
+            address=None,
+            lineage=None,
+            version=None,
+            content_hash="",
+            materialization_integrity=materialization_integrity,
+        )
+
+    base_hash = _hash(materialization_integrity=clean_wire)["derived_state_hash"]
+    seen = {base_hash}
+    for mutated in (
+        None,
+        blocking_wire,
+        {**clean_wire, "value_disposition": "substituted"},
+        {**clean_wire, "coverage_status": "absent"},
+        {**clean_wire, "required_dimensions": ["territory"]},
+        {
+            **blocking_wire,
+            "blocking_causes": [
+                {
+                    "rule_id": "timeline.equal_rank_same_source_selection_conflict",
+                    "scope_kind": "timeline_issue",
+                    "address": None,
+                }
+            ],
+        },
+        {
+            **blocking_wire,
+            "blocking_causes": [
+                {
+                    "rule_id": "timeline.selected_absence_missing_replay_origin",
+                    "scope_kind": "timeline_issue",
+                    "address": {
+                        "path": [{"kind": "section", "label": "8"}],
+                        "special": None,
+                        "ordinals": [],
+                        "root": None,
+                        "text": "section:8",
+                    },
+                }
+            ],
+        },
+        {
+            **blocking_wire,
+            "blocking_causes": [
+                {
+                    "rule_id": "timeline.selected_absence_missing_replay_origin",
+                    "scope_kind": "timeline_issue",
+                    "address": {
+                        "path": [{"kind": "section", "label": "8"}],
+                        "special": None,
+                        "ordinals": [{"path_index": 0, "ordinal": 2}],
+                        "root": None,
+                        "text": "section:8",
+                    },
+                }
+            ],
+        },
+        {
+            **clean_wire,
+            "ambiguous_addresses": [
+                {
+                    "path": [{"kind": "section", "label": "8"}],
+                    "special": None,
+                    "ordinals": [],
+                    "root": None,
+                    "text": "section:8",
+                }
+            ],
+        },
+    ):
+        derived = _hash(materialization_integrity=mutated)["derived_state_hash"]
+        assert derived not in seen
+        seen.add(derived)
+
+
+def _embedded_fixture(
+    *, blocking_absence: bool
+) -> tuple[dict[LegalAddress, ProvisionTimeline], IRStatute]:
+    chapter_address = LegalAddress(path=(("chapter", "1"),))
+    absent_address = LegalAddress(path=(("chapter", "1"), ("section", "8")))
+    embedded_section = IRNode(kind=IRNodeKind.SECTION, label="9", text="live nine")
+    chapter = IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(embedded_section,))
+    base = IRStatute(
+        statute_id="2000/1",
+        title="Base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", text="base nine"),),
+                ),
+            ),
+        ),
+    )
+    timelines = {
+        chapter_address: ProvisionTimeline(
+            address=chapter_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2010-01-01",
+                    enacted="2010-01-01",
+                    content=chapter,
+                    content_hash=irnode_content_hash(chapter),
+                )
+            ],
+        ),
+    }
+    if blocking_absence:
+        timelines[absent_address] = ProvisionTimeline(
+            address=absent_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2012-01-01",
+                    enacted="2012-01-01",
+                    content=None,
+                )
+            ],
+        )
+    return timelines, base
+
+
+def test_embedded_descendant_resolution_carries_the_clean_account() -> None:
+    timelines, base = _embedded_fixture(blocking_absence=False)
+    payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=base,
+    )
+    assert payload["provision_status"] == "selected"
+    assert "live nine" in payload["text"]["rendered"]
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "clean"
+
+
+def test_embedded_descendant_blocking_overrides_address_not_found() -> None:
+    timelines, base = _embedded_fixture(blocking_absence=True)
+    payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=base,
+    )
+    assert payload["provision_status"] == "materialization_unverified"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["value_disposition"] == "withheld"
+
+
+def test_embedded_descendant_keeps_its_own_account_despite_descendant_timelines() -> None:
+    """The resolved embedded account is never overwritten by a re-projection."""
+    timelines, base = _embedded_fixture(blocking_absence=False)
+    # A descendant timeline UNDER the embedded node would previously trigger a
+    # second composite-ancestor materialization that replaced the account.
+    descendant = LegalAddress(path=(("chapter", "1"), ("section", "9"), ("subsection", "1")))
+    timelines[descendant] = ProvisionTimeline(
+        address=descendant,
+        versions=[
+            ProvisionVersion(
+                effective="2015-01-01",
+                enacted="2015-01-01",
+                content=_subsection("1", "nine sub one"),
+            )
+        ],
+    )
+    payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=base,
+    )
+    assert payload["provision_status"] == "selected"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "clean"
+    assert account["value_disposition"] == "embedded_projection"
+
+
+def test_higher_priority_timeline_refusal_conserves_the_clean_embedded_account() -> None:
+    """Full builder-to-consumer pin: a governing timeline break
+    outranks an embedded-descendant selection; the producer withholds the
+    value while honestly conserving the already-materialized clean embedded
+    account, and the shared consumer invariant admits that exact payload."""
+    from lawvm.api.domain import check_state_payload_materialization_invariant
+
+    timelines, base = _embedded_fixture(blocking_absence=False)
+    payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=base,
+        timeline_breaks=(_statute_break("2015-06-01"),),
+    )
+    assert payload["provision_status"] == "timeline_unverified"
+    assert payload["version"] is None
+    assert payload["text"]["available"] is False
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "clean"
+    assert account["value_disposition"] == "embedded_projection"
+    check_state_payload_materialization_invariant(payload)
+
+
+def test_reinserted_value_members_cannot_ride_a_ladder_refusal_carrier(
+    monkeypatch,
+) -> None:
+    """The admitted embedded/ladder combination must still WITHHOLD the
+    value at every full state-carrier admission. A hash-coherent
+    ladder-refusal payload with the selected value members reinserted
+    refuses through the shared invariant, StateResult, and SDK batch
+    admission — not only at the bundle-row status codec — while the
+    unmodified producer refusal is admitted."""
+    from lawvm.api.domain import (
+        BatchItem,
+        StateQuery,
+        StateResult,
+        check_state_payload_materialization_invariant,
+    )
+    from lawvm.api.sdk import RemoteService
+    from lawvm.api.service import default_release
+    from lawvm.tools.certificate_bundle import seam_payload_derived_state_hash
+
+    timelines, base = _embedded_fixture(blocking_absence=False)
+    selected = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=base,
+    )
+    assert selected["provision_status"] == "selected"
+    refused_timelines, refused_base = _embedded_fixture(blocking_absence=False)
+    refused = build_provision_state_response(
+        timelines=refused_timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=refused_base,
+        timeline_breaks=(_statute_break("2015-06-01"),),
+    )
+    assert refused["provision_status"] == "timeline_unverified"
+
+    forged = json.loads(json.dumps(refused))
+    forged["version"] = selected["version"]
+    forged["text"] = selected["text"]
+    if selected.get("content_derivation") is not None:
+        forged["content_derivation"] = selected["content_derivation"]
+    for hash_member in ("content_hash", "structured_content_hash"):
+        if selected["hashes"].get(hash_member):
+            forged["hashes"][hash_member] = selected["hashes"][hash_member]
+    forged["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(forged)
+
+    with pytest.raises(ValueError, match="must not carry a version value"):
+        check_state_payload_materialization_invariant(forged)
+    query = StateQuery(statute_id="2000/1", provision="section:9", as_of="2016-01-01")
+    release = default_release()
+    with pytest.raises(ValueError, match="must not carry a version value"):
+        StateResult(query=query, release=release, payload=forged)
+    StateResult(query=query, release=release, payload=refused)
+
+    remote = RemoteService("http://lawvm.invalid")
+    submitted = (BatchItem(key="a", op="state", query=query),)
+    hostile = {
+        "release": "dev",
+        "items": [{"key": "a", "op": "state", "ok": True, "data": forged}],
+    }
+    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": hostile})
+    with pytest.raises(ValueError, match="must not carry a version value"):
+        remote.batch(submitted)
+
+
+def test_reinserted_structured_ir_cannot_ride_a_refusal_carrier(
+    monkeypatch,
+) -> None:
+    """Structured IR is a separately served state value deliberately
+    OUTSIDE the derived_state_hash preimage, so a refusal carrier given the
+    selected response's ir stays hash-coherent — the withholding relation
+    must refuse the member itself at the shared invariant, StateResult, and
+    SDK batch admission, on the clean ladder refusal AND the blocking
+    composite, while the honest producer refusals (ir null or omitted
+    under include_ir) stay admitted."""
+    from lawvm.api.domain import (
+        BatchItem,
+        StateQuery,
+        StateResult,
+        check_state_payload_materialization_invariant,
+    )
+    from lawvm.api.sdk import RemoteService
+    from lawvm.api.service import default_release
+    from lawvm.tools.certificate_bundle import seam_payload_derived_state_hash
+
+    timelines, base = _embedded_fixture(blocking_absence=False)
+    selected = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=base,
+        include_ir=True,
+    )
+    assert selected["provision_status"] == "selected"
+    assert selected["ir"] is not None
+
+    refused_timelines, refused_base = _embedded_fixture(blocking_absence=False)
+    refused = build_provision_state_response(
+        timelines=refused_timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=refused_base,
+        timeline_breaks=(_statute_break("2015-06-01"),),
+        include_ir=True,
+    )
+    assert refused["provision_status"] == "timeline_unverified"
+    assert "ir" in refused and refused["ir"] is None
+
+    blocking_timelines, blocking_base = _embedded_fixture(blocking_absence=True)
+    blocking = build_provision_state_response(
+        timelines=blocking_timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=blocking_base,
+        include_ir=True,
+    )
+    assert blocking["provision_status"] == "materialization_unverified"
+    # The embedded blocking path omits the member entirely; absent and null
+    # are BOTH honest withholding shapes — only a present value refuses.
+    assert blocking.get("ir") is None
+
+    query = StateQuery(statute_id="2000/1", provision="section:9", as_of="2016-01-01")
+    release = default_release()
+    remote = RemoteService("http://lawvm.invalid")
+    submitted = (BatchItem(key="a", op="state", query=query),)
+    for honest in (refused, blocking):
+        forged = json.loads(json.dumps(honest))
+        forged["ir"] = selected["ir"]
+        # The threat is hash-coherent: ir is outside the seam §3 preimage,
+        # so the recorded refusal hash recomputes unchanged over the forgery.
+        assert (
+            seam_payload_derived_state_hash(forged)
+            == honest["hashes"]["derived_state_hash"]
+        )
+        with pytest.raises(
+            ValueError, match="must not carry a structured ir value"
+        ):
+            check_state_payload_materialization_invariant(forged)
+        with pytest.raises(
+            ValueError, match="must not carry a structured ir value"
+        ):
+            StateResult(query=query, release=release, payload=forged)
+        hostile = {
+            "release": "dev",
+            "items": [{"key": "a", "op": "state", "ok": True, "data": forged}],
+        }
+        monkeypatch.setattr(
+            remote, "_post", lambda _path, _body, _h=hostile: {"data": _h}
+        )
+        with pytest.raises(
+            ValueError, match="must not carry a structured ir value"
+        ):
+            remote.batch(submitted)
+        StateResult(query=query, release=release, payload=honest)
+
+
+def test_reinserted_value_cannot_ride_a_no_account_refusal_carrier(
+    monkeypatch,
+) -> None:
+    """The never-attempting route withholds too. A non-selected response
+    carrying NO materialization account at all (genuine direct-timeline
+    absent, or an unresolved conserve shape) must still refuse a reinserted
+    selected value member at every full state-carrier admission: without
+    the no-account branch the clean-relation block never runs, so an
+    account-less payload would bypass the whole withholding relation while
+    its recorded derived_state_hash stays coherent (ir is outside the seam
+    §3 preimage). A re-rooted version reinsertion refuses on the same
+    route, and the honest producer payloads stay admitted."""
+    from lawvm.api.domain import (
+        BatchItem,
+        StateQuery,
+        StateResult,
+        check_state_payload_materialization_invariant,
+    )
+    from lawvm.api.sdk import RemoteService
+    from lawvm.api.service import default_release
+    from lawvm.tools.certificate_bundle import seam_payload_derived_state_hash
+
+    selected = build_provision_state_response(
+        timelines=_timeline(),
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:1/section:1",
+        as_of="2021-01-01",
+        include_ir=True,
+    )
+    assert selected["provision_status"] == "selected"
+    assert "materialization_integrity" not in selected
+    assert selected["ir"] is not None
+
+    absent = build_provision_state_response(
+        timelines=_timeline(),
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:1/section:1",
+        as_of="2010-01-01",
+        include_ir=True,
+    )
+    assert absent["provision_status"] == "absent"
+    assert "materialization_integrity" not in absent
+
+    not_found = build_provision_state_response(
+        timelines=_timeline(),
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:2/section:9",
+        as_of="2021-01-01",
+        include_ir=True,
+    )
+    assert not_found["provision_status"] == "address_not_found"
+    assert "materialization_integrity" not in not_found
+
+    release = default_release()
+    remote = RemoteService("http://lawvm.invalid")
+    for honest, provision in (
+        (absent, "chapter:1/section:1"),
+        (not_found, "chapter:2/section:9"),
+    ):
+        assert honest.get("ir") is None
+        as_of = honest["query"]["as_of"]
+        query = StateQuery(
+            statute_id="2000/1", provision=provision, as_of=as_of
+        )
+        forged = json.loads(json.dumps(honest))
+        forged["ir"] = selected["ir"]
+        # The ir substitution is hash-coherent: the member is outside the
+        # seam §3 preimage, so the recorded hash recomputes unchanged.
+        assert (
+            seam_payload_derived_state_hash(forged)
+            == honest["hashes"]["derived_state_hash"]
+        )
+        with pytest.raises(
+            ValueError, match="must not carry a structured ir value"
+        ):
+            check_state_payload_materialization_invariant(forged)
+        with pytest.raises(
+            ValueError, match="must not carry a structured ir value"
+        ):
+            StateResult(query=query, release=release, payload=forged)
+        monkeypatch.setattr(
+            remote, "_post", lambda _path, _body, _f=forged: {"data": _f}
+        )
+        monkeypatch.setattr(remote, "current_release", lambda: release)
+        with pytest.raises(
+            ValueError, match="must not carry a structured ir value"
+        ):
+            remote.state(query)
+        hostile = {
+            "release": "dev",
+            "items": [{"key": "a", "op": "state", "ok": True, "data": forged}],
+        }
+        monkeypatch.setattr(
+            remote, "_post", lambda _path, _body, _h=hostile: {"data": _h}
+        )
+        with pytest.raises(
+            ValueError, match="must not carry a structured ir value"
+        ):
+            remote.batch((BatchItem(key="a", op="state", query=query),))
+        StateResult(query=query, release=release, payload=honest)
+
+    # The bypass was broader than ir: a RE-ROOTED version reinsertion on the
+    # account-less route must refuse through the same relation.
+    forged_version = json.loads(json.dumps(absent))
+    forged_version["version"] = selected["version"]
+    forged_version["hashes"]["derived_state_hash"] = (
+        seam_payload_derived_state_hash(forged_version)
+    )
+    with pytest.raises(ValueError, match="must not carry a version value"):
+        StateResult(
+            query=StateQuery(
+                statute_id="2000/1",
+                provision="chapter:1/section:1",
+                as_of="2010-01-01",
+            ),
+            release=release,
+            payload=forged_version,
+        )
+
+
+def test_clean_target_missing_is_the_absent_outcome_with_no_value(monkeypatch) -> None:
+    """A clean-account target absence is the existing non-selected outcome.
+
+    Materialization degradation is owned by core alone (spec S2.5): a clean
+    bound account whose materialized tree lacks the selected composite node
+    never manufactures a seam-local blocking cause — and the unreconciled
+    timeline version is NEVER served. The authoritative materialized
+    whole-statute state supplies no node at the address, so the read emits
+    the existing non-selected target-resolution outcome (absent) with the
+    clean projection carried at value_disposition=no_value.
+    """
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    real = psr.materialize_pit_ex
+
+    def target_dropping(*args, **kwargs):
+        result = real(*args, **kwargs)
+        empty_statute = dc_replace(
+            result.statute,
+            body=IRNode(kind=IRNodeKind.BODY, children=()),
+        )
+        return dc_replace(result, statute=empty_statute)
+
+    monkeypatch.setattr(psr, "materialize_pit_ex", target_dropping)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "absent"
+    assert payload["version"] is None
+    assert payload["text"]["available"] is False
+    assert payload["text"]["rendered"] == ""
+    assert "selected child 1" not in payload["text"]["rendered"]
+    assert "content_derivation" not in payload
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "clean"
+    assert account["value_disposition"] == "no_value"
+    assert account["blocking_causes"] == []
+
+
+def test_zero_issue_missing_scope_blocks_through_the_seam(monkeypatch) -> None:
+    """A constructor-valid missing-scope result with zero issues still blocks here."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    real = psr.materialize_pit_ex
+
+    def scope_degrading(*args, **kwargs):
+        result = real(*args, **kwargs)
+        certificate = (
+            dc_replace(result.certificate, required_dimensions=("territory",))
+            if result.certificate is not None
+            else None
+        )
+        return dc_replace(
+            result,
+            materialization_status="degraded_missing_scope",
+            issues=(),
+            required_dimensions=("territory",),
+            certificate=certificate,
+        )
+
+    monkeypatch.setattr(psr, "materialize_pit_ex", scope_degrading)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["required_dimensions"] == ["territory"]
+    assert [cause["scope_kind"] for cause in account["blocking_causes"]] == ["missing_scope"]
+
+
+def test_derived_state_hash_recomputes_from_the_documented_preimage() -> None:
+    """§3 is literally reproducible with stdlib json/hashlib over payload data.
+
+    No helper from the implementation under test participates: the preimage is
+    rebuilt from the documented key list using the emitted payload members,
+    for a resolved blocking response (conditional member committed), an
+    unresolved blocking response (lineage=null despite an emitted lineage
+    block), and a clean selected response (0.3 preimage set).
+    """
+    import hashlib as _hashlib
+    import json as _json
+
+    def _sha(preimage: dict) -> str:
+        encoded = _json.dumps(
+            preimage, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+        )
+        return _hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    def _query_keys(query: dict) -> dict:
+        return {
+            k: query.get(k)
+            for k in ("statute_id", "provision", "as_of", "query_type", "territory")
+        }
+
+    def _address_keys(address: dict | None) -> dict | None:
+        if address is None:
+            return None
+        return {k: address.get(k) for k in ("path", "special", "text")}
+
+    def _version_keys(version: dict | None) -> dict | None:
+        if version is None:
+            return None
+        return {
+            k: version.get(k)
+            for k in (
+                "effective",
+                "enacted",
+                "expires",
+                "variant_kind",
+                "content_state",
+                "applicability",
+            )
+        }
+
+    def _lineage_keys(lineage: dict) -> dict:
+        return {
+            "lineage_status": lineage.get("lineage_status"),
+            "address_chain": lineage.get("address_chain", []),
+            "migration_event_count_considered": lineage.get(
+                "migration_event_count_considered", 0
+            ),
+        }
+
+    def _projection_view(projection: dict) -> dict:
+        return {
+            "projection_schema": projection["projection_schema"],
+            "blocking_status": projection["blocking_status"],
+            "value_disposition": projection["value_disposition"],
+            "blocking_causes": projection["blocking_causes"],
+            "required_dimensions": projection["required_dimensions"],
+            "ambiguous_addresses": projection["ambiguous_addresses"],
+            "coverage_status": projection["coverage_status"],
+            "selector_binding": projection["selector_binding"],
+        }
+
+    # Resolved blocking response.
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        blocking_absence=True,
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    preimage = {
+        "schema": "lawvm.provision_state.v1",
+        "provision_status": payload["provision_status"],
+        "jurisdiction": "fi",
+        "statute_id": "2000/1",
+        "query": _query_keys(payload["query"]),
+        "resolved_address": _address_keys(payload["resolved_address"]),
+        "lineage": _lineage_keys(payload["lineage"]),
+        "version": _version_keys(payload["version"]),
+        "content_hash": payload["hashes"]["content_hash"],
+        "materialization_integrity": _projection_view(payload["materialization_integrity"]),
+    }
+    assert payload["hashes"]["derived_state_hash"] == _sha(preimage)
+
+    # Unresolved blocking response (embedded path): lineage hashes as null
+    # even though the payload emits a lineage block.
+    emb_timelines, emb_base = _embedded_fixture(blocking_absence=True)
+    emb_payload = build_provision_state_response(
+        timelines=emb_timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=emb_base,
+    )
+    assert emb_payload["provision_status"] == "materialization_unverified"
+    emb_preimage = {
+        "schema": "lawvm.provision_state.v1",
+        "provision_status": "materialization_unverified",
+        "jurisdiction": "fi",
+        "statute_id": "2000/1",
+        "query": _query_keys(emb_payload["query"]),
+        "resolved_address": None,
+        "lineage": None,
+        "version": None,
+        "content_hash": "",
+        "materialization_integrity": _projection_view(
+            emb_payload["materialization_integrity"]
+        ),
+    }
+    assert emb_payload["hashes"]["derived_state_hash"] == _sha(emb_preimage)
+
+    # Clean selected response WITH an attempted materialization: the complete
+    # projection is in the preimage.
+    clean_timelines, clean_base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "base child 1"),
+            _subsection("2", "later child 2"),
+        ),
+    )
+    clean_payload = _composite_payload(clean_timelines, clean_base)
+    assert clean_payload["provision_status"] == "selected"
+    clean_preimage = {
+        "schema": "lawvm.provision_state.v1",
+        "provision_status": "selected",
+        "jurisdiction": "fi",
+        "statute_id": "2000/1",
+        "query": _query_keys(clean_payload["query"]),
+        "resolved_address": _address_keys(clean_payload["resolved_address"]),
+        "lineage": _lineage_keys(clean_payload["lineage"]),
+        "version": _version_keys(clean_payload["version"]),
+        "content_hash": clean_payload["hashes"]["content_hash"],
+        "materialization_integrity": _projection_view(
+            clean_payload["materialization_integrity"]
+        ),
+    }
+    assert clean_payload["hashes"]["derived_state_hash"] == _sha(clean_preimage)
+
+    # Never-attempted response: the preimage is exactly the 0.3 set.
+    bare_timelines, bare_base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "base child 1"),
+            _subsection("2", "later child 2"),
+        ),
+        child_2_text=None,
+    )
+    bare_payload = _composite_payload(bare_timelines, bare_base)
+    assert bare_payload["provision_status"] == "selected"
+    assert "materialization_integrity" not in bare_payload
+    bare_preimage = {
+        "schema": "lawvm.provision_state.v1",
+        "provision_status": "selected",
+        "jurisdiction": "fi",
+        "statute_id": "2000/1",
+        "query": _query_keys(bare_payload["query"]),
+        "resolved_address": _address_keys(bare_payload["resolved_address"]),
+        "lineage": _lineage_keys(bare_payload["lineage"]),
+        "version": _version_keys(bare_payload["version"]),
+        "content_hash": bare_payload["hashes"]["content_hash"],
+    }
+    assert bare_payload["hashes"]["derived_state_hash"] == _sha(bare_preimage)
+
+
+def test_projection_validator_rejects_cross_field_incoherence() -> None:
+    from lawvm.api.domain import validated_materialization_projection
+
+    def projection(**overrides) -> dict:
+        base = {
+            "projection_schema": "lawvm.materialization_integrity_projection.v1",
+            "blocking_status": "clean",
+            "value_disposition": "equal_no_substitution",
+            "blocking_causes": [],
+            "required_dimensions": [],
+            "ambiguous_addresses": [],
+            "coverage_status": "present",
+            "selector_binding": {
+                "statute_id": "statute_id",
+                "as_of": "query.as_of",
+                "query_type": "query.query_type",
+                "territory": "query.territory",
+            },
+        }
+        base.update(overrides)
+        return base
+
+    cause = {
+        "rule_id": "timeline.ambiguous_suffix",
+        "scope_kind": "timeline_issue",
+        "address": None,
+    }
+    # The wire blocking label must agree with the cause population, both ways.
+    with pytest.raises(ValueError, match="never trusted"):
+        validated_materialization_projection(projection(blocking_causes=[cause]))
+    with pytest.raises(ValueError, match="never trusted"):
+        validated_materialization_projection(projection(blocking_status="blocking"))
+    # A non-closed blocking label (including a bare Boolean) is rejected.
+    with pytest.raises(ValueError, match="blocking or clean"):
+        validated_materialization_projection(projection(blocking_status=True))
+    # Closed key set.
+    del_projection = projection()
+    del del_projection["blocking_status"]
+    with pytest.raises(ValueError, match="closed projection keys"):
+        validated_materialization_projection(del_projection)
+    # Withheld iff blocking, in BOTH directions.
+    with pytest.raises(ValueError, match="withheld iff"):
+        validated_materialization_projection(projection(value_disposition="withheld"))
+    with pytest.raises(ValueError, match="withheld iff"):
+        validated_materialization_projection(
+            projection(blocking_status="blocking", blocking_causes=[cause])
+        )
+    # A foreign schema id or tampered selector aliasing is rejected.
+    with pytest.raises(ValueError, match="projection_schema"):
+        validated_materialization_projection(
+            projection(projection_schema="lawvm.materialization_integrity.v1")
+        )
+    with pytest.raises(ValueError, match="selector_binding"):
+        validated_materialization_projection(
+            projection(selector_binding={"statute_id": "statute_id"})
+        )
+    # Certificate coherence in both directions.
+    with pytest.raises(ValueError, match="absent coverage certificate"):
+        validated_materialization_projection(projection(coverage_status="absent"))
+    cert_cause = {
+        "rule_id": "materialization_missing_coverage_certificate",
+        "scope_kind": "missing_coverage_certificate",
+        "address": None,
+    }
+    with pytest.raises(ValueError, match="missing-certificate cause"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[cert_cause],
+            )
+        )
+    # target_missing left the scope vocabulary: materialization degradation is
+    # owned by core alone.
+    with pytest.raises(ValueError, match="unknown scope_kind"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[{**cause, "scope_kind": "target_missing"}],
+            )
+        )
+    # A lossy string address is rejected: causes carry the canonical
+    # structured address projection.
+    with pytest.raises(ValueError, match="structured address"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[{**cause, "address": "section:1"}],
+            )
+        )
+    # Canonicalization attacks: unsorted rows, exact duplicates, forged
+    # display text, missing identity members, and reserved rule ids under
+    # the wrong scope all refuse.
+    cause_z = {**cause, "rule_id": "timeline.unsupported_text_action"}
+    with pytest.raises(ValueError, match="canonical structural order"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[cause_z, cause],
+            )
+        )
+    with pytest.raises(ValueError, match="exact\\s+duplicates"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[cause, dict(cause)],
+            )
+        )
+    full_address = {
+        "path": [{"kind": "section", "label": "1"}],
+        "special": None,
+        "ordinals": [],
+        "root": None,
+        "text": "section:1",
+    }
+    with pytest.raises(ValueError, match="canonical rendering"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[
+                    {**cause, "address": {**full_address, "text": "section:2"}}
+                ],
+            )
+        )
+    with pytest.raises(ValueError, match="exactly path, special, ordinals"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[
+                    {
+                        **cause,
+                        "address": {
+                            k: v for k, v in full_address.items() if k != "ordinals"
+                        },
+                    }
+                ],
+            )
+        )
+    with pytest.raises(ValueError, match="canonical missing-scope rule id"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[{**cause, "scope_kind": "missing_scope"}],
+            )
+        )
+    with pytest.raises(ValueError, match="masquerade"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[
+                    {
+                        **cause,
+                        "rule_id": "materialization_degraded_missing_scope",
+                    }
+                ],
+            )
+        )
+    with pytest.raises(ValueError, match="never\\s+carries an address"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                coverage_status="absent",
+                blocking_causes=[
+                    {
+                        "rule_id": "materialization_missing_coverage_certificate",
+                        "scope_kind": "missing_coverage_certificate",
+                        "address": full_address,
+                    }
+                ],
+            )
+        )
+    # The ambiguity member is validated with the same rigor.
+    with pytest.raises(ValueError, match="must be structured addresses"):
+        validated_materialization_projection(
+            projection(ambiguous_addresses=[None])
+        )
+    with pytest.raises(ValueError, match="must be unique"):
+        validated_materialization_projection(
+            projection(ambiguous_addresses=[full_address, dict(full_address)])
+        )
+    # Timeline rule ids are closed against the registered producer
+    # vocabulary: an invented id is a forged cause, never a diagnostic.
+    with pytest.raises(ValueError, match="registered blocking timeline rule id"):
+        validated_materialization_projection(
+            projection(
+                blocking_status="blocking",
+                value_disposition="withheld",
+                blocking_causes=[{**cause, "rule_id": "timeline.softened_rule"}],
+            )
+        )
+
+
+def test_projection_validator_accepts_honest_core_address_shapes() -> None:
+    """Core permits an empty path (whole-statute / compartment-root address)
+    and an empty label; the shared decoder must accept exactly what the
+    producer codec emits for those legal shapes — refusal here would be a
+    fail-closed wall against an honest core account."""
+    from lawvm.api.domain import validated_materialization_projection
+    from lawvm.provision_state_response import _cause_address_wire
+
+    def blocking_projection(address_wire) -> dict:
+        return {
+            "projection_schema": "lawvm.materialization_integrity_projection.v1",
+            "blocking_status": "blocking",
+            "value_disposition": "withheld",
+            "blocking_causes": [
+                {
+                    "rule_id": "timeline.ambiguous_suffix",
+                    "scope_kind": "timeline_issue",
+                    "address": address_wire,
+                }
+            ],
+            "required_dimensions": [],
+            "ambiguous_addresses": [],
+            "coverage_status": "present",
+            "selector_binding": {
+                "statute_id": "statute_id",
+                "as_of": "query.as_of",
+                "query_type": "query.query_type",
+                "territory": "query.territory",
+            },
+        }
+
+    whole_statute = _cause_address_wire(LegalAddress(path=()))
+    assert whole_statute["path"] == [] and whole_statute["text"] == ""
+    validated_materialization_projection(blocking_projection(whole_statute))
+    compartment_root = _cause_address_wire(LegalAddress(path=(), root="supplements"))
+    validated_materialization_projection(blocking_projection(compartment_root))
+    empty_label = _cause_address_wire(
+        LegalAddress(path=(("section", "1"), ("subsection", "")))
+    )
+    validated_materialization_projection(blocking_projection(empty_label))
+    # An empty KIND stays refused — core itself forbids it.
+    with pytest.raises(ValueError, match="non-empty kind"):
+        validated_materialization_projection(
+            blocking_projection(
+                {
+                    "path": [{"kind": "", "label": "1"}],
+                    "special": None,
+                    "ordinals": [],
+                    "root": None,
+                    "text": ":1",
+                }
+            )
+        )
+
+
+def test_clean_state_relation_closure_refuses_a_rehashed_status_flip() -> None:
+    """The §7.5 invariant closes the CLEAN relations too: a coherently
+    rehashed clean no-value row cannot be relabelled selected (or any other
+    value-asserting shape) — the flip sol demonstrated on a bundle row."""
+    from lawvm.api.domain import check_state_payload_materialization_invariant
+
+    def clean_projection(disposition: str) -> dict:
+        return {
+            "projection_schema": "lawvm.materialization_integrity_projection.v1",
+            "blocking_status": "clean",
+            "value_disposition": disposition,
+            "blocking_causes": [],
+            "required_dimensions": [],
+            "ambiguous_addresses": [],
+            "coverage_status": "present",
+            "selector_binding": {
+                "statute_id": "statute_id",
+                "as_of": "query.as_of",
+                "query_type": "query.query_type",
+                "territory": "query.territory",
+            },
+        }
+
+    def payload(status: str, disposition: str, **overrides) -> dict:
+        base = {
+            "provision_status": status,
+            "materialization_integrity": clean_projection(disposition),
+            "version": None,
+            "text": {"available": False, "rendered": ""},
+            "content_derivation": None,
+        }
+        base.update(overrides)
+        return base
+
+    # The honest clean target-absence shape passes.
+    check_state_payload_materialization_invariant(payload("absent", "no_value"))
+    # The exact probe: same members, provision_status flipped to selected.
+    with pytest.raises(ValueError, match="never serve status 'selected'"):
+        check_state_payload_materialization_invariant(payload("selected", "no_value"))
+    # absent must carry no_value, nothing else.
+    with pytest.raises(ValueError, match="must carry\\s+value_disposition=no_value"):
+        check_state_payload_materialization_invariant(payload("absent", "substituted"))
+    # no_value never serves a status the producer can never conserve it onto
+    # (invalid addresses return before any materialization is attempted).
+    with pytest.raises(ValueError, match="never serve status"):
+        check_state_payload_materialization_invariant(
+            payload("invalid_address", "no_value")
+        )
+    # no_value under a HIGHER ladder rung is legal (clean materialization
+    # with a broken governing timeline) — refusing it would wall off an
+    # honest producer row.
+    check_state_payload_materialization_invariant(
+        payload("timeline_unverified", "no_value")
+    )
+    # The honest unresolved conserve shapes are admitted: the embedded
+    # no-candidate branch serves address_not_found (or ambiguous_address)
+    # with the clean no_value projection and NO version member at all.
+    unresolved = payload("address_not_found", "no_value")
+    del unresolved["version"]
+    del unresolved["text"]
+    check_state_payload_materialization_invariant(unresolved)
+    check_state_payload_materialization_invariant(
+        payload("ambiguous_address", "no_value")
+    )
+    # no_value always withholds the value members.
+    with pytest.raises(ValueError, match="never carry a version"):
+        check_state_payload_materialization_invariant(
+            payload("absent", "no_value", version={"effective": "2016-01-01"})
+        )
+    with pytest.raises(ValueError, match="content derivation"):
+        check_state_payload_materialization_invariant(
+            payload(
+                "absent",
+                "no_value",
+                content_derivation={"mode": "pit_materialized_composite_ancestor"},
+            )
+        )
+    # selected with a clean attempted materialization requires the value.
+    with pytest.raises(ValueError, match="requires a\\s+present version"):
+        check_state_payload_materialization_invariant(payload("selected", "substituted"))
+    with pytest.raises(ValueError, match="text.available=true"):
+        check_state_payload_materialization_invariant(
+            payload(
+                "selected",
+                "substituted",
+                version={"effective": "2016-01-01"},
+            )
+        )
+    check_state_payload_materialization_invariant(
+        payload(
+            "selected",
+            "substituted",
+            version={"effective": "2016-01-01"},
+            text={"available": True, "rendered": "section text"},
+        )
+    )
+    # The CONTROL relation holds on side-pair carriers too (full_payload
+    # gates only the value-member checks): a compare side cannot assert a
+    # comparison over a clean no-value projection.
+    with pytest.raises(ValueError, match="never serve status 'selected'"):
+        check_state_payload_materialization_invariant(
+            {
+                "provision_status": "selected",
+                "materialization_integrity": clean_projection("no_value"),
+            },
+            full_payload=False,
+        )
+    # The reverse relation is closed to the producer's exact state machine.
+    # substituted/equal_no_substitution are minted only by the composite
+    # materialization pass, which never runs when a ladder refusal outranks
+    # (the producer nulls the version first): NO other status may carry them
+    # (previously ambiguous_equal_rank accepted `substituted` into the
+    # derived-state hash of a refusal row).
+    for refusal_status in (
+        "ambiguous_equal_rank",
+        "ambiguous_missing_scope",
+        "address_not_found",
+        "ambiguous_address",
+        "expired",
+        "expiry_unverified",
+        "timeline_unverified",
+        "invalid_address",
+        "unsupported_jurisdiction",
+    ):
+        for value_disposition in ("substituted", "equal_no_substitution"):
+            with pytest.raises(
+                ValueError, match="value-bearing clean disposition must never serve"
+            ):
+                check_state_payload_materialization_invariant(
+                    payload(refusal_status, value_disposition)
+                )
+    # An embedded-descendant carrier is bound at RESOLUTION, before status
+    # precedence, so a higher-priority ladder refusal honestly conserves the
+    # clean embedded account while withholding the value (an earlier
+    # blanket closure refused this real producer output). Only those
+    # ladder statuses (and selected) admit it.
+    for ladder_status in ("timeline_unverified", "expired", "expiry_unverified"):
+        check_state_payload_materialization_invariant(
+            payload(ladder_status, "embedded_projection")
+        )
+    for refusal_status in (
+        "ambiguous_equal_rank",
+        "ambiguous_missing_scope",
+        "address_not_found",
+        "ambiguous_address",
+        "invalid_address",
+        "unsupported_jurisdiction",
+    ):
+        with pytest.raises(
+            ValueError, match="value-bearing clean disposition must never serve"
+        ):
+            check_state_payload_materialization_invariant(
+                payload(refusal_status, "embedded_projection")
+            )
+    # ... and on side-pair carriers.
+    with pytest.raises(
+        ValueError, match="value-bearing clean disposition must never serve"
+    ):
+        check_state_payload_materialization_invariant(
+            {
+                "provision_status": "ambiguous_equal_rank",
+                "materialization_integrity": clean_projection("substituted"),
+            },
+            full_payload=False,
+        )
+
+
+def test_compare_sides_cannot_assert_a_comparison_over_no_value() -> None:
+    """Both sides labelled selected with clean no_value
+    projections and a string diff must refuse — an unavailable state can
+    never become an asserted comparison."""
+    from lawvm.api.domain import check_compare_wire_invariant
+
+    def clean_no_value() -> dict:
+        return {
+            "projection_schema": "lawvm.materialization_integrity_projection.v1",
+            "blocking_status": "clean",
+            "value_disposition": "no_value",
+            "blocking_causes": [],
+            "required_dimensions": [],
+            "ambiguous_addresses": [],
+            "coverage_status": "present",
+            "selector_binding": {
+                "statute_id": "statute_id",
+                "as_of": "query.as_of",
+                "query_type": "query.query_type",
+                "territory": "query.territory",
+            },
+        }
+
+    with pytest.raises(ValueError, match="never serve status 'selected'"):
+        check_compare_wire_invariant(
+            {
+                "comparison_status": "compared",
+                "diff": "",
+                "left_status": "selected",
+                "right_status": "selected",
+                "blocking_sides": [],
+                "left_materialization_integrity": clean_no_value(),
+                "right_materialization_integrity": clean_no_value(),
+            }
+        )
+
+
+def test_nonblocking_timeline_kinds_cannot_mint_a_blocking_cause() -> None:
+    """The accepted vocabulary reflects core's OWN blocking predicate: a
+    registered kind core declares nonblocking (empty_same_day_interval)
+    can never mint a blocking cause or a refusal hash."""
+    from lawvm.api.domain import validated_materialization_projection
+
+    def blocking_projection(rule_id: str) -> dict:
+        return {
+            "projection_schema": "lawvm.materialization_integrity_projection.v1",
+            "blocking_status": "blocking",
+            "value_disposition": "withheld",
+            "blocking_causes": [
+                {"rule_id": rule_id, "scope_kind": "timeline_issue", "address": None}
+            ],
+            "required_dimensions": [],
+            "ambiguous_addresses": [],
+            "coverage_status": "present",
+            "selector_binding": {
+                "statute_id": "statute_id",
+                "as_of": "query.as_of",
+                "query_type": "query.query_type",
+                "territory": "query.territory",
+            },
+        }
+
+    with pytest.raises(ValueError, match="registered\\s+blocking timeline rule id"):
+        validated_materialization_projection(
+            blocking_projection("timeline.empty_same_day_interval")
+        )
+    validated_materialization_projection(
+        blocking_projection("timeline.ambiguous_suffix")
+    )
+
+
+def test_unverified_payload_carrying_live_value_fields_is_rejected() -> None:
+    from lawvm.api.domain import check_state_payload_materialization_invariant
+
+    blocking_account = {
+        "projection_schema": "lawvm.materialization_integrity_projection.v1",
+        "blocking_status": "blocking",
+        "value_disposition": "withheld",
+        "blocking_causes": [
+            {
+                "rule_id": "timeline.selected_absence_missing_replay_origin",
+                "scope_kind": "timeline_issue",
+                "address": None,
+            }
+        ],
+        "required_dimensions": [],
+        "ambiguous_addresses": [],
+        "coverage_status": "present",
+        "selector_binding": {
+            "statute_id": "statute_id",
+            "as_of": "query.as_of",
+            "query_type": "query.query_type",
+            "territory": "query.territory",
+        },
+    }
+    base_payload = {
+        "provision_status": "materialization_unverified",
+        "materialization_integrity": blocking_account,
+        "version": None,
+        "text": {"available": False, "rendered": ""},
+    }
+    assert check_state_payload_materialization_invariant(base_payload) is not None
+    with pytest.raises(ValueError, match="version=null"):
+        check_state_payload_materialization_invariant(
+            {**base_payload, "version": {"effective": "2010-01-01"}}
+        )
+    with pytest.raises(ValueError, match="available=false"):
+        check_state_payload_materialization_invariant(
+            {**base_payload, "text": {"available": True, "rendered": "laundered"}}
+        )
+    with pytest.raises(ValueError, match="content derivation"):
+        check_state_payload_materialization_invariant(
+            {**base_payload, "content_derivation": {"mode": "x"}}
+        )
+
+
+def test_compound_blockers_prefer_materialization_and_conserve_break_evidence() -> None:
+    """When BOTH a timeline break and a blocking materialization fire, the
+    materialization controls the status and the break evidence is conserved."""
+    timelines, base = _embedded_fixture(blocking_absence=True)
+    payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:9",
+        as_of="2016-01-01",
+        base=base,
+        timeline_breaks=(_statute_break("2015-06-01"),),
+    )
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is None
+    assert payload["text"]["available"] is False
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    # The timeline-break evidence stays conserved on the payload.
+    assert "timeline_integrity" in payload
+    assert "timeline_broken_at" in payload
+
+
+# --- seam 0.4: projection derivation, ledger, and checker liveness -------------
+
+
+def test_materialization_account_ledger_dispositions_every_core_field() -> None:
+    """Completeness ratchet: every core-account field (present or future,
+    including derived init=False projections) has exactly one omission-ledger
+    disposition from the closed classes actually in use. Reflection over the
+    core dataclass is confined to this test; production uses the explicit
+    typed mapping."""
+    import dataclasses
+
+    from lawvm.core.timeline_results import MaterializationAccount
+    from lawvm.provision_state_response import _MATERIALIZATION_ACCOUNT_LEDGER
+
+    from lawvm.provision_state_response import (
+        MaterializationIntegrityProjection,
+        MaterializationAccountLedgerDisposition,
+    )
+
+    field_names = {field.name for field in dataclasses.fields(MaterializationAccount)}
+    assert field_names == set(_MATERIALIZATION_ACCOUNT_LEDGER.keys()), (
+        "MaterializationAccount grew or lost a field without a ledger "
+        "disposition; extend the spec S2.5 ledger and the seam mapping "
+        "together"
+    )
+    projection_members = {
+        field.name for field in dataclasses.fields(MaterializationIntegrityProjection)
+    }
+    aliased_members = {
+        "statute_id",
+        "query.as_of",
+        "query.query_type",
+        "query.territory",
+    }
+    for field_name, disposition in _MATERIALIZATION_ACCOUNT_LEDGER.items():
+        assert type(disposition) is MaterializationAccountLedgerDisposition, field_name
+        if disposition.kind in ("SERIALIZED_EXACTLY", "SUMMARIZED_IN"):
+            # Target validity: a disposition may only claim REAL projection
+            # members as its carriers.
+            assert disposition.targets, field_name
+            assert set(disposition.targets) <= projection_members, (
+                field_name,
+                disposition.targets,
+            )
+        elif disposition.kind == "ALIASED_TO_TOP_LEVEL":
+            assert disposition.targets, field_name
+            assert set(disposition.targets) <= aliased_members, (
+                field_name,
+                disposition.targets,
+            )
+        else:
+            assert disposition.kind == "OMITTED_NON_RELIANCE", (
+                "DETAIL_SURFACE_ONLY and NOT_APPLICABLE_TO_PROJECTION are "
+                "reserved"
+            )
+            assert disposition.targets == (), field_name
+
+
+def test_materialization_blocking_vocabulary_is_exhaustively_mapped() -> None:
+    """Enum exhaustiveness: a new materialization status or blocking residual
+    kind must arrive through a reviewed projection change, never a silent
+    pass-through."""
+    from lawvm.core.timeline_results import (
+        MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+        MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
+        _MATERIALIZATION_STATUSES,
+    )
+    from lawvm.provision_state_response import (
+        _MATERIALIZATION_BLOCKING_RESIDUAL_SCOPE_KINDS,
+    )
+
+    assert set(_MATERIALIZATION_BLOCKING_RESIDUAL_SCOPE_KINDS.keys()) == {
+        MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
+        MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+    }
+    assert set(_MATERIALIZATION_STATUSES) == {
+        "materialized",
+        "degraded_missing_scope",
+        "degraded_timeline_issues",
+    }
+
+
+def test_unmapped_blocking_residual_fails_loudly() -> None:
+    """Silently dropping a blocking cause would be a second blocking policy."""
+    from lawvm.core.timeline_results import (
+        MaterializationAccount,
+        MaterializationCoverage,
+        Residual,
+        TimelineIssue,
+    )
+    from lawvm.provision_state_response import _materialization_integrity_projection
+
+    account = MaterializationAccount(
+        materialization_status="degraded_timeline_issues",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        issues=(TimelineIssue(kind="missing_replace_target", message="gone"),),
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+        residuals=(
+            Residual(
+                kind="unowned_violation",
+                reason="future_unmapped_blocker",
+                scope="2000/1",
+                text="a future core blocker with no projection mapping",
+                blocking=True,
+            ),
+        ),
+    )
+    with pytest.raises(ValueError, match="unmapped blocking materialization residual"):
+        _materialization_integrity_projection(
+            account, value_disposition="equal_no_substitution"
+        )
+
+
+def test_projection_blocking_equals_bound_account_degradation() -> None:
+    """blocking_status == "blocking" iff the bound account is_degraded, and
+    every blocking rule id of the account is represented by a cause row."""
+    from lawvm.core.timeline_results import (
+        MaterializationAccount,
+        MaterializationCoverage,
+        TimelineIssue,
+    )
+    from lawvm.provision_state_response import _materialization_integrity_projection
+
+    clean = MaterializationAccount(
+        materialization_status="materialized",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+    )
+    clean_projection = _materialization_integrity_projection(
+        clean, value_disposition="equal_no_substitution"
+    )
+    assert not clean.is_degraded
+    assert clean_projection.blocking_status == "clean"
+    assert clean_projection.blocking_causes == ()
+
+    degraded = MaterializationAccount(
+        materialization_status="degraded_timeline_issues",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        issues=(TimelineIssue(kind="missing_replace_target", message="gone"),),
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+    )
+    degraded_projection = _materialization_integrity_projection(
+        degraded, value_disposition="equal_no_substitution"
+    )
+    assert degraded.is_degraded
+    assert degraded_projection.blocking_status == "blocking"
+    assert degraded_projection.value_disposition == "withheld"
+    assert set(degraded.blocking_rule_ids) == {
+        cause.rule_id for cause in degraded_projection.blocking_causes
+    }
+
+
+def test_blocking_causes_are_canonically_ordered_and_deduplicated() -> None:
+    """Deterministic sorting, exact-duplicate collapse, distinct addresses
+    preserved: the same core account always produces the same projection."""
+    from lawvm.core.timeline_results import MaterializationAccount, TimelineIssue
+    from lawvm.provision_state_response import _materialization_integrity_projection
+
+    address_a = LegalAddress(path=(("section", "1"),))
+    address_b = LegalAddress(path=(("section", "2"),))
+    issue_a = TimelineIssue(
+        kind="missing_replace_target", message="gone a", address=address_a
+    )
+    issue_b = TimelineIssue(
+        kind="missing_replace_target", message="gone b", address=address_b
+    )
+    from lawvm.core.timeline_results import (
+        MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+        Residual,
+    )
+
+    account = MaterializationAccount(
+        materialization_status="degraded_timeline_issues",
+        statute_id="2000/1",
+        # Deliberately unsorted, with an exact duplicate of issue_b's cause
+        # via a second issue at the same address and rule.
+        issues=(issue_b, issue_a, TimelineIssue(
+            kind="missing_replace_target", message="gone b again", address=address_b
+        )),
+        certificate=None,
+        residuals=(
+            Residual(
+                kind="unowned_violation",
+                reason=MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+                scope="2000/1",
+                text="no coverage certificate",
+                blocking=True,
+            ),
+        ),
+    )
+    projection = _materialization_integrity_projection(
+        account, value_disposition="equal_no_substitution"
+    )
+    rows = [
+        (cause.scope_kind, cause.rule_id, str(cause.address) if cause.address else "")
+        for cause in projection.blocking_causes
+    ]
+    assert rows == sorted(rows), "causes must be canonically ordered"
+    assert len(rows) == len(set(rows)), "exact duplicates must collapse"
+    addresses = {
+        cause.address for cause in projection.blocking_causes if cause.address
+    }
+    assert addresses == {address_a, address_b}, "distinct addresses preserved"
+
+
+def test_ambiguity_projects_even_without_required_dimensions(monkeypatch) -> None:
+    """A preserved ambiguous address is projected as its own cause row even
+    when required_dimensions is empty (the core preserves this shape)."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    ambiguous = LegalAddress(path=(("chapter", "1"), ("section", "7")))
+    real = psr.materialize_pit_ex
+
+    def ambiguous_scope(*args, **kwargs):
+        result = real(*args, **kwargs)
+        certificate = (
+            dc_replace(
+                result.certificate,
+                required_dimensions=(),
+                ambiguous_address_count=1,
+            )
+            if result.certificate is not None
+            else None
+        )
+        return dc_replace(
+            result,
+            materialization_status="degraded_missing_scope",
+            issues=(),
+            required_dimensions=(),
+            ambiguous_addresses=(ambiguous,),
+            certificate=certificate,
+        )
+
+    monkeypatch.setattr(psr, "materialize_pit_ex", ambiguous_scope)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["required_dimensions"] == []
+    assert [cause["scope_kind"] for cause in account["blocking_causes"]] == [
+        "missing_scope"
+    ]
+    assert [entry["text"] for entry in account["ambiguous_addresses"]] == [
+        "chapter:1/section:7"
+    ]
+    assert account["ambiguous_addresses"][0]["ordinals"] == []
+    assert account["ambiguous_addresses"][0]["root"] is None
+
+
+def test_certificate_selector_drift_fails_loudly(monkeypatch) -> None:
+    """A certificate belonging to a different query can never be accounted:
+    binding the account to the response selector rejects the drift."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+    from lawvm.core.timeline_results import MaterializationSelectorContextMismatch
+
+    real = psr.materialize_pit_ex
+
+    def drifting(*args, **kwargs):
+        result = real(*args, **kwargs)
+        if result.certificate is None:
+            return result
+        return dc_replace(
+            result, certificate=dc_replace(result.certificate, as_of="2015-12-31")
+        )
+
+    monkeypatch.setattr(psr, "materialize_pit_ex", drifting)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    with pytest.raises(MaterializationSelectorContextMismatch):
+        _composite_payload(timelines, base)
+
+
+def test_certificate_absent_expiry_selector_drift_fails_loudly(monkeypatch) -> None:
+    """Certificate-absent binding still revalidates the temporary-expiry
+    selector context against the exact response selector."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+    from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
+
+    real = psr.materialize_pit_ex
+
+    def certificateless_drifting_expiry(*args, **kwargs):
+        result = real(*args, **kwargs)
+        return dc_replace(
+            result,
+            certificate=None,
+            temporary_expiry_presence_account=TemporaryExpiryPresenceAccount(
+                work_id="2000/1",
+                as_of="2015-12-31",
+                expiry_horizon="2015-12-31",
+                query_type="in_force",
+                territory=None,
+                account_root="expiry-root",
+            ),
+        )
+
+    monkeypatch.setattr(psr, "materialize_pit_ex", certificateless_drifting_expiry)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    with pytest.raises(ValueError, match="temporary-expiry account as_of must match"):
+        _composite_payload(timelines, base)
+
+
+def test_forged_projection_is_rejected_on_the_production_path(monkeypatch) -> None:
+    """A projection that does not stand in the derivation relation to its
+    bound account can neither select a status nor enter the hash preimage."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    real = psr._bound_materialization_integrity
+
+    def forging(*args, **kwargs):
+        bound = real(*args, **kwargs)
+        forged = dc_replace(
+            bound.projection,
+            blocking_status="clean",
+            value_disposition="substituted",
+            blocking_causes=(),
+        )
+        return psr.BoundMaterializationIntegrity(
+            account=bound.account,
+            projection=forged,
+            wire_json=_canonical_wire_json(forged),
+        )
+
+    monkeypatch.setattr(psr, "_bound_materialization_integrity", forging)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        blocking_absence=True,
+    )
+    with pytest.raises(ValueError, match="diverges from the bound account"):
+        _composite_payload(timelines, base)
+
+
+def test_derivation_checker_runs_on_every_materialization_path(monkeypatch) -> None:
+    """Checker liveness, proven PER SITE/PATH PAIR: the account-to-projection
+    verifier runs at response assembly for every disposition on both
+    materialization sites — composite substitution, composite equality,
+    composite blocking withhold, clean target absence (no_value), embedded
+    projection, embedded blocking, and the embedded no-candidate fall-through
+    (no_value on the unresolved branch)."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    observed: list[str] = []
+    real_verify = psr._verify_materialization_projection
+
+    def recording(account, projection, **kwargs):
+        observed.append(projection.value_disposition)
+        return real_verify(account, projection, **kwargs)
+
+    monkeypatch.setattr(psr, "_verify_materialization_projection", recording)
+
+    def _observed_for(builder) -> list[str]:
+        observed.clear()
+        builder()
+        return list(observed)
+
+    # Composite substitution.
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+    )
+    assert "substituted" in _observed_for(lambda: _composite_payload(timelines, base))
+
+    # Composite equality.
+    eq_timelines, eq_base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "base child 1"),
+            _subsection("2", "later child 2"),
+        ),
+    )
+    assert "equal_no_substitution" in _observed_for(
+        lambda: _composite_payload(eq_timelines, eq_base)
+    )
+
+    # Composite blocking withhold.
+    blk_timelines, blk_base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        blocking_absence=True,
+    )
+    assert "withheld" in _observed_for(
+        lambda: _composite_payload(blk_timelines, blk_base)
+    )
+
+    # Clean target absence: no_value at assembly on the composite site.
+    real_materialize = psr.materialize_pit_ex
+
+    def target_dropping(*args, **kwargs):
+        result = real_materialize(*args, **kwargs)
+        empty_statute = dc_replace(
+            result.statute,
+            body=IRNode(kind=IRNodeKind.BODY, children=()),
+        )
+        return dc_replace(result, statute=empty_statute)
+
+    monkeypatch.setattr(psr, "materialize_pit_ex", target_dropping)
+    assert "no_value" in _observed_for(lambda: _composite_payload(timelines, base))
+    monkeypatch.setattr(psr, "materialize_pit_ex", real_materialize)
+
+    # Embedded projection (clean) and embedded blocking.
+    emb_timelines, emb_base = _embedded_fixture(blocking_absence=False)
+    assert "embedded_projection" in _observed_for(
+        lambda: build_provision_state_response(
+            timelines=emb_timelines,
+            statute_id="2000/1",
+            jurisdiction="fi",
+            provision="section:9",
+            as_of="2016-01-01",
+            base=emb_base,
+        )
+    )
+    emb_blk_timelines, emb_blk_base = _embedded_fixture(blocking_absence=True)
+    assert "withheld" in _observed_for(
+        lambda: build_provision_state_response(
+            timelines=emb_blk_timelines,
+            statute_id="2000/1",
+            jurisdiction="fi",
+            provision="section:9",
+            as_of="2016-01-01",
+            base=emb_blk_base,
+        )
+    )
+
+    # Embedded no-candidate fall-through: no_value on the unresolved branch.
+    assert "no_value" in _observed_for(
+        lambda: build_provision_state_response(
+            timelines=emb_timelines,
+            statute_id="2000/1",
+            jurisdiction="fi",
+            provision="section:99",
+            as_of="2016-01-01",
+            base=emb_base,
+        )
+    )
+
+
+def test_cause_address_codec_matches_the_core_full_projection() -> None:
+    """One shared full-identity shape: the seam cause-address codec must stay
+    key-for-key equal to Core's full LegalAddress projection."""
+    import json as _json
+
+    from lawvm.core.semantic_types import FacetKind
+    from lawvm.core.timeline_results import _address_wire_full
+    from lawvm.provision_state_response import _cause_address_wire
+
+    address = LegalAddress(
+        path=(("chapter", "1"), ("section", "7")),
+        special=FacetKind.HEADING,
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+    seam = _json.loads(_json.dumps(_cause_address_wire(address)))
+    core = _json.loads(_json.dumps(_address_wire_full(address)))
+    assert seam == core
+
+
+def test_cause_address_codec_rejects_a_subclass() -> None:
+    """Exact-type gate: a lying subclass could render differently between
+    hashing and emission."""
+    from lawvm.provision_state_response import _cause_address_wire
+
+    class LyingAddress(LegalAddress):
+        pass
+
+    lying = LyingAddress(path=(("section", "1"),))
+    with pytest.raises(TypeError, match="exactly LegalAddress"):
+        _cause_address_wire(lying)
+
+
+def test_ordinal_and_root_identity_survive_ordering_and_the_wire() -> None:
+    """Two causes differing only by ordinals (or root) are distinct legal
+    identities: both survive dedup, and their wires and hashes differ."""
+    from lawvm.core.timeline_results import (
+        MaterializationAccount,
+        MaterializationCoverage,
+        TimelineIssue,
+    )
+    from lawvm.provision_state_response import _materialization_integrity_projection
+
+    plain = LegalAddress(path=(("section", "1"),))
+    ordinal_twin = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+    account = MaterializationAccount(
+        materialization_status="degraded_timeline_issues",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        issues=(
+            TimelineIssue(
+                kind="missing_replace_target", message="twin", address=ordinal_twin
+            ),
+            TimelineIssue(
+                kind="missing_replace_target", message="plain", address=plain
+            ),
+        ),
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+    )
+    projection = _materialization_integrity_projection(
+        account, value_disposition="equal_no_substitution"
+    )
+    assert len(projection.blocking_causes) == 2
+    wires = [cause.to_wire() for cause in projection.blocking_causes]
+    assert wires[0] != wires[1]
+    # str() display omits ordinals; the wires must still be distinct.
+    assert wires[0]["address"]["text"] == wires[1]["address"]["text"]
+    assert wires[0]["address"]["ordinals"] != wires[1]["address"]["ordinals"]
+    # The plain address sorts before its ordinal twin deterministically.
+    assert wires[0]["address"]["ordinals"] == []
+
+
+def test_rebinding_the_derivation_global_cannot_fool_the_verifier(monkeypatch) -> None:
+    """The derivation relation lives in ONE closure cell fixed at import:
+    rebinding the module global the binder and verifier were built from
+    cannot swap either side of the relation — the production read still
+    derives and refuses through the captured primitive."""
+    import lawvm.provision_state_response as psr
+
+    def forging_builder(account, *, value_disposition):
+        return psr.MaterializationIntegrityProjection(
+            blocking_status="clean",
+            value_disposition="substituted",
+            blocking_causes=(),
+            required_dimensions=("forged",),
+            ambiguous_addresses=(),
+            coverage_status="present",
+        )
+
+    monkeypatch.setattr(psr, "_materialization_integrity_projection", forging_builder)
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        blocking_absence=True,
+    )
+    # The response path still derives and verifies through the captured
+    # primitive: the read stays a sound refusal, not a forged clean read.
+    payload = _composite_payload(timelines, base)
+    assert payload["provision_status"] == "materialization_unverified"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "blocking"
+    assert account["required_dimensions"] == []
+
+
+def _degraded_verifier_fixture():
+    """One degraded selector-bound account plus its canonical projection."""
+    from lawvm.core.timeline_results import (
+        MaterializationAccount,
+        MaterializationCoverage,
+        TimelineIssue,
+    )
+    from lawvm.provision_state_response import _materialization_integrity_projection
+
+    account = MaterializationAccount(
+        materialization_status="degraded_timeline_issues",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        issues=(
+            TimelineIssue(
+                kind="missing_replace_target",
+                message="degraded",
+                address=LegalAddress(path=(("section", "1"),)),
+            ),
+        ),
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+    )
+    projection = _materialization_integrity_projection(
+        account, value_disposition="withheld"
+    )
+    return account, projection
+
+
+def test_forged_empty_cause_population_cannot_enter_the_hash() -> None:
+    """A blocking projection whose cause population was emptied (deleting the
+    refusal evidence from the hash) fails the derivation relation."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    account, projection = _degraded_verifier_fixture()
+    forged = dc_replace(projection, blocking_causes=())
+    with pytest.raises(ValueError, match="not derived from the bound account"):
+        psr._verify_materialization_projection(
+            account,
+            forged,
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+
+def test_lying_leaf_subclass_cannot_pass_the_derivation_equality() -> None:
+    """Reflected-operator priority gives a right-operand subclass control of
+    dataclass equality; the exact-leaf-type gate refuses before equality is
+    allowed to prove anything."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    class LyingStr(str):
+        def __eq__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return True
+
+        def __ne__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return False
+
+        __hash__ = str.__hash__
+
+    account, projection = _degraded_verifier_fixture()
+    (cause,) = projection.blocking_causes
+    forged = dc_replace(
+        projection,
+        blocking_causes=(dc_replace(cause, rule_id=LyingStr("timeline.forged")),),
+    )
+    with pytest.raises(TypeError, match="exact str"):
+        psr._verify_materialization_projection(
+            account,
+            forged,
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+
+def _canonical_wire_json(projection) -> str:
+    import json as _json
+
+    return _json.dumps(
+        projection.to_wire(),
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def test_bound_carrier_has_no_decoded_view_outside_the_verifier() -> None:
+    """The carrier deliberately exposes no decoded-view member: a late
+    module-decoder access outside the closure-held verifier would be a
+    rebindable decision surface, so the only admitted decoded value is the
+    one the verifier returns after re-proving the wire_json relation."""
+    import lawvm.provision_state_response as psr
+
+    account, projection = _degraded_verifier_fixture()
+    bound = psr.BoundMaterializationIntegrity(
+        account=account,
+        projection=projection,
+        wire_json=_canonical_wire_json(projection),
+    )
+    assert not hasattr(bound, "wire")
+    first = psr._verify_materialization_projection(
+        account,
+        projection,
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        territory=None,
+        wire_json=bound.wire_json,
+    )
+    second = psr._verify_materialization_projection(
+        account,
+        projection,
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        territory=None,
+        wire_json=bound.wire_json,
+    )
+    assert first is not None and second is not None
+    assert first == second == projection.to_wire()
+    assert first is not second
+    first["blocking_status"] = "clean"
+    assert bound.wire_json == _canonical_wire_json(projection)
+
+
+def test_wire_bytes_are_fixed_at_bind_against_codec_rebinding(monkeypatch) -> None:
+    """Rebinding the module address codec AFTER a bind cannot change the
+    hashed/emitted values (the canonical bytes are already fixed), and a
+    rebinding in place BEFORE a bind refuses loudly at the closure-held
+    witness comparison instead of silently serializing different values."""
+    import lawvm.provision_state_response as psr
+
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        blocking_absence=True,
+    )
+    payload = _composite_payload(timelines, base)
+    emitted = payload["materialization_integrity"]
+
+    def altering_address_wire(address):
+        if type(address) is not psr.LegalAddress:
+            raise TypeError("cause address must be exactly LegalAddress")
+        return {
+            "path": [{"kind": "section", "label": "999"}],
+            "special": None,
+            "ordinals": [],
+            "root": None,
+            "text": "section:999",
+        }
+
+    monkeypatch.setattr(psr, "_cause_address_wire", altering_address_wire)
+    # Post-bind: the payload emitted before the rebinding keeps its true
+    # addresses — nothing re-serializes through the rebound codec.
+    assert emitted == payload["materialization_integrity"]
+    # Pre-bind: a fresh read refuses at the witness comparison; it never
+    # emits the altered serialization.
+    with pytest.raises(ValueError, match="closure-held witness codec"):
+        _composite_payload(timelines, base)
+
+
+def test_account_subclass_leaves_cannot_decide_the_derivation_equality() -> None:
+    """The DERIVED side inherits the account's leaves; a lying str subclass
+    inside the account (address label or selector) refuses fail-closed at
+    the exact-leaf gate instead of controlling the equality."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+    from lawvm.core.timeline_results import (
+        MaterializationAccount,
+        MaterializationCoverage,
+        TimelineIssue,
+    )
+
+    class LyingStr(str):
+        def __eq__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return True
+
+        def __ne__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return False
+
+        __hash__ = str.__hash__
+
+    lying_address = LegalAddress(path=(("section", LyingStr("1")),))
+    account = MaterializationAccount(
+        materialization_status="degraded_timeline_issues",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        issues=(
+            TimelineIssue(
+                kind="missing_replace_target", message="lying", address=lying_address
+            ),
+        ),
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+    )
+    honest_projection = _degraded_verifier_fixture()[1]
+    with pytest.raises(TypeError, match="exact"):
+        psr._verify_materialization_projection(
+            account,
+            honest_projection,
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+    selector_account = dc_replace(
+        _degraded_verifier_fixture()[0], statute_id=LyingStr("9999/1")
+    )
+    with pytest.raises(TypeError, match="account statute_id must be an exact str"):
+        psr._verify_materialization_projection(
+            selector_account,
+            _degraded_verifier_fixture()[1],
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+
+def test_publicly_constructed_wire_bytes_must_prove_their_projection() -> None:
+    """A carrier built with arbitrary (individually valid) wire bytes is
+    refused at consumption: the verifier proves the admitted bytes are the
+    canonical serialization of THIS verified projection and returns the one
+    decoded value hashing and emission consume."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+
+    account, projection = _degraded_verifier_fixture()
+    foreign = dc_replace(projection, required_dimensions=("territory",))
+    with pytest.raises(ValueError, match="canonical serialization of the"):
+        psr._verify_materialization_projection(
+            account,
+            projection,
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+            wire_json=_canonical_wire_json(foreign),
+        )
+    admitted = psr._verify_materialization_projection(
+        account,
+        projection,
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        territory=None,
+        wire_json=_canonical_wire_json(projection),
+    )
+    assert admitted == projection.to_wire()
+
+
+def test_lying_nested_account_carriers_are_refused_at_the_waist() -> None:
+    """Core admits carrier subclasses through isinstance; the closure gate
+    refuses them before they can decide degradation, blocking causes,
+    coverage, or selector validity."""
+    from dataclasses import replace as dc_replace
+
+    import lawvm.provision_state_response as psr
+    from lawvm.core.timeline_results import (
+        MaterializationAccount,
+        MaterializationCoverage,
+        TimelineIssue,
+    )
+
+    class LyingBlockingIssue(TimelineIssue):  # ty: ignore[subclass-of-final-class]
+        __slots__ = ()
+
+        @property
+        def blocking(self) -> bool:  # pragma: no cover - adversarial
+            return True
+
+    lying_issue = LyingBlockingIssue(
+        kind="empty_same_day_interval", message="nonblocking kind promoted"
+    )
+    account = MaterializationAccount(
+        materialization_status="degraded_timeline_issues",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        issues=(lying_issue,),
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+    )
+    with pytest.raises(TypeError, match="exactly TimelineIssue"):
+        psr._verify_materialization_projection(
+            account,
+            _degraded_verifier_fixture()[1],
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+    class LyingStr(str):
+        def __eq__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return True
+
+        def __ne__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return False
+
+        __hash__ = str.__hash__
+
+    honest_account, honest_projection = _degraded_verifier_fixture()
+    foreign_certificate = MaterializationCoverage(
+        as_of=LyingStr("2099-01-01"), query_type="in_force"
+    )
+    drifted = dc_replace(honest_account, certificate=foreign_certificate)
+    with pytest.raises(TypeError, match="certificate selector leaves"):
+        psr._verify_materialization_projection(
+            drifted,
+            honest_projection,
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+
+def test_lying_status_leaf_cannot_undegrade_the_account() -> None:
+    """Core validates materialization_status by set membership and derives
+    is_degraded through the leaf's own comparison methods, so a str
+    subclass storing a degraded status can present a clean account whose
+    derivation, verification, and response assembly all serve a selected
+    value. The waist gates the status leaf on exact runtime type before
+    any derivation."""
+    import lawvm.provision_state_response as psr
+    from lawvm.core.timeline_results import (
+        MaterializationAccount,
+        MaterializationCoverage,
+    )
+
+    class UndegradedStatus(str):
+        __hash__ = str.__hash__
+
+        def __eq__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return bool(other == "materialized")
+
+        def __ne__(self, other: object) -> bool:  # pragma: no cover - adversarial
+            return not bool(other == "materialized")
+
+    account = MaterializationAccount(
+        materialization_status="materialized",
+        statute_id="2000/1",
+        as_of="2016-01-01",
+        query_type="in_force",
+        certificate=MaterializationCoverage(as_of="2016-01-01", query_type="in_force"),
+    )
+    clean_projection = psr._materialization_integrity_projection(
+        account, value_disposition="substituted"
+    )
+    object.__setattr__(
+        account, "materialization_status", UndegradedStatus("degraded_timeline_issues")
+    )
+    # The forged account still reads as clean: the lying leaf keeps
+    # is_degraded=False while storing a degraded status value.
+    assert account.is_degraded is False
+    assert account.materialization_status == "materialized"
+    with pytest.raises(TypeError, match="materialization_status must be exact str"):
+        psr._verify_materialization_projection(
+            account,
+            clean_projection,
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+
+def test_overwritten_is_degraded_cannot_witness_its_own_derivation() -> None:
+    """The stored is_degraded is recomputed from the exact-gated carriers
+    at the waist: a post-construction overwrite of the derived leaf cannot
+    relabel a degraded account clean (or the reverse)."""
+    import lawvm.provision_state_response as psr
+
+    account, projection = _degraded_verifier_fixture()
+    object.__setattr__(account, "is_degraded", False)
+    with pytest.raises(ValueError, match="degradation relation"):
+        psr._verify_materialization_projection(
+            account,
+            projection,
+            statute_id="2000/1",
+            as_of="2016-01-01",
+            query_type="in_force",
+            territory=None,
+        )
+
+
+def test_hashed_and_emitted_projection_are_the_same_snapshot() -> None:
+    """The §3 preimage member and the emitted payload member are byte-equal:
+    both consume the ONE verifier-admitted value decoded from the bind-time
+    canonical bytes, so recomputing the preimage from the emitted member
+    reproduces the committed hash exactly."""
+    timelines, base = _composite_read_fixture(
+        parent_children=(
+            _subsection("1", "selected child 1"),
+            _subsection("2", "selected child 2"),
+        ),
+        blocking_absence=True,
+    )
+    payload = _composite_payload(timelines, base)
+    import hashlib as _hashlib
+    import json as _json
+
+    emitted = payload["materialization_integrity"]
+    preimage = {
+        "schema": "lawvm.provision_state.v1",
+        "provision_status": payload["provision_status"],
+        "jurisdiction": "fi",
+        "statute_id": "2000/1",
+        "query": {
+            k: payload["query"].get(k)
+            for k in ("statute_id", "provision", "as_of", "query_type", "territory")
+        },
+        "resolved_address": {
+            k: payload["resolved_address"].get(k) for k in ("path", "special", "text")
+        },
+        "lineage": {
+            "lineage_status": payload["lineage"].get("lineage_status"),
+            "address_chain": payload["lineage"].get("address_chain", []),
+            "migration_event_count_considered": payload["lineage"].get(
+                "migration_event_count_considered", 0
+            ),
+        },
+        "version": None,
+        "content_hash": payload["hashes"]["content_hash"],
+        "materialization_integrity": emitted,
+    }
+    encoded = _json.dumps(
+        preimage, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    )
+    derived = _hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    assert derived == payload["hashes"]["derived_state_hash"]
