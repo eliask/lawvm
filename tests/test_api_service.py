@@ -2,6 +2,7 @@
 provision-state seam (corpus-backed, local — no network)."""
 
 from collections.abc import Mapping
+from dataclasses import replace as dc_replace
 import json
 from pathlib import Path
 import shutil
@@ -16,12 +17,24 @@ from lawvm.api.service import (
     TransitionGraphCatalogError,
     WorkNotFoundError,
 )
-from lawvm.core.ir import IRStatute
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    ScopePredicate,
+)
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.timeline import compile_timelines_ex
 from lawvm.api.domain import (
     BatchItem,
     CompareQuery,
     EffectSetQuery,
     EventsQuery,
+    MaterializationDegradedError,
     QueryValidationError,
     ResolveQuery,
     SearchQuery,
@@ -745,11 +758,13 @@ def test_pit_selector_is_shared_by_tree_flat_node_and_text_and_replayed_once(
         timelines: dict[Any, Any]
         migration_events: tuple[Any, ...]
         base: IRStatute
+        absence_admission_context: Any
 
     runtime = Runtime()
     runtime.timelines = {}
     runtime.migration_events = ()
     runtime.base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
+    runtime.absence_admission_context = None
     monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
 
     selector = {"as_of": "2024-01-01", "query_type": "in_force", "territory": "FI"}
@@ -770,6 +785,314 @@ def test_pit_selector_is_shared_by_tree_flat_node_and_text_and_replayed_once(
     assert text.available is True
     pit_stats = cast(dict[str, int], service.stats()["pit_cache"])
     assert pit_stats["materializations"] == 1
+
+
+def _compiled_pit_runtime(service: LocalService, *, strip_replay_origin: bool) -> Any:
+    """Compile one commenced REPEAL of chapter:1/section:1 over the bilingual base.
+
+    With ``strip_replay_origin`` the selected absence loses its sealed write
+    origin, so absence admission fails and the materialization is
+    blocking-degraded while the base text is retained.
+    """
+    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    assert base_tree is not None
+    base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
+    address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+    operation = LegalOperation(
+        op_id="repeal-2024-100-1",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=OperationSource(statute_id="2024/100", effective="2024-03-01"),
+        group_id="repeal-2024-100-group",
+    )
+    event = TemporalEvent(
+        event_id="repeal-2024-100-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2024-03-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2024-03-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(base, [operation], temporal_events=(event,))
+    timelines = dict(compiled.timelines)
+    if strip_replay_origin:
+        timeline = timelines[address]
+        version = timeline.versions[-1]
+        timelines[address] = dc_replace(
+            timeline,
+            versions=(*timeline.versions[:-1], dc_replace(version, replay_origin=None)),
+        )
+
+    class Runtime:
+        timelines: dict[Any, Any]
+        migration_events: tuple[Any, ...]
+        base: IRStatute
+        absence_admission_context: Any
+
+    runtime = Runtime()
+    runtime.timelines = timelines
+    runtime.migration_events = ()
+    runtime.base = base
+    runtime.absence_admission_context = compiled.absence_admission_context
+    return runtime
+
+
+def test_blocking_degraded_pit_is_refused_on_every_document_affordance(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """No document affordance may serve a blocking-degraded retained base as clean."""
+    service = _bilingual_service(tmp_path)
+    runtime = _compiled_pit_runtime(service, strip_replay_origin=True)
+    monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
+    selector = {"as_of": "2024-06-01", "query_type": "in_force", "territory": "FI"}
+
+    surfaces = (
+        lambda: service.document("9/2023", jurisdiction="fi", language="fi", **selector),
+        lambda: service.flat_document("9/2023", jurisdiction="fi", language="fi", **selector),
+        lambda: service.document_node(
+            "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
+        ),
+        lambda: service.provision_text(
+            "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
+        ),
+        lambda: service.structure(
+            StructureQuery(
+                statute_id="9/2023",
+                as_of="2024-06-01",
+                jurisdiction="fi",
+                query_type="in_force",
+                territory="FI",
+            )
+        ),
+    )
+    for surface in surfaces:
+        with pytest.raises(MaterializationDegradedError) as excinfo:
+            surface()
+        err = excinfo.value
+        assert err.materialization_status == "degraded_timeline_issues"
+        assert "timeline.selected_absence_missing_replay_origin" in err.blocking_rule_ids
+        assert err.as_of == "2024-06-01"
+
+
+def test_admitted_repeal_pit_serves_clean_through_document_affordances(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An admitted REPEAL materializes clean: absence is typed, never a refusal."""
+    service = _bilingual_service(tmp_path)
+    runtime = _compiled_pit_runtime(service, strip_replay_origin=False)
+    monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
+    selector = {"as_of": "2024-06-01", "query_type": "in_force", "territory": "FI"}
+
+    tree = service.document("9/2023", jurisdiction="fi", language="fi", **selector)
+    assert tree.as_of == "2024-06-01"
+    node = service.document_node(
+        "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
+    )
+    assert node.found is False
+    text = service.provision_text(
+        "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
+    )
+    assert text.available is False
+    before = service.document_node(
+        "9/2023",
+        jurisdiction="fi",
+        language="fi",
+        address="chapter:1/section:1",
+        as_of="2024-01-01",
+        query_type="in_force",
+        territory="FI",
+    )
+    assert before.found is True
+
+
+def test_missing_scope_pit_from_a_compiled_territory_fixture_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A real territory-scoped compile without a territory selector is refused.
+
+    This production path emits a blocking scope issue alongside the
+    degraded_missing_scope status; the refusal is pinned on the status. The
+    zero-issue shape is pinned separately by the synthetic test below.
+    """
+    service = _bilingual_service(tmp_path)
+    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    assert base_tree is not None
+    base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
+    address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+    operation = LegalOperation(
+        op_id="territory-replace-2024-100",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="England permanent"),
+        applicability=(
+            ScopePredicate(dimension="territory", includes=frozenset({"England"})),
+        ),
+        source=OperationSource(statute_id="2024/100", effective="2024-03-01"),
+        group_id="territory-replace-2024-100-group",
+    )
+    event = TemporalEvent(
+        event_id="territory-replace-2024-100-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2024-03-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2024-03-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(base, [operation], temporal_events=(event,))
+
+    class Runtime:
+        timelines: dict[Any, Any]
+        migration_events: tuple[Any, ...]
+        base: IRStatute
+        absence_admission_context: Any
+
+    runtime = Runtime()
+    runtime.timelines = dict(compiled.timelines)
+    runtime.migration_events = ()
+    runtime.base = base
+    runtime.absence_admission_context = compiled.absence_admission_context
+    monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
+
+    with pytest.raises(MaterializationDegradedError) as excinfo:
+        service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
+    err = excinfo.value
+    assert err.materialization_status == "degraded_missing_scope"
+    assert err.statute_id == "9/2023"
+
+
+def test_missing_scope_refusal_does_not_depend_on_issue_presence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A contract-valid degraded_missing_scope result with zero issues still refuses.
+
+    The MaterializationResult invariants permit missing-scope degradation with
+    an empty issue tuple, so the waist gate must fire on the status alone.
+    """
+    from lawvm.core.timeline_results import MaterializationCoverage, MaterializationResult
+
+    service = _bilingual_service(tmp_path)
+    statute = IRStatute(
+        statute_id="2023/9",
+        title="Test law",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+    )
+    synthetic = MaterializationResult(
+        materialization_status="degraded_missing_scope",
+        statute=statute,
+        required_dimensions=("territory",),
+        certificate=MaterializationCoverage(
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_address_count=1,
+            ambiguous_address_count=0,
+            required_dimensions=("territory",),
+        ),
+    )
+    assert synthetic.issues == ()
+    monkeypatch.setattr(service, "_pit_materialization", lambda *a, **k: synthetic)
+
+    with pytest.raises(MaterializationDegradedError) as excinfo:
+        service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
+    err = excinfo.value
+    assert err.materialization_status == "degraded_missing_scope"
+    assert err.blocking_rule_ids == ()
+    assert err.statute_id == "9/2023"
+
+
+def test_degraded_pit_refusal_reaches_the_wire_through_the_real_service(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The waist-to-HTTP join is live: a degraded LocalService replay maps to 409."""
+    from fastapi.testclient import TestClient
+
+    from lawvm.api.app import create_app
+
+    service = _bilingual_service(tmp_path)
+    runtime = _compiled_pit_runtime(service, strip_replay_origin=True)
+    monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
+    app = create_app(service)
+    with TestClient(app) as client:
+        resp = client.get(
+            "/v1/works/9-2023/document",
+            params={
+                "jurisdiction": "fi",
+                "language": "fi",
+                "as_of": "2024-06-01",
+                "query_type": "in_force",
+                "territory": "FI",
+            },
+        )
+    assert resp.status_code == 409
+    body = resp.json()
+    assert body["code"] == "LAWVM_MATERIALIZATION_DEGRADED"
+    assert body["statute_id"] == "9/2023"
+    assert body["materialization_status"] == "degraded_timeline_issues"
+    assert "timeline.selected_absence_missing_replay_origin" in body["blocking_rule_ids"]
+
+
+def test_evidenced_renumber_vacancy_pit_serves_clean_through_document_affordances(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An exactly evidenced move vacancy materializes clean, never a refusal."""
+    service = _bilingual_service(tmp_path)
+    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    assert base_tree is not None
+    base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
+    source = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+    destination = LegalAddress(path=(("chapter", "1"), ("section", "2")))
+    operation = LegalOperation(
+        op_id="move-2024-100-1",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source,
+        destination=destination,
+        source=OperationSource(statute_id="2024/100", effective="2024-03-01"),
+        group_id="move-2024-100-group",
+    )
+    event = TemporalEvent(
+        event_id="move-2024-100-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2024-03-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2024-03-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    migration = MigrationEvent(
+        event_id="move-2024-100-migration",
+        kind="move",
+        from_address=source,
+        to_address=destination,
+        effective="2024-03-01",
+        source_statute="2024/100",
+    )
+    compiled = compile_timelines_ex(
+        base, [operation], temporal_events=(event,), migration_events=(migration,)
+    )
+
+    class Runtime:
+        timelines: dict[Any, Any]
+        migration_events: tuple[Any, ...]
+        base: IRStatute
+        absence_admission_context: Any
+
+    runtime = Runtime()
+    runtime.timelines = dict(compiled.timelines)
+    runtime.migration_events = (migration,)
+    runtime.base = base
+    runtime.absence_admission_context = compiled.absence_admission_context
+    monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
+    selector = {"as_of": "2024-06-01", "query_type": "in_force", "territory": "FI"}
+
+    vacated = service.document_node(
+        "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
+    )
+    assert vacated.found is False
+    landed = service.document_node(
+        "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:2", **selector
+    )
+    assert landed.found is True
 
 
 def test_source_document_rejects_pit_only_selector(tmp_path: Path) -> None:

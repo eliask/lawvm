@@ -24,6 +24,7 @@ from lawvm.api.domain import (
     DETAIL_STANDARD,
     EffectSetQuery,
     EventsQuery,
+    MaterializationDegradedError,
     QueryValidationError,
     ResolveQuery,
     SearchQuery,
@@ -287,6 +288,20 @@ def create_app(
         return JSONResponse(
             {"code": "LAWVM_REQUEST_BODY_TOO_LARGE", "detail": str(exc)},
             status_code=413,
+        )
+
+    @app.exception_handler(MaterializationDegradedError)
+    async def _degraded_handler(request: Request, exc: MaterializationDegradedError) -> JSONResponse:  # noqa: ARG001
+        return JSONResponse(
+            {
+                "code": "LAWVM_MATERIALIZATION_DEGRADED",
+                "statute_id": exc.statute_id,
+                "as_of": exc.as_of,
+                "materialization_status": exc.materialization_status,
+                "blocking_rule_ids": list(exc.blocking_rule_ids),
+                "detail": str(exc),
+            },
+            status_code=409,
         )
 
     @app.exception_handler(WorkNotFoundError)

@@ -81,6 +81,34 @@ class QueryValidationError(ValueError):
     """A request body did not form a valid domain query. Maps to HTTP 422."""
 
 
+class MaterializationDegradedError(RuntimeError):
+    """A PIT replay for a valid selector produced a blocking-degraded result.
+
+    The consolidated-document surfaces refuse to serve the retained value with
+    clean outward meaning; the degradation status and its blocking rule ids
+    travel with the refusal. Maps to HTTP 409.
+    """
+
+    def __init__(
+        self,
+        *,
+        statute_id: str,
+        as_of: str,
+        materialization_status: str,
+        blocking_rule_ids: tuple[str, ...],
+    ) -> None:
+        self.statute_id = statute_id
+        self.as_of = as_of
+        self.materialization_status = materialization_status
+        self.blocking_rule_ids = blocking_rule_ids
+        blockers = ", ".join(blocking_rule_ids) if blocking_rule_ids else "none recorded"
+        super().__init__(
+            f"PIT materialization for {statute_id} as of {as_of} is "
+            f"{materialization_status}; the retained value is not served as a "
+            f"clean document (blocking rules: {blockers})"
+        )
+
+
 def _check_type(name: str, value: object, expected: type | tuple[type, ...]) -> Any:
     if not isinstance(value, expected):
         raise QueryValidationError(f"{name}: expected {getattr(expected, '__name__', expected)}, got {type(value).__name__}")

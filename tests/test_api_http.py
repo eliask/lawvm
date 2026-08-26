@@ -479,6 +479,44 @@ def test_healthz(client) -> None:
     assert resp.text == "ok"
 
 
+def test_degraded_materialization_maps_to_409_with_blocking_rules() -> None:
+    """The wire refusal carries the degradation status and blocking rule ids."""
+    from fastapi.testclient import TestClient
+
+    from lawvm.api.domain import MaterializationDegradedError
+
+    class _DegradedService(_FakeService):
+        def document(
+            self,
+            work_id: str,
+            *,
+            jurisdiction: str,
+            language: str,
+            as_of: str | None = None,
+            query_type: str = "governing",
+            territory: str | None = None,
+        ) -> DocumentResult:
+            raise MaterializationDegradedError(
+                statute_id="9/2023",
+                as_of=as_of or "",
+                materialization_status="degraded_timeline_issues",
+                blocking_rule_ids=("timeline.selected_absence_missing_replay_origin",),
+            )
+
+    app = create_app(_DegradedService())
+    with TestClient(app) as c:
+        resp = c.get(
+            "/v1/works/9-2023/document",
+            params={"jurisdiction": "fi", "language": "fi", "as_of": "2024-06-01"},
+        )
+    assert resp.status_code == 409
+    body = resp.json()
+    assert body["code"] == "LAWVM_MATERIALIZATION_DEGRADED"
+    assert body["materialization_status"] == "degraded_timeline_issues"
+    assert body["blocking_rule_ids"] == ["timeline.selected_absence_missing_replay_origin"]
+    assert body["as_of"] == "2024-06-01"
+
+
 def test_readyz(client) -> None:
     resp = client.get("/readyz")
     assert resp.status_code == 200

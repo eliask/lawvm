@@ -59,6 +59,7 @@ from lawvm.api.domain import (
     ExportsResult,
     FlatDocumentResult,
     FlatDocumentRow,
+    MaterializationDegradedError,
     ProvisionHistoryResult,
     ProvisionHistoryVersion,
     ProvisionLinksResult,
@@ -3440,7 +3441,14 @@ class LocalService:
         query_type: str = "governing",
         territory: str | None = None,
     ) -> Any:
-        """Replay-materialize the consolidated PIT IR body (fi default language)."""
+        """Replay-materialize the consolidated PIT IR body (fi default language).
+
+        The one shared waist for every value-only document affordance: a
+        blocking-degraded materialization is refused here with its status and
+        blocking rule ids, so no caller can present the retained base value as
+        a clean document. Callers that consume the full account (the AKN
+        projection) use :meth:`_pit_materialization` directly.
+        """
         materialized = self._pit_materialization(
             engine,
             jurisdiction=jurisdiction,
@@ -3449,6 +3457,20 @@ class LocalService:
             query_type=query_type,
             territory=territory,
         )
+        if materialized.materialization_status != "materialized":
+            # Replay engines use the engine-oriented year/number id; the wire
+            # refusal must expose the jurisdiction-canonical work id, exactly
+            # like the successful document responses.
+            raise MaterializationDegradedError(
+                statute_id=self._adapter(jurisdiction).canonical_work_id(
+                    materialized.statute.statute_id
+                ),
+                as_of=as_of,
+                materialization_status=materialized.materialization_status,
+                blocking_rule_ids=tuple(
+                    issue.rule_id for issue in materialized.issues if issue.blocking
+                ),
+            )
         return materialized.statute.body
 
     def akn_document(
