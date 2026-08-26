@@ -2075,6 +2075,7 @@ class MaterializationResult:
     # Internal typed evidence for temporary-expiry absences.  Optional keeps
     # the legacy wire shape unchanged when no candidate was selected.
     temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None  # pep649-forward-ref: import cycle with temporary_expiry_presence
+    account: "MaterializationAccount" = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.materialization_status not in _MATERIALIZATION_STATUSES:
@@ -2155,6 +2156,7 @@ class MaterializationResult:
                     "MaterializationResult certificate required_dimensions "
                     "must match result required_dimensions"
                 )
+        object.__setattr__(self, "account", MaterializationAccount.from_result(self))
 
     @property
     def is_degraded(self) -> bool:
@@ -2165,21 +2167,6 @@ class MaterializationResult:
             self.materialization_status != "materialized"
             or self.certificate is None
         )
-
-    @property
-    def account(self) -> "MaterializationAccount":
-        """Return the complete non-authorizing account for this result.
-
-        The statute value is deliberately not part of this carrier.  A
-        materializer may retain that value as diagnostic evidence, but a
-        serving boundary must carry the status, certificate, issues, and
-        absence evidence alongside it rather than reducing the result to a
-        status string and a few rule ids.  Missing scope and missing coverage
-        certificates are named blocking residuals in that account even when
-        no timeline issue was emitted.
-        """
-
-        return MaterializationAccount.from_result(self)
 
     def to_wire_artifact(
         self,
@@ -2256,6 +2243,8 @@ class MaterializationAccount:
     tombstones: tuple[TombstoneRecord, ...] = ()
     temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None
     residuals: tuple[Residual, ...] = ()
+    is_degraded: bool = field(init=False)
+    blocking_rule_ids: tuple[str, ...] = field(init=False)
 
     def __post_init__(self) -> None:
         if self.materialization_status not in _MATERIALIZATION_STATUSES:
@@ -2406,6 +2395,25 @@ class MaterializationAccount:
                 "MaterializationAccount degraded_timeline_issues requires blocking issues"
             )
 
+        blocking_rule_ids: list[str] = []
+        for issue in issues:
+            if issue.blocking and issue.rule_id not in blocking_rule_ids:
+                blocking_rule_ids.append(issue.rule_id)
+        for residual in residuals:
+            if residual.blocking and residual.reason not in blocking_rule_ids:
+                blocking_rule_ids.append(residual.reason)
+        object.__setattr__(self, "blocking_rule_ids", tuple(blocking_rule_ids))
+        object.__setattr__(
+            self,
+            "is_degraded",
+            (
+                self.materialization_status != "materialized"
+                or self.certificate is None
+                or bool(blocking_issues)
+                or any(residual.blocking for residual in residuals)
+            ),
+        )
+
     @classmethod
     def from_result(cls, result: MaterializationResult) -> "MaterializationAccount":
         certificate = result.certificate
@@ -2450,28 +2458,6 @@ class MaterializationAccount:
             temporary_expiry_presence_account=result.temporary_expiry_presence_account,
             residuals=tuple(residuals),
         )
-
-    @property
-    def is_degraded(self) -> bool:
-        return (
-            self.materialization_status != "materialized"
-            or self.certificate is None
-            or any(issue.blocking for issue in self.issues)
-            or any(residual.blocking for residual in self.residuals)
-        )
-
-    @property
-    def blocking_rule_ids(self) -> tuple[str, ...]:
-        """Derive blockers from typed issues and named account residuals."""
-
-        values: list[str] = []
-        for issue in self.issues:
-            if issue.blocking and issue.rule_id not in values:
-                values.append(issue.rule_id)
-        for residual in self.residuals:
-            if residual.blocking and residual.reason not in values:
-                values.append(residual.reason)
-        return tuple(values)
 
     def to_jsonable_dict(self) -> dict[str, JsonValue]:
         """Project the complete account at an explicit JSON boundary."""

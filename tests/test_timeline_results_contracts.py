@@ -1333,6 +1333,44 @@ def test_materialization_account_missing_certificate_is_degraded_when_accounted(
     )
 
 
+def test_materialization_account_projections_recompute_on_replace() -> None:
+    certificate = MaterializationCoverage(
+        as_of="2024-01-01",
+        query_type="governing",
+    )
+    clean = MaterializationResult(
+        materialization_status="materialized",
+        statute=_statute(),
+        certificate=certificate,
+    )
+    issue = TimelineIssue(kind="missing_replace_target", message="target missing")
+
+    degraded = dc_replace(
+        clean,
+        materialization_status="degraded_timeline_issues",
+        issues=(issue,),
+    )
+
+    assert clean.account.is_degraded is False
+    assert clean.account.blocking_rule_ids == ()
+    assert degraded.account.is_degraded is True
+    assert degraded.account.blocking_rule_ids == (issue.rule_id,)
+    assert degraded.account is not clean.account
+
+    restored = dc_replace(
+        degraded.account,
+        materialization_status="materialized",
+        issues=(),
+    )
+    assert restored.is_degraded is False
+    assert restored.blocking_rule_ids == ()
+
+    with pytest.raises(TypeError, match="init=False"):
+        dc_replace(clean, account=degraded.account)
+    with pytest.raises(TypeError, match="init=False"):
+        dc_replace(degraded.account, blocking_rule_ids=())
+
+
 @pytest.mark.parametrize(
     ("as_of", "query_type", "match"),
     [
