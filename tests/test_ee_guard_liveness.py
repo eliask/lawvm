@@ -26,6 +26,7 @@ import pytest
 from lawvm.core.ir import IRStatute, IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.filter_result import filter_result_from_parts
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline_results import MaterializationCoverage, MaterializationResult
 from lawvm.estonia.guard_liveness import (
     EE_BLOCKING_RULE_IDS,
     EE_FIRE_DRILL_COVERAGE,
@@ -1110,8 +1111,12 @@ def _patch_replay_for_crash_drill(
     )
     monkeypatch.setattr(
         ee_replay,
-        "materialize_pit",
-        lambda timelines, as_of, base, **kwargs: base,
+        "materialize_pit_ex",
+        lambda timelines, as_of, base, **kwargs: MaterializationResult(
+            materialization_status="materialized",
+            statute=base,
+            certificate=MaterializationCoverage(as_of=as_of, query_type="governing"),
+        ),
     )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", verify_consistency_fn)
@@ -1122,9 +1127,8 @@ def test_ee_fire_drill_oracle_parse_failed_blocks(monkeypatch: pytest.MonkeyPatc
 
     Drive ``replay_ee_to_pit`` through the oracle-parse crash path.
     Monkeypatch ``parse_ee_statute`` to raise ValueError when parsing the
-    oracle XML; the replay path catches the exception at
-    ``src/lawvm/estonia/replay.py:1519`` and emits the blocking
-    ``ee_oracle_parse_failed`` adjudication.
+    oracle XML; the replay path catches the exception at its oracle-parse
+    boundary and emits the blocking ``ee_oracle_parse_failed`` adjudication.
     """
     from lawvm.estonia.replay import replay_ee_to_pit
 
@@ -1165,9 +1169,8 @@ def test_ee_fire_drill_consistency_check_failed_blocks(monkeypatch: pytest.Monke
 
     Drive ``replay_ee_to_pit`` through the consistency-check crash path.
     Monkeypatch ``verify_consistency`` to raise RuntimeError; the replay
-    path catches the exception at
-    ``src/lawvm/estonia/replay.py:1911`` and emits the blocking
-    ``ee_consistency_check_failed`` adjudication.
+    path catches the exception at its consistency-check boundary and emits
+    the blocking ``ee_consistency_check_failed`` adjudication.
     """
     from lawvm.estonia.replay import replay_ee_to_pit
 

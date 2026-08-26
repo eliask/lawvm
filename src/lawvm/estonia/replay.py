@@ -34,7 +34,12 @@ from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.core.replay_contracts import ReplaySummary
 from lawvm.core.timeline import (
     compile_timelines_ex,
-    materialize_pit,
+    materialize_pit_ex,
+)
+from lawvm.core.timeline_results import (
+    MaterializationAccount,
+    MaterializationUnavailableError,
+    require_materialized_statute,
 )
 from lawvm.core.timeline_consistency import ingest_consolidated, verify_consistency
 from lawvm.core.write_receipt import WriteReceipt
@@ -1490,6 +1495,7 @@ class EEPitResult:
 
     # Timelines (populated after timeline-primary flip)
     timelines: dict[LegalAddress, ProvisionTimeline] | None = None
+    materialization_account: MaterializationAccount | None = None
     temporal_events: tuple[TemporalEvent, ...] = ()
     compiled_ops: tuple[LegalOperation, ...] = ()
     applied_snapshot_ops: tuple[LegalOperation, ...] = ()
@@ -2180,12 +2186,25 @@ def replay_ee_to_pit(
             temporal_events=result.temporal_events,
         )
         timelines = dict(compiled_timelines.timelines)
-        pit = materialize_pit(
+        materialization = materialize_pit_ex(
             timelines,
             as_of=as_of,
             base=replay_base,
             admission_context=compiled_timelines.absence_admission_context,
         )
+        try:
+            pit = require_materialized_statute(
+                materialization,
+                consumer="estonia.replay_ee_to_pit",
+                as_of=as_of,
+                statute_id=replay_base.statute_id,
+            )
+        except MaterializationUnavailableError as exc:
+            result.materialization_account = exc.account
+            result.replayed = None
+            result.error = f"Failed to materialize PIT: {exc}"
+            return result
+        result.materialization_account = materialization.account
         result.replayed = IRStatute(
             statute_id=replay_base.statute_id,
             title=replay_base.title,

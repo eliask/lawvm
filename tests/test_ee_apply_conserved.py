@@ -18,6 +18,7 @@ from lawvm.core.ir import (
     StructuralAction,
 )
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_results import MaterializationCoverage, MaterializationResult
 from lawvm.estonia.fetch import AmendmentRef
 from lawvm.estonia.grafter import apply_ee_ops, apply_ee_ops_conserved, EEApplyResult
 from lawvm.replay_adjudication import CompileAdjudication
@@ -308,11 +309,9 @@ def test_replay_ee_to_pit_routes_apply_through_conserved_wrapper(monkeypatch) ->
     ``apply_ee_ops``) and surface the typed ``FilterResult`` on the
     ``EEPitResult.apply_filter_result`` field.
 
-    Pre-fix state: the conserved wrapper existed and was well-tested in
-    isolation, but the production call site at ``estonia/replay.py:1831``
-    invoked the bare ``apply_ee_ops`` directly. That made the conserved
-    wrapper UNREACHABLE from production — the §2.9 worst-class silent failure
-    (a guard that exists but cannot fire from the production lane).
+    The production call must not bypass the conserved wrapper by invoking
+    bare ``apply_ee_ops`` directly; doing so would make its accounting guard
+    unreachable from the serving lane.
 
     Drives a synthesized op set through the FULL ``replay_ee_to_pit`` path:
 
@@ -417,8 +416,12 @@ def test_replay_ee_to_pit_routes_apply_through_conserved_wrapper(monkeypatch) ->
     )
     monkeypatch.setattr(
         ee_replay,
-        "materialize_pit",
-        lambda timelines, as_of, base, **kwargs: base,
+        "materialize_pit_ex",
+        lambda timelines, as_of, base, **kwargs: MaterializationResult(
+            materialization_status="materialized",
+            statute=base,
+            certificate=MaterializationCoverage(as_of=as_of, query_type="governing"),
+        ),
     )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *a, **kw: [])
@@ -620,8 +623,12 @@ def test_replay_ee_to_pit_propagates_partial_adjudications_on_apply_raise(monkey
     )
     monkeypatch.setattr(
         ee_replay,
-        "materialize_pit",
-        lambda timelines, as_of, base, **kwargs: base,
+        "materialize_pit_ex",
+        lambda timelines, as_of, base, **kwargs: MaterializationResult(
+            materialization_status="materialized",
+            statute=base,
+            certificate=MaterializationCoverage(as_of=as_of, query_type="governing"),
+        ),
     )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *a, **kw: [])

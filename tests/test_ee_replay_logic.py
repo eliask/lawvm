@@ -34,6 +34,11 @@ from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.ir import OperationSource
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_results import (
+    MaterializationAccount,
+    MaterializationCoverage,
+    MaterializationResult,
+)
 
 class _ReadOnlyArchiveLease:
     """Per-test close calls must not close the module-owned archive."""
@@ -1345,9 +1350,11 @@ def test_replay_ee_to_pit_applies_labivalt_insert_after_to_all_matches_in_fims()
     assert result.error is None
     assert result.oracle_id == "114032025014"
     assert result.divergences == []
+    assert result.materialization_account is not None
+    assert result.materialization_account.is_degraded is False
 
 
-def test_replay_ee_to_pit_keeps_duplicate_top_level_parts_distinct_in_laevaregistrid() -> None:
+def test_replay_ee_to_pit_refuses_duplicate_top_level_parts_in_laevaregistrid() -> None:
     from lawvm.estonia.fetch import open_rt_archive
     from lawvm.estonia.replay import replay_ee_to_pit
 
@@ -1360,9 +1367,20 @@ def test_replay_ee_to_pit_keeps_duplicate_top_level_parts_distinct_in_laevaregis
         oracle_id="117042025031",
     )
 
-    assert result.error is None
+    assert result.error is not None
+    assert "Failed to materialize PIT" in result.error
+    assert result.replayed is None
     assert result.oracle_id == "117042025031"
-    assert result.divergences == []
+    account = result.materialization_account
+    assert isinstance(account, MaterializationAccount)
+    assert account.materialization_status == "degraded_timeline_issues"
+    assert account.blocking_rule_ids == (
+        "timeline.duplicate_same_label_child_carried_continuity",
+    )
+    assert tuple(str(issue.address) for issue in account.issues if issue.blocking) == (
+        "part:2",
+    )
+    assert account.certificate is not None
 
 
 def test_replay_ee_to_pit_fans_out_shared_heading_rename_in_meretoo() -> None:
@@ -3836,8 +3854,12 @@ def test_replay_ee_to_pit_threads_temporal_events_into_compile_timelines(
     monkeypatch.setattr(ee_replay, "compile_timelines_ex", fake_compile_timelines)
     monkeypatch.setattr(
         ee_replay,
-        "materialize_pit",
-        lambda timelines, as_of, base, **kwargs: base,
+        "materialize_pit_ex",
+        lambda timelines, as_of, base, **kwargs: MaterializationResult(
+            materialization_status="materialized",
+            statute=base,
+            certificate=MaterializationCoverage(as_of=as_of, query_type="governing"),
+        ),
     )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *args, **kwargs: [])
@@ -3888,8 +3910,12 @@ def _patch_minimal_ee_replay_pipeline(monkeypatch, ee_replay, *, pair_plan, fetc
     )
     monkeypatch.setattr(
         ee_replay,
-        "materialize_pit",
-        lambda timelines, as_of, base, **kwargs: base,
+        "materialize_pit_ex",
+        lambda timelines, as_of, base, **kwargs: MaterializationResult(
+            materialization_status="materialized",
+            statute=base,
+            certificate=MaterializationCoverage(as_of=as_of, query_type="governing"),
+        ),
     )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *args, **kwargs: [])
