@@ -399,7 +399,7 @@ class MaterializationIssueWire:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class MaterializationCertificateWire:
+class MaterializationCoverageWire:
     as_of: str
     query_type: str
     territory: str | None
@@ -490,7 +490,7 @@ class MaterializationWireAccount:
     required_dimensions: tuple[str, ...]
     ambiguous_addresses: tuple[MaterializationAddressWire, ...]
     issues: tuple[MaterializationIssueWire, ...]
-    certificate: MaterializationCertificateWire | None
+    certificate: MaterializationCoverageWire | None
     tombstones: tuple[MaterializationTombstoneWire, ...]
     temporary_expiry_presence_account: MaterializationExpiryAccountWire | None
     residuals: tuple[MaterializationResidualWire, ...]
@@ -665,7 +665,7 @@ def _wire_residual(value: object) -> MaterializationResidualWire:
     )
 
 
-def _wire_certificate(value: object) -> MaterializationCertificateWire | None:
+def _wire_coverage(value: object) -> MaterializationCoverageWire | None:
     if value is None:
         return None
     value = _wire_mapping(value, "certificate")
@@ -682,7 +682,7 @@ def _wire_certificate(value: object) -> MaterializationCertificateWire | None:
         validate_selection_query(as_of=as_of, query_type=query_type)
     except ValueError as exc:
         raise ValueError(f"certificate selector is invalid: {exc}") from exc
-    return MaterializationCertificateWire(
+    return MaterializationCoverageWire(
         as_of=as_of,
         query_type=query_type,
         territory=_wire_optional_text(
@@ -1125,7 +1125,7 @@ def _wire_materialization_account(value: object) -> MaterializationWireAccount:
         ),
         ambiguous_addresses=ambiguous,
         issues=issues,
-        certificate=_wire_certificate(
+        certificate=_wire_coverage(
             _wire_field(value, "certificate", "certificate")
         ),
         tombstones=tombstones,
