@@ -10,19 +10,38 @@ asserts only the independently folded trace and declared coverage links, not a
 public certificate or any VALID_* verdict.
 """
 
+import dataclasses
 import filecmp
 import json
 import shutil
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from lawvm.api.domain import check_state_payload_status_relations
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ScopePredicate,
+)
+from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.provision_state_response import unsupported_jurisdiction_payload
+from lawvm.timeline_integrity import TimelineBreak
 from lawvm.tools.certificate_bundle import (
     CERTIFICATE_ROOT_PROFILE,
     D_CERT_ROOT,
+    D_FINDING_LEDGER,
     D_POLICY_BINDINGS,
+    D_PROJECTION_ROOT,
+    D_PROJECTION_SEAM,
     D_RESIDUAL_LEDGER,
     PROFILE_ID,
     RECEIPT_TRANSITION_DIVERGENCE_CODE,
@@ -35,6 +54,7 @@ from lawvm.tools.certificate_bundle import (
     build_policy_bindings,
     canonical_json_bytes,
     certification_status_for_row,
+    check_seam_row_state_payload,
     compute_certificate_status,
     cross_check_transitions_against_receipts,
     disposition_matrix_root,
@@ -43,9 +63,12 @@ from lawvm.tools.certificate_bundle import (
     policy_bindings_root,
     projection_hash_view,
     projection_payload_hash,
+    _projection_status_matches_bundle_ledger,
+    seam_payload_derived_state_hash,
     set_root,
     verify_bundle,
 )
+from lawvm.tools.provision_state import build_provision_state_response
 from lawvm.substrate.trace_checker import (
     TraceCheckInput,
     TraceCheckStatus,
@@ -79,6 +102,12 @@ def test_leaf_hash_is_domain_tagged() -> None:
 
 def test_canonical_json_is_sorted_ascii_compact() -> None:
     assert canonical_json_bytes({"b": "ä", "a": 1}) == b'{"a":1,"b":"\\u00e4"}'
+
+
+@pytest.mark.parametrize("value", (float("nan"), float("inf"), float("-inf")))
+def test_bundle_canonical_json_refuses_nonfinite_numbers(value: float) -> None:
+    with pytest.raises(ValueError):
+        canonical_json_bytes({"value": value})
 
 
 def test_empty_list_and_set_roots_differ_per_domain_and_constructor() -> None:
@@ -251,7 +280,7 @@ def test_certification_mapping_core_statuses() -> None:
 
     assert status_for("selected") == "confirmed"
     assert status_for("absent") == "confirmed"
-    assert status_for("expired") == "confirmed"
+    assert status_for("expired") == "qualified"
     assert status_for("expiry_unverified") == "blocked"
     assert status_for("address_not_found") == "blocked"
     assert status_for("ambiguous_equal_rank") == "blocked"
@@ -271,6 +300,32 @@ def test_certification_mapping_qualifying_residual_overrides_selected_only() -> 
         )
         == "qualified"
     )
+    endpoint_qualifying = [
+        _residual(
+            "qualifies",
+            address="section:1",
+            date_range=["2021-01-01", None],
+        )
+    ]
+    assert (
+        certification_status_for_row(
+            "selected",
+            row_address="section:1",
+            row_interval=("2020-01-01", "2021-01-01"),
+            residual_rows=endpoint_qualifying,
+        )
+        == "confirmed"
+    )
+    assert (
+        certification_status_for_row(
+            "selected",
+            row_address="section:1",
+            row_interval=("2020-01-01", "2021-01-01"),
+            residual_rows=endpoint_qualifying,
+            row_interval_terminal_closed=True,
+        )
+        == "qualified"
+    )
     # Address scoping: a residual on another address does not qualify the row.
     assert (
         certification_status_for_row(
@@ -280,6 +335,18 @@ def test_certification_mapping_qualifying_residual_overrides_selected_only() -> 
             residual_rows=qualifying,
         )
         == "confirmed"
+    )
+    # The §5.5 terminal interval is closed; when time_scope.to equals the last
+    # boundary, [d, d] is a one-date interval rather than an empty range.
+    assert (
+        certification_status_for_row(
+            "selected",
+            row_address="section:1",
+            row_interval=("2020-01-01", "2020-01-01"),
+            residual_rows=qualifying,
+            row_interval_terminal_closed=True,
+        )
+        == "qualified"
     )
     # Temporal scoping: a residual entirely after the row interval does not.
     assert (
@@ -291,8 +358,8 @@ def test_certification_mapping_qualifying_residual_overrides_selected_only() -> 
         )
         == "confirmed"
     )
-    # §5.5: expired stays confirmed (non-live) — the override text covers
-    # selected/absent only.
+    # §5.5: until the §7.2 verifier independently derives the bound, expired
+    # is inclusion-verified/qualified rather than a confirmed negative state.
     assert (
         certification_status_for_row(
             "expired",
@@ -300,7 +367,7 @@ def test_certification_mapping_qualifying_residual_overrides_selected_only() -> 
             row_interval=("2020-06-01", None),
             residual_rows=qualifying,
         )
-        == "confirmed"
+        == "qualified"
     )
 
 
@@ -451,6 +518,510 @@ def test_independent_checker_rejects_unregistered_and_wrong_residual_kind() -> N
 
 
 # ---------------------------------------------------------------------------
+# Seam-row shared-codec verification (synthetic statute; seam 0.4 draft —
+# pending owner ratification, no ratification asserted by these tests)
+# ---------------------------------------------------------------------------
+
+
+def _mat_section(label: str, children: tuple[IRNode, ...]) -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, children=children)
+
+
+def _mat_subsection(label: str, text: str) -> IRNode:
+    return IRNode(kind=IRNodeKind.SUBSECTION, label=label, text=text)
+
+
+def _materialization_read_fixture(
+    *, blocking: bool = False
+) -> tuple[dict[LegalAddress, ProvisionTimeline], IRStatute]:
+    """A composite-parent read whose resolution ATTEMPTS a whole-statute
+    PIT materialization: a selected section timeline plus a later descendant
+    subsection overlay. ``blocking`` adds a selected null-content version
+    with no sealed write origin at an unrelated address, so absence
+    admission fails and the bound account carries a blocking cause."""
+    parent_address = LegalAddress(path=(("chapter", "1"), ("section", "7")))
+    child_address = LegalAddress(path=(*parent_address.path, ("subsection", "2")))
+    absent_address = LegalAddress(path=(("chapter", "1"), ("section", "8")))
+    base_section = _mat_section(
+        "7", (_mat_subsection("1", "base child 1"), _mat_subsection("2", "base child 2"))
+    )
+    base = IRStatute(
+        statute_id="2000/1",
+        title="Synthetic base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(base_section,)),
+            ),
+        ),
+    )
+    parent = _mat_section(
+        "7",
+        (_mat_subsection("1", "selected child 1"), _mat_subsection("2", "selected child 2")),
+    )
+    timelines: dict[LegalAddress, ProvisionTimeline] = {
+        parent_address: ProvisionTimeline(
+            address=parent_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2010-01-01",
+                    enacted="2010-01-01",
+                    content=parent,
+                    content_hash=irnode_content_hash(parent),
+                )
+            ],
+        ),
+        child_address: ProvisionTimeline(
+            address=child_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2015-01-01",
+                    enacted="2015-01-01",
+                    content=_mat_subsection("2", "later child 2"),
+                )
+            ],
+        ),
+    }
+    if blocking:
+        timelines[absent_address] = ProvisionTimeline(
+            address=absent_address,
+            versions=[
+                ProvisionVersion(
+                    effective="2012-01-01",
+                    enacted="2012-01-01",
+                    content=None,
+                )
+            ],
+        )
+    return timelines, base
+
+
+def _materialization_seam_payload(
+    *, blocking: bool = False, include_ir: bool = False
+) -> JsonObj:
+    timelines, base = _materialization_read_fixture(blocking=blocking)
+    return build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:1/section:7",
+        as_of="2016-01-01",
+        base=base,
+        include_ir=include_ir,
+    )
+
+
+def test_seam_row_codec_accepts_clean_materialization_payload() -> None:
+    payload = _materialization_seam_payload()
+    projection = payload["materialization_integrity"]
+    assert projection["projection_schema"] == (
+        "lawvm.materialization_integrity_projection.v1"
+    )
+    assert projection["blocking_status"] == "clean"
+    check_seam_row_state_payload(payload)
+    # Dynamic expectation: the recorded consumer hash recomputes from the
+    # seam spec §3 preimage members exactly as emitted (never a pinned
+    # literal — the cause-address codec may evolve under its own review).
+    assert (
+        seam_payload_derived_state_hash(payload)
+        == payload["hashes"]["derived_state_hash"]
+    )
+
+
+def test_seam_row_codec_accepts_blocking_materialization_payload() -> None:
+    payload = _materialization_seam_payload(blocking=True)
+    assert payload["provision_status"] == "materialization_unverified"
+    projection = payload["materialization_integrity"]
+    assert projection["blocking_status"] == "blocking"
+    assert projection["value_disposition"] == "withheld"
+    assert projection["blocking_causes"]
+    check_seam_row_state_payload(payload)
+    assert (
+        seam_payload_derived_state_hash(payload)
+        == payload["hashes"]["derived_state_hash"]
+    )
+
+
+def test_seam_row_codec_refuses_structured_ir_on_a_refusal_row() -> None:
+    # Structured IR is a separately served state value deliberately outside
+    # the seam spec §3 preimage: a blocking row given the selected row's ir
+    # keeps a coherent recorded hash, so the shared codec must refuse the
+    # member itself — while the honest producer refusal (ir=null under
+    # include_ir) stays admitted.
+    selected = _materialization_seam_payload(include_ir=True)
+    assert selected["provision_status"] == "selected"
+    assert selected["ir"] is not None
+    blocking = _materialization_seam_payload(blocking=True, include_ir=True)
+    assert blocking["provision_status"] == "materialization_unverified"
+    assert "ir" in blocking and blocking["ir"] is None
+    check_seam_row_state_payload(blocking)
+    blocking["ir"] = selected["ir"]
+    assert (
+        seam_payload_derived_state_hash(blocking)
+        == blocking["hashes"]["derived_state_hash"]
+    )
+    with pytest.raises(
+        BundleSelfCheckError, match="must not carry a structured ir value"
+    ):
+        check_seam_row_state_payload(blocking)
+
+
+def test_bundle_state_codec_and_hash_encoder_refuse_nonfinite_numbers() -> None:
+    payload = _materialization_seam_payload()
+    payload["query"]["territory"] = float("nan")
+    with pytest.raises(ValueError):
+        seam_payload_derived_state_hash(payload)
+    with pytest.raises(BundleSelfCheckError, match="numbers must be finite"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_tampered_value_disposition() -> None:
+    # A selected row relabelled as carrying NO value is refused by the shared
+    # codec's closed CLEAN-state relation itself (no hash recompute needed:
+    # no_value never serves selected).
+    payload = _materialization_seam_payload()
+    assert payload["provision_status"] == "selected"
+    assert payload["materialization_integrity"]["value_disposition"] == "substituted"
+    payload["materialization_integrity"]["value_disposition"] = "no_value"
+    with pytest.raises(BundleSelfCheckError, match="must never serve status"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_codec_coherent_disposition_swap() -> None:
+    # A tamper that stays inside the codec's closed vocabulary AND satisfies
+    # every clean-state relation (both dispositions are value-bearing and
+    # legal under selected): ONLY the independent derived_state_hash
+    # recompute can betray the edit.
+    payload = _materialization_seam_payload()
+    assert payload["materialization_integrity"]["value_disposition"] == "substituted"
+    payload["materialization_integrity"]["value_disposition"] = "equal_no_substitution"
+    with pytest.raises(BundleSelfCheckError, match="derived_state_hash"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_forged_blocking_label() -> None:
+    # A wire blocking label disagreeing with the cause population is
+    # refused by the shared codec itself (the label is never trusted).
+    payload = _materialization_seam_payload()
+    payload["materialization_integrity"]["blocking_status"] = "blocking"
+    with pytest.raises(BundleSelfCheckError, match="codec"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_blocking_account_under_selected_status() -> None:
+    # A coherent-looking FORGED blocking projection (label, cause, and
+    # withheld disposition all mutually consistent) is still refused under
+    # any status other than materialization_unverified (seam §7.5).
+    payload = _materialization_seam_payload()
+    assert payload["provision_status"] == "selected"
+    blocking_payload = _materialization_seam_payload(blocking=True)
+    payload["materialization_integrity"] = blocking_payload["materialization_integrity"]
+    with pytest.raises(BundleSelfCheckError, match="codec"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_tampered_blocking_cause() -> None:
+    # An INVENTED rule id is refused by the codec's closed rule-id relation
+    # (the TimelineIssueKind vocabulary), before any hash recompute.
+    payload = _materialization_seam_payload(blocking=True)
+    causes = payload["materialization_integrity"]["blocking_causes"]
+    assert causes
+    causes[0]["rule_id"] = "forged.softened_rule"
+    with pytest.raises(BundleSelfCheckError, match="registered blocking timeline rule id"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_codec_coherent_cause_swap() -> None:
+    # A REGISTERED-but-different rule id keeps the cause codec-coherent, so
+    # ONLY the independent derived_state_hash recompute can betray the edit.
+    payload = _materialization_seam_payload(blocking=True)
+    causes = payload["materialization_integrity"]["blocking_causes"]
+    assert causes
+    assert causes[0]["rule_id"] != "timeline.ambiguous_suffix"
+    causes[0]["rule_id"] = "timeline.ambiguous_suffix"
+    with pytest.raises(BundleSelfCheckError, match="derived_state_hash"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_stale_recorded_hash() -> None:
+    payload = _materialization_seam_payload()
+    stale = seam_payload_derived_state_hash(
+        dict(payload, provision_status="absent")
+    )
+    assert stale != payload["hashes"]["derived_state_hash"]
+    payload["hashes"]["derived_state_hash"] = stale
+    with pytest.raises(BundleSelfCheckError, match="derived_state_hash"):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_malformed_query_shape_as_typed_error() -> None:
+    # A malformed row whose `query` member is not an object must surface as
+    # the promised typed BundleSelfCheckError — never escape as a raw
+    # AttributeError from the row-id derivation (the naming read is total).
+    payload = _materialization_seam_payload()
+    payload["query"] = []
+    with pytest.raises(BundleSelfCheckError):
+        check_seam_row_state_payload(payload)
+
+
+def test_seam_row_codec_refuses_non_object_row_as_typed_error() -> None:
+    # Same guarantee one level up: a row that is not an object at all is a
+    # typed refusal of the row, not a raw shape error.
+    with pytest.raises(BundleSelfCheckError):
+        check_seam_row_state_payload([])  # ty: ignore[invalid-argument-type]
+    with pytest.raises(BundleSelfCheckError):
+        check_seam_row_state_payload({"query": {"provision": "section:1"}})
+
+
+def test_seam_row_codec_checks_rows_without_materialization_too() -> None:
+    # A read that never attempts a materialization carries no projection;
+    # the row still passes the codec and its hash still recomputes.
+    timelines, base = _materialization_read_fixture()
+    payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:1/section:7/subsection:2",
+        as_of="2016-01-01",
+        base=base,
+    )
+    assert "materialization_integrity" not in payload
+    check_seam_row_state_payload(payload)
+    assert (
+        seam_payload_derived_state_hash(payload)
+        == payload["hashes"]["derived_state_hash"]
+    )
+
+
+def _status_fixture_version(
+    text: str,
+    *,
+    effective: str = "2020-01-01",
+    applicability: tuple[ScopePredicate, ...] = (),
+) -> ProvisionVersion:
+    content = IRNode(kind=IRNodeKind.SECTION, label="7", text=text)
+    return ProvisionVersion(
+        effective=effective,
+        enacted="2019-12-01",
+        content=content,
+        applicability=applicability,
+        source=OperationSource(
+            statute_id="2019/1",
+            enacted="2019-12-01",
+            effective=effective,
+            raw_text=text,
+        ),
+        content_hash=irnode_content_hash(content),
+    )
+
+
+@pytest.fixture
+def honest_status_payloads(monkeypatch: pytest.MonkeyPatch) -> dict[str, JsonObj]:
+    """Producer-emitted witnesses for every status in seam §2.1."""
+    monkeypatch.setenv("LAWVM_ENABLE_FIXED_TERM_STATUTE_BOUNDS", "1")
+    address = LegalAddress(path=(("section", "7"),))
+    live_version = _status_fixture_version("7 § A live provision.")
+    live_timelines = {
+        address: ProvisionTimeline(address=address, versions=[live_version])
+    }
+
+    def state(
+        *,
+        timelines: dict[LegalAddress, ProvisionTimeline] = live_timelines,
+        provision: str = "section:7",
+        as_of: str = "2021-01-01",
+        timeline_breaks: tuple[TimelineBreak, ...] = (),
+        query_type: str = "governing",
+    ) -> JsonObj:
+        return build_provision_state_response(
+            timelines=timelines,
+            statute_id="2000/1",
+            jurisdiction="fi",
+            provision=provision,
+            as_of=as_of,
+            query_type=query_type,
+            timeline_breaks=timeline_breaks,
+        )
+
+    future_version = _status_fixture_version(
+        "7 § A future provision.", effective="2030-01-01"
+    )
+    absent_timelines = {
+        address: ProvisionTimeline(address=address, versions=[future_version])
+    }
+    scoped_version = _status_fixture_version(
+        "7 § A scoped provision.",
+        applicability=(ScopePredicate("territory", frozenset({"FI"})),),
+    )
+    scoped_timelines = {
+        address: ProvisionTimeline(address=address, versions=[scoped_version])
+    }
+    equal_rank_timelines = {
+        address: ProvisionTimeline(
+            address=address,
+            versions=[
+                _status_fixture_version("7 § Equal-rank candidate A."),
+                _status_fixture_version("7 § Equal-rank candidate B."),
+            ],
+        )
+    }
+    ambiguous_timelines: dict[LegalAddress, ProvisionTimeline] = {}
+    for chapter in ("1", "2"):
+        candidate = LegalAddress(
+            path=(("chapter", chapter), ("section", "7"))
+        )
+        ambiguous_timelines[candidate] = ProvisionTimeline(
+            address=candidate,
+            versions=[live_version],
+        )
+    timeline_break = TimelineBreak(
+        amendment_id="2020/500",
+        diagnostic_code="APPLY.OCCUPANCY_POLICY_VIOLATION",
+        scope="statute",
+        target_unit_kind="section",
+        effective="2020-06-01",
+    )
+    expired_text = (
+        "7 § Tämä laki tulee voimaan 1 päivänä tammikuuta 2020 ja on voimassa "
+        "31 päivään joulukuuta 2020."
+    )
+    expired_version = _status_fixture_version(expired_text)
+    expired_timelines = {
+        address: ProvisionTimeline(address=address, versions=[expired_version])
+    }
+    unverified_text = (
+        "7 § Voimaantulo Tämä laki tulee voimaan heti ja on voimassa vuoden "
+        "voimaantulosta."
+    )
+    unverified_version = _status_fixture_version(unverified_text)
+    unverified_timelines = {
+        address: ProvisionTimeline(address=address, versions=[unverified_version])
+    }
+
+    payloads = {
+        "selected": _materialization_seam_payload(),
+        "absent": state(timelines=absent_timelines),
+        "ambiguous_missing_scope": state(timelines=scoped_timelines),
+        "ambiguous_equal_rank": state(timelines=equal_rank_timelines),
+        "address_not_found": state(provision="section:404"),
+        "ambiguous_address": state(
+            timelines=ambiguous_timelines,
+            provision="section:7",
+        ),
+        "invalid_address": state(provision="section:7/not-a-segment"),
+        "invalid_query": state(as_of="2021-02-30"),
+        "unsupported_jurisdiction": unsupported_jurisdiction_payload(
+            jurisdiction="xx",
+            statute_id="2000/1",
+            provision="section:7",
+            as_of="2021-01-01",
+            query_type="governing",
+        ),
+        "expired": state(
+            timelines=expired_timelines,
+            as_of="2021-01-01",
+            query_type="in_force",
+        ),
+        "expiry_unverified": state(
+            timelines=unverified_timelines,
+            as_of="2021-01-01",
+            query_type="in_force",
+        ),
+        "timeline_unverified": state(timeline_breaks=(timeline_break,)),
+        "materialization_unverified": _materialization_seam_payload(
+            blocking=True
+        ),
+    }
+    assert {payload["provision_status"] for payload in payloads.values()} == set(
+        payloads
+    )
+    return payloads
+
+
+@pytest.mark.parametrize(
+    "status",
+    (
+        "selected",
+        "absent",
+        "ambiguous_missing_scope",
+        "ambiguous_equal_rank",
+        "address_not_found",
+        "ambiguous_address",
+        "invalid_address",
+        "invalid_query",
+        "unsupported_jurisdiction",
+        "expired",
+        "expiry_unverified",
+        "timeline_unverified",
+        "materialization_unverified",
+    ),
+)
+def test_status_relation_accepts_each_honest_producer_shape(
+    honest_status_payloads: dict[str, JsonObj], status: str
+) -> None:
+    check_state_payload_status_relations(honest_status_payloads[status])
+
+
+def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity() -> None:
+    address = LegalAddress(path=(("section", "7"),))
+    timeline_break = TimelineBreak(
+        amendment_id="2020/900",
+        diagnostic_code="TEMPORAL.WINDOW_UNMATERIALIZED",
+        scope="window",
+        target_unit_kind="section",
+        target_section="7",
+        effective="2020-06-01",
+        reason="temporally_bounded_overlay_insert",
+        window_start="2020-06-01",
+        window_end="2021-01-01",
+        occupant_source_statute="2020/901",
+        occupant_effective="2021-01-01",
+        rule_id="temporally_bounded_overlay_insert",
+    )
+    payload = build_provision_state_response(
+        timelines={
+            address: ProvisionTimeline(
+                address=address,
+                versions=[_status_fixture_version("7 § Window owner witness.")],
+            )
+        },
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="section:7",
+        as_of="2020-07-01",
+        timeline_breaks=(timeline_break,),
+    )
+    owner_finding: JsonObj = {
+        "diagnostic_code": "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT",
+        "source_refs": ["fi.finlex.alkup.2020.900"],
+        "detail": {
+            "target_label": "7",
+            "incoming_source_statute": "2020/900",
+            "incoming_effective": "2020-06-01",
+            "incoming_expires": "2021-01-01",
+            "occupant_source_statute": "2020/901",
+            "occupant_effective": "2021-01-01",
+            "rule_id": "temporally_bounded_overlay_insert",
+        },
+    }
+
+    check_state_payload_status_relations(payload)
+    # This is an inclusion-consistency relation only. A true result is never
+    # consumed as BOOT-01 C-2 evidence.
+    assert _projection_status_matches_bundle_ledger(
+        payload,
+        finding_rows=[owner_finding],
+        residual_rows=[],
+    )
+    owner_finding["detail"]["target_label"] = "8"
+    assert not _projection_status_matches_bundle_ledger(
+        payload,
+        finding_rows=[owner_finding],
+        residual_rows=[],
+    )
+
+
+# ---------------------------------------------------------------------------
 # Real-corpus bundle (482/2024 — fixed-term with extension)
 # ---------------------------------------------------------------------------
 
@@ -495,18 +1066,9 @@ def test_independent_checker_rejects_row_authored_profile_effect(
     assert result.has_code(CertificateEnvelopeViolationCode.PROFILE_DISPOSITION_MISMATCH)
 
 
-def _blocked_bundle(bundle_482: Path, destination: Path) -> Path:
-    """Make a self-consistent blocked witness from the currently qualified 482.
-
-    The real 482/2024 producer now emits only qualifying source-anchor
-    obligations.  The BOOT-01 forge tests still need a genuine blocking row, so
-    they use this explicit test-only witness and rebind every dependent root.
-    It exercises the verifier's policy derivation without changing production
-    semantics or pretending that 482 currently has an expiry failure.
-    """
-
-    shutil.copytree(bundle_482, destination)
-    residual_path = destination / "residue/residuals.jsonl"
+def _append_blocking_residual(bundle_dir: Path) -> None:
+    """Append one explicit test-only C-2 residual and rebind dependent roots."""
+    residual_path = bundle_dir / "residue/residuals.jsonl"
     rows = [
         json.loads(line)
         for line in residual_path.read_text(encoding="utf-8").splitlines()
@@ -532,7 +1094,7 @@ def _blocked_bundle(bundle_482: Path, destination: Path) -> Path:
         encoding="utf-8",
     )
 
-    envelope = _envelope(destination)
+    envelope = _envelope(bundle_dir)
     residual_root = set_root(
         D_RESIDUAL_LEDGER,
         [leaf_hash(D_RESIDUAL_LEDGER, row) for row in rows],
@@ -564,11 +1126,11 @@ def _blocked_bundle(bundle_482: Path, destination: Path) -> Path:
     envelope.pop("certificate_id", None)
     certificate_id = leaf_hash(D_CERT_ROOT, envelope)
     envelope["certificate_id"] = certificate_id
-    (destination / "certificate.json").write_text(
+    (bundle_dir / "certificate.json").write_text(
         json.dumps(envelope, ensure_ascii=True, sort_keys=True, indent=1),
         encoding="utf-8",
     )
-    seam_path = destination / "projections/seam_rows.jsonl"
+    seam_path = bundle_dir / "projections/seam_rows.jsonl"
     wrappers = [
         json.loads(line) for line in seam_path.read_text(encoding="utf-8").splitlines() if line
     ]
@@ -579,6 +1141,20 @@ def _blocked_bundle(bundle_482: Path, destination: Path) -> Path:
         "\n".join(canonical_json_bytes(row).decode("ascii") for row in wrappers) + "\n",
         encoding="utf-8",
     )
+
+
+def _blocked_bundle(bundle_482: Path, destination: Path) -> Path:
+    """Make a self-consistent blocked witness from the currently qualified 482.
+
+    The real 482/2024 producer emits no blocking residual. The BOOT-01 forge
+    tests still need a genuine C-2 witness, so they use this explicit test-only
+    residual and rebind every dependent root. It exercises the verifier's
+    policy derivation without pretending the bundle-local row matches prove a
+    blocker.
+    """
+
+    shutil.copytree(bundle_482, destination)
+    _append_blocking_residual(destination)
     verify_bundle(destination)
     return destination
 
@@ -797,6 +1373,36 @@ def test_projection_universe_reconciles(bundle_482: Path) -> None:
 
 
 @_corpus_skip
+def test_projection_universe_carries_complete_ordered_intervals(
+    bundle_482: Path,
+) -> None:
+    envelope = _envelope(bundle_482)
+    checkpoints = [
+        json.loads(line)
+        for line in (bundle_482 / "materialization/state_roots.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip()
+    ]
+    boundaries = [row["date"] for row in checkpoints]
+    expected_end_by_start = {
+        start: (
+            boundaries[index + 1]
+            if index + 1 < len(boundaries)
+            else envelope["time_scope"]["to"]
+        )
+        for index, start in enumerate(boundaries)
+    }
+    wrappers = _seam_wrappers(bundle_482)
+    assert wrappers
+    for wrapper in wrappers:
+        start, end = wrapper["universe"]["interval"]
+        assert date.fromisoformat(start).isoformat() == start
+        assert date.fromisoformat(end).isoformat() == end
+        assert end == expected_end_by_start[start]
+
+
+@_corpus_skip
 def test_seam_rows_carry_parentage_and_payload_only_hash(bundle_482: Path) -> None:
     envelope = _envelope(bundle_482)
     wrappers = [
@@ -850,8 +1456,9 @@ def test_482_certificate_status_computed_and_qualified(bundle_482: Path) -> None
     assert envelope["certificate_status"] == "qualified"
     assert envelope["residual_summary"]["blocking_count"] == len(blocking)
     # Fixed-term machinery exercised: the work-level expires_on dates are
-    # committed boundary dates (§2.1) and the post-expiry interval emits
-    # confirmed non-live `expired` seam rows.
+    # committed boundary dates (§2.1). Until the §7.2 family verifier exists,
+    # post-expiry rows are qualified for inclusion/codec coherence only and do
+    # not confirm negative-state truth.
     wrappers = [
         json.loads(line)
         for line in (bundle_482 / "projections/seam_rows.jsonl").read_text(encoding="utf-8").splitlines()
@@ -859,7 +1466,7 @@ def test_482_certificate_status_computed_and_qualified(bundle_482: Path) -> None
     ]
     expired_rows = [w for w in wrappers if w["projection_payload"]["provision_status"] == "expired"]
     assert expired_rows
-    assert all(w["certification_status"] == "confirmed" for w in expired_rows)
+    assert all(w["certification_status"] == "qualified" for w in expired_rows)
     assert all(w["projection_payload"]["version"] is None for w in expired_rows)
 
 
@@ -1303,3 +1910,1326 @@ def test_row_authored_blocking_forged_derives_from_registry(
     with pytest.raises(BundleSelfCheckError) as exc:
         verify_bundle(forged)
     assert "BOOT-01" in str(exc.value)
+
+
+# ---------------------------------------------------------------------------
+# Materialization- and temporal-witness bundle (real 482/2024 replay resolved
+# through the LIVE provision-state runtime waist, plus locally constructed
+# synthetic witnesses: a descendant subsection overlay so a bundle row's read
+# ATTEMPTS the whole-statute PIT materialization, and an unresolved timeline
+# break + scheduler delta so a bundle row serves the runtime's temporal
+# refusal exactly as the live seam would)
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class _SeamRuntimeWitness:
+    """The grafted live runtime plus the addresses its witnesses target."""
+
+    runtime: Any
+    parent_address: LegalAddress  # composite parent (materialization witness)
+    break_address: LegalAddress  # unresolved-break + scheduler-delta target
+
+
+@pytest.fixture(scope="module")
+def runtime_482() -> Any:
+    """One shared LIVE provision-state runtime compile for 482/2024."""
+    from lawvm.tools.certificate_bundle import compile_seam_row_runtime
+
+    return compile_seam_row_runtime("482/2024")
+
+
+def _leaf_timeline_addresses(runtime: Any) -> list[LegalAddress]:
+    return sorted(
+        (
+            addr
+            for addr, timeline in runtime.timelines.items()
+            if not addr.special
+            and timeline.versions
+            and timeline.versions[-1].content is not None
+            and not any(
+                other != addr and other.has_prefix(addr)
+                for other in runtime.timelines
+            )
+        ),
+        key=lambda addr: (len(addr.path), str(addr)),
+    )
+
+
+@pytest.fixture(scope="module")
+def seam_witness_482(runtime_482: Any) -> _SeamRuntimeWitness:
+    """Graft the synthetic witnesses into the live runtime (once)."""
+    from lawvm.core.temporal_scheduler import (
+        TemporalScheduleDelta,
+        TemporalWriteInterval,
+    )
+    from lawvm.timeline_integrity import TimelineBreak
+
+    leaves = _leaf_timeline_addresses(runtime_482)
+    assert len(leaves) >= 2, "need one graft parent and one break target"
+    parent = leaves[0]
+    break_target = next(
+        addr
+        for addr in leaves[1:]
+        if any(kind == "section" for kind, _ in addr.path)
+    )
+    child = LegalAddress(path=(*parent.path, ("subsection", "99")))
+    grafted = dict(runtime_482.timelines)
+    grafted[child] = ProvisionTimeline(
+        address=child,
+        versions=[
+            ProvisionVersion(
+                effective=runtime_482.timelines[parent].versions[0].effective,
+                enacted=runtime_482.timelines[parent].versions[0].effective,
+                content=_mat_subsection(
+                    "99", "synthetic descendant overlay for the witness"
+                ),
+            )
+        ],
+    )
+    target_effective = runtime_482.timelines[break_target].versions[0].effective
+    if target_effective == "0000-00-00":
+        target_effective = "2020-01-01"
+    section_label = next(
+        label for kind, label in break_target.path if kind == "section"
+    )
+    chapter_label = next(
+        (label for kind, label in break_target.path if kind == "chapter"), ""
+    )
+    synthetic_break = TimelineBreak(
+        amendment_id="2024/482",
+        diagnostic_code="APPLY.OCCUPANCY_POLICY_VIOLATION",
+        scope="address",
+        target_unit_kind="section",
+        target_section=section_label,
+        target_chapter=chapter_label,
+        effective=target_effective,
+        reason="absent",
+    )
+    synthetic_delta = TemporalScheduleDelta(
+        schedule_status="materialized",
+        scheduled_version_id="test.synthetic_scheduled_version",
+        interval=TemporalWriteInterval(
+            write_id="test.synthetic_write",
+            op_id="test.synthetic_op",
+            fold_sequence=0,
+            target_address=break_target,
+            action="insert",
+            effective=target_effective,
+            expires="",
+            enacted=target_effective,
+            variant_kind="temporary",
+            payload_hash="",
+            source_work_id="9999/2024",
+            source_locator="",
+            receipt_id="",
+            origin_rule_id="test.synthetic_window_rule",
+        ),
+        diagnostic_code="APPLY.OCCUPANCY_POLICY_VIOLATION",
+        occupant_source_work_id="9999/2024",
+        occupant_effective="",
+    )
+    return _SeamRuntimeWitness(
+        runtime=dataclasses.replace(
+            runtime_482,
+            timelines=grafted,
+            timeline_breaks=(*runtime_482.timeline_breaks, synthetic_break),
+            temporal_schedule_deltas=(
+                *runtime_482.temporal_schedule_deltas,
+                synthetic_delta,
+            ),
+        ),
+        parent_address=parent,
+        break_address=break_target,
+    )
+
+
+@pytest.fixture(scope="module")
+def materialization_bundle(
+    tmp_path_factory: pytest.TempPathFactory, seam_witness_482: _SeamRuntimeWitness
+) -> Path:
+    """A bundle whose rows come from the grafted LIVE runtime witnesses.
+
+    Row production goes through ``compile_seam_row_runtime`` (the live
+    provision-state runtime waist); this fixture monkeypatches that ONE name
+    so the compiled runtime additionally carries the synthetic descendant
+    overlay (materialization witness) and the synthetic unresolved break +
+    scheduler delta (temporal witness).
+    """
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.tools.certificate_bundle import build_certificate_bundle
+
+    mp = pytest.MonkeyPatch()
+    root = tmp_path_factory.mktemp("certbundle_materialization")
+    out = root / "482_2024_materialization"
+    try:
+        mp.setattr(
+            cb, "compile_seam_row_runtime", lambda statute_id: seam_witness_482.runtime
+        )
+        # The grafted break is intentionally outside the real replay result,
+        # so the ordinary writer self-check must wait until this fixture has
+        # committed the bundle-local inclusion match and an explicit C-2
+        # blocking residual below.
+        mp.setattr(cb, "verify_bundle", lambda bundle_dir: {})
+        build_certificate_bundle(
+            "482/2024", out, graph_store_root=root / "provenance_graph"
+        )
+    finally:
+        mp.undo()
+
+    break_address = seam_witness_482.break_address
+    target_section = next(
+        label for kind, label in break_address.path if kind == "section"
+    )
+    target_chapter = next(
+        (label for kind, label in break_address.path if kind == "chapter"), ""
+    )
+    finding_path = out / "residue/findings.jsonl"
+    finding_rows = [
+        json.loads(line)
+        for line in finding_path.read_text(encoding="utf-8").splitlines()
+        if line
+    ]
+    owner_finding: JsonObj = {
+        "diagnostic_code": "APPLY.OCCUPANCY_POLICY_VIOLATION",
+        "role": "observation",
+        "blocking": False,
+        "scope": {"address": None, "date_range": ["2024-07-22", None]},
+        "source_refs": ["fi.finlex.alkup.2024.482"],
+        "phase": "apply",
+        "detail": {
+            "target_label": target_section,
+            "target_chapter": target_chapter,
+            "current_occupancy": "absent",
+        },
+    }
+    owner_finding["finding_id"] = leaf_hash(
+        D_FINDING_LEDGER + ".id", owner_finding
+    )
+    finding_rows.append(owner_finding)
+    finding_path.write_text(
+        "\n".join(
+            canonical_json_bytes(row).decode("ascii") for row in finding_rows
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    envelope = _envelope(out)
+    finding_root = set_root(
+        D_FINDING_LEDGER,
+        [leaf_hash(D_FINDING_LEDGER, row) for row in finding_rows],
+    )
+    envelope["artifacts"]["finding_ledger"]["root"] = finding_root
+    envelope["roots"]["finding_root"] = finding_root
+    envelope.pop("certificate_id", None)
+    certificate_id = leaf_hash(D_CERT_ROOT, envelope)
+    envelope["certificate_id"] = certificate_id
+    (out / "certificate.json").write_text(
+        json.dumps(envelope, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+    wrappers = _seam_wrappers(out)
+    for wrapper in wrappers:
+        wrapper["certificate"]["certificate_id"] = certificate_id
+        wrapper["certificate"]["certificate_root"] = certificate_id
+    _write_seam_wrappers(out, wrappers)
+    # The separately hashed finding match closes only bundle inclusion
+    # consistency. This explicit residual is the fixture's actual C-2 witness.
+    _append_blocking_residual(out)
+    verify_bundle(out)
+    return out
+
+
+def _seam_wrappers(bundle_dir: Path) -> list[JsonObj]:
+    return [
+        json.loads(line)
+        for line in (bundle_dir / "projections/seam_rows.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip()
+    ]
+
+
+def _write_seam_wrappers(bundle_dir: Path, wrappers: list[JsonObj]) -> None:
+    (bundle_dir / "projections/seam_rows.jsonl").write_text(
+        "\n".join(canonical_json_bytes(w).decode("ascii") for w in wrappers) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _materialization_wrappers(bundle_dir: Path) -> list[JsonObj]:
+    return [
+        wrapper
+        for wrapper in _seam_wrappers(bundle_dir)
+        if "materialization_integrity" in wrapper["projection_payload"]
+    ]
+
+
+def _reroot_after_seam_row_forge(bundle_dir: Path) -> None:
+    """Recompute parentage + seam/projection/cert roots after a payload edit.
+
+    Mirrors a COMPLETE attacker (cf. ``_reroot_after_policy_forge``) who
+    edits a committed seam state row and recomputes every dependent root so
+    the bundle stays internally consistent — the row-level shared-codec /
+    derived_state_hash verification must then be the SOLE remaining betrayal.
+    """
+    cert_path = bundle_dir / "certificate.json"
+    specs = json.loads(
+        (bundle_dir / "policy/projection_specs.json").read_text(encoding="utf-8")
+    )
+    excluded = specs["projections"]["seam"]["hash_excluded_members"]
+    wrappers = _seam_wrappers(bundle_dir)
+    hashes: list[str] = []
+    for wrapper in wrappers:
+        projection_hash = projection_payload_hash(wrapper["projection_payload"], excluded)
+        wrapper["certificate"]["projection_hash"] = projection_hash
+        hashes.append(projection_hash)
+    seam_root = set_root(D_PROJECTION_SEAM, hashes)
+    env = json.loads(cert_path.read_text(encoding="utf-8"))
+    env["artifacts"]["seam_projection_rows"]["root"] = seam_root
+    env["roots"]["projection_root"] = leaf_hash(
+        D_PROJECTION_ROOT, {"seam": seam_root, "dump": None, "transition_graph": None}
+    )
+    env.pop("certificate_id", None)
+    new_cert_root = leaf_hash(D_CERT_ROOT, env)
+    env["certificate_id"] = new_cert_root
+    cert_path.write_text(
+        json.dumps(env, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+    for wrapper in wrappers:
+        wrapper["certificate"]["certificate_id"] = new_cert_root
+        wrapper["certificate"]["certificate_root"] = new_cert_root
+    _write_seam_wrappers(bundle_dir, wrappers)
+
+
+def _selected_wrapper(wrappers: list[JsonObj]) -> JsonObj:
+    return next(
+        wrapper
+        for wrapper in wrappers
+        if wrapper["projection_payload"]["provision_status"] == "selected"
+    )
+
+
+def _selected_wrapper_without_materialization(wrappers: list[JsonObj]) -> JsonObj:
+    return next(
+        wrapper
+        for wrapper in wrappers
+        if wrapper["projection_payload"]["provision_status"] == "selected"
+        and "materialization_integrity" not in wrapper["projection_payload"]
+    )
+
+
+def _withhold_selected_payload_value(payload: JsonObj) -> None:
+    payload["version"] = None
+    payload["text"] = {"rendered": "", "available": False}
+    payload.pop("content_derivation", None)
+    payload["hashes"]["content_hash"] = ""
+    if "structured_content_hash" in payload["hashes"]:
+        payload["hashes"]["structured_content_hash"] = ""
+
+
+def _timeline_break_wire(
+    *,
+    amendment_id: str,
+    diagnostic_code: str,
+    effective: str,
+    target_section: str,
+) -> JsonObj:
+    return {
+        "amendment_id": amendment_id,
+        "diagnostic_code": diagnostic_code,
+        "scope": "address",
+        "target_unit_kind": "section",
+        "target_section": target_section,
+        "target_chapter": "",
+        "effective": effective,
+        "reason": "target_not_found",
+    }
+
+
+def _relabel_as_timeline_unverified(
+    payload: JsonObj,
+    *,
+    amendment_id: str,
+    diagnostic_code: str,
+) -> None:
+    _withhold_selected_payload_value(payload)
+    payload["provision_status"] = "timeline_unverified"
+    target_section = next(
+        segment["label"]
+        for segment in payload["resolved_address"]["path"]
+        if segment["kind"] == "section"
+    )
+    timeline_break = _timeline_break_wire(
+        amendment_id=amendment_id,
+        diagnostic_code=diagnostic_code,
+        effective="2020-01-01",
+        target_section=target_section,
+    )
+    payload["timeline_broken_at"] = {
+        "amendment_id": amendment_id,
+        "diagnostic_code": diagnostic_code,
+    }
+    payload["timeline_integrity"] = {
+        "timeline_status": "timeline_broken",
+        "blocking": True,
+        "broken_at": timeline_break,
+        "breaks": [timeline_break],
+    }
+
+
+def _set_wrapper_status(
+    bundle_dir: Path,
+    wrappers: list[JsonObj],
+    wrapper: JsonObj,
+    new_status: str,
+) -> None:
+    old_status = wrapper["certification_status"]
+    if old_status == new_status:
+        return
+    envelope = _envelope(bundle_dir)
+    coverage = envelope["projection_coverage"]["seam"]
+    if old_status == "blocked":
+        coverage["blocked_row_count"] -= 1
+    if new_status == "blocked":
+        coverage["blocked_row_count"] += 1
+    wrapper["certification_status"] = new_status
+    if coverage["blocked_row_count"]:
+        envelope["certificate_status"] = "blocked"
+    elif any(row["certification_status"] == "qualified" for row in wrappers):
+        envelope["certificate_status"] = "qualified"
+    else:
+        envelope["certificate_status"] = "clean"
+    (bundle_dir / "certificate.json").write_text(
+        json.dumps(envelope, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+
+
+@_corpus_skip
+def test_bundle_refuses_rerooted_selected_to_expired_without_expiry_evidence(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "selected_to_expired"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper(wrappers)
+    payload = target["projection_payload"]
+    assert payload["version"] is not None
+    assert payload["text"]["available"] is True
+    assert "expiry" not in payload
+    payload["provision_status"] = "expired"
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "confirmed")
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(BundleSelfCheckError, match="expired must not carry a version"):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_rerooted_selected_to_timeline_blocker_without_evidence(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    """A self-declared blocker cannot satisfy BOOT-01 C-2."""
+    forged = tmp_path / "selected_to_timeline_blocker"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper(wrappers)
+    payload = target["projection_payload"]
+    assert payload["version"] is not None
+    assert "timeline_integrity" not in payload
+    payload["provision_status"] = "timeline_unverified"
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "blocked")
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError, match="timeline_unverified must not carry a version"
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+@pytest.mark.parametrize(
+    ("member", "invented_value", "expected_diagnostic"),
+    (
+        ("effective", "invented-effective-date", "version.effective"),
+        ("content_state", "invented-content-state", "version.content_state"),
+        ("variant_kind", "invented-variant-kind", "version.variant_kind"),
+    ),
+)
+def test_bundle_refuses_rerooted_selected_with_invalid_version_values(
+    bundle_482: Path,
+    tmp_path: Path,
+    member: str,
+    invented_value: str,
+    expected_diagnostic: str,
+) -> None:
+    forged = tmp_path / f"selected_invalid_{member}"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    payload = _selected_wrapper(wrappers)["projection_payload"]
+    version = payload["version"]
+    assert version is not None
+    version[member] = invented_value
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(BundleSelfCheckError, match=expected_diagnostic):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+@pytest.mark.parametrize(
+    ("mutation", "expected_diagnostic"),
+    (
+        ("review_foreign_identity", "payload statute_id.*certificate subject"),
+        ("payload_jurisdiction", "payload jurisdiction.*certificate subject"),
+        ("query_statute_id", "query.statute_id.*payload statute_id"),
+        ("query_provision", "query.provision.*universe.address"),
+        ("query_as_of", "query.as_of.*universe.interval start"),
+        ("query_type", "query.query_type.*pinned governing profile"),
+        ("territory", "query.territory.*pinned null-territory profile"),
+        ("resolved_address", "resolved_address.*universe.address"),
+    ),
+)
+def test_bundle_refuses_rerooted_foreign_subject_selector_identity(
+    bundle_482: Path,
+    tmp_path: Path,
+    mutation: str,
+    expected_diagnostic: str,
+) -> None:
+    """Every subject/query/universe join survives a complete reroot attack."""
+    forged = tmp_path / f"foreign_identity_{mutation}"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    payload = _selected_wrapper_without_materialization(wrappers)[
+        "projection_payload"
+    ]
+    if mutation == "review_foreign_identity":
+        payload["statute_id"] = "999/9999"
+        payload["query"]["statute_id"] = "999/9999"
+        payload["query"]["provision"] = "section:999"
+    elif mutation == "payload_jurisdiction":
+        payload["jurisdiction"] = "xx"
+    elif mutation == "query_statute_id":
+        payload["query"]["statute_id"] = "999/9999"
+    elif mutation == "query_provision":
+        payload["query"]["provision"] = "section:999"
+    elif mutation == "query_as_of":
+        payload["query"]["as_of"] = "2024-07-23"
+    elif mutation == "query_type":
+        payload["query"]["query_type"] = "in_force"
+    elif mutation == "territory":
+        payload["query"]["territory"] = "fabricated-territory"
+    else:
+        payload["resolved_address"]["text"] = "section:999"
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(BundleSelfCheckError, match=expected_diagnostic):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+@pytest.mark.parametrize(
+    ("invented_end", "expected_diagnostic"),
+    (
+        (
+            "9999-12-31",
+            "interval end does not match the committed boundary list",
+        ),
+        ("2024-02-30", "interval end must be a real YYYY-MM-DD date"),
+    ),
+)
+def test_bundle_refuses_rerooted_invented_interval_end(
+    bundle_482: Path,
+    tmp_path: Path,
+    invented_end: str,
+    expected_diagnostic: str,
+) -> None:
+    forged = tmp_path / f"invented_interval_end_{invented_end}"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    target["universe"]["interval"][1] = invented_end
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(BundleSelfCheckError, match=expected_diagnostic):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_rerooted_future_expiry_claim(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "future_expiry_claim"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    payload = target["projection_payload"]
+    _withhold_selected_payload_value(payload)
+    payload["provision_status"] = "expired"
+    payload["valid_until"] = "2999-12-30"
+    payload["expires"] = "2999-12-31"
+    payload["expiry"] = {
+        "kind": "fixed_term_statute",
+        "scope": "whole_statute",
+        "source_statute": payload["statute_id"],
+        "valid_until": "2999-12-30",
+        "expires_on": "2999-12-31",
+    }
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "confirmed")
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="valid_until < expires <= query.as_of",
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_rerooted_authored_expiry_as_confirmed(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "authored_expiry_as_confirmed"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    payload = target["projection_payload"]
+    as_of = date.fromisoformat(payload["query"]["as_of"])
+    expires = as_of
+    valid_until = as_of - timedelta(days=1)
+    _withhold_selected_payload_value(payload)
+    payload["provision_status"] = "expired"
+    payload["valid_until"] = valid_until.isoformat()
+    payload["expires"] = expires.isoformat()
+    payload["expiry"] = {
+        "kind": "fixed_term_statute",
+        "scope": "whole_statute",
+        "source_statute": payload["statute_id"],
+        "valid_until": valid_until.isoformat(),
+        "expires_on": expires.isoformat(),
+    }
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "confirmed")
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="does not re-derive.*expects 'qualified'",
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_duplicate_universe_identity_row(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    """Two different value-bearing rows for ONE complete
+    (address, start, end) identity, balanced by omitted_row_count=-1, were
+    accepted by both checkers — the duplicate vanished in the set while the
+    negative omission balanced the arithmetic. Both checkers now refuse."""
+    forged = tmp_path / "duplicate_identity_row"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    duplicate = json.loads(json.dumps(target))
+    duplicate_payload = duplicate["projection_payload"]
+    duplicate_payload["version"]["effective"] = "2000-01-01"
+    duplicate_payload["hashes"]["derived_state_hash"] = (
+        seam_payload_derived_state_hash(duplicate_payload)
+    )
+    wrappers.append(duplicate)
+    _write_seam_wrappers(forged, wrappers)
+    cert_path = forged / "certificate.json"
+    env = json.loads(cert_path.read_text(encoding="utf-8"))
+    env["projection_coverage"]["seam"]["row_count"] += 1
+    env["projection_coverage"]["seam"]["omitted_row_count"] -= 1
+    cert_path.write_text(
+        json.dumps(env, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError, match="duplicate seam row for universe identity"
+    ):
+        verify_bundle(forged)
+
+    # The independent checker must not share the cardinality omission.
+    result = check_certificate_bundle(forged)
+    assert result.status is CertificateEnvelopeCheckStatus.INVALID
+    assert any(
+        "duplicate seam row" in violation.detail
+        or "projection coverage" in violation.detail
+        for violation in result.violations
+    ), [item.to_canonical_dict() for item in result.violations]
+
+
+@_corpus_skip
+def test_bundle_refuses_negative_omission_count(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "negative_omission_count"
+    shutil.copytree(bundle_482, forged)
+    cert_path = forged / "certificate.json"
+    env = json.loads(cert_path.read_text(encoding="utf-8"))
+    env["projection_coverage"]["seam"]["omitted_row_count"] = -1
+    cert_path.write_text(
+        json.dumps(env, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError, match="must be an exact non-negative integer"
+    ):
+        verify_bundle(forged)
+
+    result = check_certificate_bundle(forged)
+    assert result.status is CertificateEnvelopeCheckStatus.INVALID
+    assert any(
+        "projection coverage" in violation.detail for violation in result.violations
+    ), [item.to_canonical_dict() for item in result.violations]
+
+
+@_corpus_skip
+def test_bundle_refuses_rerooted_selected_future_effective_version(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "future_effective_version"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    payload = _selected_wrapper_without_materialization(wrappers)[
+        "projection_payload"
+    ]
+    payload["version"]["effective"] = "2999-01-01"
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="version.effective <= query.as_of",
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_rerooted_invented_timeline_break_vocabulary(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "invented_timeline_break"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    payload = target["projection_payload"]
+    _relabel_as_timeline_unverified(
+        payload,
+        amendment_id="invented/9999",
+        diagnostic_code="INVENTED.BLOCKER",
+    )
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "blocked")
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="registered timeline-break vocabulary",
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_unmatched_timeline_bundle_ledger_identity(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    # Start with a genuine blocking residual so C-2 is independently satisfied;
+    # the typed row must still pass its bundle-local inclusion consistency join.
+    forged = _blocked_bundle(bundle_482, tmp_path / "unmatched_timeline_identity")
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    payload = target["projection_payload"]
+    _relabel_as_timeline_unverified(
+        payload,
+        amendment_id="invented/9999",
+        diagnostic_code="APPLY.FAILED_OPERATION",
+    )
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "blocked")
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="does not match its separately hash-committed bundle-local",
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_local_timeline_match_cannot_satisfy_c2(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "bundle_local_timeline_match"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    payload = target["projection_payload"]
+    amendment_id = "9999/9999"
+    diagnostic_code = "APPLY.FAILED_OPERATION"
+    _relabel_as_timeline_unverified(
+        payload,
+        amendment_id=amendment_id,
+        diagnostic_code=diagnostic_code,
+    )
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "blocked")
+    _write_seam_wrappers(forged, wrappers)
+
+    target_section = next(
+        segment["label"]
+        for segment in payload["resolved_address"]["path"]
+        if segment["kind"] == "section"
+    )
+    finding_path = forged / "residue/findings.jsonl"
+    finding_rows = [
+        json.loads(line)
+        for line in finding_path.read_text(encoding="utf-8").splitlines()
+        if line
+    ]
+    bundle_local_match: JsonObj = {
+        "diagnostic_code": diagnostic_code,
+        "role": "observation",
+        "blocking": False,
+        "scope": {"address": None, "date_range": ["2999-01-01", None]},
+        "source_refs": ["fi.finlex.alkup.9999.9999"],
+        "phase": "apply",
+        "detail": {
+            "amendment_id": amendment_id,
+            "target_unit_kind": "section",
+            "target_section": target_section,
+            "target_chapter": "",
+            "reason_code": "target_not_found",
+        },
+    }
+    bundle_local_match["finding_id"] = leaf_hash(
+        D_FINDING_LEDGER + ".id", bundle_local_match
+    )
+    finding_rows.append(bundle_local_match)
+    assert _projection_status_matches_bundle_ledger(
+        payload,
+        finding_rows=finding_rows,
+        residual_rows=[],
+    )
+    finding_path.write_text(
+        "\n".join(
+            canonical_json_bytes(row).decode("ascii") for row in finding_rows
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    envelope = _envelope(forged)
+    finding_root = set_root(
+        D_FINDING_LEDGER,
+        [leaf_hash(D_FINDING_LEDGER, row) for row in finding_rows],
+    )
+    envelope["artifacts"]["finding_ledger"]["root"] = finding_root
+    envelope["roots"]["finding_root"] = finding_root
+    (forged / "certificate.json").write_text(
+        json.dumps(envelope, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="projection rows are unavailable for BOOT-01 item C-2",
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_address_not_found_for_exact_served_universe_member(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "served_member_address_not_found"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    target = _selected_wrapper_without_materialization(wrappers)
+    payload = target["projection_payload"]
+    _withhold_selected_payload_value(payload)
+    payload["provision_status"] = "address_not_found"
+    payload["resolved_address"] = None
+    payload["selection"] = None
+    payload["address_candidates"] = []
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _set_wrapper_status(forged, wrappers, target, "blocked")
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="contradicts its exact wrapper universe member",
+    ):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_bundle_refuses_rerooted_payload_projection_identity_swap(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    forged = tmp_path / "payload_projection_identity_swap"
+    shutil.copytree(bundle_482, forged)
+    wrappers = _seam_wrappers(forged)
+    payload = _selected_wrapper(wrappers)["projection_payload"]
+    payload["schema"] = "lawvm.forged_state.v99"
+    payload["spec_version"] = "99.0"
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+
+    with pytest.raises(BundleSelfCheckError, match="parentage projection identity"):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+def test_verify_bundle_refuses_non_object_seam_wrapper_as_typed_error(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    malformed = tmp_path / "non_object_seam_wrapper"
+    shutil.copytree(bundle_482, malformed)
+    (malformed / "projections/seam_rows.jsonl").write_text(
+        "[]\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BundleSelfCheckError, match="wrapper must be an object"):
+        verify_bundle(malformed)
+
+
+@_corpus_skip
+@pytest.mark.parametrize("missing_member", ("universe", "certificate"))
+def test_verify_bundle_refuses_missing_seam_wrapper_member_as_typed_error(
+    bundle_482: Path, tmp_path: Path, missing_member: str
+) -> None:
+    malformed = tmp_path / f"missing_seam_wrapper_{missing_member}"
+    shutil.copytree(bundle_482, malformed)
+    wrappers = _seam_wrappers(malformed)
+    wrappers[0].pop(missing_member)
+    _write_seam_wrappers(malformed, wrappers)
+
+    with pytest.raises(BundleSelfCheckError, match=f"missing=\\['{missing_member}'\\]"):
+        verify_bundle(malformed)
+
+
+@_corpus_skip
+def test_bundle_state_row_carries_materialization_projection_and_verifies(
+    materialization_bundle: Path,
+) -> None:
+    rows = _materialization_wrappers(materialization_bundle)
+    assert rows, "no bundle state row attempted a whole-statute materialization"
+    for wrapper in rows:
+        payload = wrapper["projection_payload"]
+        projection = payload["materialization_integrity"]
+        assert projection["projection_schema"] == (
+            "lawvm.materialization_integrity_projection.v1"
+        )
+        # The shared codec accepts the row and the recorded consumer hash
+        # recomputes from the §3 preimage (all expectations dynamic).
+        check_seam_row_state_payload(payload)
+        assert (
+            seam_payload_derived_state_hash(payload)
+            == payload["hashes"]["derived_state_hash"]
+        )
+        blocking = projection["blocking_status"] == "blocking"
+        assert (payload["provision_status"] == "materialization_unverified") == blocking
+        if blocking:
+            assert wrapper["certification_status"] == "blocked"
+    verify_bundle(materialization_bundle)
+
+
+@_corpus_skip
+def test_bundle_refuses_tampered_projection_in_state_row(
+    materialization_bundle: Path, tmp_path: Path
+) -> None:
+    tampered = tmp_path / "tampered_projection_row"
+    shutil.copytree(materialization_bundle, tampered)
+    wrappers = _seam_wrappers(tampered)
+    target = next(
+        w for w in wrappers if "materialization_integrity" in w["projection_payload"]
+    )
+    projection = target["projection_payload"]["materialization_integrity"]
+    if projection["blocking_causes"]:
+        # Swap the cause to a REGISTERED-but-different rule id; the
+        # projection stays codec-coherent (closed rule-id relation
+        # satisfied), so only the hash recompute can betray it.
+        assert projection["blocking_causes"][0]["rule_id"] != "timeline.ambiguous_suffix"
+        projection["blocking_causes"][0]["rule_id"] = "timeline.ambiguous_suffix"
+    else:
+        # Swap between two VALUE-BEARING clean dispositions; the row stays
+        # coherent under the closed clean-state relations (both are legal
+        # under selected), so only the hash recompute can betray it.
+        original = projection["value_disposition"]
+        assert original in ("substituted", "equal_no_substitution")
+        projection["value_disposition"] = (
+            "substituted" if original != "substituted" else "equal_no_substitution"
+        )
+    _write_seam_wrappers(tampered, wrappers)
+    _reroot_after_seam_row_forge(tampered)
+    with pytest.raises(BundleSelfCheckError, match="derived_state_hash"):
+        verify_bundle(tampered)
+
+
+@_corpus_skip
+def test_bundle_refuses_stale_derived_state_hash(
+    materialization_bundle: Path, tmp_path: Path
+) -> None:
+    stale_dir = tmp_path / "stale_state_hash"
+    shutil.copytree(materialization_bundle, stale_dir)
+    wrappers = _seam_wrappers(stale_dir)
+    target = next(
+        w for w in wrappers if "materialization_integrity" in w["projection_payload"]
+    )
+    payload = target["projection_payload"]
+    # A well-formed but WRONG hash, derived dynamically (never a pinned
+    # literal): the recompute over a perturbed preimage cannot equal the
+    # recompute over the stored one.
+    stale = seam_payload_derived_state_hash(
+        dict(payload, provision_status="absent")
+    )
+    assert stale != payload["hashes"]["derived_state_hash"]
+    payload["hashes"]["derived_state_hash"] = stale
+    _write_seam_wrappers(stale_dir, wrappers)
+    _reroot_after_seam_row_forge(stale_dir)
+    with pytest.raises(BundleSelfCheckError, match="derived_state_hash"):
+        verify_bundle(stale_dir)
+
+
+# ---------------------------------------------------------------------------
+# Live-runtime parity: bundle rows equal the live seam for the identical
+# query, including the temporal inputs (scheduled timelines, unresolved
+# breaks, scheduler deltas) the hand-assembled row build used to drop
+# ---------------------------------------------------------------------------
+
+
+def _live_payload_view(payload: JsonObj) -> JsonObj:
+    """Payload minus the declared run-provenance ``engine`` block (§3.4)."""
+    return {key: value for key, value in payload.items() if key != "engine"}
+
+
+@_corpus_skip
+def test_unpatched_bundle_rows_match_independent_live_runtime(
+    bundle_482: Path,
+) -> None:
+    """Exercise production row delegation without patching its wrapper."""
+    from lawvm.provision_state import compile_provision_state_runtime
+
+    runtime = compile_provision_state_runtime(statute_id="482/2024")
+    wrappers = _seam_wrappers(bundle_482)
+    assert wrappers
+    for wrapper in wrappers:
+        universe = wrapper["universe"]
+        live = runtime.resolve(
+            provision=universe["address"],
+            as_of=universe["interval"][0],
+            jurisdiction="fi",
+            query_type="governing",
+            territory=None,
+        )
+        payload = wrapper["projection_payload"]
+        assert payload["provision_status"] == live["provision_status"]
+        assert (
+            payload["hashes"]["derived_state_hash"]
+            == live["hashes"]["derived_state_hash"]
+        )
+        assert _live_payload_view(payload) == _live_payload_view(live)
+
+
+@_corpus_skip
+@pytest.mark.slow
+def test_real_1326_2010_timeline_refusal_matches_independent_live_runtime(
+) -> None:
+    """Pin the motivating temporal-refusal specimen through the row runtime.
+
+    The complete writer currently refuses 1326/2010 at its earlier, unrelated
+    materialization-coverage gate (four unowned-signal violations), before any
+    row is emitted. The unpatched 482/2024 test above pins the end-to-end writer
+    loop; this real witness independently pins the exact production row runtime
+    the loop calls, without weakening or monkeypatching that upstream refusal.
+    """
+    from lawvm.provision_state import compile_provision_state_runtime
+    from lawvm.tools.certificate_bundle import compile_seam_row_runtime
+
+    row_runtime = compile_seam_row_runtime("1326/2010")
+    runtime = compile_provision_state_runtime(statute_id="1326/2010")
+    payload = row_runtime.resolve(
+        provision="chapter:8/section:78c",
+        as_of="2023-03-01",
+        jurisdiction="fi",
+        query_type="governing",
+        territory=None,
+    )
+    live = runtime.resolve(
+        provision="chapter:8/section:78c",
+        as_of="2023-03-01",
+        jurisdiction="fi",
+        query_type="governing",
+        territory=None,
+    )
+    assert live["provision_status"] == "timeline_unverified"
+    assert payload["provision_status"] == live["provision_status"]
+    assert (
+        payload["hashes"]["derived_state_hash"]
+        == live["hashes"]["derived_state_hash"]
+    )
+
+
+@_corpus_skip
+def test_bundle_rows_serve_the_live_runtime_temporal_state(
+    materialization_bundle: Path, seam_witness_482: _SeamRuntimeWitness
+) -> None:
+    """Parity with the live runtime waist for the identical query.
+
+    The synthetic temporal witness (an unresolved timeline break + a
+    scheduler delta on one real address) pins the failure shape of the
+    hand-assembled row build: the live seam refuses `timeline_unverified`
+    where a raw-timeline row build would have asserted a state. Every
+    witness-address bundle row must equal the live runtime's payload —
+    status, derived_state_hash, and the whole hash view — for the identical
+    query, and must certify as blocked.
+    """
+    wrappers = _seam_wrappers(materialization_bundle)
+    runtime = seam_witness_482.runtime
+    break_addr = str(seam_witness_482.break_address)
+    break_rows = [w for w in wrappers if w["universe"]["address"] == break_addr]
+    assert break_rows, "temporal-witness address emitted no bundle rows"
+    for wrapper in break_rows:
+        payload = wrapper["projection_payload"]
+        live = runtime.resolve(
+            provision=wrapper["universe"]["address"],
+            as_of=wrapper["universe"]["interval"][0],
+            jurisdiction="fi",
+            query_type="governing",
+            territory=None,
+        )
+        assert payload["provision_status"] == "timeline_unverified"
+        assert live["provision_status"] == "timeline_unverified"
+        assert (
+            payload["hashes"]["derived_state_hash"]
+            == live["hashes"]["derived_state_hash"]
+        )
+        assert _live_payload_view(payload) == _live_payload_view(live)
+        # The temporal refusal withholds any value and can never certify.
+        assert payload["version"] is None
+        assert wrapper["certification_status"] == "blocked"
+        # The scheduler delta reached the row (the raw-timeline build
+        # dropped the whole scheduler stage).
+        assert payload["temporal_schedule"]["deltas"]
+    # A non-witness sample row matches the live runtime bit-for-bit too —
+    # parity is a property of the shared waist, not of the witness.
+    other = next(
+        w for w in wrappers if w["universe"]["address"] != break_addr
+    )
+    live_other = runtime.resolve(
+        provision=other["universe"]["address"],
+        as_of=other["universe"]["interval"][0],
+        jurisdiction="fi",
+        query_type="governing",
+        territory=None,
+    )
+    assert _live_payload_view(other["projection_payload"]) == _live_payload_view(
+        live_other
+    )
+
+
+@_corpus_skip
+def test_bundle_refuses_relabelled_certification_status(
+    materialization_bundle: Path, tmp_path: Path
+) -> None:
+    """The stored wrapper label is never trusted: verify re-derives it.
+
+    A COMPLETE attacker relabels one blocked row confirmed AND keeps every
+    downstream aggregate coherent (blocked_row_count, the §5.2 status fold
+    over the stored labels, every dependent root). The §5.5 re-derivation
+    from the row's validated seam status is then the sole betrayal.
+    """
+    forged = tmp_path / "relabelled_certification"
+    shutil.copytree(materialization_bundle, forged)
+    wrappers = _seam_wrappers(forged)
+    blocked = [w for w in wrappers if w["certification_status"] == "blocked"]
+    assert len(blocked) >= 2, (
+        "need a spare blocked row so the forged status fold stays blocked"
+    )
+    blocked[0]["certification_status"] = "confirmed"
+    _write_seam_wrappers(forged, wrappers)
+    cert_path = forged / "certificate.json"
+    env = json.loads(cert_path.read_text(encoding="utf-8"))
+    env["projection_coverage"]["seam"]["blocked_row_count"] -= 1
+    cert_path.write_text(
+        json.dumps(env, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+    _reroot_after_seam_row_forge(forged)
+    with pytest.raises(BundleSelfCheckError, match="does not re-derive"):
+        verify_bundle(forged)
+
+
+# ---------------------------------------------------------------------------
+# Coherent-rehash relabelling of a clean no-value outcome (absent→selected)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def target_absent_bundle(
+    tmp_path_factory: pytest.TempPathFactory, runtime_482: Any
+) -> Path:
+    """A bundle carrying a CLEAN-account target-absence state row.
+
+    The composite-parent witness overlay is grafted as in the
+    materialization bundle, and ``materialize_pit_ex`` is narrowed (the
+    seam's own target-absence witness pattern) so the materialized
+    whole-statute tree lacks the selected composite node: the live seam
+    then serves the existing non-selected outcome — ``absent`` with the
+    clean projection carried at ``value_disposition=no_value`` — and the
+    bundle row must commit exactly that.
+    """
+    import lawvm.provision_state_response as psr
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.tools.certificate_bundle import build_certificate_bundle
+
+    leaves = _leaf_timeline_addresses(runtime_482)
+    assert leaves, "real runtime carried no live leaf timeline to graft under"
+    parent = leaves[0]
+    child = LegalAddress(path=(*parent.path, ("subsection", "99")))
+    grafted = dict(runtime_482.timelines)
+    grafted[child] = ProvisionTimeline(
+        address=child,
+        versions=[
+            ProvisionVersion(
+                effective=runtime_482.timelines[parent].versions[0].effective,
+                enacted=runtime_482.timelines[parent].versions[0].effective,
+                content=_mat_subsection(
+                    "99", "synthetic descendant overlay for the witness"
+                ),
+            )
+        ],
+    )
+    grafted_runtime = dataclasses.replace(runtime_482, timelines=grafted)
+
+    real_materialize = psr.materialize_pit_ex
+
+    def target_dropping(*args: Any, **kwargs: Any) -> Any:
+        result = real_materialize(*args, **kwargs)
+        empty_statute = dataclasses.replace(
+            result.statute,
+            body=IRNode(kind=IRNodeKind.BODY, children=()),
+        )
+        return dataclasses.replace(result, statute=empty_statute)
+
+    mp = pytest.MonkeyPatch()
+    root = tmp_path_factory.mktemp("certbundle_target_absent")
+    out = root / "482_2024_target_absent"
+    try:
+        mp.setattr(cb, "compile_seam_row_runtime", lambda statute_id: grafted_runtime)
+        mp.setattr(psr, "materialize_pit_ex", target_dropping)
+        build_certificate_bundle(
+            "482/2024", out, graph_store_root=root / "provenance_graph"
+        )
+    finally:
+        mp.undo()
+    return out
+
+
+@_corpus_skip
+def test_target_absent_bundle_commits_clean_no_value_rows(
+    target_absent_bundle: Path,
+) -> None:
+    # Guard liveness for the flip test below: the witness bundle really
+    # carries the clean no-value target-absence outcome, and it verifies.
+    rows = [
+        w
+        for w in _materialization_wrappers(target_absent_bundle)
+        if w["projection_payload"]["provision_status"] == "absent"
+    ]
+    assert rows, "no committed row carries the clean target-absence outcome"
+    for wrapper in rows:
+        account = wrapper["projection_payload"]["materialization_integrity"]
+        assert account["blocking_status"] == "clean"
+        assert account["value_disposition"] == "no_value"
+        assert wrapper["projection_payload"]["version"] is None
+    verify_bundle(target_absent_bundle)
+
+
+@_corpus_skip
+def test_bundle_refuses_coherent_absent_to_selected_rehash(
+    target_absent_bundle: Path, tmp_path: Path
+) -> None:
+    """A COHERENT state-hash rewrite cannot relabel no-law as asserted law.
+
+    The attacker flips a clean no_value row's provision_status
+    absent→selected, RECOMPUTES derived_state_hash over the flipped state,
+    and faithfully recomputes every dependent root. The shared codec's
+    closed CLEAN-state relation (no_value never serves selected) is then
+    the sole remaining betrayal — unlike the stale-hash tampers above,
+    nothing here is left inconsistent for a hash recompute to catch.
+    """
+    tampered = tmp_path / "coherent_absent_selected_flip"
+    shutil.copytree(target_absent_bundle, tampered)
+    wrappers = _seam_wrappers(tampered)
+    target = next(
+        w
+        for w in wrappers
+        if "materialization_integrity" in w["projection_payload"]
+        and w["projection_payload"]["provision_status"] == "absent"
+        and w["projection_payload"]["materialization_integrity"][
+            "value_disposition"
+        ]
+        == "no_value"
+    )
+    payload = target["projection_payload"]
+    payload["provision_status"] = "selected"
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
+        payload
+    )
+    _write_seam_wrappers(tampered, wrappers)
+    _reroot_after_seam_row_forge(tampered)
+    with pytest.raises(BundleSelfCheckError, match="selected requires a version"):
+        verify_bundle(tampered)

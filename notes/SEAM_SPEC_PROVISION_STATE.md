@@ -813,6 +813,11 @@ withholds the asserted value entirely.
   subclasses, and non-string keys are refused, never returned by
   reference or silently coerced, so a caller-owned mutable can never show
   validation one shape and the consumer another.
+- **Committed-row relation check.** The certificate-bundle consumer selects
+  its closed status/evidence/value relation validator by the exact
+  `(schema, spec_version)` pair before admitting a row; this validates closed
+  version-member vocabularies and date shapes but does not re-derive version
+  content or effective-state truth from replay.
 - **Hash preimage change.** The complete projection is committed into
   `derived_state_hash` on every attempted materialization, clean or
   blocking (§3); only responses that never attempt one hash byte-identically

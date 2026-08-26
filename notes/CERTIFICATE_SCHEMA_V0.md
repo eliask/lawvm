@@ -370,7 +370,9 @@ structure_hash          canonical structural subtree hash (companion spec §2.2)
                         certificate commits to structure through this hash
 provision_state_hash    LeafHash("lawvm.provision_state_leaf.v0", leaf)
 seam_derived_state_hash existing seam hash, preserved as a projection-payload
-                        member exactly as seam spec 0.2 §3 defines it
+                        member exactly as the governing seam spec's §3
+                        defines it for the pinned projection_spec_version
+                        (§3.4)
 transition_hash         LeafHash("lawvm.certified_tree_transition.v0", certified
                         core fields; companion spec §5.3)
 raw_source_hash         sha256(raw source bytes)
@@ -481,7 +483,8 @@ Run-provenance normalization rules:
 - Each projection family declares its `hash_excluded_members` — the
   top-level payload member names removed before hashing — in the
   projection-spec manifest (§3.5). For the seam family
-  (`lawvm.provision_state.v1` / 0.2) the list is normatively `["engine"]`:
+  (`lawvm.provision_state.v1`, at whichever seam contract version the
+  emitter pins per the rules below) the list is normatively `["engine"]`:
   the seam's `engine` block (`producer`, `build_id`, `git_commit`,
   `git_dirty`, `repository`, `interface`) is run-environment provenance the
   seam spec §3.1 itself deliberately excludes from `derived_state_hash`. A
@@ -511,7 +514,7 @@ The parentage block every projected artifact MUST carry:
   "certificate_root": "sha256:...",
   "projection_kind": "lawvm.provision_state",
   "projection_schema": "lawvm.provision_state.v1",
-  "projection_spec_version": "0.2",
+  "projection_spec_version": "<the seam contract version the emitter ran>",
   "projection_spec_hash": "sha256:...",
   "projection_hash": "sha256:...",
   "inclusion_path": ["..."]
@@ -524,22 +527,63 @@ Rules:
   root. It is a portable inclusion witness only.
 - Projection identity pins schema AND spec version AND spec hash. A seam row
   is `(projection_schema=lawvm.provision_state.v1,
-  projection_spec_version=0.2)`; the 0.2 seam added `expired`,
-  `expiry_unverified`, and the conditional `expiry` hash member, so a 0.1 row
-  and a 0.2 row with the same schema string are NOT interchangeable.
+  projection_spec_version=<pinned seam version>)`; versions with the same
+  schema string are NOT interchangeable (the 0.2 seam added `expired`,
+  `expiry_unverified`, and the conditional `expiry` hash member; 0.2.x
+  added the conditional timeline-integrity members; the 0.4 draft adds the
+  conditional `materialization_integrity` projection member).
+- The emitter pins `projection_spec_version` DYNAMICALLY from the seam's
+  single canonical version owner (`lawvm.provision_state_response`
+  `SPEC_VERSION`): a certified projection must never disagree with the
+  version the seam itself serves and hashes. At this spec revision that
+  value is seam draft 0.4, which is PENDING OWNER RATIFICATION — seam 0.3
+  remains the canonical ratified outward seam contract, and nothing in this
+  document claims 0.4 ratification. A bundle whose rows pin a draft seam
+  version carries draft-contract rows: checkable under the pinned
+  `(projection_schema, projection_spec_version)` rules exactly as emitted,
+  but not presentable as rows of a ratified seam contract. This weakens no
+  refusal semantics: the draft seam only ADDS the blocking
+  `materialization_unverified` status and the hash-committed
+  materialization-integrity projection (§5.5).
 - `projection_spec_hash` is the sha256 of the normative spec document the
   emitter built against, recorded in the projection-spec manifest (§3.5). It
   is an audit pin; checker dispatch is keyed by
   `(projection_schema, projection_spec_version)` (§7).
-- For seam rows, `hashes.derived_state_hash` remains EXACTLY as seam spec 0.2
-  §3 defines it. Certificate parentage MUST NOT change `derived_state_hash`
-  — parentage is not among the seam's hashed fields, and adding it would be a
-  breaking seam change. The projection payload is the full seam response
-  (including the `expiry` block on `expired`/`expiry_unverified` rows and
-  the visible-but-unhashed `engine` block); `derived_state_hash` stays the
-  seam's internal commitment while `projection_hash` commits to the
-  payload's hash view (everything except the declared run-provenance
-  members).
+- For seam rows, `hashes.derived_state_hash` remains EXACTLY as the
+  governing seam spec's §3 defines it for the pinned seam version (for the
+  0.4 draft: including the conditional `materialization_integrity` preimage
+  member on every response whose read attempted a whole-statute
+  materialization). Certificate parentage MUST NOT change
+  `derived_state_hash` — parentage is not among the seam's hashed fields,
+  and adding it would be a breaking seam change. The projection payload is
+  the full seam response (including the `expiry` block on
+  `expired`/`expiry_unverified` rows and the visible-but-unhashed `engine`
+  block); `derived_state_hash` stays the seam's internal commitment while
+  `projection_hash` commits to the payload's hash view (everything except
+  the declared run-provenance members).
+- The emitter produces seam rows the way the live seam answers the same
+  query: the row build resolves every row THROUGH the live provision-state
+  runtime waist (`compile_provision_state_runtime`) — the same compile the
+  public seam service performs — never a hand-assembled subset of its
+  inputs. The runtime supplies the replayed base statute (so the seam's
+  whole-statute PIT materialization paths can fire inside a bundle row),
+  derives timeline-integrity breaks from the replay findings and lineage,
+  runs the temporal write-window scheduler, and serves the SCHEDULED
+  timelines plus unresolved breaks and scheduler deltas — so a bundle row
+  carries the same `provision_status`, `materialization_integrity`
+  projection, and `derived_state_hash` the live seam serves for the
+  identical query (including the temporal refusals `timeline_unverified`
+  and `materialization_unverified`, which a subset build could silently
+  understate as an asserted state). The writer-side self-check
+  (`verify_bundle`) validates EVERY committed seam state row through the
+  shared API-layer projection codec
+  (`check_state_payload_materialization_invariant`), independently
+  recomputes `hashes.derived_state_hash` from the seam §3 preimage members,
+  and RE-DERIVES the wrapper `certification_status` from the row's
+  validated seam status through the §5.5 mapping (the stored label is never
+  trusted); a codec violation, a hash that does not recompute, or a label
+  that does not re-derive is a typed refusal of the bundle, never a
+  warning.
 - In v0, `inclusion_path` MAY be a simple explicit path inside the bundle
   rather than an optimized Merkle proof. The contract — every projection is
   traceable to exactly one certificate root — is what is frozen, not the
@@ -1034,32 +1078,50 @@ certified?) and giving the two axes one name invites consumer bugs.
 certification_status values:
 
 confirmed       cleanly certified state for this row (live text-state OR a
-                confirmed non-live temporal state — see mapping below)
+                confirmed non-live state whose truth is inside the active
+                family verifier boundary — see mapping below)
 qualified       state emitted with a named, non-blocking recovery/residual
+                OR a row admitted for inclusion/local-codec coherence while
+                its truth remains outside the active family verifier
 blocked         no asserted state for this row under this profile
 not_applicable  row outside the declared scope/universe
 unknown         certificate cannot classify; INVALID inside a clean or
                 qualified certificate
 ```
 
-Mapping from seam 0.2 statuses (normative for seam projection rows):
+Mapping from seam statuses (normative for seam projection rows; the 0.2
+base set, plus the blocking status the seam 0.4 draft adds):
 
 ```text
 seam.status = selected             → confirmed (or qualified when a
                                      qualifying residual intersects the row)
 seam.status = absent               → confirmed (a confirmed no-active-version
                                      state at as_of; same qualified override)
-seam.status = expired              → confirmed — a CONFIRMED NON-LIVE
-                                     temporal state, proven by the expiry
-                                     provenance block; never a live
-                                     text-state assertion
+seam.status = expired              → qualified — inclusion and local expiry-
+                                     codec coherence only; until the §7.2
+                                     family verifier independently re-derives
+                                     the fixed-term bound, this is NOT a
+                                     confirmed negative-state assertion
 seam.status = expiry_unverified    → blocked (fail-loud; never read as
                                      confirmed live OR confirmed expired)
+seam.status = materialization_unverified
+                                   → blocked (seam 0.4 draft: the read's
+                                     whole-statute PIT materialization is
+                                     degraded, the value is withheld, and
+                                     the row can never certify)
+seam.status = timeline_unverified  → blocked (a governing timeline-integrity
+                                     break makes any selection outcome
+                                     unprovable at as_of; served by the live
+                                     runtime waist the row build shares, and
+                                     can never certify)
 seam.status = address_not_found,
   ambiguous_address, invalid_address,
   ambiguous_missing_scope          → blocked when the row is inside the
                                      declared universe; not_applicable when
                                      the queried row is outside it
+seam.status = ambiguous_equal_rank → blocked (selection withheld because two
+                                     or more active candidates have equal rank
+                                     and no owned tie-break applies)
 seam.status = unsupported_jurisdiction → not_applicable
 ```
 
@@ -1113,9 +1175,13 @@ and after the LAST boundary outside every row: for a fixed-term work whose
 the very state the boundary exists to mark — would have no universe member
 and a "full coverage" claim would silently exclude it. The terminal
 interval closes that hole; it never extends past `time_scope.to` (outside
-`time_scope` there is no claim, §1). In emitted universe encodings the
-terminal interval's end MAY be encoded as JSON `null`, which here means
-"through time_scope.to" — bounded by the declared scope, NEVER unbounded.
+`time_scope` there is no claim, §1). The v0.4.1 seam writer encodes every
+interval end as a real `YYYY-MM-DD` date; the terminal end is exactly the
+declared `time_scope.to`. JSON `null` is not admitted for this writer. Its
+writer self-check derives every expected end from the committed ordered
+boundary list and terminal bound, binds every row to the single
+`governing`/null-territory query profile, and reconciles the complete
+`(address, start, end)` identity.
 
 The checker recomputes the universe size from the folded trace and the
 committed change-date set; `row_count + omitted_row_count` MUST equal the
@@ -1426,6 +1492,16 @@ lawvm.transition_graph.v1
   a graph row presenting derived material as certified is INVALID.
 ```
 
+Seam rows pinning the seam 0.4 DRAFT contract are keyed
+`(lawvm.provision_state.v1, 0.4)` — a distinct registry entry, never a
+reinterpretation of the 0.2 rules. Their verifier additionally validates
+every state row through the shared materialization-projection codec (the
+blocking verdict re-derived from the cause population; a blocking account
+legal only under `materialization_unverified` with the value withheld) and
+recomputes `hashes.derived_state_hash` from the seam §3 preimage members.
+Today the WRITER self-check (§3.4) enforces both obligations on every
+emitted seam row; a failure refuses the bundle with a typed error.
+
 A projection family whose verifier is NOT in the checker's registry is
 reported as **inclusion-verified only**: the checker MUST NOT present that
 family as derivation-checked, and tooling MUST NOT describe the bundle as
@@ -1527,7 +1603,8 @@ contract freezes tight rather than loose.
   (schema, spec_version) (§3.4, §7).
 - Projection rows carry `certification_status` (never `status`); the
   seam-status → certification_status mapping is normative, including
-  `expired` = confirmed non-live and `expiry_unverified` = blocked (§5.5).
+  `expired` = qualified inclusion/local-codec coherence only and
+  `expiry_unverified` = blocked (§5.5).
 - `assertion_status` renamed `certificate_status`; the clean/qualified/
   blocked algebra is fully defined (§5.2). `residue_summary` renamed
   `residual_summary`; field naming unified on `residual` while "residue
@@ -1676,8 +1753,8 @@ AFTER 0.4.1 the hash-input grammar is treated as frozen per §6.
 - Projection universe interval list pinned (§5.5): consecutive boundary
   pairs PLUS the terminal `[bₙ, time_scope.to]` interval (n intervals, not
   n−1) — the state on/after the last boundary, including fixed-term
-  expired state on `expires_on`, is inside the universe. Terminal end MAY
-  encode as `null` = "through time_scope.to", never unbounded.
+  expired state on `expires_on`, is inside the universe. The v0.4.1 seam
+  writer encodes the terminal end as the concrete `time_scope.to` date.
 - `rule_id` semantics on `expiry_unverified` residuals fixed (§5.4):
   required where the producing surface carries one; empty string `""` has
   the fixed meaning "no grammar-family attribution exists" (diagnostics
@@ -1695,3 +1772,85 @@ AFTER 0.4.1 the hash-input grammar is treated as frozen per §6.
 - Confirmed (no change): the §5.4 typed fixed-term blocking list already
   carries `TEMPORAL.DURATION_COMMENCEMENT_UNRESOLVED` (added with the
   duration-code split), matching seam spec 0.2 §6.1.
+
+### 11.5 Changes within 0.4.1: dynamic seam-version pinning; seam-row state verification
+
+Truth reconciliation with the emitter plus a writer-side verification
+obligation; no envelope schema member changes.
+
+- Seam `projection_spec_version` is pinned DYNAMICALLY from the seam's
+  single canonical version owner, not hardcoded to 0.2 (§3.4). The
+  currently pinned value is seam draft 0.4, PENDING OWNER RATIFICATION;
+  seam 0.3 remains the canonical ratified outward seam contract and this
+  document claims no ratification. Draft-version rows are checkable under
+  their pinned `(schema, spec_version)` rules but are not rows of a
+  ratified seam contract (§3.4, §7.2).
+- Seam-row production resolves every row THROUGH the live provision-state
+  runtime waist (§3.4): the replayed base statute (whole-statute PIT
+  materialization), timeline-integrity breaks derived from the replay
+  findings and lineage, and the temporal write-window scheduler's scheduled
+  timelines, unresolved breaks, and scheduler deltas all reach a bundle row
+  exactly as they reach the live seam. Rows whose read attempted a
+  materialization carry the hash-committed `materialization_integrity`
+  projection; `materialization_unverified` AND `timeline_unverified` rows
+  map to `blocked` (§5.5) — refusal semantics are unchanged or strictly
+  stronger, never weakened. An `expired` row maps to `qualified`, not
+  `confirmed`: the wrapper records inclusion and local-codec coherence only
+  while independent fixed-term-bound derivation remains pending under §7.2.
+- The writer self-check validates EVERY committed seam state row through
+  the schema/version-keyed API-layer status-relation validator and the
+  shared materialization-projection codec, then independently recomputes
+  `hashes.derived_state_hash` from the seam §3 preimage members. The row
+  payload identity must equal both the wrapper projection identity and the
+  projection family registered in `policy/projection_specs.json`; an unknown
+  or mismatched identity is a typed refusal (§3.4, §7.2). The relation
+  validator checks closed status/value vocabularies, status-specific
+  withholding, and typed evidence shapes. Its local cross-member relations
+  include `version.effective <= query.as_of`,
+  `valid_until < expires <= query.as_of`, canonical resolved-address/query
+  consistency, the exact equal-rank selection-certificate shape, and the
+  registered timeline-break vocabulary with closed scope/date/window members
+  and an exact governing `broken_at` member. Before any row status enters a
+  fold, the bundle verifier additionally joins payload jurisdiction/statute
+  id to the envelope subject, query statute id to the payload, query provision
+  and any resolved address to `wrapper.universe.address`, and query `as_of` to
+  the universe interval start. It also requires the writer's pinned
+  `query_type=governing` and null territory, requires real interval dates,
+  derives every end from the committed ordered boundary list plus the declared
+  `time_scope.to` terminal bound, and reconciles the full
+  `(address, start, end)` universe. A direct unresolved/invalid status cannot
+  name the exact active universe member that the folded bundle state serves.
+- The writer re-derives the wrapper `certification_status` from the fully
+  validated seam status through the §5.5 mapping and appends the stored label
+  only after exact equality. A row remains free to force the conservative
+  §5.2 status fold to `blocked`, but NO projection-row family currently
+  satisfies BOOT-01 C-2. Typed `timeline_unverified` evidence must still match
+  the separately hash-committed bundle-local finding row (including the
+  window-break-to-disjoint-insert mapping), and `expiry_unverified` evidence
+  must still match the bundle-local fixed-term finding/residual chain. Those
+  matches are inclusion consistency inside one author-rerootable bundle, not
+  independent blocker ownership and not C-2 witnesses. C-2's actual witness
+  population is a blocking residual under the engine-derived disposition or a
+  blocking residual in a status-contributing stage account. Address-resolution,
+  selection, materialization, timeline, and expiry projection rows cannot
+  attest their own blocker provenance. Non-object wrappers and
+  wrappers missing the required `universe` or `certificate` member are typed
+  bundle refusals at the `verify_bundle` boundary; this statement does not
+  generalize beyond the envelope shapes that boundary decodes.
+- These checks establish wire shape, closed vocabularies, the named local
+  cross-member/date relations, the complete selector/universe join, and
+  separately hash-committed bundle-local ledger matches only. They do NOT
+  independently re-derive selected content, temporal version truth,
+  negative-state truth, or blocker content from replay/materialization. In
+  particular, `expired → qualified` does not prove the authored fixed-term
+  bound. The independent projection-family verifier remains the §7.2
+  checker-v0 obligation. Nothing in this writer-side boundary ratifies seam
+  0.4 or this certificate draft; every PENDING OWNER RATIFICATION caveat
+  remains.
+- Regression parity is pinned without replacing the production seam-row
+  compiler: an unpatched complete 482/2024 bundle is compared with an
+  independently constructed live provision-state runtime, the existing
+  synthetic temporal witness remains isolated, and the known 1326/2010
+  `chapter:8/section:78c` governing read at 2023-03-01 pins the live
+  `timeline_unverified` status and `derived_state_hash`. These regressions are
+  implementation evidence only and grant no ratification.

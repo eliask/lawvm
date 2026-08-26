@@ -14,13 +14,16 @@ experimental-writer boundary of certificate spec §11.3:
   §10 experimental carve-out) — the engine's covering-state evolution per
   change date, exactly the shape ``export_transition_graph`` computes.
 
-THE OUTPUT IS A BUNDLE-WRITER FIXTURE, NOT A CHECKED CERTIFICATE. No checker
-exists; nothing here emits or implies a ``VALID_*`` verdict. The writer-side
-self-check (:func:`verify_bundle`) recomputes every committed root from the
-bundle artifacts independently so the WRITER cannot ship an internally
-inconsistent bundle — it is not checker v0 and asserts nothing beyond the
-writer's own consistency. Bundles MUST NOT be published or presented as
-checkable public claims (certificate spec §10, §11.3).
+THE OUTPUT IS A BUNDLE-WRITER FIXTURE, NOT A PUBLICLY CHECKED CERTIFICATE.
+The independent structural envelope checker
+(``lawvm.substrate.certificate_checker``) exists and re-derives the committed
+roots and the state universe from the committed artifacts, but full
+source-to-operation entailment (§7.2 family verification, L2) and public
+admission do not exist. The writer-side self-check (:func:`verify_bundle`)
+recomputes every committed root from the bundle artifacts independently so
+the WRITER cannot ship an internally inconsistent bundle — it asserts
+nothing beyond the writer's own consistency. Bundles MUST NOT be published
+or presented as checkable public claims (certificate spec §10, §11.3).
 
 The interim decisions this writer surfaced on first emission were ratified
 (or resolved) into certificate spec 0.4.1 §11.4; remaining engine-surface
@@ -31,17 +34,21 @@ section.
 import dataclasses
 import hashlib
 import json
+from datetime import date as calendar_date
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, cast
 
 from lawvm.core.certified_transition import certified_tree_transitions_from_receipt
 from lawvm.core.certificate_hashing import (
     _rendered,
     _sha256_rendered,
-    canonical_json_bytes,
     leaf_hash,
     projection_hash_view,  # noqa: F401 — re-exported for certificate tests
     projection_payload_hash,
+)
+from lawvm.api.domain import (
+    check_state_payload_materialization_invariant,
+    check_state_payload_status_relations,
 )
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.provenance import SourceAnchor
@@ -51,6 +58,7 @@ from lawvm.provision_state_response import SPEC_VERSION as _SEAM_CONTRACT_VERSIO
 
 if TYPE_CHECKING:
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
+    from lawvm.provision_state import ProvisionStateRuntime
 from lawvm.tools.export_transition_graph import (
     DEFAULT_GRANULARITY,
     _canonical_statute_id,
@@ -76,6 +84,8 @@ TRACE_SPEC_VERSION = "0.3"
 # must never disagree with the version the seam itself serves and hashes.
 SEAM_SPEC_VERSION = _SEAM_CONTRACT_VERSION
 SEAM_SCHEMA = "lawvm.provision_state.v1"
+_SEAM_QUERY_TYPE = "governing"
+_SEAM_QUERY_TERRITORY: None = None
 PROFILE_ID = "fi.strict.current"
 POLICY_ID = "lawvm.fi.default.v1"
 HASH_PROFILE = "lawvm.hash.canonical_json.v1"
@@ -124,6 +134,17 @@ D_POLICY_BINDINGS = "lawvm.policy_bindings.v0"
 # strings under this domain, the one named exception to the digest-member
 # rule of §3.1.1.
 D_CHANGE_DATES = "lawvm.change_dates.v0"
+
+
+def canonical_json_bytes(obj: Any) -> bytes:
+    """Bundle-local canonical JSON bytes under the finite JSON grammar."""
+    return json.dumps(
+        obj,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
 
 # StageResult endgame (WAIST #9): the per-stage account ledger. The dossier
 # commits, ADDITIVELY beside the flat residual/finding/coverage roots, one
@@ -1517,17 +1538,58 @@ def _date_ranges_overlap(
     return True
 
 
+def _is_real_iso_date(value: object) -> bool:
+    """Return whether ``value`` is an exact canonical calendar date."""
+    if type(value) is not str:
+        return False
+    try:
+        parsed = calendar_date.fromisoformat(value)
+    except ValueError:
+        return False
+    return parsed.isoformat() == value
+
+
+def _seam_universe_intervals(
+    boundary_dates: Sequence[str], terminal_bound: str
+) -> Tuple[Tuple[str, str], ...]:
+    """Derive the complete ordered §5.5 interval list from committed bounds."""
+    return tuple(
+        (
+            start,
+            boundary_dates[index + 1]
+            if index + 1 < len(boundary_dates)
+            else terminal_bound,
+        )
+        for index, start in enumerate(boundary_dates)
+    )
+
+
 def residual_intersects_row(
     residual: Mapping[str, Any],
     *,
     row_address: str,
     row_interval: Tuple[str, Optional[str]],
+    row_interval_terminal_closed: bool = False,
 ) -> bool:
     scope = residual.get("scope") or {}
     date_range = scope.get("date_range") or [None, None]
-    return _address_overlaps(scope.get("address"), row_address) and _date_ranges_overlap(
-        (date_range[0], date_range[1]), row_interval
-    )
+    residual_range = (date_range[0], date_range[1])
+    row_start, row_end = row_interval
+    if row_interval_terminal_closed:
+        # §5.5's terminal interval includes its declared end. With this
+        # writer's time_scope.to == last boundary it is a one-date interval,
+        # not an empty half-open range.
+        temporal_overlap = (
+            (residual_range[1] is None or row_start < residual_range[1])
+            and (
+                residual_range[0] is None
+                or row_end is None
+                or residual_range[0] <= row_end
+            )
+        )
+    else:
+        temporal_overlap = _date_ranges_overlap(residual_range, row_interval)
+    return _address_overlaps(scope.get("address"), row_address) and temporal_overlap
 
 
 def residual_effect(residual: Mapping[str, Any], profile_id: str) -> str:
@@ -1540,7 +1602,10 @@ _SEAM_TO_CERTIFICATION = {
     # blocking materialization_unverified status, which can never certify).
     "selected": "confirmed",
     "absent": "confirmed",
-    "expired": "confirmed",  # confirmed NON-LIVE temporal state, never live text
+    # Inclusion + local-codec coherence only. Until the §7.2 family verifier
+    # independently re-derives the fixed-term bound, an authored negative-state
+    # row cannot enter the confirmed arm.
+    "expired": "qualified",
     "expiry_unverified": "blocked",
     "address_not_found": "blocked",
     "ambiguous_address": "blocked",
@@ -1548,12 +1613,15 @@ _SEAM_TO_CERTIFICATION = {
     "ambiguous_missing_scope": "blocked",
     "ambiguous_equal_rank": "blocked",
     "materialization_unverified": "blocked",
+    # A governing timeline-integrity break makes ANY selection outcome
+    # unprovable at as_of (seam contract; served by the live runtime waist
+    # the bundle row build shares) — the row can never certify.
+    "timeline_unverified": "blocked",
     "unsupported_jurisdiction": "not_applicable",
 }
 
-# §5.5: the qualifying-residual override applies to live/absent assertions;
-# expired stays "confirmed" (the spec text attaches the override to selected
-# and absent only).
+# §5.5: the qualifying-residual override applies to live/absent assertions.
+# Expired is already non-confirming under the pending §7.2 verifier boundary.
 _QUALIFIABLE_SEAM_STATUSES = frozenset({"selected", "absent"})
 
 
@@ -1564,6 +1632,7 @@ def certification_status_for_row(
     row_interval: Tuple[str, Optional[str]],
     residual_rows: Sequence[Mapping[str, Any]],
     profile_id: str = PROFILE_ID,
+    row_interval_terminal_closed: bool = False,
 ) -> str:
     base = _SEAM_TO_CERTIFICATION.get(seam_status)
     if base is None:
@@ -1571,7 +1640,10 @@ def certification_status_for_row(
     if base == "confirmed" and seam_status in _QUALIFIABLE_SEAM_STATUSES:
         for residual in residual_rows:
             if residual_effect(residual, profile_id) == "qualifies" and residual_intersects_row(
-                residual, row_address=row_address, row_interval=row_interval
+                residual,
+                row_address=row_address,
+                row_interval=row_interval,
+                row_interval_terminal_closed=row_interval_terminal_closed,
             ):
                 return "qualified"
     return base
@@ -1807,9 +1879,34 @@ def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
 def _write_json(path: Path, obj: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(obj, ensure_ascii=True, sort_keys=True, indent=1) + "\n",
+        json.dumps(
+            obj,
+            ensure_ascii=True,
+            sort_keys=True,
+            indent=1,
+            allow_nan=False,
+        )
+        + "\n",
         encoding="utf-8",
     )
+
+
+def compile_seam_row_runtime(statute_id: str) -> "ProvisionStateRuntime":
+    """Compile the LIVE provision-state runtime the bundle's seam rows use.
+
+    One canonical runtime waist: this is literally
+    :func:`lawvm.provision_state.compile_provision_state_runtime` — the same
+    compile the public seam service performs — so every temporal input the
+    live seam consumes (timeline breaks derived from the replay findings +
+    lineage, scheduled temporary-write windows, unresolved breaks, scheduler
+    deltas, replay findings, the source locator provider) reaches a bundle
+    row identically. Bundle tests monkeypatch this one name to graft
+    synthetic timelines/breaks (mirroring ``run_engine_replay``); production
+    never rebinds it.
+    """
+    from lawvm.provision_state import compile_provision_state_runtime
+
+    return compile_provision_state_runtime(statute_id=statute_id)
 
 
 def build_certificate_bundle(
@@ -2754,13 +2851,19 @@ def build_certificate_bundle(
     )
 
     # --- seam projection rows (§3.4, §5.5) ---
-    from lawvm.tools.provision_state import build_provision_state_response
-
-    migration_events = tuple(bundle.result.products.migration_events)
-    intervals: List[Tuple[str, Optional[str]]] = [
-        (boundary[i], boundary[i + 1] if i + 1 < len(boundary) else None)
-        for i in range(len(boundary))
-    ]
+    intervals = _seam_universe_intervals(boundary, time_scope["to"])
+    # Seam state rows are resolved THROUGH the live provision-state runtime
+    # waist (`compile_provision_state_runtime`) — literally the same compile
+    # the public seam service performs — never a hand-assembled subset of its
+    # inputs. The runtime derives timeline breaks from the replay findings +
+    # lineage, runs the temporal write-window scheduler, and serves the
+    # SCHEDULED timelines plus unresolved breaks and scheduler deltas, so a
+    # bundle row carries the same provision_status and derived_state_hash the
+    # live seam serves for the identical query (a hand-assembled input subset
+    # previously let a bundle row assert `absent`/`selected` where the live
+    # seam refuses with `timeline_unverified` — a bundle must never certify
+    # a weaker read than the seam itself performs).
+    seam_runtime = compile_seam_row_runtime(canonical_id)
     seam_entries: List[Dict[str, Any]] = []  # wrapper rows, parentage filled later
     projection_hashes: List[str] = []
     blocked_row_count = 0
@@ -2768,17 +2871,12 @@ def build_certificate_bundle(
     certification_statuses: List[str] = []
     for start, end in intervals:
         for addr in sorted(states_by_date[start]):
-            payload = build_provision_state_response(
-                timelines=bundle.timelines,
-                migration_events=migration_events,
-                statute_id=canonical_id,
-                jurisdiction="fi",
+            payload = seam_runtime.resolve(
                 provision=addr,
                 as_of=start,
-                query_type="governing",
-                territory=None,
-                title=bundle.title,
-                admission_context=bundle.result.products.absence_admission_context,
+                jurisdiction="fi",
+                query_type=_SEAM_QUERY_TYPE,
+                territory=_SEAM_QUERY_TERRITORY,
             )
             # §3.4: only the payload's hash view is hashed (run-provenance
             # excluded); parentage is a wrapper member.
@@ -2789,6 +2887,7 @@ def build_certificate_bundle(
                 row_address=addr,
                 row_interval=(start, end),
                 residual_rows=residual_rows,
+                row_interval_terminal_closed=start == boundary[-1],
             )
             certification_statuses.append(certification_status)
             if certification_status == "blocked":
@@ -3264,6 +3363,429 @@ def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
     return rows
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _SeamRowWrapper:
+    payload: Mapping[str, Any]
+    parentage: Mapping[str, Any]
+    wrapper_status: str
+    address: str
+    interval: Tuple[str, str]
+
+
+_UNRESOLVED_UNIVERSE_CONTRADICTING_STATUSES = frozenset(
+    {
+        "address_not_found",
+        "ambiguous_address",
+        "invalid_address",
+        "invalid_query",
+        "unsupported_jurisdiction",
+    }
+)
+_TIMELINE_WINDOW_UNMATERIALIZED_CODE = "TEMPORAL.WINDOW_UNMATERIALIZED"
+_TIMELINE_DISJOINT_INSERT_CODE = "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT"
+_TIMELINE_OCCUPANCY_VIOLATION_CODE = "APPLY.OCCUPANCY_POLICY_VIOLATION"
+_TIMELINE_FAILED_OPERATION_CODE = "APPLY.FAILED_OPERATION"
+
+
+def _validated_seam_row_wrapper(value: object, *, row_number: int) -> _SeamRowWrapper:
+    """Decode one closed seam wrapper before any verifier indexing occurs."""
+    context = f"seam_rows.jsonl row {row_number}"
+    if not isinstance(value, Mapping):
+        raise BundleSelfCheckError(f"{context} wrapper must be an object")
+    wrapper = cast("Mapping[str, object]", value)
+    expected_keys = {
+        "projection_payload",
+        "certification_status",
+        "universe",
+        "certificate",
+    }
+    if set(wrapper) != expected_keys:
+        missing = sorted(expected_keys - set(wrapper))
+        extra = sorted(set(wrapper) - expected_keys)
+        raise BundleSelfCheckError(
+            f"{context} wrapper must carry exactly {sorted(expected_keys)}; "
+            f"missing={missing}, extra={extra}"
+        )
+    payload = wrapper.get("projection_payload")
+    universe = wrapper.get("universe")
+    parentage = wrapper.get("certificate")
+    wrapper_status = wrapper.get("certification_status")
+    if not isinstance(payload, Mapping):
+        raise BundleSelfCheckError(
+            f"{context} projection_payload must be an object"
+        )
+    payload_map = cast("Mapping[str, Any]", payload)
+    if not isinstance(universe, Mapping):
+        raise BundleSelfCheckError(f"{context} universe must be an object")
+    universe_map = cast("Mapping[str, object]", universe)
+    if set(universe_map) != {"address", "interval"}:
+        raise BundleSelfCheckError(
+            f"{context} universe must carry exactly address and interval"
+        )
+    address = universe_map.get("address")
+    interval = universe_map.get("interval")
+    if type(address) is not str or not address:
+        raise BundleSelfCheckError(f"{context} universe.address must be non-empty")
+    if type(interval) is not list or len(interval) != 2:
+        raise BundleSelfCheckError(
+            f"{context} universe.interval must be a two-member JSON array"
+        )
+    interval_start, interval_end = interval
+    if not _is_real_iso_date(interval_start):
+        raise BundleSelfCheckError(
+            f"{context} universe.interval start must be a real YYYY-MM-DD date"
+        )
+    if not _is_real_iso_date(interval_end):
+        raise BundleSelfCheckError(
+            f"{context} universe.interval end must be a real YYYY-MM-DD date"
+        )
+    if not isinstance(parentage, Mapping):
+        raise BundleSelfCheckError(f"{context} certificate must be an object")
+    parentage_map = cast("Mapping[str, Any]", parentage)
+    parentage_keys = {
+        "certificate_id",
+        "certificate_root",
+        "projection_kind",
+        "projection_schema",
+        "projection_spec_version",
+        "projection_spec_hash",
+        "projection_hash",
+        "inclusion_path",
+    }
+    if set(parentage_map) != parentage_keys:
+        raise BundleSelfCheckError(
+            f"{context} certificate parentage must carry exactly the closed member set"
+        )
+    for member in parentage_keys - {"inclusion_path"}:
+        if (
+            type(parentage_map.get(member)) is not str
+            or not parentage_map.get(member)
+        ):
+            raise BundleSelfCheckError(
+                f"{context} certificate.{member} must be a non-empty string"
+            )
+    if parentage_map.get("inclusion_path") != ["projections/seam_rows.jsonl"]:
+        raise BundleSelfCheckError(
+            f"{context} certificate.inclusion_path must name seam_rows.jsonl"
+        )
+    if type(wrapper_status) is not str or not wrapper_status:
+        raise BundleSelfCheckError(
+            f"{context} certification_status must be a non-empty string"
+        )
+    return _SeamRowWrapper(
+        payload=payload_map,
+        parentage=parentage_map,
+        wrapper_status=wrapper_status,
+        address=address,
+        interval=(cast(str, interval_start), cast(str, interval_end)),
+    )
+
+
+def _verify_seam_row_subject_selector_identity(
+    *,
+    payload: Mapping[str, Any],
+    wrapper: _SeamRowWrapper,
+    subject: object,
+    expected_interval_end: str,
+) -> None:
+    """Bind one row to the envelope subject and complete universe selector.
+
+    Bundle rows are emitted at the start of each committed address interval.
+    The wrapper universe therefore owns the exact address/start/end identity,
+    and every payload is bound to the writer's single governing/null query
+    profile. Neither another selection regime nor an unresolved claim about
+    the known member can enter a status fold.
+    """
+    if not isinstance(subject, Mapping):
+        raise BundleSelfCheckError("certificate subject must be an object")
+    subject_map = cast("Mapping[str, object]", subject)
+    subject_jurisdiction = subject_map.get("jurisdiction")
+    subject_local_id = subject_map.get("local_id")
+    subject_legacy_id = subject_map.get("legacy_statute_id")
+    _require(
+        type(subject_jurisdiction) is str and bool(subject_jurisdiction),
+        "certificate subject.jurisdiction must be a non-empty exact string",
+    )
+    _require(
+        type(subject_local_id) is str and bool(subject_local_id),
+        "certificate subject.local_id must be a non-empty exact string",
+    )
+    _require(
+        type(subject_legacy_id) is str and bool(subject_legacy_id),
+        "certificate subject.legacy_statute_id must be a non-empty exact string",
+    )
+    _require(
+        payload.get("jurisdiction") == subject_jurisdiction,
+        "seam row payload jurisdiction does not match the certificate subject",
+    )
+    _require(
+        payload.get("statute_id") == subject_local_id
+        and payload.get("statute_id") == subject_legacy_id,
+        "seam row payload statute_id does not match the certificate subject join key",
+    )
+    query = payload.get("query")
+    _require(isinstance(query, Mapping), "seam row payload query must be an object")
+    query_map = cast("Mapping[str, object]", query)
+    _require(
+        query_map.get("statute_id") == payload.get("statute_id"),
+        "seam row query.statute_id does not match payload statute_id",
+    )
+    _require(
+        query_map.get("provision") == wrapper.address,
+        "seam row query.provision does not match wrapper universe.address",
+    )
+    _require(
+        query_map.get("as_of") == wrapper.interval[0],
+        "seam row query.as_of must equal wrapper universe.interval start",
+    )
+    _require(
+        query_map.get("query_type") == _SEAM_QUERY_TYPE,
+        "seam row query.query_type does not match the pinned governing profile",
+    )
+    _require(
+        query_map.get("territory") is _SEAM_QUERY_TERRITORY,
+        "seam row query.territory does not match the pinned null-territory profile",
+    )
+    _require(
+        wrapper.interval[1] == expected_interval_end,
+        "seam row universe.interval end does not match the committed boundary "
+        "list and time_scope.to terminal bound",
+    )
+    resolved_address = payload.get("resolved_address")
+    if resolved_address is not None:
+        _require(
+            isinstance(resolved_address, Mapping),
+            "seam row resolved_address must be an object or null",
+        )
+        resolved_map = cast("Mapping[str, object]", resolved_address)
+        _require(
+            resolved_map.get("text") == wrapper.address,
+            "seam row resolved_address does not match wrapper universe.address",
+        )
+    status = payload.get("provision_status")
+    _require(
+        status not in _UNRESOLVED_UNIVERSE_CONTRADICTING_STATUSES,
+        f"seam row status {status!r} contradicts its exact wrapper universe member",
+    )
+
+
+def _finding_work_ids(row: Mapping[str, Any]) -> frozenset[str]:
+    work_ids: set[str] = set()
+    detail = row.get("detail")
+    if isinstance(detail, Mapping):
+        for member in ("amendment_id", "incoming_source_statute"):
+            value = detail.get(member)
+            if type(value) is str and value:
+                work_ids.add(value)
+    source_refs = row.get("source_refs")
+    if isinstance(source_refs, (list, tuple)):
+        prefix = "fi.finlex.alkup."
+        for source_ref in source_refs:
+            if type(source_ref) is not str or not source_ref.startswith(prefix):
+                continue
+            suffix = source_ref.removeprefix(prefix)
+            year, separator, number = suffix.partition(".")
+            if separator and year and number:
+                work_ids.add(f"{year}/{number}")
+    return frozenset(work_ids)
+
+
+def _timeline_finding_chapter(detail: Mapping[str, object]) -> str:
+    target_chapter = str(detail.get("target_chapter") or "")
+    if target_chapter:
+        return target_chapter
+    context = str(detail.get("ctx_label") or "")
+    if " luku " not in context:
+        return ""
+    prefix = context.split(" luku ", 1)[0].strip()
+    return prefix.rsplit(maxsplit=1)[-1].strip() if prefix else ""
+
+
+def _timeline_break_matches_finding(
+    timeline_break: Mapping[str, object],
+    finding: Mapping[str, Any],
+) -> bool:
+    detail = finding.get("detail")
+    if not isinstance(detail, Mapping):
+        return False
+    detail_map = cast("Mapping[str, object]", detail)
+    finding_code = finding.get("diagnostic_code")
+    break_code = timeline_break.get("diagnostic_code")
+    amendment_id = timeline_break.get("amendment_id")
+    if type(amendment_id) is not str or amendment_id not in _finding_work_ids(
+        finding
+    ):
+        return False
+    if break_code == _TIMELINE_WINDOW_UNMATERIALIZED_CODE:
+        if finding_code != _TIMELINE_DISJOINT_INSERT_CODE:
+            return False
+        expected_window = {
+            "start": str(detail_map.get("incoming_effective") or ""),
+            "end": str(detail_map.get("incoming_expires") or ""),
+            "bounds": "start_inclusive_end_exclusive",
+            "source_statute": amendment_id,
+            "occupant_source_statute": str(
+                detail_map.get("occupant_source_statute") or ""
+            ),
+            "occupant_effective": str(detail_map.get("occupant_effective") or ""),
+            "rule_id": str(detail_map.get("rule_id") or ""),
+        }
+        return dict(timeline_break) == {
+            "amendment_id": amendment_id,
+            "diagnostic_code": _TIMELINE_WINDOW_UNMATERIALIZED_CODE,
+            "scope": "window",
+            "target_unit_kind": "section",
+            "target_section": str(detail_map.get("target_label") or ""),
+            "target_chapter": "",
+            "effective": expected_window["start"],
+            "reason": expected_window["rule_id"],
+            "window": expected_window,
+        }
+    if finding_code != break_code:
+        return False
+    if break_code == _TIMELINE_OCCUPANCY_VIOLATION_CODE:
+        if detail_map.get("allowed_non_primary"):
+            return False
+        target_section = str(detail_map.get("target_label") or "")
+        return all(
+            (
+                timeline_break.get("scope")
+                == ("address" if target_section else "statute"),
+                timeline_break.get("target_unit_kind") == "section",
+                timeline_break.get("target_section") == target_section,
+                timeline_break.get("target_chapter")
+                == _timeline_finding_chapter(detail_map),
+                timeline_break.get("reason")
+                == str(detail_map.get("current_occupancy") or ""),
+            )
+        )
+    if break_code == _TIMELINE_FAILED_OPERATION_CODE:
+        return all(
+            (
+                timeline_break.get("scope") == "address",
+                timeline_break.get("target_unit_kind")
+                == str(detail_map.get("target_unit_kind") or ""),
+                timeline_break.get("target_section")
+                == str(detail_map.get("target_section") or ""),
+                timeline_break.get("target_chapter")
+                == str(detail_map.get("target_chapter") or ""),
+                timeline_break.get("reason")
+                == str(detail_map.get("reason_code") or ""),
+            )
+        )
+    return all(
+        (
+            detail_map.get("timeline_fatal") is True,
+            timeline_break.get("scope") == "statute",
+            timeline_break.get("target_unit_kind") == "",
+            timeline_break.get("target_section") == "",
+            timeline_break.get("target_chapter") == "",
+            timeline_break.get("reason")
+            == str(detail_map.get("reason_code") or ""),
+        )
+    )
+
+
+def _timeline_status_matches_bundle_finding(
+    payload: Mapping[str, Any],
+    finding_rows: Sequence[Mapping[str, Any]],
+) -> bool:
+    integrity = payload.get("timeline_integrity")
+    if not isinstance(integrity, Mapping):
+        return False
+    broken_at = integrity.get("broken_at")
+    if not isinstance(broken_at, Mapping):
+        return False
+    broken_at_map = cast("Mapping[str, object]", broken_at)
+    return any(
+        _timeline_break_matches_finding(broken_at_map, finding)
+        for finding in finding_rows
+    )
+
+
+def _expiry_status_matches_bundle_ledger(
+    payload: Mapping[str, Any],
+    finding_rows: Sequence[Mapping[str, Any]],
+    residual_rows: Sequence[Mapping[str, Any]],
+) -> bool:
+    expiry = payload.get("expiry")
+    if not isinstance(expiry, Mapping):
+        return False
+    diagnostic = expiry.get("diagnostic")
+    if type(diagnostic) is not str or not diagnostic:
+        return False
+    finding_ids = {
+        finding.get("finding_id")
+        for finding in finding_rows
+        if finding.get("diagnostic_code") == diagnostic
+        and finding.get("phase") == "fixed_term_expiry"
+        and type(finding.get("finding_id")) is str
+    }
+    return any(
+        residual.get("diagnostic_code") == diagnostic
+        and isinstance(residual.get("finding_refs"), (list, tuple))
+        and any(ref in finding_ids for ref in residual["finding_refs"])
+        for residual in residual_rows
+    )
+
+
+def _projection_status_matches_bundle_ledger(
+    payload: Mapping[str, Any],
+    *,
+    finding_rows: Sequence[Mapping[str, Any]],
+    residual_rows: Sequence[Mapping[str, Any]],
+) -> bool:
+    status = payload.get("provision_status")
+    if status == "timeline_unverified":
+        return _timeline_status_matches_bundle_finding(payload, finding_rows)
+    if status == "expiry_unverified":
+        return _expiry_status_matches_bundle_ledger(
+            payload,
+            finding_rows,
+            residual_rows,
+        )
+    return False
+
+
+def _registered_seam_projection_spec(value: object) -> Mapping[str, Any]:
+    """Decode the manifest entry that owns the seam projection identity."""
+    if not isinstance(value, Mapping):
+        raise BundleSelfCheckError("projection-spec manifest must be an object")
+    manifest = cast("Mapping[str, object]", value)
+    projections = manifest.get("projections")
+    if not isinstance(projections, Mapping):
+        raise BundleSelfCheckError(
+            "projection-spec manifest projections must be an object"
+        )
+    projections_map = cast("Mapping[str, object]", projections)
+    seam = projections_map.get("seam")
+    if not isinstance(seam, Mapping):
+        raise BundleSelfCheckError(
+            "projection-spec manifest lacks the registered seam family"
+        )
+    seam_map = cast("Mapping[str, Any]", seam)
+    required = {"schema", "spec_version", "spec_hash", "hash_excluded_members"}
+    if set(seam_map) != required:
+        raise BundleSelfCheckError(
+            "registered seam projection spec must carry exactly the closed member set"
+        )
+    for member in ("schema", "spec_version", "spec_hash"):
+        if type(seam_map.get(member)) is not str or not seam_map.get(member):
+            raise BundleSelfCheckError(
+                f"registered seam projection spec {member} must be a non-empty string"
+            )
+    excluded = seam_map.get("hash_excluded_members")
+    if (
+        type(excluded) is not list
+        or any(type(member) is not str or not member for member in excluded)
+        or len(set(excluded)) != len(excluded)
+    ):
+        raise BundleSelfCheckError(
+            "registered seam hash_excluded_members must be a duplicate-free string list"
+        )
+    return seam_map
+
+
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise BundleSelfCheckError(message)
@@ -3373,6 +3895,59 @@ def seam_payload_derived_state_hash(payload: Mapping[str, Any]) -> str:
         allow_nan=False,
     )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def check_seam_row_state_payload(payload: Mapping[str, Any]) -> None:
+    """Validate one committed seam state row through the SHARED seam codec.
+
+    Three checks, all typed refusals (never warnings):
+
+    * ``check_state_payload_status_relations`` — the schema/version-keyed
+      status family validator: closed version values/shapes, status-specific
+      evidence, asserted-value/withholding relations, and local
+      selector/address/date consistency.
+
+    * ``check_state_payload_materialization_invariant`` — the API-layer
+      shared codec: decodes any ``materialization_integrity`` projection,
+      re-derives the blocking verdict from the cause population, and enforces
+      the §7.5 status/withholding contract (a blocking account is legal under
+      exactly ``materialization_unverified``).
+    * ``derived_state_hash`` recompute — the row's recorded consumer
+      commitment must equal an independent re-derivation from the seam spec
+      §3 preimage members, so a stored row whose asserted state was edited
+      after hashing (or whose hash was left stale) can never verify.
+    """
+    # TOTAL row-id derivation: a malformed row (query missing, or not an
+    # object at all) must still be NAMED by the typed refusal below — the
+    # naming read itself must never escape as a raw shape error.
+    query = payload.get("query") if isinstance(payload, Mapping) else None
+    if isinstance(query, Mapping):
+        row_id = f"{query.get('provision')!r}@{query.get('as_of')!r}"
+    else:
+        row_id = "<malformed: query is not an object>"
+    try:
+        # The conversion is scoped to exactly this shared-codec read of the
+        # row: the codec raises ValueError for contract violations, and a
+        # malformed row SHAPE (non-mapping payload, mistyped members) escapes
+        # it as TypeError/AttributeError/KeyError — all of them are the same
+        # verdict here, a typed refusal of the row, never a raw traceback.
+        check_state_payload_status_relations(payload)
+        check_state_payload_materialization_invariant(payload)
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
+        raise BundleSelfCheckError(
+            f"seam row {row_id} fails the shared state relation codecs: {exc}"
+        ) from exc
+    recorded = _seam_hash_member(
+        _seam_hash_member(payload, "hashes", "payload"),
+        "derived_state_hash",
+        "hashes",
+    )
+    recomputed = seam_payload_derived_state_hash(payload)
+    _require(
+        recorded == recomputed,
+        f"seam row {row_id} derived_state_hash does not recompute from the "
+        "seam spec §3 preimage members (stored state and recorded hash disagree)",
+    )
 
 
 def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
@@ -3488,7 +4063,15 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     for row in transition_rows:
         transitions_by_date.setdefault(row["effective_date"], []).append(row)
     boundary = [row["date"] for row in checkpoint_rows]
-    _require(boundary == sorted(boundary), "checkpoint rows not in date order")
+    _require(bool(boundary), "materialization index must declare at least one boundary date")
+    _require(
+        all(_is_real_iso_date(boundary_date) for boundary_date in boundary),
+        "checkpoint boundary dates must be real YYYY-MM-DD dates",
+    )
+    _require(
+        boundary == sorted(set(boundary)),
+        "checkpoint boundary dates must be strictly increasing",
+    )
     declared_dates = set(boundary)
     for row in transition_rows:
         _require(
@@ -3547,12 +4130,29 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
         and envelope["time_axis"]["max_date"] == boundary[-1],
         "time_axis min/max do not match committed boundary dates",
     )
-    time_scope = envelope["time_scope"]
+    time_scope_value = envelope["time_scope"]
+    _require(
+        isinstance(time_scope_value, Mapping),
+        "experimental writer time_scope must be an object",
+    )
+    time_scope = cast("Mapping[str, object]", time_scope_value)
+    _require(
+        set(time_scope) == {"kind", "from", "to"},
+        "experimental writer time_scope must carry exactly kind, from, and to",
+    )
     _require(time_scope["kind"] == "closed_interval", "experimental writer requires closed_interval")
     _require(
-        time_scope["from"] <= boundary[0] and boundary[-1] <= time_scope["to"],
+        _is_real_iso_date(time_scope["from"])
+        and _is_real_iso_date(time_scope["to"]),
+        "time_scope.from and time_scope.to must be real YYYY-MM-DD dates",
+    )
+    scope_from = cast(str, time_scope["from"])
+    scope_to = cast(str, time_scope["to"])
+    _require(
+        scope_from <= boundary[0] and boundary[-1] <= scope_to,
         "boundary dates outside time_scope",
     )
+    interval_end_by_start = dict(_seam_universe_intervals(boundary, scope_to))
 
     # seam projection rows: payload hashes, family root, projection_root,
     # parentage consistency, universe reconciliation (§5.5)
@@ -3563,15 +4163,110 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
             encoding="utf-8"
         )
     )
-    seam_excluded = projection_specs["projections"]["seam"]["hash_excluded_members"]
+    registered_seam_spec = _registered_seam_projection_spec(projection_specs)
+    seam_excluded = registered_seam_spec["hash_excluded_members"]
     wrapper_rows = _read_jsonl(bundle_path / artifacts["seam_projection_rows"]["locator"])
+    # Committed residual ledger, read BEFORE the seam loop: the §5.5
+    # certification re-derivation below needs the qualifying-residual
+    # population (its root recompute happens further down, unchanged).
+    residual_rows = _read_jsonl(bundle_path / artifacts["residual_ledger"]["locator"])
+    # Typed projection blockers retain a separately hash-committed bundle-local
+    # ledger match as an inclusion-consistency condition. The match is authored
+    # inside the same rerootable bundle and therefore grants no BOOT-01 C-2
+    # witness; its root is recomputed below only as ledger integrity.
+    finding_rows = _read_jsonl(bundle_path / artifacts["finding_ledger"]["locator"])
     projection_hashes = []
-    emitted_universe: set[Tuple[str, str]] = set()
-    certification_statuses: List[str] = []
-    for wrapper in wrapper_rows:
-        payload = wrapper["projection_payload"]
+    emitted_universe: set[Tuple[str, str, str]] = set()
+    validated_wrapper_statuses: List[str] = []
+    for row_number, raw_wrapper in enumerate(wrapper_rows, start=1):
+        wrapper = _validated_seam_row_wrapper(
+            raw_wrapper,
+            row_number=row_number,
+        )
+        payload = wrapper.payload
+        parentage = wrapper.parentage
+        interval_start = wrapper.interval[0]
+        _require(
+            interval_start in interval_end_by_start,
+            "seam row universe.interval start is not a committed boundary date",
+        )
+        # The row's subject, pinned query profile, and complete interval tuple
+        # are bound before its status reaches any certification fold. The
+        # expected end is derived from the committed boundary list and the
+        # declared terminal scope bound, not from the wrapper itself.
+        _verify_seam_row_subject_selector_identity(
+            payload=payload,
+            wrapper=wrapper,
+            subject=envelope.get("subject"),
+            expected_interval_end=interval_end_by_start[interval_start],
+        )
+        # Projection identity is a JOINT pin: the payload, portable parentage,
+        # and registered family spec must name the same schema + contract
+        # version. The spec hash and projection kind are pinned alongside them;
+        # no row may select a checker contract through one identity while
+        # carrying state authored under another.
+        _require(
+            parentage["projection_kind"] == "lawvm.provision_state",
+            "seam row parentage projection_kind does not name the seam family",
+        )
+        _require(
+            parentage["projection_schema"] == registered_seam_spec["schema"]
+            and parentage["projection_spec_version"]
+            == registered_seam_spec["spec_version"]
+            and parentage["projection_spec_hash"]
+            == registered_seam_spec["spec_hash"],
+            "seam row parentage projection identity does not match the registered spec",
+        )
+        _require(
+            payload.get("schema") == parentage["projection_schema"]
+            and payload.get("spec_version")
+            == parentage["projection_spec_version"],
+            "seam row payload schema/spec_version does not match its parentage "
+            "projection identity",
+        )
+        # Every committed seam state row passes the SHARED seam codec: the
+        # schema/version-keyed status/evidence relations, the API-layer
+        # materialization-projection invariant, plus an independent
+        # derived_state_hash recompute from the seam spec §3 preimage.
+        check_seam_row_state_payload(payload)
+        bundle_ledger_match = _projection_status_matches_bundle_ledger(
+            payload,
+            finding_rows=finding_rows,
+            residual_rows=residual_rows,
+        )
+        if payload.get("provision_status") in (
+            "timeline_unverified",
+            "expiry_unverified",
+        ):
+            _require(
+                bundle_ledger_match,
+                "seam row typed blocker does not match its separately "
+                "hash-committed bundle-local finding/residual ledger",
+            )
+        # §5.5 certification label RE-DERIVED from the row's validated seam
+        # status through the SAME closed mapping row production uses — the
+        # stored wrapper label is admitted to the fold only AFTER exact equality
+        # with this re-derived value (a relabelled blocked row would otherwise
+        # launder straight into the status algebra).
+        try:
+            rederived_wrapper_status = certification_status_for_row(
+                _seam_hash_member(payload, "provision_status", "payload"),
+                row_address=wrapper.address,
+                row_interval=wrapper.interval,
+                residual_rows=residual_rows,
+                row_interval_terminal_closed=interval_start == boundary[-1],
+            )
+        except BundleSpecError as exc:
+            raise BundleSelfCheckError(
+                f"seam row status has no §5.5 certification mapping: {exc}"
+            ) from exc
+        _require(
+            wrapper.wrapper_status == rederived_wrapper_status,
+            f"seam row certification_status {wrapper.wrapper_status!r} "
+            f"does not re-derive from the row's seam status (§5.5 expects "
+            f"{rederived_wrapper_status!r})",
+        )
         projection_hash = projection_payload_hash(payload, seam_excluded)
-        parentage = wrapper["certificate"]
         _require(
             parentage["projection_hash"] == projection_hash,
             "parentage projection_hash does not recompute from payload",
@@ -3582,9 +4277,19 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
             "parentage does not reference this certificate",
         )
         projection_hashes.append(projection_hash)
-        universe = wrapper["universe"]
-        emitted_universe.add((universe["address"], universe["interval"][0]))
-        certification_statuses.append(wrapper["certification_status"])
+        row_identity = (wrapper.address, wrapper.interval[0], wrapper.interval[1])
+        # One row per complete universe identity: a duplicate would vanish
+        # in the set while a compensating omission count balances the
+        # arithmetic, letting two different state assertions occupy one
+        # universe member.
+        _require(
+            row_identity not in emitted_universe,
+            f"duplicate seam row for universe identity {row_identity!r}",
+        )
+        emitted_universe.add(row_identity)
+        # This is the stored label, consumed only after the full row relation
+        # checks and exact equality with the independently re-derived status.
+        validated_wrapper_statuses.append(wrapper.wrapper_status)
     recomputed_seam_root = set_root(D_PROJECTION_SEAM, projection_hashes)
     _require(
         artifacts["seam_projection_rows"]["root"] == recomputed_seam_root,
@@ -3601,27 +4306,40 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     )
 
     # universe reconciliation: row_count + omitted == recomputed universe size
-    universe_pairs: set[Tuple[str, str]] = set()
-    for date in boundary:
-        for addr in states_by_date[date]:
-            universe_pairs.add((addr, date))
+    universe_members: set[Tuple[str, str, str]] = set()
+    for start, end in _seam_universe_intervals(boundary, scope_to):
+        for addr in states_by_date[start]:
+            universe_members.add((addr, start, end))
     coverage_decl = envelope["projection_coverage"]["seam"]
+    for count_name in ("row_count", "omitted_row_count", "blocked_row_count"):
+        count_value = coverage_decl[count_name]
+        # Exact non-negative integers: a negative omission count would
+        # balance the coverage arithmetic around a duplicated identity.
+        _require(
+            type(count_value) is int and count_value >= 0,
+            f"projection coverage {count_name} must be an exact non-negative integer",
+        )
     _require(
-        coverage_decl["row_count"] + coverage_decl["omitted_row_count"] == len(universe_pairs),
+        coverage_decl["row_count"] + coverage_decl["omitted_row_count"] == len(universe_members),
         f"projection coverage mismatch: rows {coverage_decl['row_count']} + omitted "
-        f"{coverage_decl['omitted_row_count']} != universe {len(universe_pairs)}",
+        f"{coverage_decl['omitted_row_count']} != universe {len(universe_members)}",
     )
     _require(coverage_decl["row_count"] == len(wrapper_rows), "row_count != emitted rows")
-    _require(emitted_universe == universe_pairs, "emitted universe differs from recomputed universe")
+    _require(
+        len(emitted_universe) == len(wrapper_rows),
+        "emitted universe identities are not one-to-one with seam rows",
+    )
+    _require(
+        emitted_universe == universe_members,
+        "emitted address/start/end universe differs from recomputed universe",
+    )
     _require(
         coverage_decl["blocked_row_count"]
-        == sum(1 for s in certification_statuses if s == "blocked"),
+        == sum(1 for s in validated_wrapper_statuses if s == "blocked"),
         "blocked_row_count mismatch",
     )
 
-    # residue + findings
-    residual_rows = _read_jsonl(bundle_path / artifacts["residual_ledger"]["locator"])
-    finding_rows = _read_jsonl(bundle_path / artifacts["finding_ledger"]["locator"])
+    # residue + findings (residual rows were read above, before the seam loop)
     recomputed["residual_root"] = set_root(
         D_RESIDUAL_LEDGER, [leaf_hash(D_RESIDUAL_LEDGER, row) for row in residual_rows]
     )
@@ -3834,9 +4552,12 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
                     f"clean certificate carries residual {code!r} that BLOCKS under the "
                     "engine-derived disposition (BOOT-01 writer-refusal)"
                 )
-    # A blocked certificate must cite at least one blocking residual KIND
-    # (item C-2). Honors the additive
-    # stage-contributed blockers that do not fold into the flat ledger.
+    # A blocked certificate must cite at least one blocking WITNESS
+    # (item C-2): a blocking residual kind or an additive stage-contributed
+    # blocker that does not fold into the flat ledger. Projection rows cannot
+    # satisfy C-2: their finding/residual matches are bundle-local inclusion
+    # consistency only until the §7.2 family verifier supplies an independent
+    # derivation boundary.
     if envelope["certificate_status"] == "blocked":
         cites_blocking = any(
             engine_matrix.get(row["diagnostic_code"], {}).get(PROFILE_ID) == "blocks"
@@ -3844,8 +4565,10 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
             for row in residual_rows
         )
         _require(
-            cites_blocking or verify_extra_blocking > 0,
-            "blocked certificate cites no blocking residual kind (BOOT-01 item C-2)",
+            cites_blocking
+            or verify_extra_blocking > 0,
+            "blocked certificate cites no blocking residual kind or stage "
+            "blocker (projection rows are unavailable for BOOT-01 item C-2)",
         )
 
     # envelope root members vs recomputed
@@ -3871,7 +4594,7 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     # status algebra recompute (§5.2) and summary counts (§5.6)
     recomputed_status = compute_certificate_status(
         residual_rows=residual_rows,
-        certification_statuses=certification_statuses,
+        certification_statuses=validated_wrapper_statuses,
         registered_codes=registered_codes,
         extra_blocking_residual_count=verify_extra_blocking,
     )
@@ -3925,8 +4648,9 @@ def main(args: Any) -> None:
         graph_store_root=getattr(args, "graph_store_root", None),
     )
     print("", flush=True)
-    print("  EXPERIMENTAL schema-pressure fixture — NOT a checked certificate.", flush=True)
-    print("  No checker exists; do not publish or present as a verified claim.", flush=True)
+    print("  EXPERIMENTAL schema-pressure fixture — NOT a publicly checked certificate.", flush=True)
+    print("  Only the structural envelope checker exists (no §7.2 family verification", flush=True)
+    print("  or public admission); do not publish or present as a verified claim.", flush=True)
     print("", flush=True)
     print(f"  statute:            {result.statute_id}  ({result.title})", flush=True)
     print(f"  bundle dir:         {result.bundle_dir}", flush=True)

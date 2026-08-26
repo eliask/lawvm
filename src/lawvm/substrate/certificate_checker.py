@@ -14,6 +14,7 @@ Semantic source-instruction to legal-operation entailment remains outside this
 checker by design.
 """
 
+import datetime
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -1139,6 +1140,11 @@ def _check_projection(
         interval = _interval(universe_mapping.get("interval"))
         if not isinstance(address, str) or interval is None:
             _violate(violations, CertificateEnvelopeViolationCode.PROJECTION_MISMATCH, subject, "universe address/interval is malformed")
+        elif (address, interval) in emitted_universe:
+            # One row per complete universe identity: a duplicate would
+            # vanish in the set while a compensating omission count balances
+            # the coverage arithmetic.
+            _violate(violations, CertificateEnvelopeViolationCode.PROJECTION_MISMATCH, subject, "duplicate seam row for one universe identity")
         else:
             emitted_universe.add((address, interval))
         statuses.append(status)
@@ -1164,13 +1170,38 @@ def _check_projection(
     seam_coverage = (
         coverage_mapping.get("seam") if coverage_mapping is not None else None
     )
-    expected_universe = _projection_universe(checkpoint_rows, initial_state, transition_rows)
+    scope_value = envelope.get("time_scope")
+    terminal_bound = (
+        cast(Mapping[str, JsonValue], scope_value).get("to")
+        if isinstance(scope_value, Mapping)
+        else None
+    )
+    if not isinstance(terminal_bound, str) or not _is_real_iso_date(terminal_bound):
+        _violate(
+            violations,
+            CertificateEnvelopeViolationCode.PROJECTION_MISMATCH,
+            "projection_coverage.seam",
+            "time_scope.to is not a real date; the terminal interval end "
+            "cannot be independently derived",
+        )
+        return
+    expected_universe = _projection_universe(
+        checkpoint_rows, initial_state, transition_rows, terminal_bound
+    )
+    if expected_universe is None:
+        _violate(
+            violations,
+            CertificateEnvelopeViolationCode.PROJECTION_MISMATCH,
+            "projection_coverage.seam",
+            "committed checkpoint boundary dates are not real ordered dates",
+        )
+        return
     if isinstance(seam_coverage, Mapping):
         seam_coverage_mapping = cast(Mapping[str, JsonValue], seam_coverage)
         row_count = seam_coverage_mapping.get("row_count")
         omitted = seam_coverage_mapping.get("omitted_row_count")
         blocked = seam_coverage_mapping.get("blocked_row_count")
-        if type(row_count) is not int or type(omitted) is not int or type(blocked) is not int or row_count != len(wrappers) or row_count + omitted != len(expected_universe) or blocked != sum(status == "blocked" for status in statuses) or emitted_universe != expected_universe:
+        if type(row_count) is not int or type(omitted) is not int or type(blocked) is not int or row_count < 0 or omitted < 0 or blocked < 0 or row_count != len(wrappers) or len(emitted_universe) != len(wrappers) or row_count + omitted != len(expected_universe) or blocked != sum(status == "blocked" for status in statuses) or emitted_universe != expected_universe:
             _violate(violations, CertificateEnvelopeViolationCode.PROJECTION_MISMATCH, "projection_coverage.seam", "projection coverage does not reconcile to the independently folded state universe")
     else:
         _violate(violations, CertificateEnvelopeViolationCode.PROJECTION_MISMATCH, "projection_coverage.seam", "seam projection coverage is missing")
@@ -1180,14 +1211,17 @@ def _projection_universe(
     checkpoint_rows: Sequence[Mapping[str, JsonValue]],
     initial_state: Mapping[str, str],
     transition_rows: Sequence[Mapping[str, JsonValue]],
-) -> set[tuple[str, tuple[str, str | None]]]:
+    terminal_bound: str,
+) -> set[tuple[str, tuple[str, str]]] | None:
     dates = [
         value
         for row in checkpoint_rows
         if isinstance((value := row.get("date")), str)
     ]
+    if any(not _is_real_iso_date(date) for date in dates):
+        return None
     state = dict(initial_state)
-    result: set[tuple[str, tuple[str, str | None]]] = set()
+    result: set[tuple[str, tuple[str, str]]] = set()
     for index, date in enumerate(dates):
         for row in transition_rows:
             if row.get("effective_date") != date:
@@ -1202,9 +1236,20 @@ def _projection_universe(
                     state[address] = post_hash
             elif action == "delete_subtree":
                 state.pop(address, None)
-        end = dates[index + 1] if index + 1 < len(dates) else None
+        # The terminal interval closes at the envelope's declared
+        # time_scope.to, mirroring the writer's committed §5.5 derivation —
+        # an author-chosen end can no longer stand in for the declared bound.
+        end = dates[index + 1] if index + 1 < len(dates) else terminal_bound
         result.update((address, (date, end)) for address in state)
     return result
+
+
+def _is_real_iso_date(value: str) -> bool:
+    try:
+        parsed = datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return parsed.isoformat() == value
 
 
 def _check_coverage_artifact_roots(

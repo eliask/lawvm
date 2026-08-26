@@ -24,6 +24,7 @@ from typing import Any, Literal, Union, cast, get_args
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
@@ -314,6 +315,48 @@ _MATERIALIZATION_SELECTOR_BINDING: Mapping[str, object] = MappingProxyType(
         "query_type": "query.query_type",
         "territory": "query.territory",
     }
+)
+
+_PROVISION_STATE_SCHEMA_V1 = "lawvm.provision_state.v1"
+_PROVISION_STATE_SPEC_V04 = "0.4"
+_PROVISION_STATE_V04_STATUSES = frozenset(
+    {
+        "selected",
+        "absent",
+        "ambiguous_missing_scope",
+        "ambiguous_equal_rank",
+        "address_not_found",
+        "ambiguous_address",
+        "invalid_address",
+        "invalid_query",
+        "unsupported_jurisdiction",
+        "expired",
+        "expiry_unverified",
+        "timeline_unverified",
+        "materialization_unverified",
+    }
+)
+_PROVISION_STATE_VERSION_KEYS = frozenset(
+    {
+        "effective",
+        "enacted",
+        "expires",
+        "variant_kind",
+        "content_state",
+        "applicability",
+    }
+)
+_PROVISION_STATE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
+_PROVISION_STATE_CONTENT_STATES = frozenset({"live", "tombstone"})
+_PROVISION_STATE_QUERY_KEYS = frozenset(
+    {"statute_id", "provision", "as_of", "query_type", "territory"}
+)
+_PROVISION_STATE_ADDRESS_KEYS = frozenset({"path", "special", "text"})
+_TIMELINE_WINDOW_UNMATERIALIZED_CODE = "TEMPORAL.WINDOW_UNMATERIALIZED"
+_TIMELINE_OCCUPANCY_VIOLATION_CODE = "APPLY.OCCUPANCY_POLICY_VIOLATION"
+_TIMELINE_FAILED_OPERATION_CODE = "APPLY.FAILED_OPERATION"
+_TIMELINE_BREAK_DIAGNOSTIC_CODES = frozenset(FINDING_REGISTRY) | frozenset(
+    {_TIMELINE_WINDOW_UNMATERIALIZED_CODE}
 )
 
 
@@ -844,6 +887,269 @@ def check_state_payload_materialization_invariant(
     return account
 
 
+def _check_state_date_member(
+    value: object,
+    *,
+    member: str,
+    allow_empty: bool = False,
+    allow_base_sentinel: bool = False,
+) -> None:
+    if type(value) is not str:
+        raise ValueError(f"{member} must be an exact string date")
+    if allow_empty and value == "":
+        return
+    if allow_base_sentinel and value == "0000-00-00":
+        return
+    if not _is_iso_date(value):
+        raise ValueError(f"{member} must be a real YYYY-MM-DD date")
+
+
+def _check_state_query(
+    payload: Mapping[str, object],
+    *,
+    require_valid_as_of: bool,
+) -> Mapping[str, object]:
+    query = payload.get("query")
+    if not isinstance(query, Mapping):
+        raise ValueError("provision-state payload requires a query object")
+    query_map = cast("Mapping[str, object]", query)
+    if set(query_map) != _PROVISION_STATE_QUERY_KEYS:
+        raise ValueError(
+            "query must carry exactly statute_id, provision, as_of, "
+            "query_type, and territory"
+        )
+    statute_id = payload.get("statute_id")
+    if type(statute_id) is not str or not statute_id:
+        raise ValueError("statute_id must be an exact non-empty string")
+    if query_map.get("statute_id") != statute_id:
+        raise ValueError("query.statute_id must equal payload statute_id")
+    provision = query_map.get("provision")
+    if type(provision) is not str or not provision:
+        raise ValueError("query.provision must be an exact non-empty string")
+    as_of = query_map.get("as_of")
+    if require_valid_as_of:
+        _check_state_date_member(as_of, member="query.as_of")
+    query_type = query_map.get("query_type")
+    if type(query_type) is not str or not query_type:
+        raise ValueError("query.query_type must be an exact non-empty string")
+    territory = query_map.get("territory")
+    if territory is not None and type(territory) is not str:
+        raise ValueError("query.territory must be an exact string or null")
+    return query_map
+
+
+def _check_state_address_wire(value: object, *, member: str) -> LegalAddress:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{member} must be a structured address object")
+    address_map = cast("Mapping[str, object]", value)
+    if set(address_map) != _PROVISION_STATE_ADDRESS_KEYS:
+        raise ValueError(f"{member} must carry exactly path, special, and text")
+    path = address_map.get("path")
+    if not isinstance(path, (list, tuple)) or not path:
+        raise ValueError(f"{member}.path must be a non-empty list")
+    typed_path: list[tuple[str, str]] = []
+    for segment in path:
+        if not isinstance(segment, Mapping):
+            raise ValueError(f"{member}.path entries must be objects")
+        segment_map = cast("Mapping[str, object]", segment)
+        if set(segment_map) != {"kind", "label"}:
+            raise ValueError(
+                f"{member}.path entries must carry exactly kind and label"
+            )
+        kind = segment_map.get("kind")
+        label = segment_map.get("label")
+        if type(kind) is not str or not kind or type(label) is not str:
+            raise ValueError(
+                f"{member}.path entries require a non-empty kind and string label"
+            )
+        typed_path.append((kind, label))
+    special_value = address_map.get("special")
+    if special_value is not None and type(special_value) is not str:
+        raise ValueError(f"{member}.special must be an exact string or null")
+    try:
+        special = None if special_value is None else FacetKind(special_value)
+        address = LegalAddress(path=tuple(typed_path), special=special)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{member} does not reconstruct as a canonical address") from exc
+    text = address_map.get("text")
+    if type(text) is not str or text != str(address):
+        raise ValueError(
+            f"{member}.text must equal the canonical rendering of path and special"
+        )
+    return address
+
+
+def _check_state_resolved_address_query_relation(
+    payload: Mapping[str, object],
+    query: Mapping[str, object],
+) -> LegalAddress:
+    address = _check_state_address_wire(
+        payload.get("resolved_address"), member="resolved_address"
+    )
+    requested = cast(str, query["provision"])
+    canonical = str(address)
+    if canonical != requested and not canonical.endswith(f"/{requested}"):
+        raise ValueError(
+            "resolved_address must equal query.provision or contain it as the "
+            "canonical unique-suffix address"
+        )
+    return address
+
+
+def _check_state_version(version: object) -> Mapping[str, object]:
+    if not isinstance(version, Mapping):
+        raise ValueError("selected requires a version object")
+    version_map = cast("Mapping[str, object]", version)
+    if set(version_map) != _PROVISION_STATE_VERSION_KEYS:
+        raise ValueError(
+            "selected version must carry exactly the seam §2.2 member set"
+        )
+    _check_state_date_member(
+        version_map.get("effective"),
+        member="version.effective",
+        allow_base_sentinel=True,
+    )
+    _check_state_date_member(
+        version_map.get("enacted"),
+        member="version.enacted",
+        allow_empty=True,
+        allow_base_sentinel=True,
+    )
+    _check_state_date_member(
+        version_map.get("expires"),
+        member="version.expires",
+        allow_empty=True,
+    )
+    if version_map.get("variant_kind") not in _PROVISION_STATE_VARIANT_KINDS:
+        raise ValueError("version.variant_kind is outside the closed seam vocabulary")
+    if version_map.get("content_state") not in _PROVISION_STATE_CONTENT_STATES:
+        raise ValueError("version.content_state is outside the closed seam vocabulary")
+    applicability = version_map.get("applicability")
+    if not isinstance(applicability, (list, tuple)):
+        raise ValueError("version.applicability must be a list")
+    for predicate in applicability:
+        if not isinstance(predicate, Mapping):
+            raise ValueError("version.applicability entries must be objects")
+        predicate_map = cast("Mapping[str, object]", predicate)
+        if set(predicate_map) != {"dimension", "includes"}:
+            raise ValueError(
+                "version.applicability entries must carry exactly dimension and includes"
+            )
+        dimension = predicate_map.get("dimension")
+        includes = predicate_map.get("includes")
+        if type(dimension) is not str or not dimension:
+            raise ValueError(
+                "version.applicability.dimension must be an exact non-empty string"
+            )
+        if not isinstance(includes, (list, tuple)):
+            raise ValueError("version.applicability.includes must be a list")
+        include_values = list(includes)
+        if any(type(item) is not str or not item for item in include_values):
+            raise ValueError(
+                "version.applicability.includes must contain exact non-empty strings"
+            )
+        if include_values != sorted(set(include_values)):
+            raise ValueError(
+                "version.applicability.includes must be sorted and duplicate-free"
+            )
+    return version_map
+
+
+def _check_state_equal_rank_selection(
+    payload: Mapping[str, object],
+    *,
+    query: Mapping[str, object],
+    resolved_address: LegalAddress,
+) -> None:
+    selection = payload.get("selection")
+    if not isinstance(selection, Mapping):
+        raise ValueError(
+            "ambiguous_equal_rank requires typed selection evidence"
+        )
+    selection_map = cast("Mapping[str, object]", selection)
+    if set(selection_map) != {
+        "selection_status",
+        "required_dimensions",
+        "certificate",
+    }:
+        raise ValueError(
+            "ambiguous_equal_rank selection must carry exactly the producer "
+            "selection members"
+        )
+    if selection_map.get("selection_status") != "ambiguous_equal_rank":
+        raise ValueError(
+            "ambiguous_equal_rank selection evidence has the wrong status"
+        )
+    required_dimensions = selection_map.get("required_dimensions")
+    if not isinstance(required_dimensions, (list, tuple)) or required_dimensions:
+        raise ValueError(
+            "ambiguous_equal_rank selection requires empty required_dimensions"
+        )
+    selection_coverage = selection_map.get("certificate")
+    if not isinstance(selection_coverage, Mapping):
+        raise ValueError(
+            "ambiguous_equal_rank requires a selection certificate"
+        )
+    selection_coverage_map = cast("Mapping[str, object]", selection_coverage)
+    expected_selection_coverage_members = {
+        "address",
+        "as_of",
+        "query_type",
+        "territory",
+        "selected_rail",
+        "candidate_count",
+        "selected_effective",
+        "selected_enacted",
+        "required_dimensions",
+    }
+    if set(selection_coverage_map) != expected_selection_coverage_members:
+        raise ValueError(
+            "ambiguous_equal_rank selection certificate has the wrong member set"
+        )
+    selection_coverage_address = _check_state_address_wire(
+        selection_coverage_map.get("address"), member="selection.certificate.address"
+    )
+    if selection_coverage_address != resolved_address:
+        raise ValueError(
+            "ambiguous_equal_rank selection certificate address must equal "
+            "resolved_address"
+        )
+    for selection_coverage_member, query_member in (
+        ("as_of", "as_of"),
+        ("query_type", "query_type"),
+        ("territory", "territory"),
+    ):
+        if selection_coverage_map.get(selection_coverage_member) != query.get(
+            query_member
+        ):
+            raise ValueError(
+                "ambiguous_equal_rank selection certificate selector must equal query"
+            )
+    if selection_coverage_map.get("selected_rail") != "ambiguous_equal_rank":
+        raise ValueError(
+            "ambiguous_equal_rank selection certificate has the wrong rail"
+        )
+    candidate_count = selection_coverage_map.get("candidate_count")
+    if type(candidate_count) is not int or candidate_count < 2:
+        raise ValueError(
+            "ambiguous_equal_rank selection certificate requires at least two candidates"
+        )
+    if selection_coverage_map.get(
+        "selected_effective"
+    ) != "" or selection_coverage_map.get("selected_enacted") != "":
+        raise ValueError(
+            "ambiguous_equal_rank selection certificate must withhold selected dates"
+        )
+    selection_coverage_dimensions = selection_coverage_map.get("required_dimensions")
+    if not isinstance(
+        selection_coverage_dimensions, (list, tuple)
+    ) or selection_coverage_dimensions:
+        raise ValueError(
+            "ambiguous_equal_rank selection certificate requires empty "
+            "required_dimensions"
+        )
+
+
 def _check_state_text(
     payload: Mapping[str, object],
     *,
@@ -923,6 +1229,486 @@ def _check_state_no_asserted_value(
             raise ValueError(
                 f"{provision_status} must carry an empty structured_content_hash"
             )
+
+
+def _check_state_expiry_evidence(
+    payload: Mapping[str, object], *, unverified: bool
+) -> None:
+    expiry = payload.get("expiry")
+    if not isinstance(expiry, Mapping):
+        raise ValueError("expiry status requires an expiry evidence block")
+    expiry_map = cast("Mapping[str, object]", expiry)
+    source_statute = expiry_map.get("source_statute")
+    if type(source_statute) is not str or not source_statute:
+        raise ValueError("expiry.source_statute must be an exact non-empty string")
+    if source_statute != payload.get("statute_id"):
+        raise ValueError("expiry.source_statute must equal payload statute_id")
+    if expiry_map.get("scope") != "whole_statute":
+        raise ValueError("expiry.scope must be 'whole_statute'")
+    query = _check_state_query(payload, require_valid_as_of=True)
+    _check_state_resolved_address_query_relation(payload, query)
+    if unverified:
+        if expiry_map.get("kind") != "fixed_term_statute_unverified":
+            raise ValueError(
+                "expiry_unverified requires kind=fixed_term_statute_unverified"
+            )
+        diagnostic = expiry_map.get("diagnostic")
+        if type(diagnostic) is not str or not diagnostic:
+            raise ValueError("expiry_unverified requires a blocking diagnostic code")
+        if expiry_map.get("blocking") is not True:
+            raise ValueError("expiry_unverified requires expiry.blocking=true")
+        if "valid_until" in payload or "expires" in payload:
+            raise ValueError(
+                "expiry_unverified must not assert valid_until or expires dates"
+            )
+        return
+    if expiry_map.get("kind") != "fixed_term_statute":
+        raise ValueError("expired requires expiry.kind=fixed_term_statute")
+    valid_until = payload.get("valid_until")
+    expires = payload.get("expires")
+    _check_state_date_member(valid_until, member="valid_until")
+    _check_state_date_member(expires, member="expires")
+    if expiry_map.get("valid_until") != valid_until:
+        raise ValueError("expired valid_until must match expiry.valid_until")
+    if expiry_map.get("expires_on") != expires:
+        raise ValueError("expired expires must match expiry.expires_on")
+    as_of = cast(str, query["as_of"])
+    if not cast(str, valid_until) < cast(str, expires) <= as_of:
+        raise ValueError(
+            "expired dates must satisfy valid_until < expires <= query.as_of"
+        )
+
+
+def _check_state_timeline_break(
+    value: object,
+    *,
+    as_of: str,
+    member: str,
+) -> tuple[tuple[str, str, str], bool]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{member} must be an object")
+    break_map = cast("Mapping[str, object]", value)
+    scope = break_map.get("scope")
+    expected_members = {
+        "amendment_id",
+        "diagnostic_code",
+        "scope",
+        "target_unit_kind",
+        "target_section",
+        "target_chapter",
+        "effective",
+        "reason",
+    }
+    if scope == "window":
+        expected_members.add("window")
+    if set(break_map) != expected_members:
+        raise ValueError(f"{member} has the wrong typed TimelineBreak member set")
+    amendment_id = break_map.get("amendment_id")
+    diagnostic_code = break_map.get("diagnostic_code")
+    if type(amendment_id) is not str or not amendment_id:
+        raise ValueError(f"{member}.amendment_id must be an exact non-empty string")
+    if (
+        type(diagnostic_code) is not str
+        or diagnostic_code not in _TIMELINE_BREAK_DIAGNOSTIC_CODES
+    ):
+        raise ValueError(
+            f"{member}.diagnostic_code must be in the registered timeline-break vocabulary"
+        )
+    if scope not in {"statute", "address", "window"}:
+        raise ValueError(f"{member}.scope is outside the TimelineBreak vocabulary")
+    for string_member in (
+        "target_unit_kind",
+        "target_section",
+        "target_chapter",
+        "effective",
+        "reason",
+    ):
+        if type(break_map.get(string_member)) is not str:
+            raise ValueError(f"{member}.{string_member} must be an exact string")
+    effective = cast(str, break_map["effective"])
+    _check_state_date_member(
+        effective,
+        member=f"{member}.effective",
+        allow_empty=True,
+    )
+    if scope == "window":
+        if diagnostic_code != _TIMELINE_WINDOW_UNMATERIALIZED_CODE:
+            raise ValueError(
+                f"{member} window scope requires the registered window diagnostic"
+            )
+        window = break_map.get("window")
+        if not isinstance(window, Mapping):
+            raise ValueError(f"{member}.window must be an object")
+        window_map = cast("Mapping[str, object]", window)
+        if set(window_map) != {
+            "start",
+            "end",
+            "bounds",
+            "source_statute",
+            "occupant_source_statute",
+            "occupant_effective",
+            "rule_id",
+        }:
+            raise ValueError(f"{member}.window has the wrong typed member set")
+        for string_member in (
+            "start",
+            "end",
+            "bounds",
+            "source_statute",
+            "occupant_source_statute",
+            "occupant_effective",
+            "rule_id",
+        ):
+            if type(window_map.get(string_member)) is not str:
+                raise ValueError(
+                    f"{member}.window.{string_member} must be an exact string"
+                )
+        start = cast(str, window_map["start"])
+        end = cast(str, window_map["end"])
+        occupant_effective = cast(str, window_map["occupant_effective"])
+        _check_state_date_member(
+            start, member=f"{member}.window.start", allow_empty=True
+        )
+        _check_state_date_member(
+            end, member=f"{member}.window.end", allow_empty=True
+        )
+        _check_state_date_member(
+            occupant_effective,
+            member=f"{member}.window.occupant_effective",
+            allow_empty=True,
+        )
+        if start and end and start >= end:
+            raise ValueError(f"{member}.window requires start < end")
+        if window_map.get("bounds") != "start_inclusive_end_exclusive":
+            raise ValueError(f"{member}.window carries the wrong bounds convention")
+        if window_map.get("source_statute") != amendment_id:
+            raise ValueError(
+                f"{member}.window.source_statute must equal amendment_id"
+            )
+        if start != effective:
+            raise ValueError(f"{member}.window.start must equal effective")
+        governs = not start or not end or start <= as_of < end
+    else:
+        if diagnostic_code == _TIMELINE_WINDOW_UNMATERIALIZED_CODE:
+            raise ValueError(
+                f"{member} window diagnostic requires window scope and evidence"
+            )
+        if scope == "address" and diagnostic_code not in {
+            _TIMELINE_OCCUPANCY_VIOLATION_CODE,
+            _TIMELINE_FAILED_OPERATION_CODE,
+        }:
+            raise ValueError(
+                f"{member} address scope is not emitted for this diagnostic family"
+            )
+        if (
+            diagnostic_code == _TIMELINE_FAILED_OPERATION_CODE
+            and scope != "address"
+        ):
+            raise ValueError(f"{member} failed-operation break must be address scoped")
+        if diagnostic_code == _TIMELINE_OCCUPANCY_VIOLATION_CODE:
+            expected_scope = "address" if break_map.get("target_section") else "statute"
+            if scope != expected_scope:
+                raise ValueError(
+                    f"{member} occupancy scope must agree with target_section"
+                )
+        governs = not effective or effective <= as_of
+    return (
+        (effective or "0000-00-00", amendment_id, diagnostic_code),
+        governs,
+    )
+
+
+def _check_state_timeline_evidence(payload: Mapping[str, object]) -> None:
+    query = _check_state_query(payload, require_valid_as_of=True)
+    as_of = cast(str, query["as_of"])
+    if payload.get("resolved_address") is not None:
+        _check_state_resolved_address_query_relation(payload, query)
+    marker = payload.get("timeline_broken_at")
+    integrity = payload.get("timeline_integrity")
+    if not isinstance(marker, Mapping) or not isinstance(integrity, Mapping):
+        raise ValueError(
+            "timeline_unverified requires timeline_broken_at and timeline_integrity evidence"
+        )
+    marker_map = cast("Mapping[str, object]", marker)
+    integrity_map = cast("Mapping[str, object]", integrity)
+    if set(marker_map) != {"amendment_id", "diagnostic_code"}:
+        raise ValueError(
+            "timeline_broken_at must carry exactly amendment_id and diagnostic_code"
+        )
+    amendment_id = marker_map.get("amendment_id")
+    diagnostic_code = marker_map.get("diagnostic_code")
+    if type(amendment_id) is not str or not amendment_id:
+        raise ValueError("timeline_broken_at.amendment_id must be non-empty")
+    if (
+        type(diagnostic_code) is not str
+        or diagnostic_code not in _TIMELINE_BREAK_DIAGNOSTIC_CODES
+    ):
+        raise ValueError(
+            "timeline_broken_at.diagnostic_code must be in the registered "
+            "timeline-break vocabulary"
+        )
+    expected_integrity_members = {
+        "timeline_status",
+        "blocking",
+        "broken_at",
+        "breaks",
+    }
+    if "resolution_status" in integrity_map:
+        expected_integrity_members.add("resolution_status")
+    if set(integrity_map) != expected_integrity_members:
+        raise ValueError("timeline_integrity has the wrong typed member set")
+    if integrity_map.get("timeline_status") != "timeline_broken":
+        raise ValueError(
+            "timeline_unverified requires timeline_integrity.timeline_status=timeline_broken"
+        )
+    if integrity_map.get("blocking") is not True:
+        raise ValueError("timeline_unverified requires timeline_integrity.blocking=true")
+    broken_at = integrity_map.get("broken_at")
+    breaks = integrity_map.get("breaks")
+    if not isinstance(broken_at, Mapping):
+        raise ValueError("timeline_integrity.broken_at must be an object")
+    if not isinstance(breaks, (list, tuple)) or not breaks:
+        raise ValueError("timeline_integrity.breaks must be a non-empty list")
+    typed_breaks: list[tuple[tuple[str, str, str], bool]] = []
+    break_identities: list[str] = []
+    for index, item in enumerate(breaks):
+        typed_breaks.append(
+            _check_state_timeline_break(
+                item,
+                as_of=as_of,
+                member=f"timeline_integrity.breaks[{index}]",
+            )
+        )
+        break_identities.append(canonical_json(item))
+    sort_keys = [sort_key for sort_key, _governs in typed_breaks]
+    if sort_keys != sorted(sort_keys):
+        raise ValueError("timeline_integrity.breaks must be in producer sort order")
+    if len(set(break_identities)) != len(break_identities):
+        raise ValueError("timeline_integrity.breaks must not contain duplicates")
+    broken_sort_key, broken_governs = _check_state_timeline_break(
+        broken_at,
+        as_of=as_of,
+        member="timeline_integrity.broken_at",
+    )
+    broken_at_map = cast("Mapping[str, object]", broken_at)
+    if (
+        broken_at_map.get("amendment_id") != amendment_id
+        or broken_at_map.get("diagnostic_code") != diagnostic_code
+    ):
+        raise ValueError(
+            "timeline_broken_at must identify timeline_integrity.broken_at"
+        )
+    if canonical_json(broken_at) not in break_identities:
+        raise ValueError(
+            "timeline_integrity.breaks must contain the exact broken_at witness"
+        )
+    if not broken_governs:
+        raise ValueError(
+            "timeline_unverified broken_at evidence must govern query.as_of"
+        )
+    first_governing_key = next(
+        sort_key for sort_key, governs in typed_breaks if governs
+    )
+    if broken_sort_key != first_governing_key:
+        raise ValueError(
+            "timeline_integrity.broken_at must be the first governing break"
+        )
+    resolution_status = integrity_map.get("resolution_status")
+    if resolution_status is not None and resolution_status not in {
+        "address_not_found",
+        "ambiguous_address",
+    }:
+        raise ValueError(
+            "timeline_integrity.resolution_status is outside the unresolved vocabulary"
+        )
+
+
+def _check_state_resolution_evidence(
+    payload: Mapping[str, object], *, provision_status: str
+) -> None:
+    if payload.get("resolved_address") is not None:
+        raise ValueError(f"{provision_status} requires resolved_address=null")
+    diagnostic = payload.get("diagnostic")
+    if provision_status == "invalid_address" and not isinstance(
+        diagnostic, Mapping
+    ):
+        raise ValueError("invalid_address requires a diagnostic evidence block")
+    if diagnostic is not None and not isinstance(diagnostic, Mapping):
+        raise ValueError(
+            f"{provision_status} diagnostic must be an object when present"
+        )
+    candidates = payload.get("address_candidates")
+    if not isinstance(candidates, (list, tuple)):
+        raise ValueError(
+            f"{provision_status} requires an address_candidates list"
+        )
+    if any(not isinstance(candidate, Mapping) for candidate in candidates):
+        raise ValueError(
+            f"{provision_status} address_candidates entries must be objects"
+        )
+    if provision_status == "ambiguous_address" and len(candidates) < 2:
+        raise ValueError("ambiguous_address requires at least two address candidates")
+    if provision_status != "ambiguous_address" and candidates:
+        raise ValueError(
+            f"{provision_status} must not carry address candidates"
+        )
+
+
+def check_state_payload_status_relations(payload: Mapping[str, object]) -> None:
+    """Validate the closed seam status/evidence/value relations for one payload.
+
+    Dispatch is keyed by the payload's exact ``(schema, spec_version)`` identity;
+    currently only ``lawvm.provision_state.v1 / 0.4`` is registered. This checks
+    closed control values, typed evidence, value withholding, and local
+    selector/date/address relations. It deliberately does NOT re-derive version
+    facts or content from replay; that remains the certificate spec §7.2
+    family-verifier obligation.
+    """
+    if not isinstance(payload, Mapping):
+        raise ValueError("provision-state payload must be an object")
+    payload = frozen_state_payload_snapshot(payload)
+    schema = payload.get("schema")
+    spec_version = payload.get("spec_version")
+    if (schema, spec_version) != (
+        _PROVISION_STATE_SCHEMA_V1,
+        _PROVISION_STATE_SPEC_V04,
+    ):
+        raise ValueError(
+            "no state status-relation validator is registered for payload identity "
+            f"{schema!r} / {spec_version!r}"
+        )
+    status = payload.get("provision_status")
+    if type(status) is not str or status not in _PROVISION_STATE_V04_STATUSES:
+        raise ValueError("provision_status is outside the closed seam 0.4 vocabulary")
+
+    if status == "selected":
+        query = _check_state_query(payload, require_valid_as_of=True)
+        version = _check_state_version(payload.get("version"))
+        if version.get("content_state") != "live":
+            raise ValueError("selected requires version.content_state=live")
+        if cast(str, version["effective"]) > cast(str, query["as_of"]):
+            raise ValueError(
+                "selected requires version.effective <= query.as_of"
+            )
+        _check_state_text(
+            payload,
+            provision_status=status,
+            required=True,
+            available=True,
+        )
+        _check_state_resolved_address_query_relation(payload, query)
+        return
+
+    if status == "expired":
+        _check_state_no_asserted_value(
+            payload,
+            provision_status=status,
+            require_version_member=True,
+            require_text_member=True,
+        )
+        _check_state_expiry_evidence(payload, unverified=False)
+        return
+
+    if status == "expiry_unverified":
+        _check_state_no_asserted_value(
+            payload,
+            provision_status=status,
+            require_version_member=True,
+            require_text_member=True,
+        )
+        _check_state_expiry_evidence(payload, unverified=True)
+        return
+
+    if status == "timeline_unverified":
+        _check_state_no_asserted_value(
+            payload,
+            provision_status=status,
+            require_version_member=False,
+            require_text_member=False,
+        )
+        _check_state_timeline_evidence(payload)
+        return
+
+    if status == "ambiguous_equal_rank":
+        _check_state_no_asserted_value(
+            payload,
+            provision_status=status,
+            require_version_member=True,
+            require_text_member=True,
+        )
+        query = _check_state_query(payload, require_valid_as_of=True)
+        resolved_address = _check_state_resolved_address_query_relation(
+            payload, query
+        )
+        _check_state_equal_rank_selection(
+            payload,
+            query=query,
+            resolved_address=resolved_address,
+        )
+        return
+
+    if status == "materialization_unverified":
+        check_state_payload_materialization_invariant(payload)
+        _check_state_no_asserted_value(
+            payload,
+            provision_status=status,
+            require_version_member=True,
+            require_text_member=True,
+        )
+        return
+
+    _check_state_no_asserted_value(
+        payload,
+        provision_status=status,
+        require_version_member=False,
+        require_text_member=False,
+    )
+    if status == "absent":
+        query = _check_state_query(payload, require_valid_as_of=True)
+        _check_state_resolved_address_query_relation(payload, query)
+        return
+    if status in {"address_not_found", "ambiguous_address", "invalid_address"}:
+        _check_state_resolution_evidence(
+            payload,
+            provision_status=status,
+        )
+        return
+    if status == "ambiguous_missing_scope":
+        query = _check_state_query(payload, require_valid_as_of=True)
+        selection = payload.get("selection")
+        if not isinstance(selection, Mapping):
+            raise ValueError(
+                "ambiguous_missing_scope requires resolved_address and selection evidence"
+            )
+        _check_state_resolved_address_query_relation(payload, query)
+        selection_map = cast("Mapping[str, object]", selection)
+        dimensions = selection_map.get("required_dimensions")
+        if selection_map.get("selection_status") != status or not isinstance(
+            dimensions, (list, tuple)
+        ):
+            raise ValueError(
+                "ambiguous_missing_scope selection evidence has the wrong status/shape"
+            )
+        if not dimensions or any(type(item) is not str or not item for item in dimensions):
+            raise ValueError(
+                "ambiguous_missing_scope requires non-empty required_dimensions"
+            )
+        return
+    if status == "invalid_query":
+        if payload.get("resolved_address") is not None or not isinstance(
+            payload.get("diagnostic"), Mapping
+        ):
+            raise ValueError("invalid_query requires null resolution and diagnostic evidence")
+        return
+    supported = payload.get("supported_jurisdictions")
+    if (
+        not isinstance(supported, (list, tuple))
+        or list(supported) != ["fi"]
+        or payload.get("jurisdiction") in supported
+    ):
+        raise ValueError(
+            "unsupported_jurisdiction requires the closed supported_jurisdictions evidence"
+        )
 
 
 def check_compare_wire_invariant(data: Mapping[str, object]) -> Mapping[str, object]:
