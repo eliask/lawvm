@@ -489,6 +489,7 @@ def test_unlabeled_candidate_row_can_never_be_eligible_or_exact_match() -> None:
     template = binding.selected_candidate
     from dataclasses import replace as dc_replace
 
+    assert template.resolved_path is not None
     with pytest.raises(ValueError, match="unlabeled section rows"):
         dc_replace(
             template,

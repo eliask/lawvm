@@ -25,6 +25,7 @@ If the Finland corpus (data/finlex.farchive) is unavailable, the whole module
 skips rather than fails.
 """
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -242,7 +243,7 @@ def test_provision_state_consumer_pin_tracks_materialization_account(
     statute_id: str,
     provision: str,
     as_of: str,
-    query_type: str,
+    query_type: Literal["governing", "in_force"],
     pinned_hash: str,
 ) -> None:
     """A blocking producer refuses; a later clean producer restores the pin."""

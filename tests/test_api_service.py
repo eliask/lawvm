@@ -1106,7 +1106,9 @@ def test_missing_coverage_certificate_refuses_values_and_qualifies_akn(
         "9/2023",
         jurisdiction="fi",
         language="fi",
-        **selector,
+        as_of=selector["as_of"],
+        query_type=selector["query_type"],
+        territory=selector["territory"],
     )
     assert akn.status == "qualified"
     assert any(
