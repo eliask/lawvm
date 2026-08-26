@@ -22,8 +22,8 @@
     {
       "pin_id": "fi.amendment_member_effect.population_root",
       "file": "tests/test_fi_amendment_member_effect.py",
-      "digest": "sha256:de89652b3e2dc8735c09cdbd3e6fa9b4b05f6df2a0535adf893b0b489230ae7f",
-      "semantic_change_account": "Attrs-inclusive amendment-member population root for closed Replace closure."
+      "digest": "sha256:c8e44cc867cd297b8129536ceafadd828e5cd12df60e30e511703c7de1aacbcd",
+      "semantic_change_account": "Attrs-inclusive amendment-member root with a source-owned exact-Replace idempotence proposition."
     }
   ]
 }
