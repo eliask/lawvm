@@ -10,6 +10,10 @@ stored on the binding account.
 
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffect
 
 from lawvm.core.ir import IRNode
 from lawvm.core.occupancy import OccupancyClass, OccupancyPolicy
@@ -36,16 +40,58 @@ from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateTargetKindProfile,
     FinlandExactPrestateTargetPredicateDisposition,
     FinlandPlanEquivalentCandidate,
+    FinlandExactPrestateSectionLabel,
+    FinlandSnapshotLocalPathStep,
     FinlandSnapshotLocalCoordinateStep,
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
-_BINDING_DOMAIN = "fi.exact_prestate_binding.v2"
-_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v2"
-_OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v2"
-_ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v2"
+_BINDING_DOMAIN = "fi.exact_prestate_binding.v3"
+_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v3"
+_OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v3"
+_ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v3"
 _ZERO_HASH = "sha256:" + ("00" * 32)
+_NON_ADDRESS_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
+
+
+def recompute_finland_exact_prestate_operation_identity(
+    member: "FinlandAmendmentMemberEffect",
+) -> str:
+    """Recompute operation identity from source-owned exact-prestate facts."""
+
+    replace_action_root = member.replace_action_root
+    if replace_action_root is None:
+        replace_action_root = _ZERO_HASH
+    return leaf_hash(
+        "fi.exact_prestate_operation_identity.v1",
+        {
+            "member_identity": member.member_identity,
+            "member_effect_root": member.effect_root,
+            "replace_action_root": replace_action_root,
+            "label": member.label,
+        },
+    )
+
+
+def recompute_finland_exact_prestate_transaction_identity(
+    *,
+    member_effect_root: str,
+    state_revision: int,
+    prestate_snapshot_root: str,
+    attempt_order: int,
+) -> str:
+    """Recompute transaction identity from typed binding coordinates."""
+
+    return leaf_hash(
+        "fi.exact_prestate_transaction_identity.v1",
+        {
+            "member_effect_root": member_effect_root,
+            "state_revision": state_revision,
+            "prestate_snapshot_root": prestate_snapshot_root,
+            "attempt_order": attempt_order,
+        },
+    )
 
 
 def _require_hash(value: object, field_name: str) -> str:
@@ -56,7 +102,11 @@ def _require_hash(value: object, field_name: str) -> str:
     return value
 
 
-def _path_json(path: tuple[tuple[str, str], ...]) -> list[list[str]]:
+def _path_json(
+    path: tuple[tuple[str, str], ...] | None,
+) -> list[list[str]] | None:
+    if path is None:
+        return None
     return [list(step) for step in path]
 
 
@@ -66,7 +116,7 @@ def _coordinate_json(
     return [
         {
             "kind": step.kind,
-            "label": step.label,
+            "label": step.label.value,
             "sibling_ordinal": step.sibling_ordinal,
         }
         for step in coordinate
@@ -101,9 +151,9 @@ def _envelope_root(envelope: FinlandExactPrestatePlanningEnvelope) -> str:
 
 def _candidate_root_from_fields(
     *,
-    label: str,
+    section_label: FinlandExactPrestateSectionLabel,
     declared_target_path: tuple[tuple[str, str], ...],
-    resolved_path: tuple[tuple[str, str], ...],
+    resolved_path: tuple[tuple[str, str], ...] | None,
     target_subtree_root: str,
     prestate_snapshot_root: str,
     planning_envelope_root: str,
@@ -117,11 +167,13 @@ def _candidate_root_from_fields(
     _require_hash(target_subtree_root, "target_subtree_root")
     _require_hash(prestate_snapshot_root, "prestate_snapshot_root")
     _require_hash(planning_envelope_root, "planning_envelope_root")
+    if type(section_label) is not FinlandExactPrestateSectionLabel:
+        raise TypeError("section_label must be exactly typed")
     return leaf_hash(
         _CANDIDATE_DOMAIN,
         {
             "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
-            "label": label,
+            "label": section_label.value,
             "declared_target_path": _path_json(declared_target_path),
             "resolved_path": _path_json(resolved_path),
             "target_subtree_root": target_subtree_root,
@@ -144,7 +196,7 @@ def _candidate_root(candidate: FinlandPlanEquivalentCandidate) -> str:
     """Checker-owned candidate-row recipe, including exact prestate root."""
 
     return _candidate_root_from_fields(
-        label=candidate.label,
+        section_label=candidate.section_label,
         declared_target_path=candidate.declared_target_path,
         resolved_path=candidate.resolved_path,
         target_subtree_root=candidate.target_subtree_root,
@@ -228,8 +280,8 @@ def recompute_finland_exact_prestate_binding_root(
 
 @dataclass(frozen=True, slots=True)
 class _ExpectedCandidateFacts:
-    label: str
-    resolved_path: tuple[tuple[str, str], ...]
+    section_label: FinlandExactPrestateSectionLabel
+    resolved_path: tuple[tuple[str, str], ...] | None
     target_subtree_root: str
     planning_envelope_root: str
     occupancy_class: OccupancyClass
@@ -246,7 +298,7 @@ def _section_occurrences(
     root: IRNode,
 ) -> list[
     tuple[
-        tuple[tuple[str, str], ...],
+        tuple[FinlandSnapshotLocalPathStep, ...],
         IRNode,
         tuple[FinlandSnapshotLocalCoordinateStep, ...],
     ]
@@ -257,7 +309,7 @@ def _section_occurrences(
         raise TypeError("checker snapshot root must be exactly IRNode")
     rows: list[
         tuple[
-            tuple[tuple[str, str], ...],
+            tuple[FinlandSnapshotLocalPathStep, ...],
             IRNode,
             tuple[FinlandSnapshotLocalCoordinateStep, ...],
         ]
@@ -265,19 +317,22 @@ def _section_occurrences(
 
     def _walk(
         node: IRNode,
-        path: tuple[tuple[str, str], ...],
+        path: tuple[FinlandSnapshotLocalPathStep, ...],
         coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
     ) -> None:
         kind = node.kind.value if type(node.kind) is IRNodeKind else str(node.kind)
         if kind == "section":
             rows.append((path, node, coordinate))
-        sibling_counts: dict[tuple[str, str], int] = {}
+        sibling_counts: dict[FinlandSnapshotLocalPathStep, int] = {}
         for child in node.children:
             child_kind = (
                 child.kind.value if type(child.kind) is IRNodeKind else str(child.kind)
             )
-            child_label = "" if child.label is None else str(child.label)
-            sibling_key = (child_kind, child_label)
+            child_label = FinlandExactPrestateSectionLabel(child.label)
+            sibling_key = FinlandSnapshotLocalPathStep(
+                kind=child_kind,
+                label=child_label,
+            )
             ordinal = sibling_counts.get(sibling_key, 0) + 1
             sibling_counts[sibling_key] = ordinal
             _walk(
@@ -297,14 +352,18 @@ def _section_occurrences(
     if root_kind == "body":
         _walk(root, (), ())
     else:
-        root_label = "" if root.label is None else str(root.label)
         _walk(
             root,
-            ((root_kind, root_label),),
+            (
+                FinlandSnapshotLocalPathStep(
+                    kind=root_kind,
+                    label=FinlandExactPrestateSectionLabel(root.label),
+                ),
+            ),
             (
                 FinlandSnapshotLocalCoordinateStep(
                     kind=root_kind,
-                    label=root_label,
+                    label=FinlandExactPrestateSectionLabel(root.label),
                     sibling_ordinal=1,
                 ),
             ),
@@ -325,11 +384,43 @@ def _capture_target(node: IRNode) -> tuple[str, OccupancyClass, str]:
     return snapshot.snapshot_root, OccupancyClass.SUBSTANTIVE, ""
 
 
+def _legal_path_from_snapshot(
+    path: tuple[FinlandSnapshotLocalPathStep, ...],
+) -> tuple[tuple[str, str], ...] | None:
+    projected: list[tuple[str, str]] = []
+    for step in path:
+        if step.kind in _NON_ADDRESS_WRAPPER_KINDS:
+            continue
+        if not step.label.has_legal_target_text:
+            return None
+        label = step.label.value
+        if label is None:
+            return None
+        projected.append((step.kind, label))
+    return tuple(projected) if projected else None
+
+
+def _legal_path_from_coordinate(
+    coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+) -> tuple[tuple[str, str], ...] | None:
+    projected: list[tuple[str, str]] = []
+    for step in coordinate:
+        if step.kind in _NON_ADDRESS_WRAPPER_KINDS:
+            continue
+        if not step.label.has_legal_target_text:
+            return None
+        label = step.label.value
+        if label is None:
+            return None
+        projected.append((step.kind, label))
+    return tuple(projected) if projected else None
+
+
 def _expected_candidate(
     *,
-    label: str,
+    section_label: FinlandExactPrestateSectionLabel,
     declared_target_path: tuple[tuple[str, str], ...],
-    resolved_path: tuple[tuple[str, str], ...],
+    resolved_path: tuple[tuple[str, str], ...] | None,
     target_subtree_root: str,
     prestate_snapshot_root: str,
     planning_envelope_root: str,
@@ -341,13 +432,15 @@ def _expected_candidate(
     if unavailable_detail:
         eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
         reason = unavailable_detail
+    elif exact_match and resolved_path is None:
+        eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+        reason = (
+            "exact target label occurs on a section path with an unlabeled "
+            "or empty-label ancestor"
+        )
     elif not exact_match:
         eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
-        reason = (
-            "section occurrence is unlabeled; the exact closed target label cannot match"
-            if not label
-            else "section occurrence does not match the exact closed target label"
-        )
+        reason = "section occurrence does not match the exact closed target label"
     else:
         eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
         reason = "exact target predicate matched; section occurrence is eligible"
@@ -359,7 +452,7 @@ def _expected_candidate(
         else FinlandExactPrestateTargetPredicateDisposition.REJECTED
     )
     return _ExpectedCandidateFacts(
-        label=label,
+        section_label=section_label,
         resolved_path=resolved_path,
         target_subtree_root=target_subtree_root,
         planning_envelope_root=planning_envelope_root,
@@ -371,7 +464,7 @@ def _expected_candidate(
         eligibility_terminal=eligibility,
         eligibility_reason=reason,
         candidate_root=_candidate_root_from_fields(
-            label=label,
+            section_label=section_label,
             declared_target_path=declared_target_path,
             resolved_path=resolved_path,
             target_subtree_root=target_subtree_root,
@@ -451,19 +544,23 @@ def _check_detached_rows(binding: FinlandExactPrestateBinding) -> None:
             raise ValueError("candidate declared target does not join binding")
         if candidate.declared_target_path[-1][0] != "section":
             raise ValueError("declared target leaf is not the closed section label")
-        if candidate.resolved_path[-1] != ("section", candidate.label):
-            raise ValueError("candidate resolved path does not join row label")
+        if candidate.resolved_path is not None:
+            if candidate.resolved_path[-1] != ("section", candidate.section_label.value):
+                raise ValueError("candidate resolved path does not join row label")
+        elif candidate.section_label.has_legal_target_text:
+            if _legal_path_from_coordinate(candidate.snapshot_local_coordinate) is not None:
+                raise ValueError("labeled candidate without legal path is malformed")
         if not candidate.snapshot_local_coordinate:
             raise ValueError("candidate row lacks a snapshot-local coordinate")
         if candidate.snapshot_local_coordinate[-1].kind != "section":
             raise ValueError("candidate coordinate leaf is not a section")
-        if candidate.snapshot_local_coordinate[-1].label != candidate.label:
+        if candidate.snapshot_local_coordinate[-1].label != candidate.section_label:
             raise ValueError("candidate coordinate does not join row label")
         if candidate.target_kind_disposition is not FinlandExactPrestateTargetKindDisposition.SECTION:
             raise ValueError("candidate row has unsupported target kind")
         if candidate.scope_disposition is not FinlandExactPrestateScopeDisposition.IN_ENVELOPE:
             raise ValueError("candidate row has unsupported scope")
-        exact = candidate.label == binding.label
+        exact = candidate.section_label.value == binding.label
         expected_predicate = (
             FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
             if exact
@@ -497,7 +594,7 @@ def _compare_candidate(
     declared_target_path: tuple[tuple[str, str], ...],
     prestate_snapshot_root: str,
 ) -> None:
-    if actual.label != expected.label:
+    if actual.section_label != expected.section_label:
         raise ValueError("candidate denominator label differs from independent enumeration")
     if actual.declared_target_path != declared_target_path:
         raise ValueError("candidate declared target differs from independent enumeration")
@@ -589,6 +686,8 @@ def check_finland_exact_prestate_binding(
             raise ValueError("binding_exactly_one requires an eligible row")
         if binding.selected_candidate.occupancy_class is not OccupancyClass.SUBSTANTIVE:
             raise ValueError("binding_exactly_one requires substantive occupancy")
+        if binding.selected_candidate.resolved_path is None:
+            raise ValueError("binding_exactly_one requires a resolved legal path")
         expected_occupancy = _occupancy_root(
             label=binding.label,
             affected_work_id=binding.affected_work_id,
@@ -632,12 +731,14 @@ def check_finland_exact_prestate_binding(
 
     enumerated = _section_occurrences(prestate_snapshot.to_ir_node())
     expected_rows: list[_ExpectedCandidateFacts] = []
-    for resolved_path, node, coordinate in enumerated:
-        label = "" if node.label is None else str(node.label)
+    for snapshot_path, node, coordinate in enumerated:
+        section_label = FinlandExactPrestateSectionLabel(node.label)
+        resolved_path = _legal_path_from_snapshot(snapshot_path)
+        label = section_label.value
         target_root, occupancy_class, unavailable_detail = _capture_target(node)
         expected_rows.append(
             _expected_candidate(
-                label=label,
+                section_label=section_label,
                 declared_target_path=binding.declared_target_path,
                 resolved_path=resolved_path,
                 target_subtree_root=target_root,
@@ -707,5 +808,7 @@ def check_finland_exact_prestate_binding(
 
 __all__ = [
     "check_finland_exact_prestate_binding",
+    "recompute_finland_exact_prestate_operation_identity",
     "recompute_finland_exact_prestate_binding_root",
+    "recompute_finland_exact_prestate_transaction_identity",
 ]

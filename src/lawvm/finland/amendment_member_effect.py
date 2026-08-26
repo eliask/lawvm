@@ -61,6 +61,11 @@ from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
 )
+from lawvm.finland.exact_replace_idempotence import (
+    FinlandExactReplaceEqualityRule,
+    FinlandExactReplaceIdempotenceProposition,
+    FinlandExactReplaceTargetKind,
+)
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
@@ -405,8 +410,8 @@ _IDENTITY_DOMAIN = "fi.amendment_member_identity.v2"
 _BINDING_OBSERVATION_DOMAIN = "fi.amendment_member_payload_binding_observation.v1"
 _PAYLOAD_VALUE_DOMAIN = "fi.amendment_member_payload_value.v1"
 _REPLACE_ACTION_DOMAIN = "fi.amendment_member_replace_action.v1"
-_EFFECT_DOMAIN = "fi.amendment_member_effect.v3"
-_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v3"
+_EFFECT_DOMAIN = "fi.amendment_member_effect.v4"
+_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v4"
 _COORDINATE_MEMBER_DOMAIN = "fi.amendment_member_coordinate_member.v1"
 _INVALID_INPUT_DOMAIN = "fi.amendment_member_invalid_input.v2"
 _LOOKUP_ATTEMPT_DOMAIN = "fi.amendment_member_payload_lookup_attempt.v3"
@@ -1295,6 +1300,7 @@ class FinlandAmendmentMemberEffect:
     replace_intent: Replace | None
     disposition: FinlandAmendmentMemberDisposition
     detail: str
+    idempotence_proposition: FinlandExactReplaceIdempotenceProposition | None = None
     source_expression_member_root: str | None = field(init=False)
     coordinate_member_root: str | None = field(init=False)
     replace_action_root: str | None = field(init=False)
@@ -1345,6 +1351,12 @@ class FinlandAmendmentMemberEffect:
             raise ValueError("member payload and payload value root must be co-present")
         if self.replace_intent is not None and type(self.replace_intent) is not Replace:
             raise TypeError("member replace_intent must be exactly Replace")
+        if (
+            self.idempotence_proposition is not None
+            and type(self.idempotence_proposition)
+            is not FinlandExactReplaceIdempotenceProposition
+        ):
+            raise TypeError("member idempotence proposition must be exactly typed")
         if self.disposition is FinlandAmendmentMemberDisposition.ACCEPTED:
             if (
                 self.payload_binding_observation is None
@@ -1375,6 +1387,28 @@ class FinlandAmendmentMemberEffect:
                 intent=self.replace_intent,
                 payload_value_root=self.payload_value_root,
             )
+            if self.source_expression_member_root is None:
+                raise ValueError(
+                    "accepted member requires a source-expression member witness"
+                )
+            if self.idempotence_proposition is None:
+                raise ValueError(
+                    "accepted member requires its source-owned idempotence proposition"
+                )
+            expected_proposition = FinlandExactReplaceIdempotenceProposition(
+                member_identity=self.member_identity,
+                source_expression_member_root=self.source_expression_member_root,
+                replace_action_root=computed_replace_root,
+                payload_value_root=self.payload_value_root,
+                intent_kind=self.replace_intent.kind,
+                target_kind=FinlandExactReplaceTargetKind.NODE_TARGET,
+                target_path=self.replace_intent.target.address.path,
+                equality_rule=FinlandExactReplaceEqualityRule.PAYLOAD_EQUALS_SELECTED_PRESTATE,
+            )
+            if self.idempotence_proposition != expected_proposition:
+                raise ValueError(
+                    "accepted member idempotence proposition does not join its action"
+                )
         elif self.disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED:
             if self.payload_binding_observation is None:
                 raise ValueError("an uncomputed member requires a binding observation")
@@ -1384,6 +1418,8 @@ class FinlandAmendmentMemberEffect:
                 or self.replace_intent is not None
             ):
                 raise ValueError("an uncomputed member cannot carry a closed payload or Replace")
+            if self.idempotence_proposition is not None:
+                raise ValueError("an uncomputed member cannot carry idempotence proof")
             computed_replace_root = None
         else:
             if self.payload_binding_observation is not None:
@@ -1394,6 +1430,8 @@ class FinlandAmendmentMemberEffect:
                 or self.replace_intent is not None
             ):
                 raise ValueError("residual members cannot carry a closed payload or Replace")
+            if self.idempotence_proposition is not None:
+                raise ValueError("residual members cannot carry idempotence proof")
             computed_replace_root = None
         object.__setattr__(self, "replace_action_root", computed_replace_root)
         object.__setattr__(
@@ -1421,6 +1459,11 @@ class FinlandAmendmentMemberEffect:
                     ),
                     "payload_value_root": self.payload_value_root,
                     "replace_action_root": self.replace_action_root,
+                    "idempotence_proposition_root": (
+                        None
+                        if self.idempotence_proposition is None
+                        else self.idempotence_proposition.proposition_root
+                    ),
                     "disposition": self.disposition.value,
                     "detail": self.detail,
                 },
@@ -2586,6 +2629,19 @@ def _build_finland_amendment_member_effect_population_impl(
                 )
             )
             continue
+        idempotence_proposition = FinlandExactReplaceIdempotenceProposition(
+            member_identity=identity,
+            source_expression_member_root=source_expression_member_root(member_reference),
+            replace_action_root=_replace_action_root(
+                intent=replace_intent,
+                payload_value_root=closed_payload_root,
+            ),
+            payload_value_root=closed_payload_root,
+            intent_kind=replace_intent.kind,
+            target_kind=FinlandExactReplaceTargetKind.NODE_TARGET,
+            target_path=cast(NodeTarget, replace_intent.target).address.path,
+            equality_rule=FinlandExactReplaceEqualityRule.PAYLOAD_EQUALS_SELECTED_PRESTATE,
+        )
         members.append(
             FinlandAmendmentMemberEffect(
                 label=label,
@@ -2602,6 +2658,7 @@ def _build_finland_amendment_member_effect_population_impl(
                 replace_intent=replace_intent,
                 disposition=FinlandAmendmentMemberDisposition.ACCEPTED,
                 detail="exact whole-section Replace closed with attrs-inclusive payload",
+                idempotence_proposition=idempotence_proposition,
             )
         )
 

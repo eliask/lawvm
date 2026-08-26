@@ -21,9 +21,28 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     IRStateSnapshotError,
 )
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionContext,
+    FinlandStructuralReplaceTransitionLiveWitnessPopulation,
     FinlandStructuralReplaceTransitionOutcome,
     FinlandStructuralReplaceTransitionPopulation,
     FinlandStructuralReplaceTransitionTerminal,
+)
+from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
+from lawvm.finland.amendment_member_effect_check import (
+    check_finland_amendment_member_effect_population,
+)
+from lawvm.finland.phase_local_admission import (
+    FinlandReplaceAttemptPopulation,
+)
+from lawvm.finland.phase_local_admission_check import (
+    check_finland_replace_attempt_population,
+)
+from lawvm.finland.exact_replace_idempotence_check import (
+    check_finland_exact_replace_live_witness,
+)
+from lawvm.finland.structural_replace_transition_check import (
+    check_finland_structural_replace_outcome_against_attempt,
+    check_finland_structural_replace_transition_sequence,
 )
 from lawvm.substrate.roots import leaf_hash
 
@@ -152,6 +171,8 @@ class FinlandStructuralReplaceConsumerAccount:
     affected_work_id: str
     bindings: tuple[FinlandStructuralReplaceConsumerBinding, ...]
     expected_before_state_root: str
+    transition_context_before_state_root: str
+    transition_context_initial_state_revision: int
     folded_after_state_root: str
     folded_after_node_count: int | None
     covered_target_paths: tuple[tuple[tuple[str, str], ...], ...]
@@ -187,6 +208,17 @@ class FinlandStructuralReplaceConsumerAccount:
         if len(set(labels)) != len(labels):
             raise ValueError("binding labels must remain distinct in source order")
         _require_hash(self.expected_before_state_root, "expected_before_state_root")
+        _require_hash(
+            self.transition_context_before_state_root,
+            "transition_context_before_state_root",
+        )
+        if (
+            type(self.transition_context_initial_state_revision) is not int
+            or self.transition_context_initial_state_revision < 0
+        ):
+            raise TypeError(
+                "transition_context_initial_state_revision must be a non-negative int"
+            )
         _require_hash(self.folded_after_state_root, "folded_after_state_root")
         if self.folded_after_node_count is not None and (
             type(self.folded_after_node_count) is not int or self.folded_after_node_count < 1
@@ -215,6 +247,12 @@ class FinlandStructuralReplaceConsumerAccount:
                     "affected_work_id": self.affected_work_id,
                     "binding_roots": [binding.binding_root for binding in self.bindings],
                     "expected_before_state_root": self.expected_before_state_root,
+                    "transition_context_before_state_root": (
+                        self.transition_context_before_state_root
+                    ),
+                    "transition_context_initial_state_revision": (
+                        self.transition_context_initial_state_revision
+                    ),
                     "folded_after_state_root": self.folded_after_state_root,
                     "folded_after_node_count": self.folded_after_node_count,
                     "covered_target_paths": [
@@ -277,8 +315,12 @@ def _expected_folded_after_root(
 def consume_finland_structural_replace_transition_outcomes(
     *,
     sealed_population: FinlandStructuralReplaceTransitionPopulation,
+    attempt_population: FinlandReplaceAttemptPopulation,
     fold_state: IRNode | None,
     expected_before_state_root: str,
+    member_effect_population: FinlandAmendmentMemberEffectPopulation,
+    live_witnesses: FinlandStructuralReplaceTransitionLiveWitnessPopulation,
+    transition_context: FinlandStructuralReplaceTransitionContext,
 ) -> FinlandStructuralReplaceConsumerAccount:
     """Bind sealed outcomes in source order for maintained fold installation.
 
@@ -300,7 +342,66 @@ def consume_finland_structural_replace_transition_outcomes(
         expected_before_state_root,
         "expected_before_state_root",
     )
+    if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
+        raise TypeError(
+            "transition_context must be exactly FinlandStructuralReplaceTransitionContext"
+        )
+    if expected_before_state_root != transition_context.before_state_root:
+        raise ValueError("consumer expected before-state does not join trusted context")
     check_finland_structural_replace_transition_population(sealed_population)
+
+    if type(attempt_population) is not FinlandReplaceAttemptPopulation:
+        raise TypeError("consumer requires the exact typed attempt population")
+    check_finland_replace_attempt_population(attempt_population)
+    if attempt_population.population_root != sealed_population.attempt_population_root:
+        raise ValueError("consumer attempt population root does not join transition population")
+
+    if type(member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
+        raise ValueError("consumer requires the exact member-effect population")
+    check_finland_amendment_member_effect_population(member_effect_population)
+    if member_effect_population.population_root != sealed_population.member_effect_population_root:
+        raise ValueError("consumer member population root does not join transition population")
+    if member_effect_population.request.affected_work_id != sealed_population.affected_work_id:
+        raise ValueError("consumer member population work id does not join transition population")
+    if len(member_effect_population.members) != len(sealed_population.outcomes):
+        raise ValueError("consumer member population cardinality differs from outcomes")
+    if attempt_population.member_effect_population_root != member_effect_population.population_root:
+        raise ValueError("consumer attempt population does not join member population")
+    if attempt_population.affected_work_id != sealed_population.affected_work_id:
+        raise ValueError("consumer attempt population work id does not join transition population")
+    if len(attempt_population.attempts) != len(sealed_population.outcomes):
+        raise ValueError("consumer attempt population cardinality differs from outcomes")
+    for order, (member, outcome) in enumerate(
+        zip(member_effect_population.members, sealed_population.outcomes, strict=True)
+    ):
+        if (
+            outcome.attempt_order != order
+            or outcome.label != member.label
+            or outcome.member_identity != member.member_identity
+            or outcome.member_effect_root != member.effect_root
+        ):
+            raise ValueError("consumer member population does not join source-order outcome")
+        attempt = attempt_population.attempts[order]
+        check_finland_structural_replace_outcome_against_attempt(
+            member=member,
+            outcome=outcome,
+            attempt=attempt,
+            affected_work_id=sealed_population.affected_work_id,
+        )
+    check_finland_structural_replace_transition_sequence(
+        population=sealed_population,
+        attempt_population=attempt_population,
+        context=transition_context,
+    )
+
+    if type(live_witnesses) is not FinlandStructuralReplaceTransitionLiveWitnessPopulation:
+        raise ValueError("consumer requires the exact live witness population")
+    if (
+        live_witnesses.member_effect_population_root
+        != member_effect_population.population_root
+        or live_witnesses.affected_work_id != sealed_population.affected_work_id
+    ):
+        raise ValueError("consumer live witness population does not join member population")
 
     first = sealed_population.outcomes[0]
     if first.before_state_root != expected_before_state_root:
@@ -331,6 +432,38 @@ def consume_finland_structural_replace_transition_outcomes(
             "are fail-loud stops, not permission to fall back to ResolvedOp authority"
         )
 
+    foldable_orders = tuple(
+        outcome.attempt_order
+        for outcome in sealed_population.outcomes
+        if outcome.terminal in _FOLDABLE_TERMINALS
+    )
+    witness_orders = tuple(witness.attempt_order for witness in live_witnesses.witnesses)
+    if witness_orders != foldable_orders:
+        raise ValueError("consumer live witnesses are missing, extra, or out of source order")
+
+    witnesses_by_order = {
+        witness.attempt_order: witness for witness in live_witnesses.witnesses
+    }
+    for member, outcome in zip(
+        member_effect_population.members,
+        sealed_population.outcomes,
+        strict=True,
+    ):
+        if outcome.terminal not in _FOLDABLE_TERMINALS:
+            continue
+        witness = witnesses_by_order.get(outcome.attempt_order)
+        if witness is None:
+            raise ValueError("consumer foldable outcome lacks its live witness")
+        if witness.attempt != attempt_population.attempts[outcome.attempt_order]:
+            raise ValueError("consumer live witness attempt does not join typed attempt")
+        check_finland_exact_replace_live_witness(
+            member=member,
+            outcome=outcome,
+            before_tree=witness.before_snapshot.to_ir_node(),
+            after_tree=witness.after_snapshot.to_ir_node(),
+            live_witness=witness,
+        )
+
     expected_after = _expected_folded_after_root(sealed_population)
     folded_count: int | None = None
     if fold_state is None:
@@ -357,9 +490,9 @@ def consume_finland_structural_replace_transition_outcomes(
     for binding in bindings:
         if binding.terminal not in _FOLDABLE_TERMINALS:
             continue
-        path = binding.resolved_target_path or binding.declared_target_path
+        path = binding.resolved_target_path
         if type(path) is not tuple or not path:
-            raise ValueError("foldable binding requires a non-empty covered target path")
+            raise ValueError("foldable binding requires a resolved legal target path")
         covered.append(path)
 
     account = FinlandStructuralReplaceConsumerAccount(
@@ -369,6 +502,8 @@ def consume_finland_structural_replace_transition_outcomes(
         affected_work_id=sealed_population.affected_work_id,
         bindings=bindings,
         expected_before_state_root=expected_before_state_root,
+        transition_context_before_state_root=transition_context.before_state_root,
+        transition_context_initial_state_revision=transition_context.initial_state_revision,
         folded_after_state_root=folded_after,
         folded_after_node_count=folded_count,
         covered_target_paths=tuple(covered),

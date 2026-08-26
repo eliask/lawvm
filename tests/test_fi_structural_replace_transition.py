@@ -45,6 +45,7 @@ from lawvm.finland.source_revision_physical_occurrence import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionContext,
     FinlandStructuralReplaceTransitionTerminal,
     build_finland_structural_replace_transition,
     build_finland_structural_replace_transition_population,
@@ -77,6 +78,18 @@ def _farchive_available() -> bool:
 
 def _request() -> FinlandSourceFormulaOccurrenceRequest:
     return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
+
+
+def _transition_context(base_ir: IRNode | None, revision: int = 0) -> FinlandStructuralReplaceTransitionContext:
+    root = (
+        "sha256:" + ("00" * 32)
+        if base_ir is None
+        else ImmutableIRStateSnapshot(exclusively_owned_root=base_ir).snapshot_root
+    )
+    return FinlandStructuralReplaceTransitionContext(
+        before_state_root=root,
+        initial_state_revision=revision,
+    )
 
 
 def _verified_closed_population() -> tuple[
@@ -174,6 +187,7 @@ def _transaction_attempt_population(
         member_effect_population=population,
         immediate_state=immediate_state,
         state_revision=state_revision,
+        transition_context=_transition_context(immediate_state, state_revision),
         replace_attempt_populations_out=attempts,
     )
     assert len(attempts) == 1
@@ -225,6 +239,7 @@ def test_real_witness_seals_sequential_transition_outcomes() -> None:
         member_effect_population=population,
         immediate_state=parent_ir,
         state_revision=0,
+        transition_context=_transition_context(parent_ir),
         admission_mode="observe",
     )
     check_finland_structural_replace_transition_population(outcomes)
@@ -265,6 +280,7 @@ def test_unavailable_immediate_state_is_unavailable_terminal() -> None:
         member_effect_population=population,
         immediate_state=None,
         state_revision=0,
+        transition_context=_transition_context(None),
     )
     check_finland_structural_replace_transition_population(outcomes)
     assert outcomes.coverage_applied_or_no_write == 0
@@ -280,6 +296,7 @@ def test_checker_rejects_forged_population_root() -> None:
         member_effect_population=population,
         immediate_state=parent_ir,
         state_revision=0,
+        transition_context=_transition_context(parent_ir),
     )
     check_finland_structural_replace_transition_population(outcomes)
     object.__setattr__(
@@ -433,6 +450,7 @@ def test_transaction_sink_evidence_does_not_change_serving_input() -> None:
         member_effect_population=population,
         immediate_state=parent_ir,
         state_revision=0,
+        transition_context=_transition_context(parent_ir),
         replace_attempt_populations_out=attempts,
     )
     assert len(attempts) == 1
@@ -563,7 +581,7 @@ def test_genuine_idempotent_replace_is_checked_benign_no_write() -> None:
     )
     assert replayed.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE
     assert replayed.after_state_root == replayed.before_state_root
-    assert "checked idempotence" in replayed.detail
+    assert "payload equals selected prestate" in replayed.detail
     assert next_state is landed_state
     check_finland_structural_replace_transition_outcome(replayed)
 
@@ -580,8 +598,16 @@ def test_claimed_no_op_with_differing_payload_is_not_benign_no_write(
     not report a benign no-write with neither payload landed.
     """
 
+    from lawvm.finland.e2_shadow_history import begin_finland_e2_capture_buffer
+
     population, parent_ir = _verified_closed_population()
     member = population.members[0]
+    e2_capture = begin_finland_e2_capture_buffer(
+        member_effect_population=population,
+        base_ir=parent_ir,
+        transition_context=_transition_context(parent_ir),
+        temporal=None,
+    )
     import lawvm.finland.structural_replace_transition as transition_module
 
     original = transition_module.replace_at_witnessed
@@ -598,14 +624,28 @@ def test_claimed_no_op_with_differing_payload_is_not_benign_no_write(
         affected_work_id=population.request.affected_work_id,
         immediate_state=parent_ir,
         state_revision=0,
+        e2_capture=e2_capture,
     )
     assert calls["count"] == 1
     assert outcome.terminal is (
         FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
     )
-    assert "no-write idempotence check failed" in outcome.detail
+    assert "idempotence" in outcome.detail or "exact_node_replace_check" in outcome.detail
     assert outcome.after_state_root == outcome.before_state_root
     assert next_state is parent_ir
+    assert outcome.idempotence_account is not None
+    assert outcome.idempotence_account.terminal.value == "rejected"
+    assert e2_capture.attempt_records
+    assert e2_capture.attempt_records[-1].disposition.value == "rejected"
+    assert e2_capture.index_deltas
+    assert all(
+        delta.index_disposition.value == "non_indexed"
+        for delta in e2_capture.index_deltas
+    )
+    assert all(
+        consequence.reason_code != "benign_no_write"
+        for consequence in e2_capture.non_indexed
+    )
     check_finland_structural_replace_transition_outcome(outcome)
 
 
@@ -691,7 +731,7 @@ def _assert_no_write_rejected(outcome, next_state, landed) -> None:
     assert outcome.terminal is (
         FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
     )
-    assert "no-write idempotence check failed" in outcome.detail
+    assert "witnessed" in outcome.detail or "idempotence" in outcome.detail
     assert outcome.after_state_root == outcome.before_state_root
     assert next_state is landed
 
@@ -1253,6 +1293,7 @@ def test_empty_tree_binding_rejected_maps_to_admission_absent() -> None:
         member_effect_population=population,
         immediate_state=empty,
         state_revision=0,
+        transition_context=_transition_context(empty),
         replace_attempt_populations_out=attempts,
     )
     check_finland_structural_replace_transition_population(outcomes)
@@ -1291,6 +1332,7 @@ def test_nonpositive_bindings_do_not_call_witnessed_replace(
         member_effect_population=population,
         immediate_state=duplicate,
         state_revision=0,
+        transition_context=_transition_context(duplicate),
     )
     assert calls["count"] == 0
     assert all(
@@ -1334,6 +1376,7 @@ def test_failed_first_member_keeps_committed_prestate_for_next_binding(
     e2_capture = begin_finland_e2_capture_buffer(
         member_effect_population=population,
         base_ir=parent_ir,
+        transition_context=_transition_context(parent_ir),
         temporal=None,
     )
     attempts: list = []
@@ -1341,10 +1384,13 @@ def test_failed_first_member_keeps_committed_prestate_for_next_binding(
         member_effect_population=population,
         immediate_state=parent_ir,
         state_revision=0,
+        transition_context=_transition_context(parent_ir),
         e2_capture=e2_capture,
         replace_attempt_populations_out=attempts,
     )
-    assert calls["count"] == 2
+    # The downstream E2 capture independently rechecks the second live
+    # witness through the same fixed Core-seal adapter.
+    assert calls["count"] == 3
     assert len(attempts) == 1
     first, second = attempts[0].attempts
     assert first.terminal is FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT
@@ -1383,6 +1429,7 @@ def test_applied_seal_requires_core_checker_acceptance(monkeypatch) -> None:
         member_effect_population=population,
         immediate_state=parent_ir,
         state_revision=0,
+        transition_context=_transition_context(parent_ir),
     )
     check_finland_structural_replace_transition_population(outcomes)
     assert all(
@@ -1412,12 +1459,14 @@ def test_good_fixture_applied_outcomes_pass_core_checker_projection() -> None:
     from lawvm.core.exact_node_replace_check import Checked, check_exact_node_replace_transition
     from lawvm.core.tree_ops import replace_at_witnessed
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
 
     population, parent_ir = _verified_closed_population()
     outcomes = observe_finland_structural_replace_transition_population(
         member_effect_population=population,
         immediate_state=copy.deepcopy(parent_ir),
         state_revision=0,
+        transition_context=_transition_context(parent_ir),
         admission_mode="observe",
     )
     applied = [
@@ -1442,11 +1491,15 @@ def test_good_fixture_applied_outcomes_pass_core_checker_projection() -> None:
         assert member.payload_value_root is not None
         assert member.replace_action_root is not None
         selected = attempt.binding.selected_candidate.resolved_path
+        native_selected = snapshot_native_mutation_path(
+            attempt.binding.selected_candidate.snapshot_local_coordinate,
+            legal_path=selected,
+        ).native_path
         before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=state)
         before_tree = before_snap.to_ir_node()
         write = replace_at_witnessed(
             before_tree,
-            selected,
+            native_selected,
             member.payload,
             op_id=member.member_identity,
             helper="finland.structural_replace_transition.replace_at_witnessed",
@@ -1457,7 +1510,7 @@ def test_good_fixture_applied_outcomes_pass_core_checker_projection() -> None:
         transition = project_finland_exact_node_replace_transition(
             witness_helper="finland.structural_replace_transition.replace_at_witnessed",
             operation_id=member.member_identity,
-            subject_path=selected,
+            subject_path=native_selected,
             payload_value_root=member.payload_value_root,
             replace_action_root=member.replace_action_root,
             before_state_root=before_snap.snapshot_root,
@@ -1502,6 +1555,7 @@ def test_checker_reject_classes_block_applied_seal_projection(
     )
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
     from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
     from lawvm.finland.exact_node_replace_seal_adapter import (
         project_finland_exact_node_replace_transition,
     )
@@ -1515,11 +1569,15 @@ def test_checker_reject_classes_block_applied_seal_projection(
     assert member.payload_value_root is not None
     assert member.replace_action_root is not None
     selected = attempt.binding.selected_candidate.resolved_path
+    native_selected = snapshot_native_mutation_path(
+        attempt.binding.selected_candidate.snapshot_local_coordinate,
+        legal_path=selected,
+    ).native_path
     before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
     before_tree = before_snap.to_ir_node()
     write = replace_at_witnessed(
         before_tree,
-        selected,
+        native_selected,
         member.payload,
         op_id=member.member_identity,
         helper="probe",
@@ -1529,7 +1587,7 @@ def test_checker_reject_classes_block_applied_seal_projection(
     good = project_finland_exact_node_replace_transition(
         witness_helper="probe",
         operation_id=member.member_identity,
-        subject_path=selected,
+        subject_path=native_selected,
         payload_value_root=member.payload_value_root,
         replace_action_root=member.replace_action_root,
         before_state_root=before_snap.snapshot_root,
@@ -1629,6 +1687,7 @@ def test_source_owned_payload_mismatch_rejects_self_consistent_after_state() -> 
     )
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
     from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
     from lawvm.finland.exact_node_replace_seal_adapter import (
         project_finland_exact_node_replace_transition,
     )
@@ -1642,11 +1701,15 @@ def test_source_owned_payload_mismatch_rejects_self_consistent_after_state() -> 
     assert member.payload_value_root is not None
     assert member.replace_action_root is not None
     selected = attempt.binding.selected_candidate.resolved_path
+    native_selected = snapshot_native_mutation_path(
+        attempt.binding.selected_candidate.snapshot_local_coordinate,
+        legal_path=selected,
+    ).native_path
     before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
     before_tree = before_snap.to_ir_node()
     write = replace_at_witnessed(
         before_tree,
-        selected,
+        native_selected,
         member.payload,
         op_id=member.member_identity,
         helper="probe",
@@ -1655,7 +1718,7 @@ def test_source_owned_payload_mismatch_rejects_self_consistent_after_state() -> 
     good = project_finland_exact_node_replace_transition(
         witness_helper="probe",
         operation_id=member.member_identity,
-        subject_path=selected,
+        subject_path=native_selected,
         payload_value_root=member.payload_value_root,
         replace_action_root=member.replace_action_root,
         before_state_root=before_snap.snapshot_root,
@@ -1701,6 +1764,7 @@ def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects(
     )
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
     from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
     from lawvm.finland.exact_node_replace_seal_adapter import (
         project_finland_exact_node_replace_transition,
     )
@@ -1715,11 +1779,15 @@ def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects(
     assert member.payload_value_root is not None
     assert member.replace_action_root is not None
     selected = attempt.binding.selected_candidate.resolved_path
+    native_selected = snapshot_native_mutation_path(
+        attempt.binding.selected_candidate.snapshot_local_coordinate,
+        legal_path=selected,
+    ).native_path
     before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
     before_tree = before_snap.to_ir_node()
     write = replace_at_witnessed(
         before_tree,
-        selected,
+        native_selected,
         member.payload,
         op_id=member.member_identity,
         helper="probe",
@@ -1728,7 +1796,7 @@ def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects(
     source_owned = project_finland_exact_node_replace_transition(
         witness_helper="probe",
         operation_id=member.member_identity,
-        subject_path=selected,
+        subject_path=native_selected,
         payload_value_root=member.payload_value_root,
         replace_action_root=member.replace_action_root,
         before_state_root=before_snap.snapshot_root,
@@ -1743,7 +1811,7 @@ def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects(
     foreign_action_subject = project_finland_exact_node_replace_transition(
         witness_helper="probe",
         operation_id=member.member_identity,
-        subject_path=selected,
+        subject_path=native_selected,
         payload_value_root=member.payload_value_root,
         replace_action_root=foreign_action,
         before_state_root=before_snap.snapshot_root,

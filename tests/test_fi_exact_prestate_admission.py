@@ -13,6 +13,7 @@ import pytest
 
 from lawvm.core.expression_account import LanguageTag
 from lawvm.core.ir import IRNode
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberEffectPopulation,
@@ -25,6 +26,7 @@ from lawvm.finland.amendment_member_effect_check import (
 )
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.exact_prestate_binding import (
+    FinlandExactPrestateSectionLabel,
     FinlandExactPrestateEligibilityTerminal,
     FinlandExactPrestateBindingTerminal,
     bind_finland_exact_prestate,
@@ -56,6 +58,7 @@ from lawvm.finland.source_revision_physical_occurrence import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionContext,
     build_finland_structural_replace_transition_population,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -81,6 +84,21 @@ def _farchive_available() -> bool:
 
 def _request() -> FinlandSourceFormulaOccurrenceRequest:
     return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
+
+
+def _transition_context(
+    base_ir: IRNode | None,
+    revision: int = 0,
+) -> FinlandStructuralReplaceTransitionContext:
+    root = (
+        "sha256:" + ("00" * 32)
+        if base_ir is None
+        else ImmutableIRStateSnapshot(exclusively_owned_root=base_ir).snapshot_root
+    )
+    return FinlandStructuralReplaceTransitionContext(
+        before_state_root=root,
+        initial_state_revision=revision,
+    )
 
 
 def _verified_closed_population() -> tuple[
@@ -186,6 +204,7 @@ def _transaction_attempt_population(
         member_effect_population=population,
         immediate_state=immediate_state,
         state_revision=state_revision,
+        transition_context=_transition_context(immediate_state, state_revision),
         replace_attempt_populations_out=attempts,
     )
     assert len(attempts) == 1
@@ -438,14 +457,14 @@ def test_unlabeled_section_owns_a_typed_denominator_row() -> None:
     assert binding.selected_candidate is not None
     assert binding.selected_candidate.label == member.label
     assert len(binding.candidate_population) == 2
-    unlabeled_rows = [row for row in binding.candidate_population if row.label == ""]
+    unlabeled_rows = [row for row in binding.candidate_population if row.label is None]
     assert len(unlabeled_rows) == 1
     row = unlabeled_rows[0]
     assert row.eligibility_terminal is (
         FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
     )
-    assert "unlabeled" in row.eligibility_reason
-    assert row.resolved_path[-1] == ("section", "")
+    assert "section occurrence" in row.eligibility_reason
+    assert row.resolved_path is None
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 
     check_finland_exact_prestate_binding(
@@ -470,14 +489,17 @@ def test_unlabeled_candidate_row_can_never_be_eligible_or_exact_match() -> None:
     template = binding.selected_candidate
     from dataclasses import replace as dc_replace
 
-    with pytest.raises(ValueError, match="unlabeled section occurrence"):
+    with pytest.raises(ValueError, match="unlabeled section rows"):
         dc_replace(
             template,
-            label="",
+            section_label=FinlandExactPrestateSectionLabel(value=None),
             resolved_path=template.resolved_path[:-1] + (("section", ""),),
             snapshot_local_coordinate=template.snapshot_local_coordinate[:-1]
             + (
-                dc_replace(template.snapshot_local_coordinate[-1], label=""),
+            dc_replace(
+                template.snapshot_local_coordinate[-1],
+                label=FinlandExactPrestateSectionLabel(value=None),
+            ),
             ),
         )
 

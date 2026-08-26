@@ -9,6 +9,7 @@ portable authority, history mint, or permission to delete ``ResolvedOp``.
 
 
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionContext,
     FinlandStructuralReplaceTransitionTerminal,
 )
 from lawvm.finland.structural_replace_transition_consumer import (
@@ -86,6 +87,12 @@ def recompute_finland_structural_replace_consumer_account_root(
             "affected_work_id": account.affected_work_id,
             "binding_roots": [binding.binding_root for binding in account.bindings],
             "expected_before_state_root": account.expected_before_state_root,
+            "transition_context_before_state_root": (
+                account.transition_context_before_state_root
+            ),
+            "transition_context_initial_state_revision": (
+                account.transition_context_initial_state_revision
+            ),
             "folded_after_state_root": account.folded_after_state_root,
             "folded_after_node_count": account.folded_after_node_count,
             "covered_target_paths": [
@@ -150,11 +157,17 @@ def check_finland_structural_replace_consumer_binding(
 
 def check_finland_structural_replace_consumer_account(
     account: FinlandStructuralReplaceConsumerAccount,
+    *,
+    transition_context: FinlandStructuralReplaceTransitionContext,
 ) -> None:
     """Revalidate one consumer account from detached fields."""
 
     if type(account) is not FinlandStructuralReplaceConsumerAccount:
         raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
+    if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
+        raise TypeError(
+            "transition_context must be exactly FinlandStructuralReplaceTransitionContext"
+        )
     _require_hash(account.transition_population_root, "transition_population_root")
     _require_hash(
         account.member_effect_population_root,
@@ -162,6 +175,25 @@ def check_finland_structural_replace_consumer_account(
     )
     _require_hash(account.attempt_population_root, "attempt_population_root")
     _require_hash(account.expected_before_state_root, "expected_before_state_root")
+    _require_hash(
+        account.transition_context_before_state_root,
+        "transition_context_before_state_root",
+    )
+    if (
+        type(account.transition_context_initial_state_revision) is not int
+        or account.transition_context_initial_state_revision < 0
+    ):
+        raise TypeError(
+            "transition_context_initial_state_revision must be a non-negative int"
+        )
+    if account.expected_before_state_root != account.transition_context_before_state_root:
+        raise ValueError("consumer account expected root does not join transition context")
+    if (
+        account.transition_context_before_state_root != transition_context.before_state_root
+        or account.transition_context_initial_state_revision
+        != transition_context.initial_state_revision
+    ):
+        raise ValueError("consumer account context does not join trusted context")
     _require_hash(account.folded_after_state_root, "folded_after_state_root")
     if not account.bindings:
         raise ValueError("consumer account requires at least one binding")
@@ -216,7 +248,9 @@ def check_finland_structural_replace_consumer_account(
     for binding in account.bindings:
         if binding.terminal not in _FOLDABLE_TERMINALS:
             continue
-        path = binding.resolved_target_path or binding.declared_target_path
+        path = binding.resolved_target_path
+        if path is None:
+            raise ValueError("foldable binding requires a resolved legal target path")
         covered.append(path)
     if tuple(covered) != account.covered_target_paths:
         raise ValueError("covered_target_paths must recompute from foldable bindings")

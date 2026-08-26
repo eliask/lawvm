@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import ClassVar
 
 from lawvm.core.ir import IRNode
+from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.mutation_boundary import (
     MutationBoundaryReport,
@@ -34,7 +35,13 @@ from lawvm.finland.amendment_member_effect import (
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBinding,
     FinlandExactPrestateBindingTerminal,
+    snapshot_native_mutation_path,
     bind_finland_exact_prestate,
+)
+from lawvm.finland.exact_replace_idempotence import (
+    FinlandExactReplaceIdempotenceAccount,
+    FinlandExactReplaceIdempotenceProposition,
+    FinlandExactReplaceIdempotenceTerminal,
 )
 from lawvm.core.apply_seam import PhaseLocalAdmissionMode
 from lawvm.finland.phase_local_admission import (
@@ -48,8 +55,8 @@ from lawvm.finland.phase_local_admission import (
 )
 from lawvm.substrate.roots import leaf_hash
 
-_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v2"
-_POPULATION_DOMAIN = "fi.structural_replace_transition_population.v2"
+_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v3"
+_POPULATION_DOMAIN = "fi.structural_replace_transition_population.v3"
 _RECEIPT_DOMAIN = "fi.structural_replace_transition_receipt.v2"
 _AUDIT_DOMAIN = "fi.structural_replace_transition_audit.v1"
 _BOUNDARY_DOMAIN = "fi.structural_replace_transition_boundary.v1"
@@ -69,6 +76,172 @@ class FinlandStructuralReplaceTransitionTerminal(StrEnum):
     FAILED_BEFORE = "failed_before"
     FAILED_AFTER_DURING_AUDIT = "failed_after_during_audit"
     UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceTransitionContext:
+    """Process-private trusted start context for one sealed transition wave.
+
+    This carrier is captured from the live ``ReplayState`` immediately before
+    sealing and is never a permit, a durable history fact, or source/member
+    evidence.  Consumers must receive the same instance's values rather than
+    deriving a starting revision from detached transition rows.
+    """
+
+    before_state_root: str
+    initial_state_revision: int
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_hash(self.before_state_root, "before_state_root")
+        if type(self.initial_state_revision) is not int or self.initial_state_revision < 0:
+            raise TypeError("initial_state_revision must be a non-negative int")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceTransitionLiveWitness:
+    """Ephemeral live bodies captured at one witnessed write boundary.
+
+    This carrier is phase-local evidence only.  It is deliberately absent
+    from every population root and is never serialized, retained as a permit,
+    or consulted as mutation authority.
+    """
+
+    attempt_order: int
+    attempt: FinlandReplaceAttemptAccount
+    member_identity: str
+    member_effect_root: str
+    operation_identity: str
+    transaction_identity: str
+    selected_candidate_root: str
+    canonical_legal_path: tuple[tuple[str, str], ...]
+    native_mutation_path: tuple[tuple[str, str], ...]
+    before_snapshot: ImmutableIRStateSnapshot
+    after_snapshot: ImmutableIRStateSnapshot
+    receipt: WriteReceipt
+    audit: ObservedWriteAudit
+    boundary: MutationBoundaryReport
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.attempt_order) is not int or self.attempt_order < 0:
+            raise TypeError("live witness attempt_order must be non-negative")
+        if type(self.attempt) is not FinlandReplaceAttemptAccount:
+            raise TypeError("live witness attempt must be exactly FinlandReplaceAttemptAccount")
+        if self.attempt.attempt_order != self.attempt_order:
+            raise ValueError("live witness attempt does not join order")
+        if self.attempt.member_identity != self.member_identity:
+            raise ValueError("live witness attempt does not join member")
+        if self.attempt.member_effect_root != self.member_effect_root:
+            raise ValueError("live witness attempt does not join member effect")
+        if self.attempt.binding.operation_identity != self.operation_identity:
+            raise ValueError("live witness attempt does not join operation")
+        if self.attempt.binding.transaction_identity != self.transaction_identity:
+            raise ValueError("live witness attempt does not join transaction")
+        for field_name, value in (
+            ("member_identity", self.member_identity),
+            ("member_effect_root", self.member_effect_root),
+            ("operation_identity", self.operation_identity),
+            ("transaction_identity", self.transaction_identity),
+            ("selected_candidate_root", self.selected_candidate_root),
+        ):
+            _require_hash(value, field_name)
+        for field_name, path in (
+            ("canonical_legal_path", self.canonical_legal_path),
+            ("native_mutation_path", self.native_mutation_path),
+        ):
+            if type(path) is not tuple or not path:
+                raise ValueError(f"{field_name} must be a non-empty path")
+            for index, step in enumerate(path):
+                if (
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or type(step[1]) is not str
+                    or not step[0].strip()
+                    or step[0] != step[0].strip()
+                    or step[1] != step[1].strip()
+                ):
+                    raise ValueError(f"{field_name}[{index}] must be canonical text")
+        for field_name, snapshot in (
+            ("before_snapshot", self.before_snapshot),
+            ("after_snapshot", self.after_snapshot),
+        ):
+            if type(snapshot) is not ImmutableIRStateSnapshot:
+                raise TypeError(f"{field_name} must be exactly ImmutableIRStateSnapshot")
+            if snapshot.snapshot_root != snapshot.recompute_root():
+                raise ValueError(f"{field_name} root does not recompute")
+        for field_name, body, expected_type in (
+            ("receipt", self.receipt, WriteReceipt),
+            ("audit", self.audit, ObservedWriteAudit),
+            ("boundary", self.boundary, MutationBoundaryReport),
+        ):
+            if type(body) is not expected_type:
+                raise TypeError(f"{field_name} must be exactly {expected_type.__name__}")
+        if self.receipt.op_id != self.member_identity:
+            raise ValueError("live witness receipt does not join member")
+        if self.receipt.helper != _WITNESS_HELPER:
+            raise ValueError("live witness receipt names a different write helper")
+        if self.receipt.action != "replace":
+            raise ValueError("live witness receipt does not name Replace")
+        if self.receipt.bound_target_path != self.native_mutation_path:
+            raise ValueError("live witness receipt does not join native target")
+        landed = self.receipt.landed_primary_path
+        native = self.native_mutation_path
+        if landed != native and (landed is None or landed[: len(native)] != native):
+            raise ValueError("live witness landed path does not join native target")
+        if self.audit.op_id != self.receipt.op_id:
+            raise ValueError("live witness audit does not join receipt")
+        if self.boundary.unexplained_changed_paths:
+            raise ValueError("live witness boundary retains unexplained paths")
+        if self.authorizes_mutation or self.replay_authorized or self.grants_execution_permit:
+            raise ValueError("live witness must remain nonauthorizing")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceTransitionLiveWitnessPopulation:
+    """Source-order transient live witnesses, excluded from population roots."""
+
+    member_effect_population_root: str
+    affected_work_id: str
+    witnesses: tuple[FinlandStructuralReplaceTransitionLiveWitness, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_hash(self.member_effect_population_root, "member_effect_population_root")
+        if type(self.affected_work_id) is not str or not self.affected_work_id:
+            raise ValueError("affected_work_id must be non-empty text")
+        if type(self.witnesses) is not tuple:
+            raise TypeError("live witnesses must be exactly tuple")
+        if any(
+            type(witness) is not FinlandStructuralReplaceTransitionLiveWitness
+            for witness in self.witnesses
+        ):
+            raise TypeError("live witnesses must be exactly typed")
+        orders = tuple(witness.attempt_order for witness in self.witnesses)
+        if orders != tuple(sorted(orders)) or len(set(orders)) != len(orders):
+            raise ValueError("live witnesses must remain in strict source order")
+        if self.authorizes_mutation or self.replay_authorized or self.grants_execution_permit:
+            raise ValueError("live witness population must remain nonauthorizing")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceTransitionSealResult:
+    """Typed return-owned result for transition population sealing."""
+
+    population: "FinlandStructuralReplaceTransitionPopulation"
+    attempt_population: FinlandReplaceAttemptPopulation
+    fold_state: IRNode | None
+    live_witnesses: FinlandStructuralReplaceTransitionLiveWitnessPopulation
 
 
 def _require_hash(value: object, field_name: str) -> str:
@@ -200,6 +373,7 @@ class FinlandStructuralReplaceTransitionOutcome:
     terminal: FinlandStructuralReplaceTransitionTerminal
     detail: str
     candidate_after_state_root: str | None = None
+    idempotence_account: FinlandExactReplaceIdempotenceAccount | None = None
     outcome_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -226,6 +400,40 @@ class FinlandStructuralReplaceTransitionOutcome:
         _require_hash(self.after_state_root, "after_state_root")
         if self.candidate_after_state_root is not None:
             _require_hash(self.candidate_after_state_root, "candidate_after_state_root")
+        if (
+            self.idempotence_account is not None
+            and type(self.idempotence_account) is not FinlandExactReplaceIdempotenceAccount
+        ):
+            raise TypeError("idempotence_account must be exactly typed")
+        if self.idempotence_account is not None:
+            account = self.idempotence_account
+            if account.member_identity != self.member_identity:
+                raise ValueError("idempotence account does not join outcome member")
+            if account.member_effect_root != self.member_effect_root:
+                raise ValueError("idempotence account does not join outcome effect")
+            if account.operation_identity != self.operation_identity:
+                raise ValueError("idempotence account does not join outcome operation")
+            if account.admission_decision_root != self.admission_decision_root:
+                raise ValueError("idempotence account does not join outcome admission decision")
+            if account.committed_prestate_root != self.before_state_root:
+                raise ValueError("idempotence account does not join outcome prestate")
+            if account.observed_after_state_root != self.after_state_root:
+                if self.candidate_after_state_root != account.observed_after_state_root:
+                    raise ValueError("idempotence account does not join outcome after-state")
+            if self.resolved_target_path is None:
+                raise ValueError("idempotence account requires a resolved target path")
+            if account.selected_target_path != self.resolved_target_path:
+                raise ValueError("idempotence account does not join outcome target path")
+            if account.receipt_root != self.receipt_root:
+                raise ValueError("idempotence account does not join outcome receipt")
+            if account.audit_root != self.audit_root:
+                raise ValueError("idempotence account does not join outcome audit")
+            if account.boundary_root != self.boundary_root:
+                raise ValueError("idempotence account does not join outcome boundary")
+            if account.audit_status != self.audit_status:
+                raise ValueError("idempotence account does not join outcome audit status")
+            if account.unexplained_boundary_path_count != self.unexplained_boundary_path_count:
+                raise ValueError("idempotence account does not join outcome boundary count")
         if self.before_node_count is not None and (
             type(self.before_node_count) is not int or self.before_node_count < 1
         ):
@@ -258,6 +466,8 @@ class FinlandStructuralReplaceTransitionOutcome:
             raise TypeError("outcome terminal must be exactly typed")
 
         if self.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
+            if self.idempotence_account is not None:
+                raise ValueError("applied outcome carries idempotence evidence")
             if self.admission_decision_root is None:
                 raise ValueError("applied requires a bound admission decision root")
             if self.receipt_root is None or self.audit_root is None or self.boundary_root is None:
@@ -283,6 +493,16 @@ class FinlandStructuralReplaceTransitionOutcome:
                 raise ValueError("no_write requires receipt, audit, and boundary roots")
             if self.audit_status not in {"clean", "qualified"}:
                 raise ValueError("no_write requires a non-violation audit")
+            if (
+                self.idempotence_account is None
+                or self.idempotence_account.terminal
+                is not FinlandExactReplaceIdempotenceTerminal.PROVED
+            ):
+                raise ValueError("no_write requires a proved exact Replace idempotence account")
+            if self.resolved_target_path is None:
+                raise ValueError("no_write requires a resolved target path")
+            if self.unexplained_boundary_path_count != 0:
+                raise ValueError("no_write requires an empty unexplained boundary set")
         elif self.terminal is FinlandStructuralReplaceTransitionTerminal.ADMISSION_ABSENT:
             # Rejected admission may still bind a decision root; true absence
             # leaves the field None.  Either way state must stay unchanged and
@@ -305,6 +525,12 @@ class FinlandStructuralReplaceTransitionOutcome:
                 raise ValueError("failed_after must retain committed prestate")
             if self.admission_decision_root is None:
                 raise ValueError("failed_after requires evaluated admission evidence")
+            if (
+                self.idempotence_account is not None
+                and self.idempotence_account.terminal
+                is not FinlandExactReplaceIdempotenceTerminal.REJECTED
+            ):
+                raise ValueError("failed idempotence account must be rejected")
             # A write failure can occur before the witnessed primitive returns
             # its receipt/audit or an immutable candidate snapshot.  A
             # successful write carries the actual roots available at failure.
@@ -337,6 +563,11 @@ class FinlandStructuralReplaceTransitionOutcome:
                     "before_state_root": self.before_state_root,
                     "after_state_root": self.after_state_root,
                     "candidate_after_state_root": self.candidate_after_state_root,
+                    "idempotence_account_root": (
+                        None
+                        if self.idempotence_account is None
+                        else self.idempotence_account.account_root
+                    ),
                     "before_node_count": self.before_node_count,
                     "after_node_count": self.after_node_count,
                     "state_revision": self.state_revision,
@@ -488,6 +719,7 @@ def _outcome_shell(
         before_state_root=before_state_root,
         after_state_root=after_state_root,
         candidate_after_state_root=candidate_after_state_root,
+        idempotence_account=attempt.idempotence_account,
         before_node_count=before_node_count,
         after_node_count=after_node_count,
         state_revision=attempt.binding.state_revision,
@@ -530,6 +762,7 @@ def _build_attempt_account(
     terminal: FinlandReplaceAttemptTerminal,
     detail: str,
     candidate_after_state_root: str | None = None,
+    idempotence_account: FinlandExactReplaceIdempotenceAccount | None = None,
 ) -> FinlandReplaceAttemptAccount:
     """Build evidence after the transaction, never a mutation permission."""
 
@@ -543,6 +776,7 @@ def _build_attempt_account(
         before_state_root=before_state_root,
         after_state_root=after_state_root,
         candidate_after_state_root=candidate_after_state_root,
+        idempotence_account=idempotence_account,
         terminal=terminal,
         detail=detail[:400] or "empty transaction detail",
     )
@@ -558,6 +792,7 @@ def _build_finland_structural_replace_transition(
     admission_mode: PhaseLocalAdmissionMode,
     e2_capture: object | None,
     attempt_account_out: list[FinlandReplaceAttemptAccount] | None,
+    live_witness_out: list[FinlandStructuralReplaceTransitionLiveWitness] | None,
 ) -> tuple[FinlandStructuralReplaceTransitionOutcome, IRNode | None]:
     """Run one private exact-prestate transaction.
 
@@ -569,6 +804,8 @@ def _build_finland_structural_replace_transition(
     before_snapshot: ImmutableIRStateSnapshot | None = None
     before_capture_detail = ""
     if type(immediate_state) is IRNode:
+        selected_node_root: str | None = None
+        observed_after_node_root: str | None = None
         try:
             before_snapshot = ImmutableIRStateSnapshot(
                 exclusively_owned_root=immediate_state
@@ -589,8 +826,10 @@ def _build_finland_structural_replace_transition(
         outcome: FinlandStructuralReplaceTransitionOutcome,
         next_state: IRNode | None,
         *,
+        attempt: FinlandReplaceAttemptAccount,
         before_tree: IRNode | None = None,
         after_tree: IRNode | None = None,
+        live_witness: FinlandStructuralReplaceTransitionLiveWitness | None = None,
     ) -> tuple[FinlandStructuralReplaceTransitionOutcome, IRNode | None]:
         if e2_capture is not None:
             from lawvm.finland.e2_shadow_history import (
@@ -604,8 +843,10 @@ def _build_finland_structural_replace_transition(
                 e2_capture,
                 member=member,
                 outcome=outcome,
+                attempt=attempt,
                 before_tree=before_tree,
                 after_tree=after_tree,
+                live_witness=live_witness,
             )
         return outcome, next_state
 
@@ -621,6 +862,7 @@ def _build_finland_structural_replace_transition(
         admission_required_proofs: tuple[str, ...] = (),
         after_state_root: str = before_root,
         candidate_after_state_root: str | None = None,
+        idempotence_account: FinlandExactReplaceIdempotenceAccount | None = None,
         after_node_count: int | None = before_count,
         next_state: IRNode | None = immediate_state,
         receipt_root: str | None = None,
@@ -631,6 +873,11 @@ def _build_finland_structural_replace_transition(
         resolved: tuple[tuple[str, str], ...] | None = resolved_path,
         before_tree: IRNode | None = None,
         after_tree: IRNode | None = None,
+        after_snapshot: ImmutableIRStateSnapshot | None = None,
+        receipt: WriteReceipt | None = None,
+        audit: ObservedWriteAudit | None = None,
+        boundary: MutationBoundaryReport | None = None,
+        native_path_for_witness: tuple[tuple[str, str], ...] | None = None,
     ) -> tuple[FinlandStructuralReplaceTransitionOutcome, IRNode | None]:
         if admission_attempt is None and admission_decision_root is not None:
             admission_terminal = (
@@ -669,11 +916,49 @@ def _build_finland_structural_replace_transition(
             before_state_root=before_root,
             after_state_root=after_state_root,
             candidate_after_state_root=candidate_after_state_root,
+            idempotence_account=idempotence_account,
             terminal=account_terminal,
             detail=detail,
         )
         if attempt_account_out is not None:
             attempt_account_out.append(attempt)
+        live_witness: FinlandStructuralReplaceTransitionLiveWitness | None = None
+        if terminal in {
+            FinlandStructuralReplaceTransitionTerminal.APPLIED,
+            FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
+        }:
+            if (
+                before_snapshot is None
+                or after_snapshot is None
+                or receipt is None
+                or audit is None
+                or boundary is None
+                or resolved is None
+                or native_path_for_witness is None
+            ):
+                raise ValueError("foldable transition lacks complete live witness bodies")
+            live_witness = FinlandStructuralReplaceTransitionLiveWitness(
+                attempt_order=attempt_order,
+                attempt=attempt,
+                member_identity=member.member_identity,
+                member_effect_root=member.effect_root,
+                operation_identity=binding.operation_identity,
+                transaction_identity=binding.transaction_identity,
+                selected_candidate_root=(
+                    binding.selected_candidate.candidate_root
+                    if binding.selected_candidate is not None
+                    else _ZERO_HASH
+                ),
+                canonical_legal_path=resolved,
+                native_mutation_path=native_path_for_witness,
+                before_snapshot=before_snapshot,
+                after_snapshot=after_snapshot,
+                receipt=receipt,
+                audit=audit,
+                boundary=boundary,
+            )
+            if live_witness_out is not None:
+                live_witness_out.append(live_witness)
         outcome = _outcome_shell(
             attempt=attempt,
             terminal=terminal,
@@ -693,8 +978,10 @@ def _build_finland_structural_replace_transition(
         return _emit(
             outcome,
             next_state,
+            attempt=attempt,
             before_tree=before_tree,
             after_tree=after_tree,
+            live_witness=live_witness,
         )
 
     if before_snapshot is None:
@@ -789,9 +1076,30 @@ def _build_finland_structural_replace_transition(
         )
 
     resolved_path = binding.selected_candidate.resolved_path
+    if resolved_path is None:
+        return _finish(
+            binding=binding,
+            terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
+            account_terminal=FinlandReplaceAttemptTerminal.FAILED_BEFORE,
+            detail="selected exact target has no legal resolved path",
+        )
+    try:
+        native_target = snapshot_native_mutation_path(
+            binding.selected_candidate.snapshot_local_coordinate,
+            legal_path=resolved_path,
+        )
+    except (TypeError, ValueError) as error:
+        return _finish(
+            binding=binding,
+            terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
+            account_terminal=FinlandReplaceAttemptTerminal.FAILED_BEFORE,
+            detail=f"selected native target path is unavailable: {str(error)[:300]}",
+            resolved=resolved_path,
+        )
+    native_path = native_target.native_path
     before_tree = before_snapshot.to_ir_node()
     try:
-        selected_node = resolve_required(before_tree, resolved_path)
+        selected_node = resolve_required(before_tree, native_path)
         selected_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=selected_node
         )
@@ -848,10 +1156,18 @@ def _build_finland_structural_replace_transition(
 
         if type(e2_capture) is not FinlandE2CaptureBuffer:
             raise TypeError("e2_capture must be exactly FinlandE2CaptureBuffer")
+        if e2_capture.next_expected_before_state_root != before_root:
+            raise ValueError(
+                "E2 transition expected root does not join the checked prestate"
+            )
+        if e2_capture.next_expected_state_revision != state_revision:
+            raise ValueError(
+                "E2 transition expected revision does not join the checked prestate"
+            )
         record_finland_e2_base_seed_content(
             e2_capture,
             base_ir=before_tree,
-            address_path=binding.declared_target_path,
+            address_path=resolved_path,
         )
 
     # Fresh stack-local gate.  Nothing from this decision is retained as a
@@ -878,7 +1194,7 @@ def _build_finland_structural_replace_transition(
     try:
         write = replace_at_witnessed(
             before_tree,
-            resolved_path,
+            native_path,
             payload,
             op_id=member.member_identity,
             helper=_WITNESS_HELPER,
@@ -925,7 +1241,7 @@ def _build_finland_structural_replace_transition(
     boundary = build_mutation_boundary_report(
         before_tree,
         write.tree,
-        (resolved_path,),
+        (native_path,),
     )
     receipt_root = structural_replace_receipt_root(write.receipt)
     audit_root = structural_replace_audit_root(write.audit)
@@ -958,19 +1274,41 @@ def _build_finland_structural_replace_transition(
         )
 
     if after_root == before_root:
-        # Unchanged roots are only the no-op proof.  Benign no-write
-        # additionally requires the family idempotence proposition checked
-        # from primitives: the checked prestate subject already equals the
-        # closed payload and the witnessed receipt/audit claim no mutation.
         from lawvm.finland.exact_node_replace_seal_adapter import (
             ExactNodeReplaceSealRejected,
             require_checked_exact_node_replace_for_no_write_seal,
         )
+        from lawvm.finland.exact_replace_idempotence_check import (
+            check_finland_exact_replace_idempotence_account,
+        )
 
+        selected_node_root: str | None = None
+        observed_after_node_root: str | None = None
         try:
+            observed_after_node = resolve_required(write.tree, native_path)
+            from lawvm.finland.exact_node_replace_seal_adapter import (
+                attrs_inclusive_payload_value_root,
+            )
+
+            selected_node_root = attrs_inclusive_payload_value_root(selected_node)
+            observed_after_node_root = attrs_inclusive_payload_value_root(
+                observed_after_node
+            )
+            intent = member.replace_intent
+            if type(intent) is not Replace or type(intent.target) is not NodeTarget:
+                raise ValueError("member does not retain a typed Replace NodeTarget")
+            proposition = member.idempotence_proposition
+            if type(proposition) is not FinlandExactReplaceIdempotenceProposition:
+                raise ValueError("accepted member lacks its source-owned idempotence proposition")
+            if proposition.member_identity != member.member_identity:
+                raise ValueError("idempotence proposition does not join the member")
+            if proposition.source_expression_member_root != member.source_expression_member_root:
+                raise ValueError("idempotence proposition does not join the source member")
+
+            core_error: str | None = None
             require_checked_exact_node_replace_for_no_write_seal(
                 operation_id=member.member_identity,
-                subject_path=resolved_path,
+                subject_path=native_path,
                 payload_value_root=payload_value_root,
                 replace_action_root=replace_action_root,
                 before_state_root=before_root,
@@ -984,7 +1322,65 @@ def _build_finland_structural_replace_transition(
                 witness_helper=_WITNESS_HELPER,
             )
         except ExactNodeReplaceSealRejected as error:
-            detail = f"no-write idempotence check failed: {error.detail_text()}"
+            core_error = error.detail_text()
+        except (TypeError, ValueError, KeyError, IndexError) as error:
+            core_error = str(error)[:300] or "no-write witness is incomplete"
+
+        try:
+            intent = member.replace_intent
+            proposition = member.idempotence_proposition
+            if type(intent) is not Replace or type(intent.target) is not NodeTarget:
+                raise ValueError("member does not retain a typed Replace NodeTarget")
+            if type(proposition) is not FinlandExactReplaceIdempotenceProposition:
+                raise ValueError("accepted member lacks its source-owned idempotence proposition")
+            if selected_node_root is None or observed_after_node_root is None:
+                raise ValueError("no-write witness lacks an exact selected node")
+            idempotence_account = FinlandExactReplaceIdempotenceAccount(
+                member_identity=member.member_identity,
+                member_effect_root=member.effect_root,
+                operation_identity=binding.operation_identity,
+                replace_action_root=replace_action_root,
+                proposition=proposition,
+                admission_decision_root=admission.decision_root,
+                committed_prestate_root=binding.prestate_snapshot_root,
+                before_state_root=before_root,
+                selected_candidate_root=selected_candidate.candidate_root,
+                selected_target_path=resolved_path,
+                selected_node_root=selected_node_root,
+                requested_payload_root=payload_value_root,
+                observed_after_state_root=after_root,
+                observed_candidate_selected_node_root=observed_after_node_root,
+                receipt_root=receipt_root,
+                audit_root=audit_root,
+                boundary_root=boundary_root,
+                receipt_op_id=write.receipt.op_id,
+                audit_op_id=write.audit.op_id,
+                witnessed_helper=write.receipt.helper,
+                witnessed_action=write.receipt.action,
+                audit_status=write.audit.audit_status,
+                unexplained_boundary_path_count=unexplained,
+                terminal=(
+                    FinlandExactReplaceIdempotenceTerminal.PROVED
+                    if core_error is None
+                    and intent.kind is IntentKind.REPLACE
+                    and intent.target.address.path == resolved_path
+                    and intent.payload is payload
+                    and before_root == binding.prestate_snapshot_root
+                    and payload_value_root == selected_node_root
+                    and observed_after_node_root == selected_node_root
+                    else FinlandExactReplaceIdempotenceTerminal.REJECTED
+                ),
+                detail=(
+                    "exact Replace payload equals selected prestate and observed node"
+                    if core_error is None
+                    and payload_value_root == selected_node_root
+                    and observed_after_node_root == selected_node_root
+                    else core_error
+                    or "unchanged whole-state root lacks exact Replace idempotence equality"
+                ),
+            )
+            check_finland_exact_replace_idempotence_account(idempotence_account)
+        except (TypeError, ValueError, KeyError, IndexError) as error:
             return _finish(
                 binding=binding,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
@@ -992,7 +1388,7 @@ def _build_finland_structural_replace_transition(
                 admission_decision_root=admission.decision_root,
                 admission_reason_code=admission.reason_code,
                 admission_required_proofs=admission.required_proofs,
-                detail=detail,
+                detail=f"no-write idempotence check failed: {str(error)[:300]}",
                 after_state_root=before_root,
                 candidate_after_state_root=after_root,
                 after_node_count=before_count,
@@ -1000,12 +1396,12 @@ def _build_finland_structural_replace_transition(
                 audit_root=audit_root,
                 audit_status=write.audit.audit_status,
                 boundary_root=boundary_root,
+                unexplained_boundary_path_count=unexplained,
                 resolved=resolved_path,
                 before_tree=before_tree,
                 after_tree=write.tree,
             )
-        except (TypeError, ValueError) as error:
-            detail = f"no-write idempotence check failed: {str(error)[:300]}"
+        if idempotence_account.terminal is not FinlandExactReplaceIdempotenceTerminal.PROVED:
             return _finish(
                 binding=binding,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
@@ -1013,14 +1409,16 @@ def _build_finland_structural_replace_transition(
                 admission_decision_root=admission.decision_root,
                 admission_reason_code=admission.reason_code,
                 admission_required_proofs=admission.required_proofs,
-                detail=detail,
+                detail=idempotence_account.detail,
                 after_state_root=before_root,
                 candidate_after_state_root=after_root,
+                idempotence_account=idempotence_account,
                 after_node_count=before_count,
                 receipt_root=receipt_root,
                 audit_root=audit_root,
                 audit_status=write.audit.audit_status,
                 boundary_root=boundary_root,
+                unexplained_boundary_path_count=unexplained,
                 resolved=resolved_path,
                 before_tree=before_tree,
                 after_tree=write.tree,
@@ -1032,12 +1430,10 @@ def _build_finland_structural_replace_transition(
             admission_decision_root=admission.decision_root,
             admission_reason_code=admission.reason_code,
             admission_required_proofs=admission.required_proofs,
-            detail=(
-                "admitted Replace is benign no-write by checked idempotence "
-                "and witnessed receipt/audit"
-            ),
+            detail=idempotence_account.detail,
             after_state_root=after_root,
             after_node_count=after_count,
+            idempotence_account=idempotence_account,
             receipt_root=receipt_root,
             audit_root=audit_root,
             audit_status=write.audit.audit_status,
@@ -1045,9 +1441,14 @@ def _build_finland_structural_replace_transition(
             resolved=resolved_path,
             before_tree=before_tree,
             after_tree=write.tree,
+            after_snapshot=after_snapshot,
+            receipt=write.receipt,
+            audit=write.audit,
+            boundary=boundary,
+            native_path_for_witness=native_path,
         )
 
-    _ = receipt_address_string(resolved_path)
+    _ = receipt_address_string(native_path)
 
     from lawvm.finland.exact_node_replace_seal_adapter import (
         ExactNodeReplaceSealRejected,
@@ -1057,7 +1458,7 @@ def _build_finland_structural_replace_transition(
     try:
         require_checked_exact_node_replace_for_applied_seal(
             operation_id=member.member_identity,
-            subject_path=resolved_path,
+            subject_path=native_path,
             payload_value_root=payload_value_root,
             replace_action_root=replace_action_root,
             before_state_root=before_root,
@@ -1130,6 +1531,11 @@ def _build_finland_structural_replace_transition(
         resolved=resolved_path,
         before_tree=before_tree,
         after_tree=write.tree,
+        after_snapshot=after_snapshot,
+        receipt=write.receipt,
+        audit=write.audit,
+        boundary=boundary,
+        native_path_for_witness=native_path,
     )
 
 
@@ -1154,6 +1560,7 @@ def build_finland_structural_replace_transition(
         admission_mode=admission_mode,
         e2_capture=e2_capture,
         attempt_account_out=None,
+        live_witness_out=None,
     )
 
 
@@ -1162,16 +1569,40 @@ def seal_finland_structural_replace_transition_population(
     member_effect_population: FinlandAmendmentMemberEffectPopulation,
     immediate_state: IRNode | None,
     state_revision: int,
+    transition_context: FinlandStructuralReplaceTransitionContext,
     admission_mode: PhaseLocalAdmissionMode = "observe",
     e2_capture: object | None = None,
     replace_attempt_populations_out: list[FinlandReplaceAttemptPopulation] | None = None,
-) -> tuple[FinlandStructuralReplaceTransitionPopulation, IRNode | None]:
+) -> FinlandStructuralReplaceTransitionSealResult:
     """Run source-order transactions and build post-transaction evidence."""
 
     if type(member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
         raise TypeError(
             "member_effect_population must be exactly FinlandAmendmentMemberEffectPopulation"
         )
+    from lawvm.finland.amendment_member_effect_check import (
+        check_finland_amendment_member_effect_population,
+    )
+
+    check_finland_amendment_member_effect_population(member_effect_population)
+    if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
+        raise TypeError(
+            "transition_context must be exactly FinlandStructuralReplaceTransitionContext"
+        )
+    if state_revision != transition_context.initial_state_revision:
+        raise ValueError("transition state revision does not join trusted context")
+    if immediate_state is not None:
+        try:
+            immediate_root = ImmutableIRStateSnapshot(
+                exclusively_owned_root=immediate_state
+            ).snapshot_root
+        except (IRStateSnapshotError, TypeError, ValueError) as error:
+            raise ValueError(f"transition context prestate capture failed: {error}") from error
+        if immediate_root != transition_context.before_state_root:
+            raise ValueError("transition context root does not join immediate state")
+    from lawvm.finland.structural_replace_transition_check import (
+        check_finland_structural_replace_transition_sequence,
+    )
     if replace_attempt_populations_out is not None and type(
         replace_attempt_populations_out
     ) is not list:
@@ -1180,6 +1611,7 @@ def seal_finland_structural_replace_transition_population(
     current_state = immediate_state
     current_revision = state_revision
     attempts: list[FinlandReplaceAttemptAccount] = []
+    live_witnesses: list[FinlandStructuralReplaceTransitionLiveWitness] = []
     outcomes: list[FinlandStructuralReplaceTransitionOutcome] = []
     affected_work_id = member_effect_population.request.affected_work_id
     for order, member in enumerate(member_effect_population.members):
@@ -1192,6 +1624,7 @@ def seal_finland_structural_replace_transition_population(
             admission_mode=admission_mode,
             e2_capture=e2_capture,
             attempt_account_out=attempts,
+            live_witness_out=live_witnesses,
         )
         outcomes.append(outcome)
         if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
@@ -1247,7 +1680,36 @@ def seal_finland_structural_replace_transition_population(
         coverage_applied_or_no_write=applied,
         coverage_residual=len(outcomes) - applied,
     )
-    return population, current_state
+    check_finland_structural_replace_transition_sequence(
+        population=population,
+        attempt_population=attempt_population,
+        context=transition_context,
+    )
+    foldable_orders = tuple(
+        outcome.attempt_order
+        for outcome in outcomes
+        if outcome.terminal
+        in {
+            FinlandStructuralReplaceTransitionTerminal.APPLIED,
+            FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
+        }
+    )
+    witnessed_orders = tuple(witness.attempt_order for witness in live_witnesses)
+    if witnessed_orders != foldable_orders:
+        raise ValueError(
+            "live witness population must contain exactly one witness per foldable outcome"
+        )
+    live_witness_population = FinlandStructuralReplaceTransitionLiveWitnessPopulation(
+        member_effect_population_root=member_effect_population.population_root,
+        affected_work_id=affected_work_id,
+        witnesses=tuple(live_witnesses),
+    )
+    return FinlandStructuralReplaceTransitionSealResult(
+        population=population,
+        attempt_population=attempt_population,
+        fold_state=current_state,
+        live_witnesses=live_witness_population,
+    )
 
 
 def build_finland_structural_replace_transition_population(
@@ -1255,21 +1717,23 @@ def build_finland_structural_replace_transition_population(
     member_effect_population: FinlandAmendmentMemberEffectPopulation,
     immediate_state: IRNode | None,
     state_revision: int,
+    transition_context: FinlandStructuralReplaceTransitionContext,
     admission_mode: PhaseLocalAdmissionMode = "observe",
     e2_capture: object | None = None,
     replace_attempt_populations_out: list[FinlandReplaceAttemptPopulation] | None = None,
 ) -> FinlandStructuralReplaceTransitionPopulation:
     """Build sequential transaction outcomes for one Replace population."""
 
-    population, _fold_state = seal_finland_structural_replace_transition_population(
+    seal_result = seal_finland_structural_replace_transition_population(
         member_effect_population=member_effect_population,
         immediate_state=immediate_state,
         state_revision=state_revision,
+        transition_context=transition_context,
         admission_mode=admission_mode,
         e2_capture=e2_capture,
         replace_attempt_populations_out=replace_attempt_populations_out,
     )
-    return population
+    return seal_result.population
 
 
 def observe_finland_structural_replace_transition_population(
@@ -1277,6 +1741,7 @@ def observe_finland_structural_replace_transition_population(
     member_effect_population: FinlandAmendmentMemberEffectPopulation,
     immediate_state: IRNode | None,
     state_revision: int,
+    transition_context: FinlandStructuralReplaceTransitionContext,
     admission_mode: PhaseLocalAdmissionMode = "observe",
     e2_capture: object | None = None,
     replace_attempt_populations_out: list[FinlandReplaceAttemptPopulation] | None = None,
@@ -1287,6 +1752,7 @@ def observe_finland_structural_replace_transition_population(
         member_effect_population=member_effect_population,
         immediate_state=immediate_state,
         state_revision=state_revision,
+        transition_context=transition_context,
         admission_mode=admission_mode,
         e2_capture=e2_capture,
         replace_attempt_populations_out=replace_attempt_populations_out,

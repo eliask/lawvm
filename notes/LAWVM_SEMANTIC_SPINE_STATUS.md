@@ -1,7 +1,9 @@
-> **Status (2026-08-25):** Current. Kind: Descriptive implementation map.
+> **Status (2026-08-26):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
-> Owner: LawVM semantic architecture. Review base:
-> `d2e629dcd`. Successor: none.
+> Owner: LawVM semantic architecture. Review evidence: `ae71dba57` is
+> independently **CLEAR** for the bounded direct-family correction;
+> `5d27806b5` / `8213cca6f` remain historical **REWORK** variants.
+> Successor: none.
 
 # LawVM semantic-spine implementation status
 
@@ -12,6 +14,16 @@ owner, or a passing local model cannot be mistaken for a serving cutover.
 
 The status is based on the named review commit, not on unmerged branches,
 worktrees, internal planning records, or design notes.
+
+## 0. Review posture
+
+The bounded exact-prestate correction reviewed at `ae71dba57` is
+independently **CLEAR** for the Finland direct-family profile. It closes the
+reviewed source/admission/revision joins and pre-write E2 boundaries; the two
+earlier variants remain historical **REWORK** evidence. This document makes
+no general-family closure claim and no serving-history closure claim. The
+incumbent timeline/history and PIT path remains the serving boundary until a
+separate reviewed cutover establishes otherwise.
 
 ## 1. Status vocabulary
 

@@ -26,10 +26,14 @@ from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBinding,
     FinlandExactPrestateBindingTerminal,
 )
+from lawvm.finland.exact_replace_idempotence import (
+    FinlandExactReplaceIdempotenceAccount,
+    FinlandExactReplaceIdempotenceTerminal,
+)
 from lawvm.substrate.roots import leaf_hash
 
-_ATTEMPT_DOMAIN = "fi.replace_attempt_account.v2"
-_POPULATION_DOMAIN = "fi.replace_attempt_population.v2"
+_ATTEMPT_DOMAIN = "fi.replace_attempt_account.v3"
+_POPULATION_DOMAIN = "fi.replace_attempt_population.v3"
 _ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v2"
 _ADMISSION_ATTEMPT_DOMAIN = "fi.replace_admission_attempt_account.v2"
 _ZERO_HASH = "sha256:" + ("00" * 32)
@@ -225,6 +229,7 @@ class FinlandReplaceAttemptAccount:
     terminal: FinlandReplaceAttemptTerminal
     detail: str
     candidate_after_state_root: str | None = None
+    idempotence_account: FinlandExactReplaceIdempotenceAccount | None = None
     attempt_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -271,8 +276,37 @@ class FinlandReplaceAttemptAccount:
                 raise ValueError("admission attempt does not join transaction")
         if self.candidate_after_state_root is not None:
             _require_hash(self.candidate_after_state_root, "candidate_after_state_root")
+        if (
+            self.idempotence_account is not None
+            and type(self.idempotence_account) is not FinlandExactReplaceIdempotenceAccount
+        ):
+            raise TypeError("idempotence_account must be exactly typed")
+        if self.idempotence_account is not None:
+            account = self.idempotence_account
+            if account.member_identity != self.member_identity:
+                raise ValueError("idempotence account does not join attempt member")
+            if account.member_effect_root != self.member_effect_root:
+                raise ValueError("idempotence account does not join attempt effect")
+            if account.operation_identity != self.binding.operation_identity:
+                raise ValueError("idempotence account does not join attempt operation")
+            if account.admission_decision_root != self.admission_decision_root:
+                raise ValueError("idempotence account does not join attempt admission decision")
+            if account.committed_prestate_root != self.before_state_root:
+                raise ValueError("idempotence account does not join attempt prestate")
+            if account.observed_after_state_root != self.after_state_root:
+                if self.candidate_after_state_root != account.observed_after_state_root:
+                    raise ValueError("idempotence account does not join attempt after-state")
+            selected = self.binding.selected_candidate
+            if selected is None:
+                raise ValueError("idempotence account requires a selected candidate")
+            if account.selected_candidate_root != selected.candidate_root:
+                raise ValueError("idempotence account does not join selected candidate")
+            if account.selected_target_path != selected.resolved_path:
+                raise ValueError("idempotence account does not join selected target path")
 
         if self.terminal is FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED:
+            if self.idempotence_account is not None:
+                raise ValueError("applied terminal cannot carry idempotence evidence")
             if (
                 self.admission_attempt is None
                 or self.admission_attempt.terminal
@@ -304,6 +338,12 @@ class FinlandReplaceAttemptAccount:
                 raise ValueError("no_write requires candidate_selected binding")
             if self.candidate_after_state_root is not None:
                 raise ValueError("no_write cannot carry candidate after evidence")
+            if (
+                self.idempotence_account is None
+                or self.idempotence_account.terminal
+                is not FinlandExactReplaceIdempotenceTerminal.PROVED
+            ):
+                raise ValueError("no_write requires a proved exact Replace idempotence account")
         elif self.terminal is FinlandReplaceAttemptTerminal.BINDING_REJECTED:
             if self.admission_attempt is not None:
                 raise ValueError("binding_rejected cannot carry admission evidence")
@@ -342,6 +382,12 @@ class FinlandReplaceAttemptAccount:
                 is not FinlandAdmissionAttemptTerminal.ADMITTED
             ):
                 raise ValueError("failed_after requires the evaluated admission evidence")
+            if (
+                self.idempotence_account is not None
+                and self.idempotence_account.terminal
+                is not FinlandExactReplaceIdempotenceTerminal.REJECTED
+            ):
+                raise ValueError("failed idempotence account must be rejected")
         elif self.terminal is FinlandReplaceAttemptTerminal.UNAVAILABLE:
             if self.admission_attempt is not None:
                 raise ValueError("unavailable cannot carry admission evidence")
@@ -351,6 +397,15 @@ class FinlandReplaceAttemptAccount:
                 raise ValueError("unavailable cannot carry candidate after evidence")
         else:
             raise ValueError(f"unhandled attempt terminal {self.terminal!r}")
+        if (
+            self.idempotence_account is not None
+            and self.terminal
+            not in {
+                FinlandReplaceAttemptTerminal.NO_WRITE,
+                FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT,
+            }
+        ):
+            raise ValueError("only no_write or failed_after may carry idempotence evidence")
 
         object.__setattr__(
             self,
@@ -371,6 +426,11 @@ class FinlandReplaceAttemptAccount:
                     "before_state_root": self.before_state_root,
                     "after_state_root": self.after_state_root,
                     "candidate_after_state_root": self.candidate_after_state_root,
+                    "idempotence_account_root": (
+                        None
+                        if self.idempotence_account is None
+                        else self.idempotence_account.account_root
+                    ),
                     "terminal": self.terminal.value,
                     "detail": self.detail,
                 },
@@ -518,10 +578,14 @@ def _admit_bound_attempt(
     if binding.selected_candidate is not None:
         if binding.selected_candidate.occupancy_class is not OccupancyClass.SUBSTANTIVE:
             required.append("substantive_occupancy")
-        leaf = binding.selected_candidate.resolved_path[-1]
-        declared_leaf = binding.declared_target_path[-1]
-        if leaf != declared_leaf or leaf != ("section", binding.label):
+        selected_path = binding.selected_candidate.resolved_path
+        if selected_path is None:
             required.append("declared_target_path")
+        else:
+            leaf = selected_path[-1]
+            declared_leaf = binding.declared_target_path[-1]
+            if leaf != declared_leaf or leaf != ("section", binding.label):
+                required.append("declared_target_path")
     if binding.prestate_snapshot_root == _ZERO_HASH:
         required.append("exact_prestate_commitment")
 

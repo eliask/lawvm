@@ -31,11 +31,15 @@ from lawvm.finland.amendment_member_effect import (
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
-_BINDING_DOMAIN = "fi.exact_prestate_binding.v2"
-_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v2"
-_OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v2"
-_ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v2"
+_BINDING_DOMAIN = "fi.exact_prestate_binding.v3"
+_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v3"
+_OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v3"
+_ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v3"
 _ZERO_HASH = "sha256:" + ("00" * 32)
+
+# Structural publisher wrappers remain in snapshot-local coordinates but are
+# not legal address levels in this closed body profile.
+_NON_ADDRESS_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
 
 FINLAND_EXACT_PRESTATE_PROFILE_ID = (
     "fi.exact_prestate.closed_whole_section_body.v2"
@@ -139,6 +143,31 @@ class FinlandExactPrestatePlanMembershipStatus(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class FinlandExactPrestateSectionLabel:
+    """Explicit denominator label, including an unlabeled occurrence."""
+
+    value: str | None
+
+    def __post_init__(self) -> None:
+        if self.value is not None and type(self.value) is not str:
+            raise TypeError("section label is either None or text")
+
+    @property
+    def is_labeled(self) -> bool:
+        return self.value is not None
+
+    @property
+    def has_legal_target_text(self) -> bool:
+        return self.value is not None and bool(self.value.strip())
+
+
+def _section_label(value: str | None) -> FinlandExactPrestateSectionLabel:
+    if value is not None and type(value) is not str:
+        raise TypeError("IR section label must be str or None")
+    return FinlandExactPrestateSectionLabel(value=value)
+
+
+@dataclass(frozen=True, slots=True)
 class FinlandExactPrestatePlanningEnvelope:
     """Typed direct-family closed-body envelope for one prestate attempt.
 
@@ -239,7 +268,11 @@ def _optional_hash(value: object, field_name: str) -> str | None:
     return _require_hash(value, field_name)
 
 
-def _path_json(path: tuple[tuple[str, str], ...]) -> list[list[str]]:
+def _path_json(
+    path: tuple[tuple[str, str], ...] | None,
+) -> list[list[str]] | None:
+    if path is None:
+        return None
     return [list(step) for step in path]
 
 
@@ -260,16 +293,128 @@ class FinlandSnapshotLocalCoordinateStep:
     """
 
     kind: str
-    label: str
+    label: FinlandExactPrestateSectionLabel
     sibling_ordinal: int
 
     def __post_init__(self) -> None:
         if type(self.kind) is not str or not self.kind:
             raise ValueError("snapshot coordinate kind must be non-empty text")
-        if type(self.label) is not str:
-            raise TypeError("snapshot coordinate label must be exactly str")
+        if type(self.label) is not FinlandExactPrestateSectionLabel:
+            raise TypeError("snapshot coordinate label must be exactly typed")
         if type(self.sibling_ordinal) is not int or self.sibling_ordinal < 1:
             raise ValueError("snapshot coordinate sibling ordinal must be positive")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandSnapshotLocalPathStep:
+    """One typed snapshot path step, retaining an unlabeled ``None``."""
+
+    kind: str
+    label: FinlandExactPrestateSectionLabel
+
+    def __post_init__(self) -> None:
+        if type(self.kind) is not str or not self.kind.strip():
+            raise ValueError("snapshot path kind must be non-empty text")
+        if type(self.label) is not FinlandExactPrestateSectionLabel:
+            raise TypeError("snapshot path label must be exactly typed")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandSnapshotNativeMutationPath:
+    """Compatibility-tree path joined to its canonical legal projection."""
+
+    native_path: tuple[tuple[str, str], ...]
+    legal_path: tuple[tuple[str, str], ...]
+
+    def __post_init__(self) -> None:
+        for field_name, path in (
+            ("native_path", self.native_path),
+            ("legal_path", self.legal_path),
+        ):
+            if type(path) is not tuple or not path:
+                raise ValueError(f"{field_name} must be a non-empty path")
+            for index, step in enumerate(path):
+                if (
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or type(step[1]) is not str
+                    or not step[0].strip()
+                    or step[0] != step[0].strip()
+                    or step[1] != step[1].strip()
+                ):
+                    raise ValueError(f"{field_name}[{index}] must be kind/label text")
+
+
+def snapshot_native_mutation_path(
+    coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+    *,
+    legal_path: tuple[tuple[str, str], ...] | None,
+) -> FinlandSnapshotNativeMutationPath:
+    """Derive a native storage path only from checked snapshot coordinates."""
+
+    if type(coordinate) is not tuple or not coordinate:
+        raise TypeError("snapshot coordinate must be a non-empty typed tuple")
+    if any(type(step) is not FinlandSnapshotLocalCoordinateStep for step in coordinate):
+        raise TypeError("snapshot coordinate must contain typed coordinate steps")
+    if type(legal_path) is not tuple or not legal_path:
+        raise ValueError("native path requires a non-empty legal projection")
+    native: list[tuple[str, str]] = []
+    projected: list[tuple[str, str]] = []
+    for step in coordinate:
+        if step.kind in _NON_ADDRESS_WRAPPER_KINDS:
+            native.append((step.kind, "" if step.label.value is None else step.label.value))
+            continue
+        if not step.label.has_legal_target_text:
+            raise ValueError("unlabeled address-bearing snapshot step cannot form a native path")
+        label = step.label.value
+        if label is None:
+            raise ValueError("unlabeled address-bearing snapshot step cannot form a native path")
+        address_step = (step.kind, label)
+        native.append(address_step)
+        projected.append(address_step)
+    projected_path = tuple(projected)
+    if not projected_path:
+        raise ValueError("native coordinate has no legal address-bearing step")
+    if projected_path != legal_path:
+        raise ValueError("native snapshot coordinate does not project to the exact legal target")
+    return FinlandSnapshotNativeMutationPath(
+        native_path=tuple(native),
+        legal_path=projected_path,
+    )
+
+
+def _legal_path_or_none(
+    path: tuple[FinlandSnapshotLocalPathStep, ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Project typed snapshot coordinates without inventing unlabeled labels."""
+
+    if type(path) is not tuple or not path:
+        raise TypeError("snapshot path must be non-empty")
+    if any(type(step) is not FinlandSnapshotLocalPathStep for step in path):
+        raise TypeError("snapshot path must contain typed path steps")
+    projected: list[tuple[str, str]] = []
+    for step in path:
+        if step.kind in _NON_ADDRESS_WRAPPER_KINDS:
+            continue
+        if not step.label.has_legal_target_text:
+            return None
+        label = step.label.value
+        if label is None:
+            return None
+        projected.append((step.kind, label))
+    return tuple(projected) if projected else None
+
+
+def _snapshot_path_is_legal(
+    coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+) -> bool:
+    projected = [
+        step for step in coordinate if step.kind not in _NON_ADDRESS_WRAPPER_KINDS
+    ]
+    return bool(projected) and all(
+        step.label.has_legal_target_text for step in projected
+    )
 
 
 def _coordinate_json(
@@ -278,7 +423,7 @@ def _coordinate_json(
     return [
         {
             "kind": step.kind,
-            "label": step.label,
+            "label": step.label.value,
             "sibling_ordinal": step.sibling_ordinal,
         }
         for step in coordinate
@@ -289,7 +434,7 @@ def _iter_section_paths(
     node: IRNode,
 ) -> list[
     tuple[
-        tuple[tuple[str, str], ...],
+        tuple[FinlandSnapshotLocalPathStep, ...],
         IRNode,
         tuple[FinlandSnapshotLocalCoordinateStep, ...],
     ]
@@ -307,7 +452,7 @@ def _iter_section_paths(
         raise TypeError("section enumeration root must be exactly IRNode")
     found: list[
         tuple[
-            tuple[tuple[str, str], ...],
+            tuple[FinlandSnapshotLocalPathStep, ...],
             IRNode,
             tuple[FinlandSnapshotLocalCoordinateStep, ...],
         ]
@@ -315,7 +460,7 @@ def _iter_section_paths(
 
     def _walk(
         current: IRNode,
-        current_path: tuple[tuple[str, str], ...],
+        current_path: tuple[FinlandSnapshotLocalPathStep, ...],
         current_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
     ) -> None:
         kind_value = (
@@ -325,16 +470,19 @@ def _iter_section_paths(
         )
         if kind_value == "section":
             found.append((current_path, current, current_coordinate))
-        sibling_counts: dict[tuple[str, str], int] = {}
+        sibling_counts: dict[FinlandSnapshotLocalPathStep, int] = {}
         for child in current.children:
             child_kind = (
                 child.kind.value if type(child.kind) is IRNodeKind else str(child.kind)
             )
-            child_label = "" if child.label is None else str(child.label)
-            key = (child_kind, child_label)
-            ordinal = sibling_counts.get(key, 0) + 1
-            sibling_counts[key] = ordinal
-            child_path = current_path + ((child_kind, child_label),)
+            child_label = _section_label(child.label)
+            child_step = FinlandSnapshotLocalPathStep(
+                kind=child_kind,
+                label=child_label,
+            )
+            ordinal = sibling_counts.get(child_step, 0) + 1
+            sibling_counts[child_step] = ordinal
+            child_path = current_path + (child_step,)
             child_coordinate = current_coordinate + (
                 FinlandSnapshotLocalCoordinateStep(
                     kind=child_kind,
@@ -348,10 +496,10 @@ def _iter_section_paths(
     if root_kind == "body":
         _walk(node, (), ())
     else:
-        root_label = "" if node.label is None else str(node.label)
+        root_label = _section_label(node.label)
         _walk(
             node,
-            ((root_kind, root_label),),
+            (FinlandSnapshotLocalPathStep(kind=root_kind, label=root_label),),
             (
                 FinlandSnapshotLocalCoordinateStep(
                     kind=root_kind,
@@ -380,9 +528,9 @@ def _capture_state_snapshot(
 
 def plan_equivalent_candidate_root(
     *,
-    label: str,
+    section_label: FinlandExactPrestateSectionLabel,
     declared_target_path: tuple[tuple[str, str], ...],
-    resolved_path: tuple[tuple[str, str], ...],
+    resolved_path: tuple[tuple[str, str], ...] | None,
     target_subtree_root: str,
     prestate_snapshot_root: str = _ZERO_HASH,
     planning_envelope_root: str = _ZERO_HASH,
@@ -406,6 +554,8 @@ def plan_equivalent_candidate_root(
     _require_hash(target_subtree_root, "target_subtree_root")
     _require_hash(prestate_snapshot_root, "prestate_snapshot_root")
     _require_hash(planning_envelope_root, "planning_envelope_root")
+    if type(section_label) is not FinlandExactPrestateSectionLabel:
+        raise TypeError("section_label must be exactly typed")
     if type(snapshot_local_coordinate) is not tuple or any(
         type(step) is not FinlandSnapshotLocalCoordinateStep
         for step in snapshot_local_coordinate
@@ -425,7 +575,7 @@ def plan_equivalent_candidate_root(
         _CANDIDATE_DOMAIN,
         {
             "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
-            "label": label,
+            "label": section_label.value,
             "declared_target_path": _path_json(declared_target_path),
             "resolved_path": _path_json(resolved_path),
             "target_subtree_root": target_subtree_root,
@@ -478,9 +628,9 @@ class FinlandPlanEquivalentCandidate:
     not a list of rows that the selector happened to like.
     """
 
-    label: str
+    section_label: FinlandExactPrestateSectionLabel
     declared_target_path: tuple[tuple[str, str], ...]
-    resolved_path: tuple[tuple[str, str], ...]
+    resolved_path: tuple[tuple[str, str], ...] | None
     target_subtree_root: str
     occupancy_class: OccupancyClass
     prestate_snapshot_root: str = _ZERO_HASH
@@ -501,25 +651,28 @@ class FinlandPlanEquivalentCandidate:
     eligibility_reason: str = "eligible"
     candidate_root: str = field(init=False)
 
+    @property
+    def label(self) -> str | None:
+        """Compatibility projection preserving explicit absence."""
+
+        return self.section_label.value
+
     def __post_init__(self) -> None:
-        if type(self.label) is not str:
-            raise TypeError("candidate label must be text")
-        if not self.label and (
-            self.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
-            or self.source_target_predicate_disposition
-            is FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
-        ):
-            # An unlabeled section occurrence owns a denominator row, but the
-            # closed target label is non-empty by construction, so it can
-            # never be exact-match or eligible.
-            raise ValueError(
-                "an unlabeled section occurrence cannot be eligible or exact-match"
-            )
+        if type(self.section_label) is not FinlandExactPrestateSectionLabel:
+            raise TypeError("candidate section_label must be exactly typed")
         if type(self.declared_target_path) is not tuple or not self.declared_target_path:
             raise ValueError("declared_target_path must be a non-empty path tuple")
-        if type(self.resolved_path) is not tuple or not self.resolved_path:
-            raise ValueError("resolved_path must be a non-empty path tuple")
-        if self.resolved_path[-1] != ("section", self.label):
+        if self.resolved_path is not None and (
+            type(self.resolved_path) is not tuple or not self.resolved_path
+        ):
+            raise ValueError("resolved_path must be a non-empty path when present")
+        if not self.section_label.has_legal_target_text:
+            if self.resolved_path is not None:
+                raise ValueError("unlabeled section rows cannot carry a target path")
+        elif self.resolved_path is None:
+            if _snapshot_path_is_legal(self.snapshot_local_coordinate):
+                raise ValueError("labeled section rows require a legal target path")
+        elif self.resolved_path[-1] != ("section", self.section_label.value):
             raise ValueError("resolved path leaf must equal the row section label")
         if self.declared_target_path[-1][0] != "section":
             raise ValueError("declared target leaf must be a closed section target")
@@ -534,7 +687,7 @@ class FinlandPlanEquivalentCandidate:
             raise TypeError("snapshot_local_coordinate must contain typed coordinate steps")
         if self.snapshot_local_coordinate[-1].kind != "section":
             raise ValueError("snapshot_local_coordinate leaf must be a section")
-        if self.snapshot_local_coordinate[-1].label != self.label:
+        if self.snapshot_local_coordinate[-1].label != self.section_label:
             raise ValueError("snapshot coordinate leaf must join candidate label")
         if type(self.target_kind_disposition) is not FinlandExactPrestateTargetKindDisposition:
             raise TypeError("target_kind_disposition must be exactly typed")
@@ -550,7 +703,7 @@ class FinlandPlanEquivalentCandidate:
         _require_hash(self.prestate_snapshot_root, "prestate_snapshot_root")
         _require_hash(self.planning_envelope_root, "planning_envelope_root")
         expected = plan_equivalent_candidate_root(
-            label=self.label,
+            section_label=self.section_label,
             declared_target_path=self.declared_target_path,
             resolved_path=self.resolved_path,
             target_subtree_root=self.target_subtree_root,
@@ -687,6 +840,8 @@ class FinlandExactPrestateBinding:
                 raise ValueError("binding_exactly_one requires an eligible selected row")
             if self.prestate_node_count is None:
                 raise ValueError("binding_exactly_one requires prestate node count")
+            if self.selected_candidate.resolved_path is None:
+                raise ValueError("binding_exactly_one requires a resolved legal path")
             if self.occupancy_root == _ZERO_HASH:
                 raise ValueError("binding_exactly_one requires bound occupancy facts")
             expected_occupancy = occupancy_fact_root(
@@ -1026,9 +1181,10 @@ def bind_finland_exact_prestate(
     # This intentionally retains nonmatching rows and equal-content duplicates.
     enumerated = _iter_section_paths(owned_tree)
     rows: list[FinlandPlanEquivalentCandidate] = []
-    for resolved_path, target_node, coordinate in enumerated:
-        row_label = "" if target_node.label is None else str(target_node.label)
-        exact_match = row_label == member.label
+    for snapshot_path, target_node, coordinate in enumerated:
+        row_label = _section_label(target_node.label)
+        row_target_path = _legal_path_or_none(snapshot_path)
+        exact_match = row_label.value == member.label
         target_snapshot, target_detail = _capture_state_snapshot(target_node)
         if target_snapshot is None:
             target_root = _ZERO_HASH
@@ -1038,21 +1194,23 @@ def bind_finland_exact_prestate(
         else:
             target_root = target_snapshot.snapshot_root
             occupancy_class = OccupancyClass.SUBSTANTIVE
-            if not exact_match:
-                eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+            if exact_match and row_target_path is None:
+                eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
                 reason = (
-                    "section occurrence is unlabeled; the exact closed target label cannot match"
-                    if not row_label
-                    else "section occurrence does not match the exact closed target label"
+                    "exact target label occurs on a section path with an unlabeled "
+                    "or empty-label ancestor"
                 )
+            elif not exact_match:
+                eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+                reason = "section occurrence does not match the exact closed target label"
             else:
                 eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
                 reason = "exact target predicate matched; section occurrence is eligible"
         rows.append(
             FinlandPlanEquivalentCandidate(
-                label=row_label,
+                section_label=row_label,
                 declared_target_path=declared_target_path,
-                resolved_path=resolved_path,
+                resolved_path=row_target_path,
                 target_subtree_root=target_root,
                 occupancy_class=occupancy_class,
                 prestate_snapshot_root=prestate_root,
@@ -1101,6 +1259,18 @@ def bind_finland_exact_prestate(
         detail = "no eligible exact target row; complete section denominator retained"
     else:
         detail = "ambiguous exact target rows; complete section denominator retained"
+    if selected is None:
+        selected_occupancy_root = _ZERO_HASH
+    else:
+        selected_path = selected.resolved_path
+        if selected_path is None:
+            raise ValueError("selected exact target cannot be unlabeled")
+        selected_occupancy_root = occupancy_fact_root(
+            label=member.label,
+            affected_work_id=affected_work_id,
+            occupancy_class=selected.occupancy_class,
+            resolved_path=selected_path,
+        )
     result = FinlandExactPrestateBinding(
         label=member.label,
         member_identity=member.member_identity,
@@ -1112,14 +1282,7 @@ def bind_finland_exact_prestate(
         declared_target_path=declared_target_path,
         candidate_population=candidate_population,
         selected_candidate=selected,
-        occupancy_root=occupancy_fact_root(
-            label=member.label,
-            affected_work_id=affected_work_id,
-            occupancy_class=selected.occupancy_class,
-            resolved_path=selected.resolved_path,
-        )
-        if selected is not None
-        else _ZERO_HASH,
+        occupancy_root=selected_occupancy_root,
         operation_identity=operation_identity,
         transaction_identity=_transaction_identity(
             member_effect_root=member.effect_root,

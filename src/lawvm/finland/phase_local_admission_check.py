@@ -23,10 +23,16 @@ from lawvm.finland.phase_local_admission import (
     FinlandReplaceAttemptPopulation,
     FinlandReplaceAttemptTerminal,
 )
+from lawvm.finland.exact_replace_idempotence import (
+    FinlandExactReplaceIdempotenceTerminal,
+)
+from lawvm.finland.exact_replace_idempotence_check import (
+    check_finland_exact_replace_idempotence_account,
+)
 from lawvm.substrate.roots import leaf_hash
 
-_ATTEMPT_DOMAIN = "fi.replace_attempt_account.v2"
-_POPULATION_DOMAIN = "fi.replace_attempt_population.v2"
+_ATTEMPT_DOMAIN = "fi.replace_attempt_account.v3"
+_POPULATION_DOMAIN = "fi.replace_attempt_population.v3"
 _ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v2"
 _ADMISSION_ATTEMPT_DOMAIN = "fi.replace_admission_attempt_account.v2"
 
@@ -83,6 +89,11 @@ def recompute_finland_replace_attempt_root(
             "before_state_root": attempt.before_state_root,
             "after_state_root": attempt.after_state_root,
             "candidate_after_state_root": attempt.candidate_after_state_root,
+            "idempotence_account_root": (
+                None
+                if attempt.idempotence_account is None
+                else attempt.idempotence_account.account_root
+            ),
             "terminal": attempt.terminal.value,
             "detail": attempt.detail,
         },
@@ -131,11 +142,29 @@ def check_finland_phase_local_admission_decision(
 
 def check_finland_admission_attempt_account(
     account: FinlandAdmissionAttemptAccount,
+    *,
+    owning_attempt: FinlandReplaceAttemptAccount,
 ) -> None:
-    """Recompute the retained admission evidence without creating a gate."""
+    """Recompute admission evidence and join it to its checked attempt."""
 
     if type(account) is not FinlandAdmissionAttemptAccount:
         raise TypeError("account must be exactly FinlandAdmissionAttemptAccount")
+    if type(owning_attempt) is not FinlandReplaceAttemptAccount:
+        raise TypeError("owning_attempt must be exactly FinlandReplaceAttemptAccount")
+    admission_joins = (
+        ("member_identity", account.member_identity, owning_attempt.member_identity),
+        ("member_effect_root", account.member_effect_root, owning_attempt.member_effect_root),
+        ("binding_root", account.binding_root, owning_attempt.binding.binding_root),
+        ("operation_identity", account.operation_identity, owning_attempt.binding.operation_identity),
+        (
+            "transaction_identity",
+            account.transaction_identity,
+            owning_attempt.binding.transaction_identity,
+        ),
+    )
+    for field_name, actual, expected in admission_joins:
+        if actual != expected:
+            raise ValueError(f"admission attempt {field_name} does not join owning attempt")
     if account.rule_id != FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID:
         raise ValueError("admission attempt rule_id is not the Finland rule")
     expected_reason = (
@@ -186,11 +215,36 @@ def check_finland_replace_attempt_account(
         raise TypeError("attempt must be exactly FinlandReplaceAttemptAccount")
     check_finland_exact_prestate_binding(attempt.binding)
     if attempt.admission_attempt is not None:
-        check_finland_admission_attempt_account(attempt.admission_attempt)
+        check_finland_admission_attempt_account(
+            attempt.admission_attempt,
+            owning_attempt=attempt,
+        )
     _require_hash(attempt.before_state_root, "before_state_root")
     _require_hash(attempt.after_state_root, "after_state_root")
     if attempt.candidate_after_state_root is not None:
         _require_hash(attempt.candidate_after_state_root, "candidate_after_state_root")
+    if attempt.idempotence_account is not None:
+        check_finland_exact_replace_idempotence_account(attempt.idempotence_account)
+        if attempt.idempotence_account.member_identity != attempt.member_identity:
+            raise ValueError("idempotence account does not join attempt member")
+        if attempt.idempotence_account.member_effect_root != attempt.member_effect_root:
+            raise ValueError("idempotence account does not join attempt effect")
+        if attempt.idempotence_account.operation_identity != attempt.binding.operation_identity:
+            raise ValueError("idempotence account does not join attempt operation")
+        if attempt.idempotence_account.admission_decision_root != attempt.admission_decision_root:
+            raise ValueError("idempotence account does not join attempt admission decision")
+        if attempt.idempotence_account.committed_prestate_root != attempt.before_state_root:
+            raise ValueError("idempotence account does not join attempt prestate")
+        if attempt.idempotence_account.observed_after_state_root != attempt.after_state_root:
+            if attempt.candidate_after_state_root != attempt.idempotence_account.observed_after_state_root:
+                raise ValueError("idempotence account does not join attempt after-state")
+        selected = attempt.binding.selected_candidate
+        if selected is None:
+            raise ValueError("idempotence account requires a selected candidate")
+        if attempt.idempotence_account.selected_candidate_root != selected.candidate_root:
+            raise ValueError("idempotence account does not join selected candidate")
+        if attempt.idempotence_account.selected_target_path != selected.resolved_path:
+            raise ValueError("idempotence account does not join selected target path")
 
     unchanged = attempt.before_state_root == attempt.after_state_root
     if attempt.admission_attempt is not None and (
@@ -199,6 +253,8 @@ def check_finland_replace_attempt_account(
     ):
         raise ValueError("admission attempt does not join attempt before-state")
     if attempt.terminal is FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED:
+        if attempt.idempotence_account is not None:
+            raise ValueError("applied terminal carries idempotence evidence")
         if attempt.admission_decision_root is None:
             raise ValueError("applied terminal lacks admission evidence")
         if attempt.admission_reason_code != "phase_local_admission_proofs_verified":
@@ -225,6 +281,12 @@ def check_finland_replace_attempt_account(
             raise ValueError("no_write requires unchanged state commitment")
         if attempt.candidate_after_state_root is not None:
             raise ValueError("no_write carries candidate after evidence")
+        if (
+            attempt.idempotence_account is None
+            or attempt.idempotence_account.terminal
+            is not FinlandExactReplaceIdempotenceTerminal.PROVED
+        ):
+            raise ValueError("no_write lacks a proved exact Replace idempotence account")
     elif attempt.terminal is FinlandReplaceAttemptTerminal.BINDING_REJECTED:
         if attempt.admission_decision_root is not None:
             raise ValueError("binding_rejected must not carry admission")
@@ -259,6 +321,12 @@ def check_finland_replace_attempt_account(
             raise ValueError("failed_after must retain committed prestate")
         if attempt.admission_decision_root is None:
             raise ValueError("failed_after lacks admission evidence")
+        if (
+            attempt.idempotence_account is not None
+            and attempt.idempotence_account.terminal
+            is not FinlandExactReplaceIdempotenceTerminal.REJECTED
+        ):
+            raise ValueError("failed_after idempotence evidence must be rejected")
     elif attempt.terminal is FinlandReplaceAttemptTerminal.UNAVAILABLE:
         if attempt.admission_decision_root is not None:
             raise ValueError("unavailable cannot carry admission evidence")
@@ -268,6 +336,15 @@ def check_finland_replace_attempt_account(
             raise ValueError("unavailable carries candidate after evidence")
     else:
         raise ValueError(f"unknown attempt terminal {attempt.terminal!r}")
+    if (
+        attempt.idempotence_account is not None
+        and attempt.terminal
+        not in {
+            FinlandReplaceAttemptTerminal.NO_WRITE,
+            FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT,
+        }
+    ):
+        raise ValueError("only no_write or failed_after may carry idempotence evidence")
 
     recomputed = recompute_finland_replace_attempt_root(attempt)
     if recomputed != attempt.attempt_root:

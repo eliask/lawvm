@@ -15,14 +15,29 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
     IRStateSnapshotError,
 )
-from lawvm.core.tree_ops import resolve
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberEffect,
     FinlandAmendmentMemberEffectPopulation,
 )
+from lawvm.finland.amendment_member_effect_check import (
+    check_finland_amendment_member_effect_population,
+)
+from lawvm.finland.exact_replace_idempotence_check import (
+    check_finland_exact_replace_live_witness,
+    resolve_finland_exact_legal_path,
+)
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionContext,
+    FinlandStructuralReplaceTransitionLiveWitness,
     FinlandStructuralReplaceTransitionOutcome,
     FinlandStructuralReplaceTransitionTerminal,
+)
+from lawvm.finland.phase_local_admission import (
+    FinlandReplaceAttemptAccount,
+)
+from lawvm.finland.structural_replace_transition_check import (
+    check_finland_structural_replace_outcome_against_attempt,
+    check_finland_structural_replace_transition_step,
 )
 from lawvm.substrate.roots import leaf_hash
 
@@ -452,7 +467,11 @@ class FinlandE2CaptureBuffer:
     affecting_work_id: str
     affected_work_id: str
     subject_labels: tuple[str, ...]
+    member_effect_population: FinlandAmendmentMemberEffectPopulation
     member_effect_population_root: str
+    transition_context: FinlandStructuralReplaceTransitionContext
+    next_expected_before_state_root: str
+    next_expected_state_revision: int
     base_state_root: str
     content_by_ref: dict[str, FinlandE2ContentEntry]
     base_content_refs: list[str]
@@ -484,9 +503,7 @@ def record_finland_e2_base_seed_content(
 ) -> None:
     """Retain base section content for the claimed subject address."""
 
-    node = resolve(base_ir, address_path)
-    if node is None:
-        return
+    node = resolve_finland_exact_legal_path(base_ir, address_path)
     content_ref, detached = _detach_node_content(node)
     if content_ref not in buffer.content_by_ref:
         buffer.content_by_ref[content_ref] = FinlandE2ContentEntry(
@@ -502,8 +519,10 @@ def record_finland_e2_transition_capture(
     *,
     member: FinlandAmendmentMemberEffect,
     outcome: FinlandStructuralReplaceTransitionOutcome,
+    attempt: FinlandReplaceAttemptAccount,
     before_tree: IRNode | None,
     after_tree: IRNode | None,
+    live_witness: FinlandStructuralReplaceTransitionLiveWitness | None = None,
     wave_ordinal: int = 0,
 ) -> None:
     """Record one sealed outcome's typed consequences into the E2 buffer.
@@ -512,20 +531,52 @@ def record_finland_e2_transition_capture(
     are known.  Does not mutate serving state.
     """
 
-    if buffer.wave_before_root is None:
-        buffer.wave_before_root = outcome.before_state_root
-    buffer.wave_after_root = outcome.after_state_root
+    if type(buffer) is not FinlandE2CaptureBuffer:
+        raise TypeError("E2 capture requires the exact mutable capture buffer")
+    if type(buffer.transition_context) is not FinlandStructuralReplaceTransitionContext:
+        raise TypeError("E2 capture requires the exact transition context")
+    if type(buffer.member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
+        raise TypeError("E2 capture requires the exact member-effect population")
+    check_finland_amendment_member_effect_population(buffer.member_effect_population)
+    if (
+        buffer.member_effect_population.population_root
+        != buffer.member_effect_population_root
+    ):
+        raise ValueError("E2 member-effect population root does not join buffer")
+    if (
+        buffer.member_effect_population.request.affected_work_id
+        != buffer.affected_work_id
+    ):
+        raise ValueError("E2 member-effect population work id does not join buffer")
+    if outcome.attempt_order >= len(buffer.member_effect_population.members):
+        raise ValueError("E2 outcome order exceeds member-effect population")
+    if member != buffer.member_effect_population.members[outcome.attempt_order]:
+        raise ValueError("E2 member does not join the checked member-effect population")
+    if outcome.attempt_order != len(buffer.attempt_records):
+        raise ValueError("E2 transition sequence order is not contiguous")
+    next_before_root, next_revision = check_finland_structural_replace_transition_step(
+        context=buffer.transition_context,
+        expected_before_state_root=buffer.next_expected_before_state_root,
+        expected_state_revision=buffer.next_expected_state_revision,
+        outcome=outcome,
+        attempt=attempt,
+    )
+    check_finland_structural_replace_outcome_against_attempt(
+        member=member,
+        outcome=outcome,
+        attempt=attempt,
+        affected_work_id=buffer.affected_work_id,
+        live_witness=live_witness,
+    )
 
     attempt_disp = _attempt_disposition_for(outcome.terminal)
-    buffer.attempt_records.append(
-        FinlandE2AttemptRecord(
-            attempt_order=outcome.attempt_order,
-            label=outcome.label,
-            member_identity=outcome.member_identity,
-            outcome_root=outcome.outcome_root,
-            disposition=attempt_disp,
-            detail=outcome.detail[:400],
-        )
+    attempt_record = FinlandE2AttemptRecord(
+        attempt_order=outcome.attempt_order,
+        label=outcome.label,
+        member_identity=outcome.member_identity,
+        outcome_root=outcome.outcome_root,
+        disposition=attempt_disp,
+        detail=outcome.detail[:400],
     )
 
     consequence_identity = leaf_hash(
@@ -541,70 +592,69 @@ def record_finland_e2_transition_capture(
         FinlandStructuralReplaceTransitionTerminal.APPLIED,
         FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
     }:
-        buffer.non_indexed.append(
-            FinlandE2NonIndexedConsequence(
-                consequence_identity=consequence_identity,
-                reason_code=f"terminal_{outcome.terminal.value}",
-                owning_plane="evidence",
-                detail=outcome.detail[:400],
-            )
+        non_indexed = FinlandE2NonIndexedConsequence(
+            consequence_identity=consequence_identity,
+            reason_code=f"terminal_{outcome.terminal.value}",
+            owning_plane="evidence",
+            detail=outcome.detail[:400],
         )
-        buffer.index_deltas.append(
-            FinlandE2IndexDelta(
-                consequence_identity=consequence_identity,
-                wave_ordinal=wave_ordinal,
-                attempt_order=outcome.attempt_order,
-                label=outcome.label,
-                outcome_root=outcome.outcome_root,
-                address_path=outcome.declared_target_path,
-                before_content_ref=None,
-                after_content_ref=None,
-                before_state_root=outcome.before_state_root,
-                after_state_root=outcome.after_state_root,
-                index_disposition=FinlandE2IndexDisposition.NON_INDEXED,
-                effective=None if buffer.temporal is None else buffer.temporal.effective,
-                enacted=None if buffer.temporal is None else buffer.temporal.enacted,
-                expires=None,
-                source_statute_id=(
-                    None if buffer.temporal is None else buffer.temporal.source_statute_id
-                ),
-                operation_sequence=outcome.attempt_order,
-                member_identity=outcome.member_identity,
-            )
+        index_delta = FinlandE2IndexDelta(
+            consequence_identity=consequence_identity,
+            wave_ordinal=wave_ordinal,
+            attempt_order=outcome.attempt_order,
+            label=outcome.label,
+            outcome_root=outcome.outcome_root,
+            address_path=outcome.declared_target_path,
+            before_content_ref=None,
+            after_content_ref=None,
+            before_state_root=outcome.before_state_root,
+            after_state_root=outcome.after_state_root,
+            index_disposition=FinlandE2IndexDisposition.NON_INDEXED,
+            effective=None if buffer.temporal is None else buffer.temporal.effective,
+            enacted=None if buffer.temporal is None else buffer.temporal.enacted,
+            expires=None,
+            source_statute_id=(
+                None if buffer.temporal is None else buffer.temporal.source_statute_id
+            ),
+            operation_sequence=outcome.attempt_order,
+            member_identity=outcome.member_identity,
         )
+        if buffer.wave_before_root is None:
+            buffer.wave_before_root = outcome.before_state_root
+        buffer.wave_after_root = outcome.after_state_root
+        buffer.attempt_records.append(attempt_record)
+        buffer.non_indexed.append(non_indexed)
+        buffer.index_deltas.append(index_delta)
+        buffer.next_expected_before_state_root = next_before_root
+        buffer.next_expected_state_revision = next_revision
         return
 
-    path = outcome.resolved_target_path or outcome.declared_target_path
+    before_node, after_node = check_finland_exact_replace_live_witness(
+        member=member,
+        outcome=outcome,
+        before_tree=before_tree,
+        after_tree=after_tree,
+        live_witness=live_witness,
+    )
+    if live_witness is None:
+        raise ValueError("E2 foldable outcome has no live witness")
+    path = live_witness.canonical_legal_path
+    before_tree = live_witness.before_snapshot.to_ir_node()
+    after_tree = live_witness.after_snapshot.to_ir_node()
     before_ref: str | None = None
     after_ref: str | None = None
-    if before_tree is not None:
-        before_node = resolve(before_tree, path)
-        if before_node is not None:
-            before_ref, before_detached = _detach_node_content(before_node)
-            buffer.content_by_ref[before_ref] = FinlandE2ContentEntry(
-                content_ref=before_ref,
-                content=before_detached,
-                state_profile="before_section",
-            )
-    if after_tree is not None:
-        after_node = resolve(after_tree, path)
-        if after_node is not None:
-            after_ref, after_detached = _detach_node_content(after_node)
-            buffer.content_by_ref[after_ref] = FinlandE2ContentEntry(
-                content_ref=after_ref,
-                content=after_detached,
-                state_profile="after_section",
-            )
-    elif (
-        outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
-        and member.payload is not None
-    ):
-        after_ref, after_detached = _detach_node_content(member.payload)
-        buffer.content_by_ref[after_ref] = FinlandE2ContentEntry(
-            content_ref=after_ref,
-            content=after_detached,
-            state_profile="after_section_payload",
-        )
+    before_ref, before_detached = _detach_node_content(before_node)
+    buffer.content_by_ref[before_ref] = FinlandE2ContentEntry(
+        content_ref=before_ref,
+        content=before_detached,
+        state_profile="before_section",
+    )
+    after_ref, after_detached = _detach_node_content(after_node)
+    buffer.content_by_ref[after_ref] = FinlandE2ContentEntry(
+        content_ref=after_ref,
+        content=after_detached,
+        state_profile="after_section",
+    )
 
     if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
         buffer.non_indexed.append(
@@ -642,6 +692,12 @@ def record_finland_e2_transition_capture(
             member_identity=outcome.member_identity,
         )
     )
+    if buffer.wave_before_root is None:
+        buffer.wave_before_root = outcome.before_state_root
+    buffer.wave_after_root = outcome.after_state_root
+    buffer.attempt_records.append(attempt_record)
+    buffer.next_expected_before_state_root = next_before_root
+    buffer.next_expected_state_revision = next_revision
 
 
 def seal_finland_e2_shadow_history(
@@ -749,6 +805,7 @@ def begin_finland_e2_capture_buffer(
     *,
     member_effect_population: FinlandAmendmentMemberEffectPopulation,
     base_ir: IRNode,
+    transition_context: FinlandStructuralReplaceTransitionContext,
     temporal: FinlandE2CommittedTemporalCoordinate | None = None,
 ) -> FinlandE2CaptureBuffer:
     """Open a capture buffer keyed to one member-effect population + base IR."""
@@ -757,16 +814,27 @@ def begin_finland_e2_capture_buffer(
         raise TypeError(
             "member_effect_population must be exactly FinlandAmendmentMemberEffectPopulation"
         )
+    check_finland_amendment_member_effect_population(member_effect_population)
+    if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
+        raise TypeError(
+            "transition_context must be exactly FinlandStructuralReplaceTransitionContext"
+        )
     try:
         base_root = ImmutableIRStateSnapshot(exclusively_owned_root=base_ir).snapshot_root
     except (IRStateSnapshotError, TypeError, ValueError) as error:
         raise ValueError(f"E2 base seed capture failed: {error}") from error
+    if base_root != transition_context.before_state_root:
+        raise ValueError("E2 base IR root does not join trusted transition context")
     labels = tuple(member.label for member in member_effect_population.members)
     buffer = FinlandE2CaptureBuffer(
         affecting_work_id=member_effect_population.request.affecting_work_id,
         affected_work_id=member_effect_population.request.affected_work_id,
         subject_labels=labels,
+        member_effect_population=member_effect_population,
         member_effect_population_root=member_effect_population.population_root,
+        transition_context=transition_context,
+        next_expected_before_state_root=transition_context.before_state_root,
+        next_expected_state_revision=transition_context.initial_state_revision,
         base_state_root=base_root,
         content_by_ref={},
         base_content_refs=[],

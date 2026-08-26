@@ -2072,6 +2072,7 @@ def process_muutoslaki_resolved(
                     ImmutableIRStateSnapshot as _ConsumerBeforeSnapshot,
                 )
                 from lawvm.finland.structural_replace_transition import (
+                    FinlandStructuralReplaceTransitionContext,
                     seal_finland_structural_replace_transition_population,
                 )
                 from lawvm.finland.structural_replace_transition_check import (
@@ -2095,6 +2096,10 @@ def process_muutoslaki_resolved(
                 before_root = _ConsumerBeforeSnapshot(
                     exclusively_owned_root=state.ir
                 ).snapshot_root
+                transition_context = FinlandStructuralReplaceTransitionContext(
+                    before_state_root=before_root,
+                    initial_state_revision=state.revision,
+                )
                 e2_capture = None
                 if e2_shadow_histories_out is not None:
                     from lawvm.finland.e2_shadow_history import (
@@ -2104,18 +2109,21 @@ def process_muutoslaki_resolved(
                     e2_capture = begin_finland_e2_capture_buffer(
                         member_effect_population=population,
                         base_ir=state.ir,
+                        transition_context=transition_context,
                         temporal=None,
                     )
-                sealed_population, fold_state = (
-                    seal_finland_structural_replace_transition_population(
-                        member_effect_population=population,
-                        immediate_state=state.ir,
-                        state_revision=state.revision,
-                        admission_mode="observe",
-                        e2_capture=e2_capture,
-                        replace_attempt_populations_out=replace_attempt_populations_out,
-                    )
+                seal_result = seal_finland_structural_replace_transition_population(
+                    member_effect_population=population,
+                    immediate_state=state.ir,
+                    state_revision=state.revision,
+                    transition_context=transition_context,
+                    admission_mode="observe",
+                    e2_capture=e2_capture,
+                    replace_attempt_populations_out=replace_attempt_populations_out,
                 )
+                sealed_population = seal_result.population
+                fold_state = seal_result.fold_state
+                live_witness_population = seal_result.live_witnesses
                 check_finland_structural_replace_transition_population(
                     sealed_population
                 )
@@ -2151,12 +2159,17 @@ def process_muutoslaki_resolved(
                 structural_replace_consumer_account = (
                     consume_finland_structural_replace_transition_outcomes(
                         sealed_population=sealed_population,
+                        attempt_population=seal_result.attempt_population,
                         fold_state=fold_state,
                         expected_before_state_root=before_root,
+                        member_effect_population=population,
+                        live_witnesses=live_witness_population,
+                        transition_context=transition_context,
                     )
                 )
                 check_finland_structural_replace_consumer_account(
-                    structural_replace_consumer_account
+                    structural_replace_consumer_account,
+                    transition_context=transition_context,
                 )
                 if structural_replace_consumer_accounts_out is not None:
                     structural_replace_consumer_accounts_out.append(

@@ -38,8 +38,14 @@ from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceCoordinateMember,
 )
 from lawvm.finland.payload_realization_binding import PayloadRealizationBinding
+from lawvm.finland.exact_replace_idempotence import (
+    FinlandExactReplaceEqualityRule,
+    FinlandExactReplaceIdempotenceProposition,
+    FinlandExactReplaceTargetKind,
+)
 from lawvm.finland.language import finland_sid_to_work_ref
 from lawvm.finland.source_formula_carriage import (
+    validate_finland_source_formula_occurrence_account,
     validate_finland_source_formula_occurrence_request,
 )
 from lawvm.finland.source_revision_physical_occurrence import (
@@ -56,8 +62,8 @@ _IDENTITY_DOMAIN = "fi.amendment_member_identity.v2"
 _COORDINATE_MEMBER_DOMAIN = "fi.amendment_member_coordinate_member.v1"
 _PAYLOAD_VALUE_DOMAIN = "fi.amendment_member_payload_value.v1"
 _REPLACE_ACTION_DOMAIN = "fi.amendment_member_replace_action.v1"
-_EFFECT_DOMAIN = "fi.amendment_member_effect.v3"
-_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v3"
+_EFFECT_DOMAIN = "fi.amendment_member_effect.v4"
+_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v4"
 _BINDING_OBSERVATION_DOMAIN = "fi.amendment_member_payload_binding_observation.v1"
 _LOOKUP_ATTEMPT_DOMAIN = "fi.amendment_member_payload_lookup_attempt.v3"
 
@@ -716,6 +722,10 @@ def check_finland_amendment_member_effect_population(
             raise ValueError(
                 "valid formula account cannot coexist with an invalid formula projection"
             )
+        validate_finland_source_formula_occurrence_account(
+            population.formula_account,
+            request=population.request,
+        )
         formula_account_join_root = _recompute_formula_account_root(population.formula_account)
         if population.formula_account_root != formula_account_join_root:
             raise ValueError("population formula account root does not join account")
@@ -948,6 +958,23 @@ def check_finland_amendment_member_effect_population(
             )
             if member.replace_action_root != expected_replace_root:
                 raise ValueError("accepted Replace action root is not reproducible")
+            if member.source_expression_member_root is None:
+                raise ValueError("accepted member lacks source-expression member witness")
+            proposition = member.idempotence_proposition
+            if type(proposition) is not FinlandExactReplaceIdempotenceProposition:
+                raise ValueError("accepted member lacks typed idempotence proposition")
+            expected_proposition = FinlandExactReplaceIdempotenceProposition(
+                member_identity=member.member_identity,
+                source_expression_member_root=member.source_expression_member_root,
+                replace_action_root=expected_replace_root,
+                payload_value_root=member.payload_value_root,
+                intent_kind=intent.kind,
+                target_kind=FinlandExactReplaceTargetKind.NODE_TARGET,
+                target_path=intent.target.address.path,
+                equality_rule=FinlandExactReplaceEqualityRule.PAYLOAD_EQUALS_SELECTED_PRESTATE,
+            )
+            if proposition != expected_proposition:
+                raise ValueError("member idempotence proposition does not join action")
             owned += 1
         elif (
             member.disposition
@@ -1016,6 +1043,11 @@ def check_finland_amendment_member_effect_population(
                 ),
                 "payload_value_root": member.payload_value_root,
                 "replace_action_root": member.replace_action_root,
+                "idempotence_proposition_root": (
+                    None
+                    if member.idempotence_proposition is None
+                    else member.idempotence_proposition.proposition_root
+                ),
                 "disposition": member.disposition.value,
                 "detail": member.detail,
             },

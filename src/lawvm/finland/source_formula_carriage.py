@@ -317,7 +317,8 @@ def _revalidate_physical_occurrence(
         raise
     except (TypeError, ValueError) as error:
         raise FinlandSourceFormulaAccountInvalid(
-            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: physical occurrence invariants failed"
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: physical occurrence invariants "
+            f"failed: {error}"
         ) from error
     if rebuilt.physical_occurrence_id != occurrence.physical_occurrence_id:
         raise FinlandSourceFormulaOccurrenceIdMismatch(
