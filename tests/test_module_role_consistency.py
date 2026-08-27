@@ -196,13 +196,6 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "until the clean-publication owner and ALG-CHECK1 admission contract are "
         "ratified."
     ),
-    "lawvm.core.assurance_case_composition": (
-        "Internal consolidation/currentness assurance-case composition pilot; "
-        "exercised by tests/test_assurance_case_composition.py. Deliberately "
-        "unwired to production: evidence-only premise-graph/defeater calculus "
-        "with no public schema and no mutation/replay authority until a "
-        "maintained claim-composition consumer binds it."
-    ),
 }
 
 @dataclass(frozen=True, slots=True)
@@ -1578,28 +1571,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger=(
             "Retire with the package frontier when production admission binds "
             "these carriers."
-        ),
-    ),
-    FrontierOwnership(
-        module="lawvm.core.assurance_case_composition",
-        classification="dead",
-        owner="core/assurance-case-composition",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Stop widening the consolidation/currentness composition pilot "
-            "until a maintained public-claim or reliance consumer binds "
-            "compose_consolidation_currentness_case without minting authority."
-        ),
-        banked_artifact="tests/test_assurance_case_composition.py",
-        parity_or_replacement=(
-            "Internal premise-graph composition rejects incoherent sealed "
-            "accounts with typed defeaters; disposition is evidence-only and "
-            "never grants mutation or replay authority."
-        ),
-        deletion_trigger=(
-            "Wire through a maintained claim-composition consumer and shrink "
-            "this frontier, or delete if a ratified successor owner replaces "
-            "the pilot with parity."
         ),
     ),
 )

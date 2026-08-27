@@ -2169,11 +2169,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_determinism_matrix.py",
         # Typed stage-cache reuse admission.
         "test_stage_reuse_admission.py",
-        # Internal assurance-case composition pilot (premise-graph + defeaters).
         # Evidence-only; no public schema / mutation authority. Housed here so
         # --affected stays bounded while evidence_claims carries an unrelated
         # base JsonValue-alias residual on this pin.
-        "test_assurance_case_composition.py",
         # IAE materialization account qualification consumes the existing
         # ReplayProducts materialization stage and belongs with its bounded
         # stage-artifact/proof-transaction owner.
@@ -3166,7 +3164,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/exact_node_replace_translation/carriers.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_translation/reference.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_translation/validate.py": ("core_compile_projection",),
-    "src/lawvm/core/assurance_case_composition/__init__.py": ("core_compile_projection",),
     "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),

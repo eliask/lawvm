@@ -11,7 +11,6 @@
     "src/lawvm/core/assessment_bundle.py:UniverseAccount.projection_loss_receipts",
     "src/lawvm/core/assessment_bundle.py:UniverseAccount.projection_loss_receipts_root",
     "src/lawvm/core/assumption_register.py:AssumptionRegister.assumption_id",
-    "src/lawvm/core/assurance_case_composition/__init__.py:AssuranceCaseCompositionResult.admitted",
     "src/lawvm/core/authority_verifier.py:AuthorityAdmissionDecision.admitted",
     "src/lawvm/core/authority_verifier.py:AuthorityPolicyQualification.structurally_valid",
     "src/lawvm/core/authority_verifier.py:IndependentVerificationReport.verified",
