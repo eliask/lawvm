@@ -6452,7 +6452,7 @@ class TestDeclaredProducerPopulation:
                 occurrence_handle=0,
                 before_version=version,
                 after_version=self._version(),
-                temporal_event_producer=operation_producer,  # type: ignore[arg-type]
+                temporal_event_producer=operation_producer,  # ty: ignore[invalid-argument-type]
                 creator_producer_root=base_producer.producer_root,
             )
         bundle = workspace.finish()
