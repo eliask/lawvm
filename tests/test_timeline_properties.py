@@ -97,7 +97,10 @@ from lawvm.core.timeline_lineage import (
     same_wave_renumber_vacated_destination_selections,
 )
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.timeline_results import MaterializationLineagePlan
+from lawvm.core.timeline_results import (
+    MaterializationLineagePlan,
+    MaterializationUnavailableError,
+)
 from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
@@ -1214,11 +1217,30 @@ def test_expired_temporary_child_snapshot_does_not_tombstone_selected_permanent_
         ),
     }
 
-    pit = materialize_pit(timelines, "2026-01-01", base=base)
-    text = irnode_to_text(pit.body)
+    # These synthetic expired-temporary descendant timelines are degraded
+    # under the temporary-expiry presence account, so the structural
+    # proposition is asserted on the DIAGNOSTIC result; the value-only
+    # wrapper must refuse the same result with its account conserved.
+    result = materialize_pit_ex(timelines, "2026-01-01", base=base)
+    assert result.materialization_status == "degraded_timeline_issues"
+    assert "timeline.temporary_expiry_presence_account_invalid" in {
+        issue.rule_id for issue in result.issues
+    }
+    text = irnode_to_text(result.statute.body)
 
     assert "permanent child 1" in text
     assert "temporary child 2" not in text
+
+    with pytest.raises(MaterializationUnavailableError) as excinfo:
+        materialize_pit(timelines, "2026-01-01", base=base)
+    assert excinfo.value.materialization_status == "degraded_timeline_issues"
+    assert (
+        "timeline.temporary_expiry_presence_account_invalid"
+        in excinfo.value.blocking_rule_ids
+    )
+    assert excinfo.value.account.materialization_status == (
+        result.account.materialization_status
+    )
 
 
 def test_exact_parent_replace_at_temporary_child_expiry_keeps_owned_child() -> None:
@@ -1285,10 +1307,22 @@ def test_exact_parent_replace_at_temporary_child_expiry_keeps_owned_child() -> N
         ),
     }
 
-    pit = materialize_pit(timelines, "2026-01-01", base=base)
+    # Degraded under the temporary-expiry presence account: assert the
+    # ownership proposition on the diagnostic result, and the value-only
+    # wrapper's typed refusal alongside it.
+    result = materialize_pit_ex(timelines, "2026-01-01", base=base)
+    assert result.materialization_status == "degraded_timeline_issues"
+    text = irnode_to_text(result.statute.body)
 
-    assert "Permanent replacement child" in irnode_to_text(pit.body)
-    assert "Temporary child" not in irnode_to_text(pit.body)
+    assert "Permanent replacement child" in text
+    assert "Temporary child" not in text
+
+    with pytest.raises(MaterializationUnavailableError) as excinfo:
+        materialize_pit(timelines, "2026-01-01", base=base)
+    assert (
+        "timeline.temporary_expiry_presence_account_invalid"
+        in excinfo.value.blocking_rule_ids
+    )
 
 
 def test_exact_parent_replace_does_not_override_same_boundary_permanent_expiry() -> None:
@@ -9601,8 +9635,14 @@ def test_materialize_pit_ex_marks_degraded_missing_scope() -> None:
     assert result.statute.metadata["materialization_status"] == "degraded_missing_scope"
     assert result.statute.metadata["required_scope_dimensions"] == ("territory",)
     assert list(result.statute.body.children) == []
-    with pytest.raises(ValueError, match="requires explicit scope"):
+    with pytest.raises(MaterializationUnavailableError) as excinfo:
         materialize_pit(timelines, "2012-01-01", base=base)
+    # Missing selector scope is a REQUEST problem: the typed refusal carries
+    # the 422 category and the scope context, never a bare message string.
+    assert excinfo.value.http_status == 422
+    assert excinfo.value.materialization_status == "degraded_missing_scope"
+    assert excinfo.value.required_dimensions == ("territory",)
+    assert excinfo.value.ambiguous_addresses == (addr,)
 
 
 def test_materialize_pit_ex_masks_equal_effective_child_on_later_enacted_parent() -> None:
