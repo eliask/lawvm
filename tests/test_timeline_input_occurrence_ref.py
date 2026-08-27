@@ -6412,3 +6412,60 @@ class TestDeclaredProducerPopulation:
         assert same.population_root == population.population_root
         different = self._population(base=(self._base_producer(_ROOT_B),))
         assert different.population_root != population.population_root
+
+    def test_enrichment_refuses_a_declared_non_temporal_producer(self) -> None:
+        from lawvm.core.timeline_occurrence import (
+            OperationVersionProducer,
+            TimelineMapWorkspace,
+        )
+
+        base_producer = self._base_producer(_ROOT_A)
+        operation_producer = OperationVersionProducer(
+            input_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=_ROOT_B,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=0,
+            ),
+            operation_occurrence_root=_ROOT_B,
+            execution_terminal_receipt_root=_ROOT_B,
+            candidate_occurrence_root=_ROOT_B,
+        )
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                operation=(operation_producer,),
+            )
+        )
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        workspace.seed_base_structural_version(
+            address=address,
+            version=version,
+            producer=base_producer,
+        )
+        with pytest.raises(
+            TypeError, match="exact TemporalEventVersionProducer"
+        ):
+            workspace.enrich_landed_version(
+                address=address,
+                occurrence_handle=0,
+                before_version=version,
+                after_version=self._version(),
+                temporal_event_producer=operation_producer,  # type: ignore[arg-type]
+                creator_producer_root=base_producer.producer_root,
+            )
+        bundle = workspace.finish()
+        assert bundle.join_populations.enrichment_joins == ()
+        rows = bundle.produced_version_population.rows
+        assert len(rows) == 1
+        assert rows[0].final_version is version
+        assert rows[0].enrichment_chain_root is None
+        by_root = {
+            join.producer.producer_root: join
+            for join in bundle.join_populations.production_joins
+        }
+        assert by_root[operation_producer.producer_root].output_count == 0
+        assert by_root[operation_producer.producer_root].enrichment_count == 0
+        assert by_root[base_producer.producer_root].output_count == 1
+        assert len(bundle.join_populations.reconciliation_receipts) == 1

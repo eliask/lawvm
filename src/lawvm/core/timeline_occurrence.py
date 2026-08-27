@@ -4008,6 +4008,10 @@ class TimelineMapWorkspace:
         enrichment_join_root: str,
     ) -> None:
         last = self._production_joins[join_index]
+        if type(last.producer) is not TemporalEventVersionProducer:
+            raise ValueError(
+                "enrichment can only charge a temporal-event production join"
+            )
         updated = TimelineVersionProductionJoin(
             producer=last.producer,
             input_occurrence_root=last.input_occurrence_root,
@@ -4427,6 +4431,10 @@ class TimelineMapWorkspace:
         temporal_event_producer: TemporalEventVersionProducer,
         creator_producer_root: str,
     ) -> None:
+        if type(temporal_event_producer) is not TemporalEventVersionProducer:
+            raise TypeError(
+                "temporal enrichment requires an exact TemporalEventVersionProducer"
+            )
         join_index = self._declared_join_index_for_producer(
             temporal_event_producer
         )
