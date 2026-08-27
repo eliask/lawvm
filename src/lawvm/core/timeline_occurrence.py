@@ -1880,6 +1880,15 @@ _OPERATION_VERSION_PRODUCER_SCHEMA = (
 _TEMPORAL_EVENT_VERSION_PRODUCER_SCHEMA = (
     "timeline.temporal_event_version_producer.internal.v1"
 )
+_MIGRATION_VERSION_PRODUCER_SCHEMA = (
+    "timeline.migration_version_producer.internal.v1"
+)
+_COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA = (
+    "timeline.committed_contribution_version_producer.internal.v1"
+)
+_DECLARED_PRODUCER_POPULATION_SCHEMA = (
+    "timeline.declared_producer_population.internal.v1"
+)
 # V4 commits the total producer-identity join (status, residuals, and
 # occurrence_id) instead of an optional occurrence_id alone. The carrier is
 # internal and unpersisted, with no public consumer or durable schema freeze.
@@ -2978,6 +2987,172 @@ class TemporalEventVersionProducer:
         )
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MigrationVersionProducer:
+    """Declared-but-empty migration arm of the closed producer sum.
+
+    The five-partition producer population names this arm structurally so the
+    producer sum is closed, but the current profile requires its declared
+    population to be exactly empty: no workspace writer path accepts it, and
+    populating it belongs to the later migration family gate. The producer
+    root is accounting identity only and grants no replay authority.
+    """
+
+    migration_occurrence_root: str
+    producer_root: str = field(
+        init=False,
+        repr=False,
+        compare=False,
+        hash=False,
+    )
+
+    def __post_init__(self) -> None:
+        _require_account_root(self.migration_occurrence_root)
+        object.__setattr__(
+            self,
+            "producer_root",
+            semantic_hash(
+                {
+                    "schema": _MIGRATION_VERSION_PRODUCER_SCHEMA,
+                    "migration_occurrence_root": self.migration_occurrence_root,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class CommittedContributionVersionProducer:
+    """Declared-but-empty committed-contribution arm of the closed producer sum.
+
+    Structurally present so the producer sum is closed; the current profile
+    requires its declared population to be exactly empty. It deliberately does
+    not carry a :class:`TimelineInputOccurrenceRef` because the executable
+    input-population enum would make a committed contribution look executable.
+    No workspace writer path accepts it; populating it belongs to the later
+    contribution family gate. The producer root grants no replay authority.
+    """
+
+    contribution_occurrence_root: str
+    producer_root: str = field(
+        init=False,
+        repr=False,
+        compare=False,
+        hash=False,
+    )
+
+    def __post_init__(self) -> None:
+        _require_account_root(self.contribution_occurrence_root)
+        object.__setattr__(
+            self,
+            "producer_root",
+            semantic_hash(
+                {
+                    "schema": _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA,
+                    "contribution_occurrence_root": self.contribution_occurrence_root,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineDeclaredProducerPopulation:
+    """Immutable five-partition producer denominator declared before writes.
+
+    The workspace admits a produced-version write only for a member of this
+    population, so the complete producer universe is fixed before the first
+    map mutation. The migration and committed-contribution partitions are
+    structurally present and must be exactly empty in the current profile:
+    they have no callable writer path and no replay authority until their
+    later family gates. Declaring a producer authorizes nothing; it only
+    fixes the accounting denominator a write must already belong to.
+    """
+
+    base: tuple[BaseVersionProducer, ...]
+    operation: tuple[OperationVersionProducer, ...]
+    temporal_event: tuple[TemporalEventVersionProducer, ...]
+    migration: tuple[MigrationVersionProducer, ...]
+    committed_contribution: tuple[CommittedContributionVersionProducer, ...]
+    population_root: str = field(
+        init=False,
+        repr=False,
+        compare=False,
+        hash=False,
+    )
+
+    def __post_init__(self) -> None:
+        partitions = (
+            ("base", self.base, BaseVersionProducer),
+            ("operation", self.operation, OperationVersionProducer),
+            ("temporal_event", self.temporal_event, TemporalEventVersionProducer),
+            ("migration", self.migration, MigrationVersionProducer),
+            (
+                "committed_contribution",
+                self.committed_contribution,
+                CommittedContributionVersionProducer,
+            ),
+        )
+        for name, members, expected in partitions:
+            if type(members) is not tuple:
+                raise TypeError(f"{name} partition must be a tuple")
+            for member in members:
+                if type(member) is not expected:
+                    raise TypeError(
+                        f"{name} partition must contain only {expected.__name__}"
+                    )
+        if self.migration:
+            raise ValueError(
+                "the migration partition is declared but must be exactly empty"
+            )
+        if self.committed_contribution:
+            raise ValueError(
+                "the committed-contribution partition is declared but must be "
+                "exactly empty"
+            )
+        roots = [
+            producer.producer_root
+            for producer in (*self.base, *self.operation, *self.temporal_event)
+        ]
+        if len(roots) != len(set(roots)):
+            raise ValueError(
+                "declared producer population contains a duplicate producer root"
+            )
+        object.__setattr__(
+            self,
+            "population_root",
+            semantic_hash(
+                {
+                    "schema": _DECLARED_PRODUCER_POPULATION_SCHEMA,
+                    "base": [producer.producer_root for producer in self.base],
+                    "operation": [
+                        producer.producer_root for producer in self.operation
+                    ],
+                    "temporal_event": [
+                        producer.producer_root for producer in self.temporal_event
+                    ],
+                    "migration": [
+                        producer.producer_root for producer in self.migration
+                    ],
+                    "committed_contribution": [
+                        producer.producer_root
+                        for producer in self.committed_contribution
+                    ],
+                }
+            ),
+        )
+
+    def writable_members(
+        self,
+    ) -> tuple[
+        BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+        ...,
+    ]:
+        """Declared producers with a writer path, in declaration order."""
+        return (*self.base, *self.operation, *self.temporal_event)
+
+
 def _history_receipt_population_root(
     receipts: Sequence[TimelineHistoryOccurrenceReceipt],
     *,
@@ -3489,6 +3664,8 @@ class TimelineMapWorkspace:
         "_current_temporal_join",
         "_next_handle",
         "_handle_by_version_id",
+        "_declared_producers",
+        "_join_index_by_producer_root",
         "_finished",
     )
 
@@ -3504,7 +3681,99 @@ class TimelineMapWorkspace:
         self._current_temporal_join: TimelineVersionProductionJoin | None = None
         self._next_handle = 0
         self._handle_by_version_id: dict[int, int] = {}
+        self._declared_producers: TimelineDeclaredProducerPopulation | None = None
+        self._join_index_by_producer_root: dict[str, int] = {}
         self._finished = False
+
+    def declare_producer_population(
+        self,
+        population: TimelineDeclaredProducerPopulation,
+    ) -> None:
+        """Fix the five-partition producer denominator before the first write.
+
+        One-shot. Every writable declared producer receives its zero-output
+        production join here, in declaration order, so the join population is
+        predeclared rather than discovered from writes. Declaration is
+        accounting only; it authorizes nothing.
+        """
+        if type(population) is not TimelineDeclaredProducerPopulation:
+            raise TypeError(
+                "population must be an exact TimelineDeclaredProducerPopulation"
+            )
+        if self._finished:
+            raise ValueError(
+                "producer population cannot be declared on a finished workspace"
+            )
+        if self._declared_producers is not None:
+            raise ValueError("producer population is already declared")
+        if (
+            self._next_handle != 0
+            or self._row_drafts
+            or self._production_joins
+            or self._enrichment_joins
+            or self._slots
+            or self._timelines
+        ):
+            raise ValueError(
+                "producer population must be declared before any timeline write"
+            )
+        self._declared_producers = population
+        for producer in population.writable_members():
+            if type(producer) is BaseVersionProducer:
+                input_root = producer.base_occurrence_root
+                terminal_root = producer.terminal_receipt_root
+            elif type(producer) is OperationVersionProducer:
+                input_root = producer.operation_occurrence_root
+                terminal_root = producer.execution_terminal_receipt_root
+            else:
+                input_root = producer.event_occurrence_root
+                terminal_root = producer.event_occurrence_root
+            join = TimelineVersionProductionJoin(
+                producer=producer,
+                input_occurrence_root=input_root,
+                terminal_receipt_root=terminal_root,
+                produced_row_identities=(),
+                produced_row_roots=(),
+                enrichment_join_roots=(),
+                output_count=0,
+                enrichment_count=0,
+                join_root=semantic_hash(
+                    {
+                        "schema": _PRODUCTION_JOIN_SCHEMA,
+                        "producer_root": producer.producer_root,
+                        "input_occurrence_root": input_root,
+                        "terminal_receipt_root": terminal_root,
+                        "produced_row_identities": [],
+                        "produced_row_roots": [],
+                        "enrichment_join_roots": [],
+                    }
+                ),
+            )
+            self._join_index_by_producer_root[producer.producer_root] = len(
+                self._production_joins
+            )
+            self._production_joins.append(join)
+
+    @property
+    def declared_producer_population(
+        self,
+    ) -> TimelineDeclaredProducerPopulation | None:
+        return self._declared_producers
+
+    def _require_declared_producer(
+        self,
+        producer: BaseVersionProducer
+        | OperationVersionProducer
+        | TemporalEventVersionProducer,
+    ) -> None:
+        if self._declared_producers is None:
+            raise ValueError(
+                "timeline write requires a declared producer population"
+            )
+        if producer.producer_root not in self._join_index_by_producer_root:
+            raise ValueError(
+                "timeline write producer is not in the declared producer population"
+            )
 
     def read_timelines(self) -> Mapping[LegalAddress, ProvisionTimeline]:
         return MappingProxyType(dict(self._timelines))
@@ -3640,21 +3909,6 @@ class TimelineMapWorkspace:
                 return draft.producer
         raise ValueError("temporal enrichment could not locate creator producer")
 
-    def bind_operation_production(
-        self,
-        *,
-        occurrence_coordinate: int,
-        candidate_occurrence_root: str,
-        operation_occurrence_root: str,
-        execution_terminal_receipt_root: str,
-    ) -> None:
-        self.begin_operation_production(
-            occurrence_coordinate=occurrence_coordinate,
-            candidate_occurrence_root=candidate_occurrence_root,
-            operation_occurrence_root=operation_occurrence_root,
-            execution_terminal_receipt_root=execution_terminal_receipt_root,
-        )
-
     def _activate_operation_join(self, occurrence_coordinate: int) -> None:
         for join in reversed(self._production_joins):
             producer = join.producer
@@ -3750,41 +4004,6 @@ class TimelineMapWorkspace:
                 return
         raise ValueError("enrichment could not locate map occurrence handle")
 
-    def _record_production_join(
-        self,
-        *,
-        producer: BaseVersionProducer
-        | OperationVersionProducer
-        | TemporalEventVersionProducer,
-        input_occurrence_root: str,
-        terminal_receipt_root: str,
-        produced_row_identities: tuple[str, ...],
-        produced_row_roots: tuple[str, ...],
-        enrichment_join_roots: tuple[str, ...] = (),
-    ) -> None:
-        join = TimelineVersionProductionJoin(
-            producer=producer,
-            input_occurrence_root=input_occurrence_root,
-            terminal_receipt_root=terminal_receipt_root,
-            produced_row_identities=produced_row_identities,
-            produced_row_roots=produced_row_roots,
-            enrichment_join_roots=enrichment_join_roots,
-            output_count=len(produced_row_identities),
-            enrichment_count=len(enrichment_join_roots),
-            join_root=semantic_hash(
-                {
-                    "schema": _PRODUCTION_JOIN_SCHEMA,
-                    "producer_root": producer.producer_root,
-                    "input_occurrence_root": input_occurrence_root,
-                    "terminal_receipt_root": terminal_receipt_root,
-                    "produced_row_identities": list(produced_row_identities),
-                    "produced_row_roots": list(produced_row_roots),
-                    "enrichment_join_roots": list(enrichment_join_roots),
-                }
-            ),
-        )
-        self._production_joins.append(join)
-
     def _append_enrichment_to_temporal_join(self, enrichment_join_root: str) -> None:
         if self._current_temporal_join is None:
             raise ValueError("enrichment requires an active temporal-event join")
@@ -3827,65 +4046,65 @@ class TimelineMapWorkspace:
         self._production_joins[join_index] = updated
         self._current_temporal_join = updated
 
-    def seed_base_structural_version(
+    def _seed_base_version(
         self,
         *,
         address: LegalAddress,
         version: ProvisionVersion,
-        base_occurrence_root: str,
-        terminal_receipt_root: str | None = None,
-        input_occurrence_ref: TimelineInputOccurrenceRef | None = None,
+        producer: BaseVersionProducer,
+        seed_kind: str,
+        output_role: TimelineProducedVersionOutputRole,
     ) -> None:
-        terminal = terminal_receipt_root or base_occurrence_root
-        ref = input_occurrence_ref or TimelineInputOccurrenceRef(
-            input_account_root=self._legacy_input_account_root or base_occurrence_root,
-            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
-            occurrence_coordinate=len(
-                [
-                    draft
-                    for draft in self._row_drafts
-                    if type(draft.producer) is BaseVersionProducer
-                ]
-            ),
-        )
-        producer = BaseVersionProducer(
-            input_occurrence_ref=ref,
-            base_occurrence_root=base_occurrence_root,
-            terminal_receipt_root=terminal,
-            seed_kind="structural",
-        )
+        if type(producer) is not BaseVersionProducer:
+            raise TypeError("producer must be an exact BaseVersionProducer")
+        if producer.seed_kind != seed_kind:
+            raise ValueError(
+                f"base seed producer must have seed_kind {seed_kind!r}"
+            )
+        self._require_declared_producer(producer)
         slot = self._install_slot(address, version)
         subject = TimelineProducedVersionOutputSubject.closed_for_producer(
-            output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+            output_role=output_role,
             address=address,
             handle=slot.handle,
             producer=producer,
         )
         draft = _TimelineProducedRowDraft(
             producer=producer,
-            output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+            output_role=output_role,
             output_subject=subject,
             address=address,
             final_version=version,
             occurrence_handle=slot.handle,
         )
         self._record_row_draft(draft)
-        self._record_production_join(
+        self._append_produced_to_base_join(
             producer=producer,
-            input_occurrence_root=base_occurrence_root,
-            terminal_receipt_root=terminal,
-            produced_row_identities=(draft.row_identity,),
-            produced_row_roots=(
-                _compute_row_root(
-                    row_identity=draft.row_identity,
-                    producer=producer,
-                    output_role=draft.output_role,
-                    output_subject=subject,
-                    address=address,
-                    final_version=version,
-                    enrichment_chain_root=None,
-                ),
+            row_identity=draft.row_identity,
+            row_root=_compute_row_root(
+                row_identity=draft.row_identity,
+                producer=producer,
+                output_role=draft.output_role,
+                output_subject=subject,
+                address=address,
+                final_version=version,
+                enrichment_chain_root=None,
             ),
+        )
+
+    def seed_base_structural_version(
+        self,
+        *,
+        address: LegalAddress,
+        version: ProvisionVersion,
+        producer: BaseVersionProducer,
+    ) -> None:
+        self._seed_base_version(
+            address=address,
+            version=version,
+            producer=producer,
+            seed_kind="structural",
+            output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
         )
 
     def seed_base_title_or_facet_version(
@@ -3893,60 +4112,51 @@ class TimelineMapWorkspace:
         *,
         address: LegalAddress,
         version: ProvisionVersion,
-        base_occurrence_root: str,
-        terminal_receipt_root: str,
-        input_occurrence_ref: TimelineInputOccurrenceRef | None = None,
+        producer: BaseVersionProducer,
     ) -> None:
-        ref = input_occurrence_ref or TimelineInputOccurrenceRef(
-            input_account_root=self._legacy_input_account_root or base_occurrence_root,
-            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
-            occurrence_coordinate=len(
-                [
-                    draft
-                    for draft in self._row_drafts
-                    if type(draft.producer) is BaseVersionProducer
-                ]
-            ),
-        )
-        producer = BaseVersionProducer(
-            input_occurrence_ref=ref,
-            base_occurrence_root=base_occurrence_root,
-            terminal_receipt_root=terminal_receipt_root,
+        self._seed_base_version(
+            address=address,
+            version=version,
+            producer=producer,
             seed_kind="title_or_facet",
-        )
-        slot = self._install_slot(address, version)
-        subject = TimelineProducedVersionOutputSubject.closed_for_producer(
             output_role=TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED,
-            address=address,
-            handle=slot.handle,
-            producer=producer,
         )
-        draft = _TimelineProducedRowDraft(
-            producer=producer,
-            output_role=TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED,
-            output_subject=subject,
-            address=address,
-            final_version=version,
-            occurrence_handle=slot.handle,
-        )
-        self._record_row_draft(draft)
-        self._record_production_join(
-            producer=producer,
-            input_occurrence_root=base_occurrence_root,
-            terminal_receipt_root=terminal_receipt_root,
-            produced_row_identities=(draft.row_identity,),
-            produced_row_roots=(
-                _compute_row_root(
-                    row_identity=draft.row_identity,
-                    producer=producer,
-                    output_role=draft.output_role,
-                    output_subject=subject,
-                    address=address,
-                    final_version=version,
-                    enrichment_chain_root=None,
-                ),
+
+    def _append_produced_to_base_join(
+        self,
+        *,
+        producer: BaseVersionProducer,
+        row_identity: str,
+        row_root: str,
+    ) -> None:
+        join_index = self._join_index_by_producer_root[producer.producer_root]
+        last = self._production_joins[join_index]
+        if last.output_count != 0:
+            raise ValueError(
+                "a declared base producer seeds exactly one timeline version"
+            )
+        updated = TimelineVersionProductionJoin(
+            producer=last.producer,
+            input_occurrence_root=last.input_occurrence_root,
+            terminal_receipt_root=last.terminal_receipt_root,
+            produced_row_identities=(row_identity,),
+            produced_row_roots=(row_root,),
+            enrichment_join_roots=last.enrichment_join_roots,
+            output_count=1,
+            enrichment_count=last.enrichment_count,
+            join_root=semantic_hash(
+                {
+                    "schema": _PRODUCTION_JOIN_SCHEMA,
+                    "producer_root": last.producer.producer_root,
+                    "input_occurrence_root": last.input_occurrence_root,
+                    "terminal_receipt_root": last.terminal_receipt_root,
+                    "produced_row_identities": [row_identity],
+                    "produced_row_roots": [row_root],
+                    "enrichment_join_roots": list(last.enrichment_join_roots),
+                }
             ),
         )
+        self._production_joins[join_index] = updated
 
     def _operation_producer(
         self,
@@ -3966,78 +4176,6 @@ class TimelineMapWorkspace:
             execution_terminal_receipt_root=execution_terminal_receipt_root,
             candidate_occurrence_root=candidate_occurrence_root,
         )
-
-    def begin_operation_production(
-        self,
-        *,
-        occurrence_coordinate: int,
-        candidate_occurrence_root: str,
-        operation_occurrence_root: str,
-        execution_terminal_receipt_root: str,
-    ) -> None:
-        producer = self._operation_producer(
-            occurrence_coordinate=occurrence_coordinate,
-            candidate_occurrence_root=candidate_occurrence_root,
-            operation_occurrence_root=operation_occurrence_root,
-            execution_terminal_receipt_root=execution_terminal_receipt_root,
-        )
-        join = TimelineVersionProductionJoin(
-            producer=producer,
-            input_occurrence_root=operation_occurrence_root,
-            terminal_receipt_root=execution_terminal_receipt_root,
-            produced_row_identities=(),
-            produced_row_roots=(),
-            enrichment_join_roots=(),
-            output_count=0,
-            enrichment_count=0,
-            join_root=semantic_hash(
-                {
-                    "schema": _PRODUCTION_JOIN_SCHEMA,
-                    "producer_root": producer.producer_root,
-                    "input_occurrence_root": operation_occurrence_root,
-                    "terminal_receipt_root": execution_terminal_receipt_root,
-                    "produced_row_identities": [],
-                    "produced_row_roots": [],
-                    "enrichment_join_roots": [],
-                }
-            ),
-        )
-        self._production_joins.append(join)
-        self._current_operation_join = join
-
-    def begin_temporal_event_production(
-        self,
-        *,
-        event_occurrence_ref: TimelineInputOccurrenceRef,
-        event_occurrence_root: str,
-    ) -> None:
-        producer = TemporalEventVersionProducer(
-            event_occurrence_ref=event_occurrence_ref,
-            event_occurrence_root=event_occurrence_root,
-        )
-        join = TimelineVersionProductionJoin(
-            producer=producer,
-            input_occurrence_root=event_occurrence_root,
-            terminal_receipt_root=event_occurrence_root,
-            produced_row_identities=(),
-            produced_row_roots=(),
-            enrichment_join_roots=(),
-            output_count=0,
-            enrichment_count=0,
-            join_root=semantic_hash(
-                {
-                    "schema": _PRODUCTION_JOIN_SCHEMA,
-                    "producer_root": producer.producer_root,
-                    "input_occurrence_root": event_occurrence_root,
-                    "terminal_receipt_root": event_occurrence_root,
-                    "produced_row_identities": [],
-                    "produced_row_roots": [],
-                    "enrichment_join_roots": [],
-                }
-            ),
-        )
-        self._production_joins.append(join)
-        self._current_temporal_join = join
 
     def _append_produced_to_current_operation_join(
         self,
@@ -4100,6 +4238,7 @@ class TimelineMapWorkspace:
             operation_occurrence_root=operation_occurrence_root,
             execution_terminal_receipt_root=execution_terminal_receipt_root,
         )
+        self._require_declared_producer(producer)
         if address in self._slots:
             slot = self._append_slot(address, version)
         else:
@@ -4248,6 +4387,7 @@ class TimelineMapWorkspace:
             event_occurrence_ref=event_occurrence_ref,
             event_occurrence_root=event_occurrence_root,
         )
+        self._require_declared_producer(producer)
         if address in self._slots:
             slot = self._append_slot(address, version)
         else:
@@ -4320,6 +4460,7 @@ class TimelineMapWorkspace:
         temporal_event_producer: TemporalEventVersionProducer,
         creator_producer_root: str,
     ) -> None:
+        self._require_declared_producer(temporal_event_producer)
         draft: _TimelineProducedRowDraft | None = None
         for existing in self._row_drafts:
             if existing.occurrence_handle == occurrence_handle:

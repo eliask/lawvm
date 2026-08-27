@@ -5959,3 +5959,203 @@ def test_finalization_rejects_altered_content_derived_row() -> None:
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
         )
+
+
+class TestDeclaredProducerPopulation:
+    """The five-partition producer denominator is fixed before any write."""
+
+    @staticmethod
+    def _version():
+        from lawvm.core.ir import IRNode, IRNodeKind, ProvisionVersion
+        from lawvm.core.ir_helpers import irnode_content_hash
+
+        node = IRNode(kind=IRNodeKind.SECTION, label="1", text="declared")
+        return ProvisionVersion(
+            effective="1990-01-01",
+            enacted="1990-01-01",
+            content=node,
+            content_hash=irnode_content_hash(node),
+        )
+
+    @staticmethod
+    def _base_producer(
+        root: str,
+        *,
+        coordinate: int = 0,
+        seed_kind: Literal["structural", "title_or_facet"] = "structural",
+    ):
+        from lawvm.core.timeline_occurrence import BaseVersionProducer
+
+        return BaseVersionProducer(
+            input_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=root,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=coordinate,
+            ),
+            base_occurrence_root=root,
+            terminal_receipt_root=root,
+            seed_kind=seed_kind,
+        )
+
+    @staticmethod
+    def _population(**overrides):
+        from lawvm.core.timeline_occurrence import TimelineDeclaredProducerPopulation
+
+        fields = {
+            "base": (),
+            "operation": (),
+            "temporal_event": (),
+            "migration": (),
+            "committed_contribution": (),
+        }
+        fields.update(overrides)
+        return TimelineDeclaredProducerPopulation(**fields)
+
+    def test_write_without_declaration_is_refused(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        workspace = TimelineMapWorkspace()
+        with pytest.raises(ValueError, match="requires a declared producer population"):
+            workspace.seed_base_structural_version(
+                address=LegalAddress(path=(("section", "1"),)),
+                version=self._version(),
+                producer=self._base_producer(_ROOT_A),
+            )
+
+    def test_declaration_is_one_shot(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(self._population())
+        with pytest.raises(ValueError, match="already declared"):
+            workspace.declare_producer_population(self._population())
+
+    def test_declaration_after_map_mutation_is_refused(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        workspace = TimelineMapWorkspace()
+        workspace.install_empty_timeline(LegalAddress(path=(("section", "1"),)))
+        with pytest.raises(ValueError, match="before any timeline write"):
+            workspace.declare_producer_population(self._population())
+
+    def test_undeclared_producer_is_refused(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(base=(self._base_producer(_ROOT_A),))
+        )
+        with pytest.raises(
+            ValueError, match="not in the declared producer population"
+        ):
+            workspace.seed_base_structural_version(
+                address=LegalAddress(path=(("section", "1"),)),
+                version=self._version(),
+                producer=self._base_producer(_ROOT_B),
+            )
+
+    def test_migration_partition_must_be_empty(self) -> None:
+        from lawvm.core.timeline_occurrence import MigrationVersionProducer
+
+        with pytest.raises(ValueError, match="must be exactly empty"):
+            self._population(
+                migration=(
+                    MigrationVersionProducer(migration_occurrence_root=_ROOT_A),
+                )
+            )
+
+    def test_contribution_partition_must_be_empty(self) -> None:
+        from lawvm.core.timeline_occurrence import (
+            CommittedContributionVersionProducer,
+        )
+
+        with pytest.raises(ValueError, match="must be exactly empty"):
+            self._population(
+                committed_contribution=(
+                    CommittedContributionVersionProducer(
+                        contribution_occurrence_root=_ROOT_A
+                    ),
+                )
+            )
+
+    def test_partition_member_types_are_exact(self) -> None:
+        with pytest.raises(TypeError, match="base partition must contain only"):
+            self._population(
+                base=(
+                    self._base_producer(_ROOT_A),
+                    object(),
+                )
+            )
+
+    def test_duplicate_producer_roots_are_refused(self) -> None:
+        producer = self._base_producer(_ROOT_A)
+        with pytest.raises(ValueError, match="duplicate producer root"):
+            self._population(base=(producer, producer))
+
+    def test_base_producer_seeds_exactly_once(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(self._population(base=(producer,)))
+        workspace.seed_base_structural_version(
+            address=LegalAddress(path=(("section", "1"),)),
+            version=self._version(),
+            producer=producer,
+        )
+        with pytest.raises(ValueError, match="exactly one timeline version"):
+            workspace.seed_base_structural_version(
+                address=LegalAddress(path=(("section", "2"),)),
+                version=self._version(),
+                producer=producer,
+            )
+
+    def test_declared_but_unwritten_producer_keeps_zero_output_join(self) -> None:
+        from lawvm.core.timeline_occurrence import (
+            OperationVersionProducer,
+            TimelineMapWorkspace,
+        )
+
+        base_producer = self._base_producer(_ROOT_A)
+        operation_producer = OperationVersionProducer(
+            input_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=_ROOT_B,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=0,
+            ),
+            operation_occurrence_root=_ROOT_B,
+            execution_terminal_receipt_root=_ROOT_B,
+            candidate_occurrence_root=_ROOT_B,
+        )
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                operation=(operation_producer,),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=LegalAddress(path=(("section", "1"),)),
+            version=self._version(),
+            producer=base_producer,
+        )
+        bundle = workspace.finish()
+        joins = bundle.join_populations.production_joins
+        assert len(joins) == 2
+        by_root = {join.producer.producer_root: join for join in joins}
+        assert by_root[base_producer.producer_root].output_count == 1
+        assert by_root[operation_producer.producer_root].output_count == 0
+        assert len(bundle.join_populations.reconciliation_receipts) == 1
+
+    def test_declared_population_is_exposed_and_root_is_membership_bound(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        population = self._population(base=(producer,))
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(population)
+        assert workspace.declared_producer_population is population
+        same = self._population(base=(self._base_producer(_ROOT_A),))
+        assert same.population_root == population.population_root
+        different = self._population(base=(self._base_producer(_ROOT_B),))
+        assert different.population_root != population.population_root

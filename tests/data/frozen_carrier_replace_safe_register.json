@@ -8,8 +8,11 @@
     "lawvm.core.projection_loss.receipt:ProjectionLossReceipt": "post_init validation/normalization + identity root derivation; replace re-runs validation",
     "lawvm.core.projection_loss.receipt:ProjectionLossResidual": "post_init validation/normalization + identity root derivation; replace re-runs validation",
     "lawvm.core.timeline_occurrence:BaseVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with seed input",
+    "lawvm.core.timeline_occurrence:CommittedContributionVersionProducer": "successor witness: replace re-runs producer_root derivation from the typed contribution occurrence root; semantic root changes with input",
+    "lawvm.core.timeline_occurrence:MigrationVersionProducer": "successor witness: replace re-runs producer_root derivation from the typed migration occurrence root; semantic root changes with input",
     "lawvm.core.timeline_occurrence:OperationVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with operation input",
     "lawvm.core.timeline_occurrence:TemporalEventVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with event input",
+    "lawvm.core.timeline_occurrence:TimelineDeclaredProducerPopulation": "successor witness: replace re-runs population_root derivation from the typed partition member producer roots; semantic root changes with declared membership",
     "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence": "successor witness: replace re-runs producer_occurrence_id and occurrence_root from the typed producer identity; semantic root changes with identity input",
     "lawvm.core.timeline_occurrence:TimelineProducedVersionRow": "successor witness: replace re-runs version alias and row_root after supplied row identity recomputation; semantic root changes with final-version input",
     "lawvm.core.timeline_occurrence:_MapVersionSlot": "successor witness: replace re-runs handle_root from the typed handle; semantic handle root changes with handle input"
@@ -395,7 +398,10 @@
     "lawvm.core.timeline_occurrence:TemporalEventVersionProducer": "REPLACE_SAFE",
     "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence": "REPLACE_SAFE",
     "lawvm.core.timeline_occurrence:TimelineProducedVersionRow": "REPLACE_SAFE",
-    "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization": "REPLACE_SAFE"
+    "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:MigrationVersionProducer": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:CommittedContributionVersionProducer": "REPLACE_SAFE",
+    "lawvm.core.timeline_occurrence:TimelineDeclaredProducerPopulation": "REPLACE_SAFE"
   },
   "override_reasons": {
     "lawvm.core.actor_mention:AmbiguousActorMention": "post_init candidate_canonical_ids tuple coerce + type checks; replace re-runs coerce",
@@ -778,7 +784,10 @@
     "lawvm.core.timeline_occurrence:TemporalEventVersionProducer": "successor witness: replace re-runs producer_root derivation from typed occurrence/root inputs; semantic root changes with event input",
     "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence": "successor witness: replace re-runs producer_occurrence_id and occurrence_root from the typed producer identity; semantic root changes with identity input",
     "lawvm.core.timeline_occurrence:TimelineProducedVersionRow": "successor witness: replace re-runs version alias and row_root after supplied row identity recomputation; semantic root changes with final-version input",
-    "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization": "post_init map freeze and typed-join validation only; replace re-runs validation"
+    "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization": "post_init map freeze and typed-join validation only; replace re-runs validation",
+    "lawvm.core.timeline_occurrence:MigrationVersionProducer": "successor witness: replace re-runs producer_root derivation from the typed migration occurrence root; semantic root changes with input",
+    "lawvm.core.timeline_occurrence:CommittedContributionVersionProducer": "successor witness: replace re-runs producer_root derivation from the typed contribution occurrence root; semantic root changes with input",
+    "lawvm.core.timeline_occurrence:TimelineDeclaredProducerPopulation": "successor witness: replace re-runs population_root derivation from the typed partition member producer roots; semantic root changes with declared membership"
   },
   "replace_safe": [
     "lawvm.core.actor_mention:AmbiguousActorMention",
@@ -1161,7 +1170,10 @@
     "lawvm.core.timeline_occurrence:TemporalEventVersionProducer",
     "lawvm.core.timeline_occurrence:TimelineHistoryCandidateOccurrence",
     "lawvm.core.timeline_occurrence:TimelineProducedVersionRow",
-    "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization"
+    "lawvm.core.timeline_occurrence:TimelineVersionIndexFinalization",
+    "lawvm.core.timeline_occurrence:MigrationVersionProducer",
+    "lawvm.core.timeline_occurrence:CommittedContributionVersionProducer",
+    "lawvm.core.timeline_occurrence:TimelineDeclaredProducerPopulation"
   ],
   "schema_id": "lawvm.frozen_carrier_replace_safe_register",
   "schema_version": 1

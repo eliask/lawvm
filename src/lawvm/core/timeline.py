@@ -94,6 +94,9 @@ from lawvm.core.timeline_materialization import (
 )
 from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline_occurrence import (
+    BaseVersionProducer,
+    OperationVersionProducer,
+    TemporalEventVersionProducer,
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
@@ -116,6 +119,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
     TimelineCompleteVersionIndexAccount,
+    TimelineDeclaredProducerPopulation,
     TimelineProducedVersionOutputRole,
     TimelineMapWorkspace,
     TimelineProducedVersionJoinPopulations,
@@ -1621,6 +1625,13 @@ def compile_timelines(
             return False
         return candidate.has_prefix(region)
 
+    # Pure base seed plan: versions and producers are constructed (and the
+    # base partition of the producer denominator is thereby fixed) before any
+    # timeline write. The actual seed writes run after the full five-partition
+    # declaration below. Base producer refs keep their own base occurrence
+    # root as input account root: the workspace-level legacy input account
+    # root is not yet bound when the base partition is fixed.
+    base_seed_plan: list[tuple[LegalAddress, ProvisionVersion, BaseVersionProducer]] = []
     for address, node in _iter_timeline_base_seed_nodes(base):
         address = _norm_addr(address)
         initial_version = ProvisionVersion(
@@ -1635,10 +1646,21 @@ def compile_timelines(
                 "content_root": initial_version.content_hash,
             }
         )
-        map_workspace.seed_base_structural_version(
-            address=address,
-            version=initial_version,
-            base_occurrence_root=base_root,
+        base_seed_plan.append(
+            (
+                address,
+                initial_version,
+                BaseVersionProducer(
+                    input_occurrence_ref=TimelineInputOccurrenceRef(
+                        input_account_root=base_root,
+                        population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                        occurrence_coordinate=len(base_seed_plan),
+                    ),
+                    base_occurrence_root=base_root,
+                    terminal_receipt_root=base_root,
+                    seed_kind="structural",
+                ),
+            )
         )
 
     # The legacy timeline waist seeded supplement nodes with rootless
@@ -1740,7 +1762,9 @@ def compile_timelines(
             matches,
             subject="timeline.legacy_address_match",
         )
-        if not _has_timeline(legacy_target):
+        if legacy_target not in _base_plan_universe and not _has_timeline(
+            legacy_target
+        ):
             return None
         return legacy_target
     title_address = _norm_addr(statute_title_address())
@@ -1762,12 +1786,25 @@ def compile_timelines(
             "facet": "statute_title",
         }
     )
-    map_workspace.seed_base_title_or_facet_version(
-        address=title_address,
-        version=title_version,
+    title_producer = BaseVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=title_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=len(base_seed_plan),
+        ),
         base_occurrence_root=title_root,
         terminal_receipt_root=title_root,
+        seed_kind="title_or_facet",
     )
+    # The planned-but-not-yet-written base universe. Named-target binding
+    # reads the union of this universe and the live map so that temporal
+    # selection (which runs before the seed writes) observes exactly the
+    # address population the seeds will establish, and later reads observe
+    # the live map unchanged.
+    _base_plan_universe: dict[LegalAddress, None] = {
+        **{planned_address: None for planned_address, _v, _p in base_seed_plan},
+        title_address: None,
+    }
 
     # Exact-address lookup only: callers must provide the canonical source
     # address they intend to modify. Renumber destinations are the one exception
@@ -1799,10 +1836,16 @@ def compile_timelines(
         return dict(map_workspace.iter_timeline_items())
 
     def _bind_named_target(named: LegalAddress):
-        """Bind a named source target to an owned timeline key."""
+        """Bind a named source target to an owned timeline key.
+
+        Membership is tested against the planned base universe plus the live
+        map: before the base seed writes run this is exactly the address
+        population the seeds will establish; afterwards it equals the live
+        map.
+        """
         return bind_timeline_named_source_target(
             named,
-            owned_addresses=_owned_timeline_map(),
+            owned_addresses={**_base_plan_universe, **_owned_timeline_map()},
             normalize=_norm_addr,
             schedule_root_alias=_schedule_root_alias_target(_norm_addr(named)),
         )
@@ -2575,17 +2618,25 @@ def compile_timelines(
         )
         return reference.occurrence_coordinate
 
+    declared_operation_producers: list[OperationVersionProducer] = []
     for selection_row in temporal_selection_account.operation_rows:
         occurrence_coordinate = _ops_occurrence_index_for(selection_row)
         candidate_root, operation_root, execution_root = _operation_bind_roots(
             occurrence_coordinate=occurrence_coordinate,
         )
-        map_workspace.bind_operation_production(
-            occurrence_coordinate=occurrence_coordinate,
-            candidate_occurrence_root=candidate_root,
-            operation_occurrence_root=operation_root,
-            execution_terminal_receipt_root=execution_root,
+        declared_operation_producers.append(
+            OperationVersionProducer(
+                input_occurrence_ref=TimelineInputOccurrenceRef(
+                    input_account_root=map_workspace._legacy_input_account_root,
+                    population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                    occurrence_coordinate=occurrence_coordinate,
+                ),
+                operation_occurrence_root=operation_root,
+                execution_terminal_receipt_root=execution_root,
+                candidate_occurrence_root=candidate_root,
+            )
         )
+    declared_event_producers: list[TemporalEventVersionProducer] = []
     for event_coordinate, _event in enumerate(temporal_selection_account.unique_events):
         event_ref = TimelineInputOccurrenceRef(
             input_account_root=map_workspace._legacy_input_account_root,
@@ -2600,10 +2651,39 @@ def compile_timelines(
                 "coordinate": event_coordinate,
             }
         )
-        map_workspace.begin_temporal_event_production(
-            event_occurrence_ref=event_ref,
-            event_occurrence_root=event_root,
+        declared_event_producers.append(
+            TemporalEventVersionProducer(
+                event_occurrence_ref=event_ref,
+                event_occurrence_root=event_root,
+            )
         )
+    # The complete five-partition producer denominator is fixed here, before
+    # the first timeline write. The migration and committed-contribution
+    # partitions are structurally declared and exactly empty: they have no
+    # writer path in this profile.
+    map_workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(
+                *(planned_producer for _a, _v, planned_producer in base_seed_plan),
+                title_producer,
+            ),
+            operation=tuple(declared_operation_producers),
+            temporal_event=tuple(declared_event_producers),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    for planned_address, planned_version, planned_producer in base_seed_plan:
+        map_workspace.seed_base_structural_version(
+            address=planned_address,
+            version=planned_version,
+            producer=planned_producer,
+        )
+    map_workspace.seed_base_title_or_facet_version(
+        address=title_address,
+        version=title_version,
+        producer=title_producer,
+    )
     has_executable_temporal_events = bool(
         temporal_selection_account.unique_events
     )
