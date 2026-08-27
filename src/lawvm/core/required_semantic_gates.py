@@ -50,7 +50,7 @@ REQUIRED_SEMANTIC_GATES: Final[tuple[RequiredSemanticGate, ...]] = (
             'run_stage 7 "distribution manifest and required semantic gates" '
             "stage_distribution_and_gates",
             "stage_distribution_and_gates() (",
-            "scripts/check_distribution_release_gates.py",
+            "uv run lawvm-release-gates",
         ),
         rationale=(
             "Release hygiene must validate the distribution/licensing/privacy "

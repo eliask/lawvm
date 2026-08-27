@@ -56,7 +56,8 @@ GitHub settings in tracked YAML. The in-repo owner for "no mandatory gate can be
 removed while repository checks remain green" is:
 
 - the closed inventory in `src/lawvm/core/required_semantic_gates.py`;
-- `scripts/check_distribution_release_gates.py`, run as release-hygiene stage 7;
+- the `lawvm-release-gates` entrypoint (`src/lawvm/tools/release_gates.py`),
+  run as release-hygiene stage 7;
 - CI wiring that keeps invoking `./scripts/release_hygiene.sh` from
   `scripts/ci_sharded.sh`.
 

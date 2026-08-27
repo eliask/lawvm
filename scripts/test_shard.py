@@ -3184,7 +3184,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_stage_reuse_admission.py": ("core_compile_projection",),
     "src/lawvm/core/distribution_manifest.py": ("tools_audit_release",),
     "src/lawvm/core/required_semantic_gates.py": ("tools_audit_release",),
-    "scripts/check_distribution_release_gates.py": ("tools_audit_release",),
+    "src/lawvm/tools/release_gates.py": ("tools_audit_release",),
     "docs/distribution_manifest.json": ("tools_audit_release",),
     "docs/security-privacy.md": ("tools_audit_release",),
     "notes/SEMANTIC_RELEASE_HYGIENE.md": ("tools_audit_release",),

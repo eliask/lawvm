@@ -223,3 +223,36 @@ def _clone_gate_owners(work: Path) -> None:
         dest = work / gate.owner_relative_path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def test_release_gate_entrypoint_runs_both_checks(capsys: pytest.CaptureFixture[str]) -> None:
+    """The maintained entrypoint executes BOTH release checks on the repo."""
+    from lawvm.tools.release_gates import main
+
+    assert main() == 0
+    out = capsys.readouterr().out
+    assert "PASS: distribution manifest" in out
+    assert "PASS: required semantic gates retained" in out
+
+
+def test_release_gate_entrypoint_is_declared_and_stage_7_invokes_it() -> None:
+    """Full-path wiring: [project.scripts] declares the owner and release
+    hygiene stage 7 invokes exactly that entrypoint, so the inventory
+    scanner sees the maintained operational consumer and the deterministic
+    gate reaches both checks."""
+    import tomllib
+
+    pyproject = tomllib.loads(
+        (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    scripts = pyproject["project"]["scripts"]
+    assert scripts["lawvm-release-gates"] == "lawvm.tools.release_gates:main"
+
+    hygiene = (_REPO_ROOT / "scripts" / "release_hygiene.sh").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        'run_stage 7 "distribution manifest and required semantic gates" '
+        "stage_distribution_and_gates" in hygiene
+    )
+    assert "uv run lawvm-release-gates" in hygiene

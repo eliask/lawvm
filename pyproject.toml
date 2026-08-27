@@ -82,6 +82,7 @@ lawvm-us-bootstrap = "lawvm.us_federal.bootstrap:main"
 lawvm-fi-amendments = "lawvm.finland.amendment_index:main"
 lawvm-fi-sv-event-tally = "lawvm.tools.fi_sv_event_tally:main"
 lawvm-api = "lawvm.api.app:main"
+lawvm-release-gates = "lawvm.tools.release_gates:main"
 
 [build-system]
 requires = ["setuptools>=77"]

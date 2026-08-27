@@ -324,7 +324,7 @@ PY
 )
 
 stage_distribution_and_gates() (
-    uv run python scripts/check_distribution_release_gates.py
+    uv run lawvm-release-gates
 )
 
 run_stage 1 "release docs" stage_release_docs
