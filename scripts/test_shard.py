@@ -3582,6 +3582,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/audit.py",
         "src/lawvm/tools/audit_channels.py",
         "src/lawvm/tools/audit_trail.py",
+        "src/lawvm/tools/release_gates.py",
         "src/lawvm/tools/failures.py",
         "src/lawvm/tools/freshness.py",
         "src/lawvm/tools/invariant_harvest.py",

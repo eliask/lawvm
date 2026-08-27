@@ -57,6 +57,16 @@
         "reason": "Added after the pinned full replay artifact as a narrow tool-facing seam delegating replay-product construction; replay-all does not import the product tools, and this seam is not a second replay engine or authority source.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-24"
+      },
+      "lawvm.finland.exact_replace_idempotence": {
+        "reason": "Added after the pinned full replay artifact with the exact-prestate Replace witness admission: the direct member/idempotence route is imported only after an explicit source-formula request with a verified formula account (process_call source_formula defaults to None; process_pipeline gates the import on the request), so ordinary replay-all does not enter the profile. Recorded on this narrower evidence; the pinned July artifact is NOT claimed to have covered these modules.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-27"
+      },
+      "lawvm.finland.exact_replace_idempotence_check": {
+        "reason": "Added after the pinned full replay artifact with the exact-prestate Replace witness admission: the direct member/idempotence route is imported only after an explicit source-formula request with a verified formula account (process_call source_formula defaults to None; process_pipeline gates the import on the request), so ordinary replay-all does not enter the profile. Recorded on this narrower evidence; the pinned July artifact is NOT claimed to have covered these modules.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-27"
       }
     },
     "post_snapshot_targeted_additions": {

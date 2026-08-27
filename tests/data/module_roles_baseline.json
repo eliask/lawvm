@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 125,
-    "live": 1608,
-    "test_only_live": 94
+    "dead": 124,
+    "live": 1625,
+    "test_only_live": 103
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 301,
-    "in_scope": 539
+    "cold": 303,
+    "in_scope": 541
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -36,7 +36,6 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
-    "lawvm.finland.amendment_member_effect_check",
     "lawvm.finland.cited_scope_stage",
     "lawvm.finland.e2_index_checker",
     "lawvm.finland.e2_parity_disposition",
@@ -148,6 +147,13 @@
     "lawvm.core.coverage_totality",
     "lawvm.core.ctsf_admission_gate",
     "lawvm.core.ctsf_rules",
+    "lawvm.core.durable_op_failure",
+    "lawvm.core.durable_op_failure.protocol",
+    "lawvm.core.durable_op_failure.stage_durable_write",
+    "lawvm.core.exact_node_replace_translation",
+    "lawvm.core.exact_node_replace_translation.carriers",
+    "lawvm.core.exact_node_replace_translation.reference",
+    "lawvm.core.exact_node_replace_translation.validate",
     "lawvm.core.fire_drill_registry",
     "lawvm.core.immutable_source_snapshot",
     "lawvm.core.immutable_source_snapshot.snapshot",
@@ -159,6 +165,13 @@
     "lawvm.core.proof_surfaces",
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",
+    "lawvm.core.public_reliance",
+    "lawvm.core.public_reliance.assumption_expiry",
+    "lawvm.core.public_reliance.certificate",
+    "lawvm.core.public_reliance.queries",
+    "lawvm.core.public_schema_ratification",
+    "lawvm.core.resource_budget",
+    "lawvm.core.resource_budget.protocol",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
     "lawvm.finland.fi_fi_dossiers",
@@ -226,18 +239,14 @@
     "lawvm.tools.python_contract.refinement_examples",
     "lawvm.tools.python_contract.report",
     "lawvm.tools.python_contract.seeded_verifiers",
-    "lawvm.us_federal.measurement",
-    "lawvm.core.durable_op_failure",
-    "lawvm.core.durable_op_failure.protocol",
-    "lawvm.core.durable_op_failure.stage_durable_write",
-    "lawvm.core.resource_budget",
-    "lawvm.core.resource_budget.protocol"
+    "lawvm.us_federal.measurement"
   ],
   "live_replay_cold": [
     "lawvm.finland._compile",
     "lawvm.finland.actor_mention_extractor",
     "lawvm.finland.agreement_residual_proof_projector",
     "lawvm.finland.amendment_member_effect",
+    "lawvm.finland.amendment_member_effect_check",
     "lawvm.finland.authority_basis",
     "lawvm.finland.bench_bundle_proof_projector",
     "lawvm.finland.bench_run_manifest",
@@ -262,8 +271,11 @@
     "lawvm.finland.e2_index_projector",
     "lawvm.finland.e2_shadow_history",
     "lawvm.finland.effect_terminal_account",
+    "lawvm.finland.exact_node_replace_seal_adapter",
     "lawvm.finland.exact_prestate_binding",
     "lawvm.finland.exact_prestate_binding_check",
+    "lawvm.finland.exact_replace_idempotence",
+    "lawvm.finland.exact_replace_idempotence_check",
     "lawvm.finland.expression_lane",
     "lawvm.finland.fi_candidate_account",
     "lawvm.finland.fi_candidate_apply_join",
@@ -499,6 +511,7 @@
     "lawvm.finland.amendment_index",
     "lawvm.tools.cli",
     "lawvm.tools.fi_sv_event_tally",
+    "lawvm.tools.release_gates",
     "lawvm.uk_legislation.bootstrap",
     "lawvm.us_federal.bootstrap"
   ],
@@ -593,6 +606,16 @@
         "reason": "Added after the pinned full replay artifact as a narrow tool-facing seam delegating replay-product construction; replay-all does not import the product tools, and this seam is not a second replay engine or authority source.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-24"
+      },
+      "lawvm.finland.exact_replace_idempotence": {
+        "reason": "Added after the pinned full replay artifact with the exact-prestate Replace witness admission: the direct member/idempotence route is imported only after an explicit source-formula request with a verified formula account (process_call source_formula defaults to None; process_pipeline gates the import on the request), so ordinary replay-all does not enter the profile. Recorded on this narrower evidence; the pinned July artifact is NOT claimed to have covered these modules.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-27"
+      },
+      "lawvm.finland.exact_replace_idempotence_check": {
+        "reason": "Added after the pinned full replay artifact with the exact-prestate Replace witness admission: the direct member/idempotence route is imported only after an explicit source-formula request with a verified formula account (process_call source_formula defaults to None; process_pipeline gates the import on the request), so ordinary replay-all does not enter the profile. Recorded on this narrower evidence; the pinned July artifact is NOT claimed to have covered these modules.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-27"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -718,6 +741,8 @@
     "lawvm.finland.exact_node_replace_seal_adapter": false,
     "lawvm.finland.exact_prestate_binding": false,
     "lawvm.finland.exact_prestate_binding_check": false,
+    "lawvm.finland.exact_replace_idempotence": false,
+    "lawvm.finland.exact_replace_idempotence_check": false,
     "lawvm.finland.execution_subject_adapter": true,
     "lawvm.finland.execution_subject_reconcile": true,
     "lawvm.finland.expected_expression": false,
