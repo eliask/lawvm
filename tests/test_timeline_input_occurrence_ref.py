@@ -5998,6 +5998,44 @@ class TestDeclaredProducerPopulation:
         )
 
     @staticmethod
+    def _operation_producer(
+        root: str,
+        *,
+        input_root: str | None = None,
+        coordinate: int = 0,
+    ):
+        from lawvm.core.timeline_occurrence import OperationVersionProducer
+
+        return OperationVersionProducer(
+            input_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=root if input_root is None else input_root,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=coordinate,
+            ),
+            operation_occurrence_root=root,
+            execution_terminal_receipt_root=root,
+            candidate_occurrence_root=root,
+        )
+
+    @staticmethod
+    def _temporal_producer(
+        event_root: str,
+        *,
+        input_root: str = _ROOT_A,
+        coordinate: int = 0,
+    ):
+        from lawvm.core.timeline_occurrence import TemporalEventVersionProducer
+
+        return TemporalEventVersionProducer(
+            event_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=input_root,
+                population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+                occurrence_coordinate=coordinate,
+            ),
+            event_occurrence_root=event_root,
+        )
+
+    @staticmethod
     def _population(**overrides):
         from lawvm.core.timeline_occurrence import TimelineDeclaredProducerPopulation
 
@@ -6092,23 +6130,238 @@ class TestDeclaredProducerPopulation:
         with pytest.raises(ValueError, match="duplicate producer root"):
             self._population(base=(producer, producer))
 
-    def test_base_producer_seeds_exactly_once(self) -> None:
+    def test_duplicate_operation_coordinates_are_refused(self) -> None:
+        with pytest.raises(
+            ValueError, match="duplicate operation occurrence coordinate"
+        ):
+            self._population(
+                operation=(
+                    self._operation_producer(_ROOT_A),
+                    self._operation_producer(_ROOT_B),
+                )
+            )
+
+    def test_duplicate_temporal_event_refs_are_refused(self) -> None:
+        with pytest.raises(ValueError, match="duplicate temporal-event occurrence ref"):
+            self._population(
+                temporal_event=(
+                    self._temporal_producer(_ROOT_A),
+                    self._temporal_producer(_ROOT_B),
+                )
+            )
+
+    def test_base_second_seed_refusal_preserves_workspace_state(self) -> None:
         from lawvm.core.timeline_occurrence import TimelineMapWorkspace
 
         producer = self._base_producer(_ROOT_A)
+        first_address = LegalAddress(path=(("section", "1"),))
         workspace = TimelineMapWorkspace()
         workspace.declare_producer_population(self._population(base=(producer,)))
         workspace.seed_base_structural_version(
-            address=LegalAddress(path=(("section", "1"),)),
+            address=first_address,
             version=self._version(),
             producer=producer,
         )
+        before_refusal = workspace.read_timelines()
         with pytest.raises(ValueError, match="exactly one timeline version"):
             workspace.seed_base_structural_version(
                 address=LegalAddress(path=(("section", "2"),)),
                 version=self._version(),
                 producer=producer,
             )
+        assert workspace.read_timelines() == before_refusal
+        bundle = workspace.finish()
+        assert tuple(bundle.timelines) == (first_address,)
+        assert bundle.produced_version_population.row_count == 1
+        assert len(bundle.join_populations.reconciliation_receipts) == 1
+        assert len(bundle.join_populations.production_joins) == 1
+        assert bundle.join_populations.production_joins[0].output_count == 1
+
+    def test_operation_producer_root_mismatch_is_refused_before_write(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        base_producer = self._base_producer(_ROOT_A)
+        operation_producer = self._operation_producer(
+            _ROOT_B,
+            input_root=_ROOT_A,
+        )
+        base_address = LegalAddress(path=(("section", "1"),))
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                operation=(operation_producer,),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=base_address,
+            version=self._version(),
+            producer=base_producer,
+        )
+        before_refusal = workspace.read_timelines()
+        with pytest.raises(
+            ValueError, match="not in the declared producer population"
+        ):
+            workspace.land_operation_primary(
+                address=LegalAddress(path=(("section", "2"),)),
+                version=self._version(),
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_B,
+                execution_terminal_receipt_root=_ROOT_B,
+            )
+        assert workspace.read_timelines() == before_refusal
+        bundle = workspace.finish()
+        assert tuple(bundle.timelines) == (base_address,)
+        assert bundle.produced_version_population.row_count == 1
+        assert len(bundle.join_populations.reconciliation_receipts) == 1
+        by_root = {
+            join.producer.producer_root: join
+            for join in bundle.join_populations.production_joins
+        }
+        assert by_root[base_producer.producer_root].output_count == 1
+        assert by_root[operation_producer.producer_root].output_count == 0
+
+    def test_temporal_outputs_and_enrichment_charge_exact_producer_joins(
+        self,
+    ) -> None:
+        from dataclasses import replace as dc_replace
+
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        base_producer = self._base_producer(_ROOT_A)
+        event_a = self._temporal_producer(_ROOT_A, coordinate=0)
+        event_b = self._temporal_producer(_ROOT_B, coordinate=1)
+        base_address = LegalAddress(path=(("section", "1"),))
+        base_version = self._version()
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                temporal_event=(event_a, event_b),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=base_address,
+            version=base_version,
+            producer=base_producer,
+        )
+        workspace.land_temporal_event_output(
+            address=LegalAddress(path=(("section", "2"),)),
+            version=self._version(),
+            event_occurrence_ref=event_a.event_occurrence_ref,
+            event_occurrence_root=event_a.event_occurrence_root,
+        )
+        workspace.land_temporal_event_output(
+            address=LegalAddress(path=(("section", "3"),)),
+            version=self._version(),
+            event_occurrence_ref=event_b.event_occurrence_ref,
+            event_occurrence_root=event_b.event_occurrence_root,
+        )
+        workspace.enrich_landed_version(
+            address=base_address,
+            occurrence_handle=0,
+            before_version=base_version,
+            after_version=dc_replace(base_version, expires="2000-01-01"),
+            temporal_event_producer=event_b,
+            creator_producer_root=base_producer.producer_root,
+        )
+
+        joins = workspace.finish().join_populations.production_joins
+        by_root = {join.producer.producer_root: join for join in joins}
+        assert by_root[event_a.producer_root].output_count == 1
+        assert by_root[event_a.producer_root].enrichment_count == 0
+        assert by_root[event_b.producer_root].output_count == 1
+        assert by_root[event_b.producer_root].enrichment_count == 1
+
+    def test_standalone_ref_root_mismatch_is_refused_before_map_mutation(
+        self,
+    ) -> None:
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline import (
+            _latest_eligible_version_without_scope,
+            _latest_substantive_version_at_or_before,
+            _record_timeline_issue,
+        )
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        base_producer = self._base_producer(_ROOT_A)
+        temporal_producer = self._temporal_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                temporal_event=(temporal_producer,),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=address,
+            version=self._version(),
+            producer=base_producer,
+        )
+        before_refusal = workspace.read_timelines()
+        event = TemporalEvent(
+            event_id="mismatched-root",
+            kind="expire",
+            effective="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(address,),
+            ),
+        )
+        issues = []
+        with pytest.raises(
+            ValueError, match="not in the declared producer population"
+        ):
+            workspace.apply_standalone_temporal_event_to_map(
+                event,
+                target_statute="test/statute",
+                issue_sink=issues,
+                emit_warnings=False,
+                record_issue=_record_timeline_issue,
+                latest_eligible_version_without_scope=(
+                    _latest_eligible_version_without_scope
+                ),
+                latest_substantive_version_at_or_before=(
+                    _latest_substantive_version_at_or_before
+                ),
+                event_occurrence_ref=temporal_producer.event_occurrence_ref,
+                event_occurrence_root=_ROOT_B,
+            )
+        assert issues == []
+        assert workspace.read_timelines() == before_refusal
+        bundle = workspace.finish()
+        assert bundle.timelines[address].versions[0].expires == ""
+        assert bundle.produced_version_population.rows[0].final_version.expires == ""
+        by_root = {
+            join.producer.producer_root: join
+            for join in bundle.join_populations.production_joins
+        }
+        assert by_root[temporal_producer.producer_root].output_count == 0
+        assert by_root[temporal_producer.producer_root].enrichment_count == 0
+
+    def test_finish_without_declared_population_is_refused(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        workspace = TimelineMapWorkspace()
+        with pytest.raises(ValueError, match="requires a declared producer population"):
+            workspace.finish()
+        workspace.declare_producer_population(self._population())
+        assert workspace.finish().produced_version_population.row_count == 0
+
+    def test_empty_shell_then_finish_without_declaration_is_refused(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        workspace = TimelineMapWorkspace()
+        address = LegalAddress(path=(("section", "1"),))
+        workspace.install_empty_timeline(address)
+        before_refusal = workspace.read_timelines()
+        with pytest.raises(ValueError, match="requires a declared producer population"):
+            workspace.finish()
+        assert workspace.read_timelines() == before_refusal
 
     def test_declared_but_unwritten_producer_keeps_zero_output_join(self) -> None:
         from lawvm.core.timeline_occurrence import (

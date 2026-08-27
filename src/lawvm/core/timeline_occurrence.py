@@ -3119,6 +3119,23 @@ class TimelineDeclaredProducerPopulation:
             raise ValueError(
                 "declared producer population contains a duplicate producer root"
             )
+        operation_coordinates = tuple(
+            producer.input_occurrence_ref.occurrence_coordinate
+            for producer in self.operation
+        )
+        if len(operation_coordinates) != len(set(operation_coordinates)):
+            raise ValueError(
+                "declared producer population contains a duplicate operation "
+                "occurrence coordinate"
+            )
+        temporal_event_refs = tuple(
+            producer.event_occurrence_ref for producer in self.temporal_event
+        )
+        if len(temporal_event_refs) != len(set(temporal_event_refs)):
+            raise ValueError(
+                "declared producer population contains a duplicate temporal-event "
+                "occurrence ref"
+            )
         object.__setattr__(
             self,
             "population_root",
@@ -3660,8 +3677,6 @@ class TimelineMapWorkspace:
         "_enrichment_joins",
         "_draft_by_identity",
         "_legacy_input_account_root",
-        "_current_operation_join",
-        "_current_temporal_join",
         "_next_handle",
         "_handle_by_version_id",
         "_declared_producers",
@@ -3677,8 +3692,6 @@ class TimelineMapWorkspace:
         self._enrichment_joins: list[TimelineVersionEnrichmentJoin] = []
         self._draft_by_identity: dict[str, _TimelineProducedRowDraft] = {}
         self._legacy_input_account_root = legacy_input_account_root
-        self._current_operation_join: TimelineVersionProductionJoin | None = None
-        self._current_temporal_join: TimelineVersionProductionJoin | None = None
         self._next_handle = 0
         self._handle_by_version_id: dict[int, int] = {}
         self._declared_producers: TimelineDeclaredProducerPopulation | None = None
@@ -3760,12 +3773,12 @@ class TimelineMapWorkspace:
     ) -> TimelineDeclaredProducerPopulation | None:
         return self._declared_producers
 
-    def _require_declared_producer(
+    def _declared_join_index_for_producer(
         self,
         producer: BaseVersionProducer
         | OperationVersionProducer
         | TemporalEventVersionProducer,
-    ) -> None:
+    ) -> int:
         if self._declared_producers is None:
             raise ValueError(
                 "timeline write requires a declared producer population"
@@ -3774,6 +3787,17 @@ class TimelineMapWorkspace:
             raise ValueError(
                 "timeline write producer is not in the declared producer population"
             )
+        join_index = self._join_index_by_producer_root[producer.producer_root]
+        declared_join = self._production_joins[join_index]
+        if (
+            declared_join.producer.producer_root != producer.producer_root
+            or declared_join.producer != producer
+        ):
+            raise ValueError(
+                "timeline write producer does not match its exact declared "
+                "production join"
+            )
+        return join_index
 
     def read_timelines(self) -> Mapping[LegalAddress, ProvisionTimeline]:
         return MappingProxyType(dict(self._timelines))
@@ -3841,7 +3865,11 @@ class TimelineMapWorkspace:
     ) -> None:
         from lawvm.core.timeline_temporal_events import apply_standalone_temporal_event
 
-        self._activate_temporal_join(event_occurrence_ref)
+        temporal_producer = TemporalEventVersionProducer(
+            event_occurrence_ref=event_occurrence_ref,
+            event_occurrence_root=event_occurrence_root,
+        )
+        self._declared_join_index_for_producer(temporal_producer)
         before_slots = {
             address: tuple(slots) for address, slots in self._slots.items()
         }
@@ -3854,10 +3882,6 @@ class TimelineMapWorkspace:
             record_issue=record_issue,
             latest_eligible_version_without_scope=latest_eligible_version_without_scope,
             latest_substantive_version_at_or_before=latest_substantive_version_at_or_before,
-        )
-        temporal_producer = TemporalEventVersionProducer(
-            event_occurrence_ref=event_occurrence_ref,
-            event_occurrence_root=event_occurrence_root,
         )
         for address, timeline in self._timelines.items():
             old_slots = list(
@@ -3908,33 +3932,6 @@ class TimelineMapWorkspace:
             if draft.occurrence_handle == handle:
                 return draft.producer
         raise ValueError("temporal enrichment could not locate creator producer")
-
-    def _activate_operation_join(self, occurrence_coordinate: int) -> None:
-        for join in reversed(self._production_joins):
-            producer = join.producer
-            if (
-                type(producer) is OperationVersionProducer
-                and producer.input_occurrence_ref.occurrence_coordinate
-                == occurrence_coordinate
-            ):
-                self._current_operation_join = join
-                return
-        raise ValueError(
-            "operation output requires a predeclared production join"
-        )
-
-    def _activate_temporal_join(self, event_occurrence_ref: TimelineInputOccurrenceRef) -> None:
-        for join in reversed(self._production_joins):
-            producer = join.producer
-            if (
-                type(producer) is TemporalEventVersionProducer
-                and producer.event_occurrence_ref == event_occurrence_ref
-            ):
-                self._current_temporal_join = join
-                return
-        raise ValueError(
-            "temporal output requires a predeclared production join"
-        )
 
     def _allocate_handle(self) -> int:
         handle = self._next_handle
@@ -4004,10 +4001,13 @@ class TimelineMapWorkspace:
                 return
         raise ValueError("enrichment could not locate map occurrence handle")
 
-    def _append_enrichment_to_temporal_join(self, enrichment_join_root: str) -> None:
-        if self._current_temporal_join is None:
-            raise ValueError("enrichment requires an active temporal-event join")
-        last = self._current_temporal_join
+    def _append_enrichment_to_temporal_join(
+        self,
+        *,
+        join_index: int,
+        enrichment_join_root: str,
+    ) -> None:
+        last = self._production_joins[join_index]
         updated = TimelineVersionProductionJoin(
             producer=last.producer,
             input_occurrence_root=last.input_occurrence_root,
@@ -4031,20 +4031,7 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        join_index = next(
-            (
-                index
-                for index, candidate in enumerate(self._production_joins)
-                if candidate is last
-            ),
-            None,
-        )
-        if join_index is None:
-            raise ValueError(
-                "active temporal-event join is no longer present"
-            )
         self._production_joins[join_index] = updated
-        self._current_temporal_join = updated
 
     def _seed_base_version(
         self,
@@ -4061,7 +4048,11 @@ class TimelineMapWorkspace:
             raise ValueError(
                 f"base seed producer must have seed_kind {seed_kind!r}"
             )
-        self._require_declared_producer(producer)
+        join_index = self._declared_join_index_for_producer(producer)
+        if self._production_joins[join_index].output_count != 0:
+            raise ValueError(
+                "a declared base producer seeds exactly one timeline version"
+            )
         slot = self._install_slot(address, version)
         subject = TimelineProducedVersionOutputSubject.closed_for_producer(
             output_role=output_role,
@@ -4079,7 +4070,7 @@ class TimelineMapWorkspace:
         )
         self._record_row_draft(draft)
         self._append_produced_to_base_join(
-            producer=producer,
+            join_index=join_index,
             row_identity=draft.row_identity,
             row_root=_compute_row_root(
                 row_identity=draft.row_identity,
@@ -4125,16 +4116,11 @@ class TimelineMapWorkspace:
     def _append_produced_to_base_join(
         self,
         *,
-        producer: BaseVersionProducer,
+        join_index: int,
         row_identity: str,
         row_root: str,
     ) -> None:
-        join_index = self._join_index_by_producer_root[producer.producer_root]
         last = self._production_joins[join_index]
-        if last.output_count != 0:
-            raise ValueError(
-                "a declared base producer seeds exactly one timeline version"
-            )
         updated = TimelineVersionProductionJoin(
             producer=last.producer,
             input_occurrence_root=last.input_occurrence_root,
@@ -4177,22 +4163,14 @@ class TimelineMapWorkspace:
             candidate_occurrence_root=candidate_occurrence_root,
         )
 
-    def _append_produced_to_current_operation_join(
+    def _append_produced_to_operation_join(
         self,
         *,
-        producer: OperationVersionProducer,
+        join_index: int,
         row_identity: str,
         row_root: str,
     ) -> None:
-        if self._current_operation_join is None:
-            raise ValueError(
-                "operation output requires a predeclared production join"
-            )
-        last = self._current_operation_join
-        if last.producer.producer_root != producer.producer_root:
-            raise ValueError(
-                "operation output producer does not match the active production join"
-            )
+        last = self._production_joins[join_index]
         updated = TimelineVersionProductionJoin(
             producer=last.producer,
             input_occurrence_root=last.input_occurrence_root,
@@ -4216,9 +4194,7 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        join_index = self._production_joins.index(last)
         self._production_joins[join_index] = updated
-        self._current_operation_join = updated
 
     def _land_operation_role(
         self,
@@ -4231,14 +4207,13 @@ class TimelineMapWorkspace:
         execution_terminal_receipt_root: str,
         output_role: TimelineProducedVersionOutputRole,
     ) -> None:
-        self._activate_operation_join(occurrence_coordinate)
         producer = self._operation_producer(
             occurrence_coordinate=occurrence_coordinate,
             candidate_occurrence_root=candidate_occurrence_root,
             operation_occurrence_root=operation_occurrence_root,
             execution_terminal_receipt_root=execution_terminal_receipt_root,
         )
-        self._require_declared_producer(producer)
+        join_index = self._declared_join_index_for_producer(producer)
         if address in self._slots:
             slot = self._append_slot(address, version)
         else:
@@ -4267,8 +4242,8 @@ class TimelineMapWorkspace:
             final_version=version,
             enrichment_chain_root=None,
         )
-        self._append_produced_to_current_operation_join(
-            producer=producer,
+        self._append_produced_to_operation_join(
+            join_index=join_index,
             row_identity=draft.row_identity,
             row_root=row_root,
         )
@@ -4387,7 +4362,7 @@ class TimelineMapWorkspace:
             event_occurrence_ref=event_occurrence_ref,
             event_occurrence_root=event_occurrence_root,
         )
-        self._require_declared_producer(producer)
+        join_index = self._declared_join_index_for_producer(producer)
         if address in self._slots:
             slot = self._append_slot(address, version)
         else:
@@ -4416,13 +4391,7 @@ class TimelineMapWorkspace:
             final_version=version,
             enrichment_chain_root=None,
         )
-        if self._current_temporal_join is None:
-            self._activate_temporal_join(event_occurrence_ref)
-        last = self._current_temporal_join
-        if last is None:
-            raise RuntimeError(
-                "temporal event output could not activate its production join"
-            )
+        last = self._production_joins[join_index]
         updated = TimelineVersionProductionJoin(
             producer=last.producer,
             input_occurrence_root=last.input_occurrence_root,
@@ -4446,9 +4415,7 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        join_index = self._production_joins.index(last)
         self._production_joins[join_index] = updated
-        self._current_temporal_join = updated
 
     def enrich_landed_version(
         self,
@@ -4460,7 +4427,9 @@ class TimelineMapWorkspace:
         temporal_event_producer: TemporalEventVersionProducer,
         creator_producer_root: str,
     ) -> None:
-        self._require_declared_producer(temporal_event_producer)
+        join_index = self._declared_join_index_for_producer(
+            temporal_event_producer
+        )
         draft: _TimelineProducedRowDraft | None = None
         for existing in self._row_drafts:
             if existing.occurrence_handle == occurrence_handle:
@@ -4514,7 +4483,10 @@ class TimelineMapWorkspace:
             handle=occurrence_handle,
             version=after_version,
         )
-        self._append_enrichment_to_temporal_join(enrichment.enrichment_join_root)
+        self._append_enrichment_to_temporal_join(
+            join_index=join_index,
+            enrichment_join_root=enrichment.enrichment_join_root,
+        )
 
     def sync_slots_after_external_timeline_mutation(
         self,
@@ -4575,6 +4547,10 @@ class TimelineMapWorkspace:
     def finish(self) -> TimelineMapWorkspaceFinishBundle:
         if self._finished:
             raise RuntimeError("TimelineMapWorkspace.finish is one-shot")
+        if self._declared_producers is None:
+            raise ValueError(
+                "TimelineMapWorkspace.finish requires a declared producer population"
+            )
         self._finished = True
         rows: list[TimelineProducedVersionRow] = []
         for coordinate, draft in enumerate(self._row_drafts):
