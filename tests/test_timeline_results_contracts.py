@@ -617,7 +617,8 @@ def test_timeline_plan_production_marks_unaddressable_operation_identity_unavail
     )
 
 
-def test_timeline_plan_keeps_repeated_operation_occurrences_distinct() -> None:
+def test_timeline_output_refuses_repeated_operation_without_intrinsic_distinction(
+) -> None:
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
         statute_id="test/repeated-operation-occurrence",
@@ -635,20 +636,18 @@ def test_timeline_plan_keeps_repeated_operation_occurrences_distinct() -> None:
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
         source=OperationSource(statute_id="2024/duplicate"),
     )
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducerIdentityCollisionError,
+    )
 
-    result = compile_timelines_ex(base, [operation, operation], include_plan=True)
-
-    plan = result.timeline_plan
-    assert plan is not None
-    references = [operation.reference for operation in plan.operations]
-    assert [reference.occurrence_index for reference in references] == [0, 1]
-    assert len({reference.occurrence_index for reference in references}) == 2
-    assert [
-        reference.occurrence_index for reference in plan.selected_operation_order
-    ] == [0, 1]
+    with pytest.raises(
+        TimelineProducerIdentityCollisionError,
+        match="duplicate producer root",
+    ):
+        compile_timelines_ex(base, [operation, operation], include_plan=True)
 
 
-def test_timeline_plan_retains_duplicate_intrinsic_identity_as_residual() -> None:
+def test_timeline_output_refuses_duplicate_intrinsic_plan_identity() -> None:
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
         statute_id="test/duplicate-identity",
@@ -678,21 +677,19 @@ def test_timeline_plan_retains_duplicate_intrinsic_identity_as_residual() -> Non
                 source_anchor=source_anchor,
             ),
         )
-
-    result = compile_timelines_ex(
-        base,
-        [operation(), operation()],
-        include_plan=True,
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducerIdentityCollisionError,
     )
 
-    plan = result.timeline_plan
-    assert plan is not None
-    assert plan.observation_status == "degraded"
-    assert plan.identity_capture_status == "partial"
-    assert [residual.code for residual in plan.input_residuals] == [
-        "TIMELINE_PLAN_OPERATION_IDENTITY_COLLISION"
-    ]
-    assert plan.input_residuals[0].subject == "occurrences=0,1"
+    with pytest.raises(
+        TimelineProducerIdentityCollisionError,
+        match="duplicate producer root",
+    ):
+        compile_timelines_ex(
+            base,
+            [operation(), operation()],
+            include_plan=True,
+        )
 
 
 def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -> None:

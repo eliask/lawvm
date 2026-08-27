@@ -487,6 +487,17 @@ def test_duplicate_top_level_supplements_produce_and_reconcile() -> None:
     assert len(schedule_rows) == 2
     ordinals = {row.address.ordinals for row in schedule_rows}
     assert ordinals == {((0, 1),), ((0, 2),)}
+    assert len({row.output_key.key_root for row in schedule_rows}) == 2
+    assert all(row.output_subject.address == row.address for row in schedule_rows)
+    assert compiled.join_populations is not None
+    schedule_receipts = [
+        receipt
+        for receipt in compiled.join_populations.reconciliation_receipts
+        if receipt.map_occurrence.address.path == (("schedule", "A"),)
+    ]
+    assert {receipt.map_occurrence.output_key for receipt in schedule_receipts} == {
+        row.output_key for row in schedule_rows
+    }
     assert (
         compiled.complete_version_index_account is not None
         and compiled.complete_version_index_account.reconciliation_receipt_population_root.startswith(

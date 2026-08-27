@@ -15,6 +15,7 @@ and names each indexed version's snapshot ownership.  Authorizing
 mutation remains forbidden.
 """
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
@@ -99,8 +100,11 @@ def _require_account_root(value: JsonValue) -> str:
 class TimelineInputOccurrenceRef:
     """Exact input-account occurrence: root, population kind, coordinate.
 
-    ``occurrence_coordinate`` is an accounting index in that population.  It
-    is not intrinsic legal identity.  ``replay_authorized`` is fixed false.
+    ``occurrence_coordinate`` is an input-account lookup coordinate.  It is
+    not intrinsic legal identity and is excluded from producer, output-key,
+    produced-row, and reconciliation root preimages.  Indistinguishable input
+    occurrences therefore collide at the intrinsic producer boundary instead
+    of acquiring positional identity.  ``replay_authorized`` is fixed false.
     """
 
     input_account_root: str
@@ -1856,29 +1860,29 @@ TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA_V2 = (
     "timeline.complete_version_index_account.internal.v2"
 )
 _PRODUCED_VERSION_ROW_IDENTITY_SCHEMA = (
-    "timeline.produced_version_row_identity.internal.v2"
+    "timeline.produced_version_row_identity.internal.v3"
 )
-_OUTPUT_SUBJECT_IDENTITY_SCHEMA = "timeline.produced_version_output_subject.internal.v1"
+_OUTPUT_SUBJECT_IDENTITY_SCHEMA = "timeline.produced_version_output_subject.internal.v2"
+_OUTPUT_KEY_SCHEMA = "timeline.output_key.internal.v1"
 _HISTORY_RECEIPT_POPULATION_SCHEMA = (
     "timeline.history_occurrence_receipt_population.internal.v1"
 )
-_PRODUCED_VERSION_ROW_SCHEMA = "timeline.produced_version_row.internal.v1"
+_PRODUCED_VERSION_ROW_SCHEMA = "timeline.produced_version_row.internal.v2"
 _PRODUCED_VERSION_POPULATION_SCHEMA = (
-    "timeline.produced_version_population.internal.v1"
+    "timeline.produced_version_population.internal.v2"
 )
-_PRODUCTION_JOIN_SCHEMA = "timeline.version_production_join.internal.v1"
-_ENRICHMENT_JOIN_SCHEMA = "timeline.version_enrichment_join.internal.v1"
+_PRODUCTION_JOIN_SCHEMA = "timeline.version_production_join.internal.v2"
+_ENRICHMENT_JOIN_SCHEMA = "timeline.version_enrichment_join.internal.v2"
 _RECONCILIATION_RECEIPT_SCHEMA = (
-    "timeline.version_reconciliation_receipt.internal.v1"
+    "timeline.version_reconciliation_receipt.internal.v2"
 )
-_FINAL_MAP_OCCURRENCE_SCHEMA = "timeline.final_map_occurrence.internal.v1"
-_MAP_OCCURRENCE_HANDLE_SCHEMA = "timeline.map_occurrence_handle.internal.v1"
-_BASE_VERSION_PRODUCER_SCHEMA = "timeline.base_version_producer.internal.v1"
+_FINAL_MAP_OCCURRENCE_SCHEMA = "timeline.final_output_occurrence.internal.v1"
+_BASE_VERSION_PRODUCER_SCHEMA = "timeline.base_version_producer.internal.v2"
 _OPERATION_VERSION_PRODUCER_SCHEMA = (
-    "timeline.operation_version_producer.internal.v1"
+    "timeline.operation_version_producer.internal.v2"
 )
 _TEMPORAL_EVENT_VERSION_PRODUCER_SCHEMA = (
-    "timeline.temporal_event_version_producer.internal.v1"
+    "timeline.temporal_event_version_producer.internal.v2"
 )
 _MIGRATION_VERSION_PRODUCER_SCHEMA = (
     "timeline.migration_version_producer.internal.v1"
@@ -1887,7 +1891,7 @@ _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA = (
     "timeline.committed_contribution_version_producer.internal.v1"
 )
 _DECLARED_PRODUCER_POPULATION_SCHEMA = (
-    "timeline.declared_producer_population.internal.v1"
+    "timeline.declared_producer_population.internal.v2"
 )
 # V4 commits the total producer-identity join (status, residuals, and
 # occurrence_id) instead of an optional occurrence_id alone. The carrier is
@@ -2862,6 +2866,27 @@ class TimelineProducedVersionOutputRole(StrEnum):
     TEMPORAL_EVENT_OUTPUT = "temporal_event_output"
 
 
+@final
+class TimelineProducerIdentityCollisionError(ValueError):
+    """Two declared input occurrences have one intrinsic producer identity."""
+
+    def __init__(self, *, producer_root: str) -> None:
+        self.producer_root = _require_account_root(producer_root)
+        super().__init__(
+            "declared producer population contains a duplicate producer root: "
+            f"{producer_root}"
+        )
+
+
+@final
+class TimelineOutputKeyCollisionError(ValueError):
+    """Two produced occurrences claim the same intrinsic output key."""
+
+    def __init__(self, *, output_key_root: str) -> None:
+        self.output_key_root = _require_account_root(output_key_root)
+        super().__init__(f"duplicate intrinsic OutputKey: {output_key_root}")
+
+
 TimelineVersionProducer = (
     "BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer"
 )
@@ -2894,9 +2919,6 @@ class BaseVersionProducer:
             semantic_hash(
                 {
                     "schema": _BASE_VERSION_PRODUCER_SCHEMA,
-                    "input_occurrence_root": self.input_occurrence_ref.input_account_root,
-                    "population_kind": self.input_occurrence_ref.population_kind.value,
-                    "occurrence_coordinate": self.input_occurrence_ref.occurrence_coordinate,
                     "base_occurrence_root": self.base_occurrence_root,
                     "terminal_receipt_root": self.terminal_receipt_root,
                     "seed_kind": self.seed_kind,
@@ -2938,9 +2960,6 @@ class OperationVersionProducer:
             semantic_hash(
                 {
                     "schema": _OPERATION_VERSION_PRODUCER_SCHEMA,
-                    "input_occurrence_root": self.input_occurrence_ref.input_account_root,
-                    "population_kind": self.input_occurrence_ref.population_kind.value,
-                    "occurrence_coordinate": self.input_occurrence_ref.occurrence_coordinate,
                     "operation_occurrence_root": self.operation_occurrence_root,
                     "execution_terminal_receipt_root": self.execution_terminal_receipt_root,
                     "candidate_occurrence_root": self.candidate_occurrence_root,
@@ -2979,9 +2998,6 @@ class TemporalEventVersionProducer:
                 {
                     "schema": _TEMPORAL_EVENT_VERSION_PRODUCER_SCHEMA,
                     "event_occurrence_root": self.event_occurrence_root,
-                    "input_occurrence_root": self.event_occurrence_ref.input_account_root,
-                    "population_kind": self.event_occurrence_ref.population_kind.value,
-                    "occurrence_coordinate": self.event_occurrence_ref.occurrence_coordinate,
                 }
             ),
         )
@@ -3116,8 +3132,11 @@ class TimelineDeclaredProducerPopulation:
             for producer in (*self.base, *self.operation, *self.temporal_event)
         ]
         if len(roots) != len(set(roots)):
-            raise ValueError(
-                "declared producer population contains a duplicate producer root"
+            duplicate_root = next(
+                root for root in roots if roots.count(root) > 1
+            )
+            raise TimelineProducerIdentityCollisionError(
+                producer_root=duplicate_root
             )
         operation_coordinates = tuple(
             producer.input_occurrence_ref.occurrence_coordinate
@@ -3142,20 +3161,22 @@ class TimelineDeclaredProducerPopulation:
             semantic_hash(
                 {
                     "schema": _DECLARED_PRODUCER_POPULATION_SCHEMA,
-                    "base": [producer.producer_root for producer in self.base],
-                    "operation": [
+                    "base": sorted(
+                        producer.producer_root for producer in self.base
+                    ),
+                    "operation": sorted(
                         producer.producer_root for producer in self.operation
-                    ],
-                    "temporal_event": [
+                    ),
+                    "temporal_event": sorted(
                         producer.producer_root for producer in self.temporal_event
-                    ],
-                    "migration": [
+                    ),
+                    "migration": sorted(
                         producer.producer_root for producer in self.migration
-                    ],
-                    "committed_contribution": [
+                    ),
+                    "committed_contribution": sorted(
                         producer.producer_root
                         for producer in self.committed_contribution
-                    ],
+                    ),
                 }
             ),
         )
@@ -3188,103 +3209,357 @@ def _history_receipt_population_root(
     )
 
 
-def _occurrence_handle_root(handle: int) -> str:
-    if type(handle) is not int or handle < 0:
-        raise ValueError("occurrence handle must be a non-negative int")
+def _output_subject_identity_root(
+    *,
+    output_role: TimelineProducedVersionOutputRole,
+    address: LegalAddress,
+    intrinsic_facts: dict[str, JsonValue],
+) -> str:
+    if type(output_role) is not TimelineProducedVersionOutputRole:
+        raise TypeError("output_role must be TimelineProducedVersionOutputRole")
+    if type(address) is not LegalAddress:
+        raise TypeError("output subject address must be an exact LegalAddress")
     return semantic_hash(
         {
-            "schema": _MAP_OCCURRENCE_HANDLE_SCHEMA,
-            "handle": handle,
-        }
-    )
-
-
-@final
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _MapVersionSlot:
-    handle: int
-    version: ProvisionVersion
-    handle_root: str = field(
-        init=False,
-        repr=False,
-        compare=False,
-        hash=False,
-    )
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "handle_root", _occurrence_handle_root(self.handle))
-
-
-@final
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineProducedVersionOutputSubject:
-    identity_root: str
-    occurrence_handle_root: str
-
-    def __post_init__(self) -> None:
-        _require_account_root(self.identity_root)
-        _require_account_root(self.occurrence_handle_root)
-
-    @classmethod
-    def closed_for_producer(
-        cls,
-        *,
-        output_role: TimelineProducedVersionOutputRole,
-        address: LegalAddress,
-        handle: int,
-        producer: BaseVersionProducer
-        | OperationVersionProducer
-        | TemporalEventVersionProducer,
-    ) -> TimelineProducedVersionOutputSubject:
-        handle_root = _occurrence_handle_root(handle)
-        identity_body: dict[str, JsonValue] = {
             "schema": _OUTPUT_SUBJECT_IDENTITY_SCHEMA,
             "output_role": output_role.value,
             "address": _closed_address_projection_value(address),
+            "intrinsic_facts": intrinsic_facts,
         }
-        if type(producer) is BaseVersionProducer:
-            identity_body["base_occurrence_root"] = producer.base_occurrence_root
-            identity_body["terminal_receipt_root"] = producer.terminal_receipt_root
-            identity_body["seed_kind"] = producer.seed_kind
-        elif type(producer) is OperationVersionProducer:
-            identity_body["operation_occurrence_root"] = producer.operation_occurrence_root
-            identity_body["execution_terminal_receipt_root"] = (
-                producer.execution_terminal_receipt_root
-            )
-            identity_body["candidate_occurrence_root"] = (
-                producer.candidate_occurrence_root
-            )
-            identity_body["occurrence_coordinate"] = (
-                producer.input_occurrence_ref.occurrence_coordinate
-            )
-        elif type(producer) is TemporalEventVersionProducer:
-            identity_body["event_occurrence_root"] = producer.event_occurrence_root
-            identity_body["occurrence_coordinate"] = (
-                producer.event_occurrence_ref.occurrence_coordinate
-            )
-        else:
-            raise TypeError("producer must be a closed version producer variant")
-        return cls(
-            identity_root=semantic_hash(identity_body),
-            occurrence_handle_root=handle_root,
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineBaseStructuralSeedOutputSubject:
+    address: LegalAddress
+    base_occurrence_root: str
+    terminal_receipt_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        _require_account_root(self.base_occurrence_root)
+        _require_account_root(self.terminal_receipt_root)
+        object.__setattr__(
+            self,
+            "identity_root",
+            _output_subject_identity_root(
+                output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+                address=self.address,
+                intrinsic_facts={
+                    "base_occurrence_root": self.base_occurrence_root,
+                    "terminal_receipt_root": self.terminal_receipt_root,
+                    "seed_kind": "structural",
+                },
+            ),
         )
 
-    @classmethod
-    def for_occurrence_handle(
-        cls,
-        address: LegalAddress,
-        handle: int,
-        *,
-        output_role: TimelineProducedVersionOutputRole,
-        producer: BaseVersionProducer
-        | OperationVersionProducer
-        | TemporalEventVersionProducer,
-    ) -> TimelineProducedVersionOutputSubject:
-        return cls.closed_for_producer(
-            output_role=output_role,
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineBaseTitleOrFacetSeedOutputSubject:
+    address: LegalAddress
+    base_occurrence_root: str
+    terminal_receipt_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        _require_account_root(self.base_occurrence_root)
+        _require_account_root(self.terminal_receipt_root)
+        object.__setattr__(
+            self,
+            "identity_root",
+            _output_subject_identity_root(
+                output_role=TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED,
+                address=self.address,
+                intrinsic_facts={
+                    "base_occurrence_root": self.base_occurrence_root,
+                    "terminal_receipt_root": self.terminal_receipt_root,
+                    "seed_kind": "title_or_facet",
+                },
+            ),
+        )
+
+
+def _operation_output_subject_identity_root(
+    *,
+    output_role: TimelineProducedVersionOutputRole,
+    address: LegalAddress,
+    operation_occurrence_root: str,
+    execution_terminal_receipt_root: str,
+    candidate_occurrence_root: str,
+) -> str:
+    _require_account_root(operation_occurrence_root)
+    _require_account_root(execution_terminal_receipt_root)
+    _require_account_root(candidate_occurrence_root)
+    return _output_subject_identity_root(
+        output_role=output_role,
+        address=address,
+        intrinsic_facts={
+            "operation_occurrence_root": operation_occurrence_root,
+            "execution_terminal_receipt_root": execution_terminal_receipt_root,
+            "candidate_occurrence_root": candidate_occurrence_root,
+        },
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOperationPrimaryOutputSubject:
+    address: LegalAddress
+    operation_occurrence_root: str
+    execution_terminal_receipt_root: str
+    candidate_occurrence_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "identity_root",
+            _operation_output_subject_identity_root(
+                output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+                address=self.address,
+                operation_occurrence_root=self.operation_occurrence_root,
+                execution_terminal_receipt_root=self.execution_terminal_receipt_root,
+                candidate_occurrence_root=self.candidate_occurrence_root,
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePayloadDescendantOutputSubject:
+    address: LegalAddress
+    operation_occurrence_root: str
+    execution_terminal_receipt_root: str
+    candidate_occurrence_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "identity_root",
+            _operation_output_subject_identity_root(
+                output_role=TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT,
+                address=self.address,
+                operation_occurrence_root=self.operation_occurrence_root,
+                execution_terminal_receipt_root=self.execution_terminal_receipt_root,
+                candidate_occurrence_root=self.candidate_occurrence_root,
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRenumberSourceOutputSubject:
+    address: LegalAddress
+    operation_occurrence_root: str
+    execution_terminal_receipt_root: str
+    candidate_occurrence_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "identity_root",
+            _operation_output_subject_identity_root(
+                output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+                address=self.address,
+                operation_occurrence_root=self.operation_occurrence_root,
+                execution_terminal_receipt_root=self.execution_terminal_receipt_root,
+                candidate_occurrence_root=self.candidate_occurrence_root,
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRenumberDestinationOutputSubject:
+    address: LegalAddress
+    operation_occurrence_root: str
+    execution_terminal_receipt_root: str
+    candidate_occurrence_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "identity_root",
+            _operation_output_subject_identity_root(
+                output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
+                address=self.address,
+                operation_occurrence_root=self.operation_occurrence_root,
+                execution_terminal_receipt_root=self.execution_terminal_receipt_root,
+                candidate_occurrence_root=self.candidate_occurrence_root,
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineAncestorDerivedDescendantOutputSubject:
+    address: LegalAddress
+    operation_occurrence_root: str
+    execution_terminal_receipt_root: str
+    candidate_occurrence_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "identity_root",
+            _operation_output_subject_identity_root(
+                output_role=(
+                    TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT
+                ),
+                address=self.address,
+                operation_occurrence_root=self.operation_occurrence_root,
+                execution_terminal_receipt_root=self.execution_terminal_receipt_root,
+                candidate_occurrence_root=self.candidate_occurrence_root,
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineTemporalEventOutputSubject:
+    address: LegalAddress
+    event_occurrence_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        _require_account_root(self.event_occurrence_root)
+        object.__setattr__(
+            self,
+            "identity_root",
+            _output_subject_identity_root(
+                output_role=TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT,
+                address=self.address,
+                intrinsic_facts={
+                    "event_occurrence_root": self.event_occurrence_root,
+                },
+            ),
+        )
+
+
+type TimelineProducedVersionOutputSubject = (
+    TimelineBaseStructuralSeedOutputSubject
+    | TimelineBaseTitleOrFacetSeedOutputSubject
+    | TimelineOperationPrimaryOutputSubject
+    | TimelinePayloadDescendantOutputSubject
+    | TimelineRenumberSourceOutputSubject
+    | TimelineRenumberDestinationOutputSubject
+    | TimelineAncestorDerivedDescendantOutputSubject
+    | TimelineTemporalEventOutputSubject
+)
+
+
+def _closed_output_subject_for_producer(
+    *,
+    output_role: TimelineProducedVersionOutputRole,
+    address: LegalAddress,
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer,
+) -> TimelineProducedVersionOutputSubject:
+    if output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
+        if type(producer) is not BaseVersionProducer:
+            raise TypeError("base structural output requires BaseVersionProducer")
+        if producer.seed_kind != "structural":
+            raise ValueError("base structural output requires structural seed_kind")
+        return TimelineBaseStructuralSeedOutputSubject(
             address=address,
-            handle=handle,
-            producer=producer,
+            base_occurrence_root=producer.base_occurrence_root,
+            terminal_receipt_root=producer.terminal_receipt_root,
+        )
+    if output_role is TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED:
+        if type(producer) is not BaseVersionProducer:
+            raise TypeError("base title/facet output requires BaseVersionProducer")
+        if producer.seed_kind != "title_or_facet":
+            raise ValueError("base title/facet output requires title_or_facet seed_kind")
+        return TimelineBaseTitleOrFacetSeedOutputSubject(
+            address=address,
+            base_occurrence_root=producer.base_occurrence_root,
+            terminal_receipt_root=producer.terminal_receipt_root,
+        )
+    if output_role is TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT:
+        if type(producer) is not TemporalEventVersionProducer:
+            raise TypeError("temporal-event output requires TemporalEventVersionProducer")
+        return TimelineTemporalEventOutputSubject(
+            address=address,
+            event_occurrence_root=producer.event_occurrence_root,
+        )
+    if type(producer) is not OperationVersionProducer:
+        raise TypeError("operation output role requires OperationVersionProducer")
+    if output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY:
+        return TimelineOperationPrimaryOutputSubject(
+            address=address,
+            operation_occurrence_root=producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(
+                producer.execution_terminal_receipt_root
+            ),
+            candidate_occurrence_root=producer.candidate_occurrence_root,
+        )
+    if output_role is TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT:
+        return TimelinePayloadDescendantOutputSubject(
+            address=address,
+            operation_occurrence_root=producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(
+                producer.execution_terminal_receipt_root
+            ),
+            candidate_occurrence_root=producer.candidate_occurrence_root,
+        )
+    if output_role is TimelineProducedVersionOutputRole.RENUMBER_SOURCE:
+        return TimelineRenumberSourceOutputSubject(
+            address=address,
+            operation_occurrence_root=producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(
+                producer.execution_terminal_receipt_root
+            ),
+            candidate_occurrence_root=producer.candidate_occurrence_root,
+        )
+    if output_role is TimelineProducedVersionOutputRole.RENUMBER_DESTINATION:
+        return TimelineRenumberDestinationOutputSubject(
+            address=address,
+            operation_occurrence_root=producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(
+                producer.execution_terminal_receipt_root
+            ),
+            candidate_occurrence_root=producer.candidate_occurrence_root,
+        )
+    if output_role is TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT:
+        return TimelineAncestorDerivedDescendantOutputSubject(
+            address=address,
+            operation_occurrence_root=producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(
+                producer.execution_terminal_receipt_root
+            ),
+            candidate_occurrence_root=producer.candidate_occurrence_root,
+        )
+    raise ValueError("output_role is not a closed produced-version output role")
+
+
+def _validate_output_subject_for_producer(
+    *,
+    output_role: TimelineProducedVersionOutputRole,
+    output_subject: TimelineProducedVersionOutputSubject,
+    address: LegalAddress,
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer,
+) -> None:
+    expected = _closed_output_subject_for_producer(
+        output_role=output_role,
+        address=address,
+        producer=producer,
+    )
+    if type(output_subject) is not type(expected):
+        raise TypeError(
+            "output_subject exact type does not match output_role and producer"
+        )
+    if output_subject != expected:
+        raise ValueError(
+            "output_subject intrinsic facts do not match its exact producer"
         )
 
 
@@ -3300,22 +3575,97 @@ def _closed_address_projection_value(address: LegalAddress) -> JsonValue:
     return closed_address_projection(address)
 
 
-def _compute_row_identity(
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class OutputKey:
+    """Stable intrinsic join key for one produced output occurrence."""
+
+    producer_root: str
+    output_role: TimelineProducedVersionOutputRole
+    output_subject_identity_root: str
+    address: LegalAddress
+    final_version_root: str
+    key_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        _require_account_root(self.producer_root)
+        if type(self.output_role) is not TimelineProducedVersionOutputRole:
+            raise TypeError("OutputKey.output_role must be exact")
+        _require_account_root(self.output_subject_identity_root)
+        if type(self.address) is not LegalAddress:
+            raise TypeError("OutputKey.address must be an exact LegalAddress")
+        _require_account_root(self.final_version_root)
+        object.__setattr__(
+            self,
+            "key_root",
+            semantic_hash(
+                {
+                    "schema": _OUTPUT_KEY_SCHEMA,
+                    "producer_root": self.producer_root,
+                    "output_role": self.output_role.value,
+                    "output_subject_identity_root": (
+                        self.output_subject_identity_root
+                    ),
+                    "address": _closed_address_projection_value(self.address),
+                    "final_version_root": self.final_version_root,
+                }
+            ),
+        )
+
+
+def _compute_output_key(
     *,
     producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
     output_role: TimelineProducedVersionOutputRole,
     output_subject: TimelineProducedVersionOutputSubject,
     address: LegalAddress,
     final_version: ProvisionVersion,
+) -> OutputKey:
+    _validate_output_subject_for_producer(
+        output_role=output_role,
+        output_subject=output_subject,
+        address=address,
+        producer=producer,
+    )
+    _validate_final_version_carrier(final_version)
+    return OutputKey(
+        producer_root=producer.producer_root,
+        output_role=output_role,
+        output_subject_identity_root=output_subject.identity_root,
+        address=address,
+        final_version_root=_provision_version_root(final_version),
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _MapVersionSlot:
+    """Construction-only slot; ``handle`` never enters a retained root."""
+
+    handle: int
+    output_key: OutputKey
+    version: ProvisionVersion
+
+    def __post_init__(self) -> None:
+        if type(self.handle) is not int or self.handle < 0:
+            raise ValueError("map slot handle must be a non-negative int")
+        if type(self.output_key) is not OutputKey:
+            raise TypeError("map slot output_key must be an exact OutputKey")
+        _validate_final_version_carrier(self.version)
+        if self.output_key.final_version_root != _provision_version_root(self.version):
+            raise ValueError("map slot output_key does not commit its exact version")
+
+
+def _compute_row_identity(
+    *,
+    output_key: OutputKey,
 ) -> str:
+    if type(output_key) is not OutputKey:
+        raise TypeError("output_key must be an exact OutputKey")
     return semantic_hash(
         {
             "schema": _PRODUCED_VERSION_ROW_IDENTITY_SCHEMA,
-            "producer_root": producer.producer_root,
-            "output_role": output_role.value,
-            "output_subject_identity_root": output_subject.identity_root,
-            "address": _closed_address_projection_value(address),
-            "final_version_root": _provision_version_root(final_version),
+            "output_key_root": output_key.key_root,
         }
     )
 
@@ -3336,9 +3686,6 @@ def _producer_canonical_body(
     if type(producer) is BaseVersionProducer:
         return {
             "kind": "base",
-            "input_occurrence_root": producer.input_occurrence_ref.input_account_root,
-            "population_kind": producer.input_occurrence_ref.population_kind.value,
-            "occurrence_coordinate": producer.input_occurrence_ref.occurrence_coordinate,
             "base_occurrence_root": producer.base_occurrence_root,
             "terminal_receipt_root": producer.terminal_receipt_root,
             "seed_kind": producer.seed_kind,
@@ -3346,9 +3693,6 @@ def _producer_canonical_body(
     if type(producer) is OperationVersionProducer:
         return {
             "kind": "operation",
-            "input_occurrence_root": producer.input_occurrence_ref.input_account_root,
-            "population_kind": producer.input_occurrence_ref.population_kind.value,
-            "occurrence_coordinate": producer.input_occurrence_ref.occurrence_coordinate,
             "operation_occurrence_root": producer.operation_occurrence_root,
             "execution_terminal_receipt_root": producer.execution_terminal_receipt_root,
             "candidate_occurrence_root": producer.candidate_occurrence_root,
@@ -3357,9 +3701,6 @@ def _producer_canonical_body(
         return {
             "kind": "temporal_event",
             "event_occurrence_root": producer.event_occurrence_root,
-            "input_occurrence_root": producer.event_occurrence_ref.input_account_root,
-            "population_kind": producer.event_occurrence_ref.population_kind.value,
-            "occurrence_coordinate": producer.event_occurrence_ref.occurrence_coordinate,
         }
     raise TypeError("producer must be a closed version producer variant")
 
@@ -3367,6 +3708,7 @@ def _producer_canonical_body(
 def _compute_row_root(
     *,
     row_identity: str,
+    output_key: OutputKey,
     producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
     output_role: TimelineProducedVersionOutputRole,
     output_subject: TimelineProducedVersionOutputSubject,
@@ -3378,6 +3720,7 @@ def _compute_row_root(
         {
             "schema": _PRODUCED_VERSION_ROW_SCHEMA,
             "row_identity": row_identity,
+            "output_key_root": output_key.key_root,
             "producer": _producer_canonical_body(producer),
             "output_role": output_role.value,
             "output_subject_identity_root": output_subject.identity_root,
@@ -3394,6 +3737,7 @@ class TimelineProducedVersionRow:
     producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer
     output_role: TimelineProducedVersionOutputRole
     output_subject: TimelineProducedVersionOutputSubject
+    output_key: OutputKey
     address: LegalAddress
     final_version: ProvisionVersion
     row_identity: str
@@ -3408,10 +3752,22 @@ class TimelineProducedVersionRow:
     )
 
     def __post_init__(self) -> None:
+        if type(self.producer) not in {
+            BaseVersionProducer,
+            OperationVersionProducer,
+            TemporalEventVersionProducer,
+        }:
+            raise TypeError("producer must be an exact writable producer variant")
         if type(self.output_role) is not TimelineProducedVersionOutputRole:
             raise TypeError("output_role must be TimelineProducedVersionOutputRole")
-        if type(self.output_subject) is not TimelineProducedVersionOutputSubject:
-            raise TypeError("output_subject must be TimelineProducedVersionOutputSubject")
+        _validate_output_subject_for_producer(
+            output_role=self.output_role,
+            output_subject=self.output_subject,
+            address=self.address,
+            producer=self.producer,
+        )
+        if type(self.output_key) is not OutputKey:
+            raise TypeError("output_key must be an exact OutputKey")
         if type(self.address) is not LegalAddress:
             raise TypeError("address must be LegalAddress")
         if type(self.final_version) is not ProvisionVersion:
@@ -3423,17 +3779,21 @@ class TimelineProducedVersionRow:
         if self.enrichment_chain_root is not None:
             _require_account_root(self.enrichment_chain_root)
         _validate_final_version_carrier(self.final_version)
-        expected_identity = _compute_row_identity(
+        expected_output_key = _compute_output_key(
             producer=self.producer,
             output_role=self.output_role,
             output_subject=self.output_subject,
             address=self.address,
             final_version=self.final_version,
         )
+        if self.output_key != expected_output_key:
+            raise ValueError("output_key does not recompute from row fields")
+        expected_identity = _compute_row_identity(output_key=self.output_key)
         if self.row_identity != expected_identity:
             raise ValueError("row_identity does not recompute from row fields")
         expected_root = _compute_row_root(
             row_identity=self.row_identity,
+            output_key=self.output_key,
             producer=self.producer,
             output_role=self.output_role,
             output_subject=self.output_subject,
@@ -3461,6 +3821,12 @@ class TimelineProducedVersionPopulation:
         if type(self.row_count) is not int or self.row_count != len(self.rows):
             raise ValueError("row_count must equal len(rows)")
         _require_account_root(self.population_root)
+        output_key_roots = [row.output_key.key_root for row in self.rows]
+        if len(set(output_key_roots)) != len(output_key_roots):
+            duplicate_root = next(
+                root for root in output_key_roots if output_key_roots.count(root) > 1
+            )
+            raise TimelineOutputKeyCollisionError(output_key_root=duplicate_root)
         identities = [row.row_identity for row in self.rows]
         if len(set(identities)) != len(identities):
             raise ValueError("duplicate row_identity in produced-version population")
@@ -3471,7 +3837,7 @@ class TimelineProducedVersionPopulation:
         expected_root = semantic_hash(
             {
                 "schema": _PRODUCED_VERSION_POPULATION_SCHEMA,
-                "row_roots": [row.row_root for row in self.rows],
+                "row_roots": sorted(row.row_root for row in self.rows),
             }
         )
         if self.population_root != expected_root:
@@ -3526,6 +3892,34 @@ class TimelineVersionEnrichmentJoin:
             raise ValueError("enrichment_join_root does not recompute")
 
 
+def _production_join_root(
+    *,
+    producer_root: str,
+    input_occurrence_root: str,
+    terminal_receipt_root: str,
+    produced_row_identities: tuple[str, ...],
+    produced_row_roots: tuple[str, ...],
+    enrichment_join_roots: tuple[str, ...],
+) -> str:
+    if len(produced_row_identities) != len(produced_row_roots):
+        raise ValueError("production join row identities and roots must align")
+    produced_rows = sorted(
+        zip(produced_row_identities, produced_row_roots, strict=True),
+        key=lambda pair: pair[0],
+    )
+    return semantic_hash(
+        {
+            "schema": _PRODUCTION_JOIN_SCHEMA,
+            "producer_root": producer_root,
+            "input_occurrence_root": input_occurrence_root,
+            "terminal_receipt_root": terminal_receipt_root,
+            "produced_row_identities": [identity for identity, _root in produced_rows],
+            "produced_row_roots": [root for _identity, root in produced_rows],
+            "enrichment_join_roots": sorted(enrichment_join_roots),
+        }
+    )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionProductionJoin:
@@ -3540,6 +3934,12 @@ class TimelineVersionProductionJoin:
     join_root: str
 
     def __post_init__(self) -> None:
+        if type(self.producer) not in {
+            BaseVersionProducer,
+            OperationVersionProducer,
+            TemporalEventVersionProducer,
+        }:
+            raise TypeError("production join producer must be an exact variant")
         _require_account_root(self.input_occurrence_root)
         _require_account_root(self.terminal_receipt_root)
         if len(self.produced_row_identities) != self.output_count:
@@ -3551,45 +3951,65 @@ class TimelineVersionProductionJoin:
         if len(set(self.produced_row_identities)) != len(self.produced_row_identities):
             raise ValueError("produced_row_identities must be unique within join")
         _require_account_root(self.join_root)
+        expected_root = _production_join_root(
+            producer_root=self.producer.producer_root,
+            input_occurrence_root=self.input_occurrence_root,
+            terminal_receipt_root=self.terminal_receipt_root,
+            produced_row_identities=self.produced_row_identities,
+            produced_row_roots=self.produced_row_roots,
+            enrichment_join_roots=self.enrichment_join_roots,
+        )
+        if self.join_root != expected_root:
+            raise ValueError("production join root does not recompute")
 
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineFinalMapOccurrenceRef:
+class FinalOutputOccurrence:
+    """Intrinsic final-map occurrence joined by its stable output key."""
+
     address: LegalAddress
-    occurrence_handle_root: str
+    output_key: OutputKey
     final_version_root: str
-    occurrence_root: str
+    occurrence_root: str = field(init=False, repr=False, compare=False, hash=False)
 
     def __post_init__(self) -> None:
         if type(self.address) is not LegalAddress:
             raise TypeError("address must be LegalAddress")
-        _require_account_root(self.occurrence_handle_root)
+        if type(self.output_key) is not OutputKey:
+            raise TypeError("output_key must be an exact OutputKey")
         _require_account_root(self.final_version_root)
-        _require_account_root(self.occurrence_root)
-        expected = semantic_hash(
-            {
-                "schema": _FINAL_MAP_OCCURRENCE_SCHEMA,
-                "address": _closed_address_projection_value(self.address),
-                "occurrence_handle_root": self.occurrence_handle_root,
-                "final_version_root": self.final_version_root,
-            }
+        if self.output_key.address != self.address:
+            raise ValueError("final occurrence address does not match its output key")
+        if self.output_key.final_version_root != self.final_version_root:
+            raise ValueError(
+                "final occurrence version root does not match its output key"
+            )
+        object.__setattr__(
+            self,
+            "occurrence_root",
+            semantic_hash(
+                {
+                    "schema": _FINAL_MAP_OCCURRENCE_SCHEMA,
+                    "address": _closed_address_projection_value(self.address),
+                    "output_key_root": self.output_key.key_root,
+                    "final_version_root": self.final_version_root,
+                }
+            ),
         )
-        if self.occurrence_root != expected:
-            raise ValueError("occurrence_root does not recompute")
 
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionReconciliationReceipt:
-    map_occurrence: TimelineFinalMapOccurrenceRef
+    map_occurrence: FinalOutputOccurrence
     produced_row_identity: str
     produced_row_root: str
     receipt_root: str
 
     def __post_init__(self) -> None:
-        if type(self.map_occurrence) is not TimelineFinalMapOccurrenceRef:
-            raise TypeError("map_occurrence must be TimelineFinalMapOccurrenceRef")
+        if type(self.map_occurrence) is not FinalOutputOccurrence:
+            raise TypeError("map_occurrence must be FinalOutputOccurrence")
         _require_account_root(self.produced_row_identity)
         _require_account_root(self.produced_row_root)
         _require_account_root(self.receipt_root)
@@ -3629,6 +4049,7 @@ class _TimelineProducedRowDraft:
         "producer",
         "output_role",
         "output_subject",
+        "output_key",
         "address",
         "final_version",
         "enrichment_chain_root",
@@ -3657,13 +4078,14 @@ class _TimelineProducedRowDraft:
         self.final_version = final_version
         self.enrichment_chain_root = enrichment_chain_root
         self.occurrence_handle = occurrence_handle
-        self.row_identity = _compute_row_identity(
+        self.output_key = _compute_output_key(
             producer=producer,
             output_role=output_role,
             output_subject=output_subject,
             address=address,
             final_version=final_version,
         )
+        self.row_identity = _compute_row_identity(output_key=self.output_key)
 
 
 class TimelineMapWorkspace:
@@ -3675,7 +4097,7 @@ class TimelineMapWorkspace:
         "_row_drafts",
         "_production_joins",
         "_enrichment_joins",
-        "_draft_by_identity",
+        "_draft_by_output_key_root",
         "_legacy_input_account_root",
         "_next_handle",
         "_handle_by_version_id",
@@ -3690,7 +4112,7 @@ class TimelineMapWorkspace:
         self._row_drafts: list[_TimelineProducedRowDraft] = []
         self._production_joins: list[TimelineVersionProductionJoin] = []
         self._enrichment_joins: list[TimelineVersionEnrichmentJoin] = []
-        self._draft_by_identity: dict[str, _TimelineProducedRowDraft] = {}
+        self._draft_by_output_key_root: dict[str, _TimelineProducedRowDraft] = {}
         self._legacy_input_account_root = legacy_input_account_root
         self._next_handle = 0
         self._handle_by_version_id: dict[int, int] = {}
@@ -3750,16 +4172,13 @@ class TimelineMapWorkspace:
                 enrichment_join_roots=(),
                 output_count=0,
                 enrichment_count=0,
-                join_root=semantic_hash(
-                    {
-                        "schema": _PRODUCTION_JOIN_SCHEMA,
-                        "producer_root": producer.producer_root,
-                        "input_occurrence_root": input_root,
-                        "terminal_receipt_root": terminal_root,
-                        "produced_row_identities": [],
-                        "produced_row_roots": [],
-                        "enrichment_join_roots": [],
-                    }
+                join_root=_production_join_root(
+                    producer_root=producer.producer_root,
+                    input_occurrence_root=input_root,
+                    terminal_receipt_root=terminal_root,
+                    produced_row_identities=(),
+                    produced_row_roots=(),
+                    enrichment_join_roots=(),
                 ),
             )
             self._join_index_by_producer_root[producer.producer_root] = len(
@@ -3908,11 +4327,11 @@ class TimelineMapWorkspace:
                         temporal_event_producer=temporal_producer,
                         creator_producer_root=creator.producer_root,
                     )
-                    new_slots.append(_MapVersionSlot(handle=handle, version=after_version))
+                    new_slots.append(self._slot_for_handle(address, handle))
                     self._handle_by_version_id[id(after_version)] = handle
                     continue
                 if handle is not None and before_version is after_version:
-                    new_slots.append(_MapVersionSlot(handle=handle, version=after_version))
+                    new_slots.append(old_slots[coordinate])
                     continue
                 self.land_temporal_event_output(
                     address=address,
@@ -3953,18 +4372,36 @@ class TimelineMapWorkspace:
             self._sync_timeline_from_slots(address)
 
     def _record_row_draft(self, draft: _TimelineProducedRowDraft) -> None:
-        if draft.row_identity in self._draft_by_identity:
-            raise ValueError("duplicate produced-version row identity")
-        self._draft_by_identity[draft.row_identity] = draft
+        self._require_output_key_available(draft)
+        self._draft_by_output_key_root[draft.output_key.key_root] = draft
         self._row_drafts.append(draft)
+
+    def _require_output_key_available(
+        self,
+        draft: _TimelineProducedRowDraft,
+        *,
+        replacing: _TimelineProducedRowDraft | None = None,
+    ) -> None:
+        existing = self._draft_by_output_key_root.get(draft.output_key.key_root)
+        if existing is not None and existing is not replacing:
+            raise TimelineOutputKeyCollisionError(
+                output_key_root=draft.output_key.key_root
+            )
 
     def _install_slot(
         self,
         address: LegalAddress,
         version: ProvisionVersion,
+        output_key: OutputKey,
     ) -> _MapVersionSlot:
+        if output_key.address != address:
+            raise ValueError("map slot address does not match its OutputKey")
         handle = self._allocate_handle()
-        slot = _MapVersionSlot(handle=handle, version=version)
+        slot = _MapVersionSlot(
+            handle=handle,
+            output_key=output_key,
+            version=version,
+        )
         self._slots[address] = [slot]
         self._handle_by_version_id[id(version)] = handle
         self._sync_timeline_from_slots(address)
@@ -3974,9 +4411,16 @@ class TimelineMapWorkspace:
         self,
         address: LegalAddress,
         version: ProvisionVersion,
+        output_key: OutputKey,
     ) -> _MapVersionSlot:
+        if output_key.address != address:
+            raise ValueError("map slot address does not match its OutputKey")
         handle = self._allocate_handle()
-        slot = _MapVersionSlot(handle=handle, version=version)
+        slot = _MapVersionSlot(
+            handle=handle,
+            output_key=output_key,
+            version=version,
+        )
         self._slots.setdefault(address, []).append(slot)
         self._handle_by_version_id[id(version)] = handle
         self._sync_timeline_from_slots(address)
@@ -3988,7 +4432,10 @@ class TimelineMapWorkspace:
         *,
         handle: int,
         version: ProvisionVersion,
+        output_key: OutputKey,
     ) -> None:
+        if output_key.address != address:
+            raise ValueError("map slot address does not match its OutputKey")
         slots = self._slots.get(address)
         if slots is None:
             raise ValueError("enrichment could not locate map occurrence handle")
@@ -3996,23 +4443,41 @@ class TimelineMapWorkspace:
             if slot.handle == handle:
                 self._handle_by_version_id.pop(id(slot.version), None)
                 self._handle_by_version_id[id(version)] = handle
-                slots[index] = _MapVersionSlot(handle=handle, version=version)
+                slots[index] = _MapVersionSlot(
+                    handle=handle,
+                    output_key=output_key,
+                    version=version,
+                )
                 self._sync_timeline_from_slots(address)
                 return
         raise ValueError("enrichment could not locate map occurrence handle")
 
-    def _append_enrichment_to_temporal_join(
+    def _slot_for_handle(
+        self,
+        address: LegalAddress,
+        handle: int,
+    ) -> _MapVersionSlot:
+        slots = self._slots.get(address)
+        if slots is None:
+            raise ValueError("map occurrence handle has no current address")
+        matches = tuple(slot for slot in slots if slot.handle == handle)
+        if len(matches) != 1:
+            raise ValueError("map occurrence handle does not resolve exactly once")
+        (resolved_slot,) = matches
+        return resolved_slot
+
+    def _temporal_join_with_enrichment(
         self,
         *,
         join_index: int,
         enrichment_join_root: str,
-    ) -> None:
+    ) -> TimelineVersionProductionJoin:
         last = self._production_joins[join_index]
         if type(last.producer) is not TemporalEventVersionProducer:
             raise ValueError(
                 "enrichment can only charge a temporal-event production join"
             )
-        updated = TimelineVersionProductionJoin(
+        return TimelineVersionProductionJoin(
             producer=last.producer,
             input_occurrence_root=last.input_occurrence_root,
             terminal_receipt_root=last.terminal_receipt_root,
@@ -4021,22 +4486,18 @@ class TimelineMapWorkspace:
             enrichment_join_roots=(*last.enrichment_join_roots, enrichment_join_root),
             output_count=last.output_count,
             enrichment_count=last.enrichment_count + 1,
-            join_root=semantic_hash(
-                {
-                    "schema": _PRODUCTION_JOIN_SCHEMA,
-                    "producer_root": last.producer.producer_root,
-                    "input_occurrence_root": last.input_occurrence_root,
-                    "terminal_receipt_root": last.terminal_receipt_root,
-                    "produced_row_identities": list(last.produced_row_identities),
-                    "produced_row_roots": list(last.produced_row_roots),
-                    "enrichment_join_roots": list(
-                        (*last.enrichment_join_roots, enrichment_join_root)
-                    ),
-                }
+            join_root=_production_join_root(
+                producer_root=last.producer.producer_root,
+                input_occurrence_root=last.input_occurrence_root,
+                terminal_receipt_root=last.terminal_receipt_root,
+                produced_row_identities=last.produced_row_identities,
+                produced_row_roots=last.produced_row_roots,
+                enrichment_join_roots=(
+                    *last.enrichment_join_roots,
+                    enrichment_join_root,
+                ),
             ),
         )
-        self._production_joins[join_index] = updated
-
     def _seed_base_version(
         self,
         *,
@@ -4057,11 +4518,9 @@ class TimelineMapWorkspace:
             raise ValueError(
                 "a declared base producer seeds exactly one timeline version"
             )
-        slot = self._install_slot(address, version)
-        subject = TimelineProducedVersionOutputSubject.closed_for_producer(
+        subject = _closed_output_subject_for_producer(
             output_role=output_role,
             address=address,
-            handle=slot.handle,
             producer=producer,
         )
         draft = _TimelineProducedRowDraft(
@@ -4070,14 +4529,19 @@ class TimelineMapWorkspace:
             output_subject=subject,
             address=address,
             final_version=version,
-            occurrence_handle=slot.handle,
+            occurrence_handle=self._next_handle,
         )
+        self._require_output_key_available(draft)
+        slot = self._install_slot(address, version, draft.output_key)
+        if slot.handle != draft.occurrence_handle:
+            raise RuntimeError("allocated map handle diverged from validated draft")
         self._record_row_draft(draft)
         self._append_produced_to_base_join(
             join_index=join_index,
             row_identity=draft.row_identity,
             row_root=_compute_row_root(
                 row_identity=draft.row_identity,
+                output_key=draft.output_key,
                 producer=producer,
                 output_role=draft.output_role,
                 output_subject=subject,
@@ -4134,16 +4598,13 @@ class TimelineMapWorkspace:
             enrichment_join_roots=last.enrichment_join_roots,
             output_count=1,
             enrichment_count=last.enrichment_count,
-            join_root=semantic_hash(
-                {
-                    "schema": _PRODUCTION_JOIN_SCHEMA,
-                    "producer_root": last.producer.producer_root,
-                    "input_occurrence_root": last.input_occurrence_root,
-                    "terminal_receipt_root": last.terminal_receipt_root,
-                    "produced_row_identities": [row_identity],
-                    "produced_row_roots": [row_root],
-                    "enrichment_join_roots": list(last.enrichment_join_roots),
-                }
+            join_root=_production_join_root(
+                producer_root=last.producer.producer_root,
+                input_occurrence_root=last.input_occurrence_root,
+                terminal_receipt_root=last.terminal_receipt_root,
+                produced_row_identities=(row_identity,),
+                produced_row_roots=(row_root,),
+                enrichment_join_roots=last.enrichment_join_roots,
             ),
         )
         self._production_joins[join_index] = updated
@@ -4184,18 +4645,16 @@ class TimelineMapWorkspace:
             enrichment_join_roots=last.enrichment_join_roots,
             output_count=last.output_count + 1,
             enrichment_count=last.enrichment_count,
-            join_root=semantic_hash(
-                {
-                    "schema": _PRODUCTION_JOIN_SCHEMA,
-                    "producer_root": last.producer.producer_root,
-                    "input_occurrence_root": last.input_occurrence_root,
-                    "terminal_receipt_root": last.terminal_receipt_root,
-                    "produced_row_identities": list(
-                        (*last.produced_row_identities, row_identity)
-                    ),
-                    "produced_row_roots": list((*last.produced_row_roots, row_root)),
-                    "enrichment_join_roots": list(last.enrichment_join_roots),
-                }
+            join_root=_production_join_root(
+                producer_root=last.producer.producer_root,
+                input_occurrence_root=last.input_occurrence_root,
+                terminal_receipt_root=last.terminal_receipt_root,
+                produced_row_identities=(
+                    *last.produced_row_identities,
+                    row_identity,
+                ),
+                produced_row_roots=(*last.produced_row_roots, row_root),
+                enrichment_join_roots=last.enrichment_join_roots,
             ),
         )
         self._production_joins[join_index] = updated
@@ -4218,14 +4677,9 @@ class TimelineMapWorkspace:
             execution_terminal_receipt_root=execution_terminal_receipt_root,
         )
         join_index = self._declared_join_index_for_producer(producer)
-        if address in self._slots:
-            slot = self._append_slot(address, version)
-        else:
-            slot = self._install_slot(address, version)
-        subject = TimelineProducedVersionOutputSubject.closed_for_producer(
+        subject = _closed_output_subject_for_producer(
             output_role=output_role,
             address=address,
-            handle=slot.handle,
             producer=producer,
         )
         draft = _TimelineProducedRowDraft(
@@ -4234,11 +4688,19 @@ class TimelineMapWorkspace:
             output_subject=subject,
             address=address,
             final_version=version,
-            occurrence_handle=slot.handle,
+            occurrence_handle=self._next_handle,
         )
+        self._require_output_key_available(draft)
+        if address in self._slots:
+            slot = self._append_slot(address, version, draft.output_key)
+        else:
+            slot = self._install_slot(address, version, draft.output_key)
+        if slot.handle != draft.occurrence_handle:
+            raise RuntimeError("allocated map handle diverged from validated draft")
         self._record_row_draft(draft)
         row_root = _compute_row_root(
             row_identity=draft.row_identity,
+            output_key=draft.output_key,
             producer=producer,
             output_role=draft.output_role,
             output_subject=subject,
@@ -4367,14 +4829,9 @@ class TimelineMapWorkspace:
             event_occurrence_root=event_occurrence_root,
         )
         join_index = self._declared_join_index_for_producer(producer)
-        if address in self._slots:
-            slot = self._append_slot(address, version)
-        else:
-            slot = self._install_slot(address, version)
-        subject = TimelineProducedVersionOutputSubject.closed_for_producer(
+        subject = _closed_output_subject_for_producer(
             output_role=TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT,
             address=address,
-            handle=slot.handle,
             producer=producer,
         )
         draft = _TimelineProducedRowDraft(
@@ -4383,11 +4840,19 @@ class TimelineMapWorkspace:
             output_subject=subject,
             address=address,
             final_version=version,
-            occurrence_handle=slot.handle,
+            occurrence_handle=self._next_handle,
         )
+        self._require_output_key_available(draft)
+        if address in self._slots:
+            slot = self._append_slot(address, version, draft.output_key)
+        else:
+            slot = self._install_slot(address, version, draft.output_key)
+        if slot.handle != draft.occurrence_handle:
+            raise RuntimeError("allocated map handle diverged from validated draft")
         self._record_row_draft(draft)
         row_root = _compute_row_root(
             row_identity=draft.row_identity,
+            output_key=draft.output_key,
             producer=producer,
             output_role=draft.output_role,
             output_subject=subject,
@@ -4405,18 +4870,16 @@ class TimelineMapWorkspace:
             enrichment_join_roots=last.enrichment_join_roots,
             output_count=last.output_count + 1,
             enrichment_count=last.enrichment_count,
-            join_root=semantic_hash(
-                {
-                    "schema": _PRODUCTION_JOIN_SCHEMA,
-                    "producer_root": last.producer.producer_root,
-                    "input_occurrence_root": last.input_occurrence_root,
-                    "terminal_receipt_root": last.terminal_receipt_root,
-                    "produced_row_identities": list(
-                        (*last.produced_row_identities, draft.row_identity)
-                    ),
-                    "produced_row_roots": list((*last.produced_row_roots, row_root)),
-                    "enrichment_join_roots": list(last.enrichment_join_roots),
-                }
+            join_root=_production_join_root(
+                producer_root=last.producer.producer_root,
+                input_occurrence_root=last.input_occurrence_root,
+                terminal_receipt_root=last.terminal_receipt_root,
+                produced_row_identities=(
+                    *last.produced_row_identities,
+                    draft.row_identity,
+                ),
+                produced_row_roots=(*last.produced_row_roots, row_root),
+                enrichment_join_roots=last.enrichment_join_roots,
             ),
         )
         self._production_joins[join_index] = updated
@@ -4438,13 +4901,31 @@ class TimelineMapWorkspace:
         join_index = self._declared_join_index_for_producer(
             temporal_event_producer
         )
-        draft: _TimelineProducedRowDraft | None = None
-        for existing in self._row_drafts:
-            if existing.occurrence_handle == occurrence_handle:
-                draft = existing
-                break
-        if draft is None:
+        matching_drafts = tuple(
+            existing
+            for existing in self._row_drafts
+            if existing.occurrence_handle == occurrence_handle
+        )
+        if len(matching_drafts) != 1:
             raise ValueError("enrichment requires an existing creator-owned draft")
+        (draft,) = matching_drafts
+        if draft.address != address:
+            raise ValueError("enrichment address does not match its creator draft")
+        _require_account_root(creator_producer_root)
+        if draft.producer.producer_root != creator_producer_root:
+            raise ValueError("enrichment creator root does not match its creator draft")
+        current_slot = self._slot_for_handle(address, occurrence_handle)
+        if current_slot.output_key != draft.output_key:
+            raise ValueError("enrichment current slot does not join its creator draft")
+        _validate_final_version_carrier(before_version)
+        _validate_final_version_carrier(after_version)
+        if (
+            current_slot.version != before_version
+            or draft.final_version != before_version
+        ):
+            raise ValueError(
+                "enrichment before_version does not equal the exact current slot version"
+            )
         changed_fields = _enrichment_changed_fields(before_version, after_version)
         before_root = _provision_version_root(before_version)
         enrichment = TimelineVersionEnrichmentJoin(
@@ -4466,11 +4947,9 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        self._enrichment_joins.append(enrichment)
-        subject = TimelineProducedVersionOutputSubject.closed_for_producer(
+        subject = _closed_output_subject_for_producer(
             output_role=draft.output_role,
             address=address,
-            handle=occurrence_handle,
             producer=draft.producer,
         )
         updated = _TimelineProducedRowDraft(
@@ -4482,19 +4961,23 @@ class TimelineMapWorkspace:
             occurrence_handle=occurrence_handle,
             enrichment_chain_root=enrichment.enrichment_join_root,
         )
-        self._draft_by_identity.pop(draft.row_identity, None)
-        self._draft_by_identity[updated.row_identity] = updated
-        idx = self._row_drafts.index(draft)
-        self._row_drafts[idx] = updated
+        self._require_output_key_available(updated, replacing=draft)
+        updated_temporal_join = self._temporal_join_with_enrichment(
+            join_index=join_index,
+            enrichment_join_root=enrichment.enrichment_join_root,
+        )
+        draft_index = self._row_drafts.index(draft)
         self._replace_slot_version(
             address,
             handle=occurrence_handle,
             version=after_version,
+            output_key=updated.output_key,
         )
-        self._append_enrichment_to_temporal_join(
-            join_index=join_index,
-            enrichment_join_root=enrichment.enrichment_join_root,
-        )
+        self._enrichment_joins.append(enrichment)
+        self._draft_by_output_key_root.pop(draft.output_key.key_root, None)
+        self._draft_by_output_key_root[updated.output_key.key_root] = updated
+        self._row_drafts[draft_index] = updated
+        self._production_joins[join_index] = updated_temporal_join
 
     def sync_slots_after_external_timeline_mutation(
         self,
@@ -4513,14 +4996,13 @@ class TimelineMapWorkspace:
             for version in timeline.versions:
                 existing = old_by_version_id.get(id(version))
                 if existing is not None:
-                    new_slots.append(
-                        _MapVersionSlot(handle=existing.handle, version=version)
-                    )
+                    new_slots.append(existing)
                     self._handle_by_version_id[id(version)] = existing.handle
                     continue
-                handle = self._allocate_handle()
-                new_slots.append(_MapVersionSlot(handle=handle, version=version))
-                self._handle_by_version_id[id(version)] = handle
+                raise ValueError(
+                    "external timeline mutation introduced a version without an "
+                    "intrinsic OutputKey"
+                )
             self._slots[address] = new_slots
             self._sync_timeline_from_slots(address)
 
@@ -4566,11 +5048,13 @@ class TimelineMapWorkspace:
                 producer=draft.producer,
                 output_role=draft.output_role,
                 output_subject=draft.output_subject,
+                output_key=draft.output_key,
                 address=draft.address,
                 final_version=draft.final_version,
                 row_identity=draft.row_identity,
                 row_root=_compute_row_root(
                     row_identity=draft.row_identity,
+                    output_key=draft.output_key,
                     producer=draft.producer,
                     output_role=draft.output_role,
                     output_subject=draft.output_subject,
@@ -4588,7 +5072,7 @@ class TimelineMapWorkspace:
             population_root=semantic_hash(
                 {
                     "schema": _PRODUCED_VERSION_POPULATION_SCHEMA,
-                    "row_roots": [row.row_root for row in rows],
+                    "row_roots": sorted(row.row_root for row in rows),
                 }
             ),
         )
@@ -4596,13 +5080,17 @@ class TimelineMapWorkspace:
         production_root = semantic_hash(
             {
                 "schema": _PRODUCTION_JOIN_SCHEMA + ".population",
-                "join_roots": [join.join_root for join in self._production_joins],
+                "join_roots": sorted(
+                    join.join_root for join in self._production_joins
+                ),
             }
         )
         enrichment_root = semantic_hash(
             {
                 "schema": _ENRICHMENT_JOIN_SCHEMA + ".population",
-                "join_roots": [join.enrichment_join_root for join in self._enrichment_joins],
+                "join_roots": sorted(
+                    join.enrichment_join_root for join in self._enrichment_joins
+                ),
             }
         )
         joins = TimelineProducedVersionJoinPopulations(
@@ -4614,7 +5102,9 @@ class TimelineMapWorkspace:
             reconciliation_receipt_population_root=semantic_hash(
                 {
                     "schema": _RECONCILIATION_RECEIPT_SCHEMA + ".population",
-                    "receipt_roots": [r.receipt_root for r in reconciliation],
+                    "receipt_roots": sorted(
+                        receipt.receipt_root for receipt in reconciliation
+                    ),
                 }
             ),
         )
@@ -4713,21 +5203,29 @@ def _build_reconciliation_receipts(
     slots: Mapping[LegalAddress, Sequence[_MapVersionSlot]],
     population: TimelineProducedVersionPopulation,
 ) -> tuple[TimelineVersionReconciliationReceipt, ...]:
-    row_by_handle = {
-        row.output_subject.occurrence_handle_root: row for row in population.rows
-    }
-    if len(row_by_handle) != len(population.rows):
-        raise ValueError("duplicate produced row occurrence handles in population")
+    row_by_output_key = {row.output_key.key_root: row for row in population.rows}
+    if len(row_by_output_key) != len(population.rows):
+        output_key_roots = [row.output_key.key_root for row in population.rows]
+        duplicate_root = next(
+            root for root in output_key_roots if output_key_roots.count(root) > 1
+        )
+        raise TimelineOutputKeyCollisionError(output_key_root=duplicate_root)
     receipts: list[TimelineVersionReconciliationReceipt] = []
-    seen_handles: set[str] = set()
+    seen_output_keys: set[str] = set()
     for address, address_slots in slots.items():
         for slot in address_slots:
-            handle_root = slot.handle_root
-            if handle_root in seen_handles:
-                raise ValueError("duplicate final-map occurrence refs")
-            seen_handles.add(handle_root)
-            row = row_by_handle.get(handle_root)
+            output_key_root = slot.output_key.key_root
+            if output_key_root in seen_output_keys:
+                raise TimelineOutputKeyCollisionError(
+                    output_key_root=output_key_root
+                )
+            seen_output_keys.add(output_key_root)
+            row = row_by_output_key.get(output_key_root)
             if row is None:
+                raise ValueError(
+                    "final-map occurrence does not biject to exactly one produced row"
+                )
+            if row.output_key != slot.output_key or row.address != address:
                 raise ValueError(
                     "final-map occurrence does not biject to exactly one produced row"
                 )
@@ -4736,18 +5234,10 @@ def _build_reconciliation_receipts(
                 raise ValueError(
                     "final-map occurrence does not biject to exactly one produced row"
                 )
-            occurrence = TimelineFinalMapOccurrenceRef(
+            occurrence = FinalOutputOccurrence(
                 address=address,
-                occurrence_handle_root=handle_root,
+                output_key=slot.output_key,
                 final_version_root=final_root,
-                occurrence_root=semantic_hash(
-                    {
-                        "schema": _FINAL_MAP_OCCURRENCE_SCHEMA,
-                        "address": _closed_address_projection_value(address),
-                        "occurrence_handle_root": handle_root,
-                        "final_version_root": final_root,
-                    }
-                ),
             )
             receipts.append(
                 TimelineVersionReconciliationReceipt(
@@ -4780,13 +5270,21 @@ def _validate_reconciliation_receipts_against_timelines(
     total_map_versions = sum(len(timeline.versions) for timeline in timelines.values())
     if total_map_versions != len(reconciliation_receipts):
         raise ValueError("produced rows and map occurrences are not bijective")
-    seen_handles: set[str] = set()
+    actual_value_multiplicity = Counter(
+        (address, _provision_version_root(version))
+        for address, timeline in timelines.items()
+        for version in timeline.versions
+    )
+    receipt_value_multiplicity: Counter[tuple[LegalAddress, str]] = Counter()
+    seen_output_keys: set[str] = set()
     for receipt in reconciliation_receipts:
+        if type(receipt) is not TimelineVersionReconciliationReceipt:
+            raise TypeError("reconciliation receipts must have exact carrier type")
         occurrence = receipt.map_occurrence
-        handle_root = occurrence.occurrence_handle_root
-        if handle_root in seen_handles:
-            raise ValueError("duplicate final-map occurrence refs")
-        seen_handles.add(handle_root)
+        output_key_root = occurrence.output_key.key_root
+        if output_key_root in seen_output_keys:
+            raise TimelineOutputKeyCollisionError(output_key_root=output_key_root)
+        seen_output_keys.add(output_key_root)
         row = row_by_identity.get(receipt.produced_row_identity)
         if row is None:
             raise ValueError(
@@ -4796,7 +5294,11 @@ def _validate_reconciliation_receipts_against_timelines(
             raise ValueError(
                 "reconciliation receipts do not biject to produced-version rows"
             )
-        if row.output_subject.occurrence_handle_root != handle_root:
+        if row.output_key != occurrence.output_key:
+            raise ValueError(
+                "final-map occurrence does not biject to exactly one produced row"
+            )
+        if row.address != occurrence.address:
             raise ValueError(
                 "final-map occurrence does not biject to exactly one produced row"
             )
@@ -4805,18 +5307,13 @@ def _validate_reconciliation_receipts_against_timelines(
             raise ValueError(
                 "final-map occurrence does not biject to exactly one produced row"
             )
-        timeline = timelines.get(occurrence.address)
-        if timeline is None:
-            raise ValueError(
-                "final-map occurrence does not biject to exactly one produced row"
-            )
-        if not any(
-            _provision_version_root(version) == occurrence.final_version_root
-            for version in timeline.versions
-        ):
-            raise ValueError(
-                "final-map occurrence does not biject to exactly one produced row"
-            )
+        value_key = (occurrence.address, occurrence.final_version_root)
+        receipt_value_multiplicity[value_key] += 1
+    if receipt_value_multiplicity != actual_value_multiplicity:
+        raise ValueError(
+            "final-map occurrence does not biject: exact address/value "
+            "multiplicity differs"
+        )
     if len(reconciliation_receipts) != len(population.rows):
         raise ValueError("produced rows and map occurrences are not bijective")
 
@@ -4939,9 +5436,9 @@ class TimelineVersionIndexFinalization:
         expected_production_root = semantic_hash(
             {
                 "schema": _PRODUCTION_JOIN_SCHEMA + ".population",
-                "join_roots": [
+                "join_roots": sorted(
                     join.join_root for join in self.join_populations.production_joins
-                ],
+                ),
             }
         )
         if (
@@ -4954,10 +5451,10 @@ class TimelineVersionIndexFinalization:
         expected_enrichment_root = semantic_hash(
             {
                 "schema": _ENRICHMENT_JOIN_SCHEMA + ".population",
-                "join_roots": [
+                "join_roots": sorted(
                     join.enrichment_join_root
                     for join in self.join_populations.enrichment_joins
-                ],
+                ),
             }
         )
         if (
@@ -4970,10 +5467,10 @@ class TimelineVersionIndexFinalization:
         expected_reconciliation_root = semantic_hash(
             {
                 "schema": _RECONCILIATION_RECEIPT_SCHEMA + ".population",
-                "receipt_roots": [
+                "receipt_roots": sorted(
                     receipt.receipt_root
                     for receipt in self.join_populations.reconciliation_receipts
-                ],
+                ),
             }
         )
         if (

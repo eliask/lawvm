@@ -74,11 +74,12 @@ def _synthetic_produced_ledger_for_map(
         BaseVersionProducer,
         TimelineProducedVersionJoinPopulations,
         TimelineProducedVersionOutputRole,
-        TimelineProducedVersionOutputSubject,
         TimelineProducedVersionPopulation,
         TimelineProducedVersionRow,
         _MapVersionSlot,
         _build_reconciliation_receipts,
+        _closed_output_subject_for_producer,
+        _compute_output_key,
         _compute_row_identity,
         _compute_row_root,
     )
@@ -116,29 +117,31 @@ def _synthetic_produced_ledger_for_map(
                 if address.special is not None
                 else TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
             )
-            subject = TimelineProducedVersionOutputSubject.closed_for_producer(
+            subject = _closed_output_subject_for_producer(
                 output_role=output_role,
                 address=address,
-                handle=handle,
                 producer=producer,
             )
-            row_identity = _compute_row_identity(
+            output_key = _compute_output_key(
                 producer=producer,
                 output_role=output_role,
                 output_subject=subject,
                 address=address,
                 final_version=version,
             )
+            row_identity = _compute_row_identity(output_key=output_key)
             rows.append(
                 TimelineProducedVersionRow(
                     producer=producer,
                     output_role=output_role,
                     output_subject=subject,
+                    output_key=output_key,
                     address=address,
                     final_version=version,
                     row_identity=row_identity,
                     row_root=_compute_row_root(
                         row_identity=row_identity,
+                        output_key=output_key,
                         producer=producer,
                         output_role=output_role,
                         output_subject=subject,
@@ -149,7 +152,13 @@ def _synthetic_produced_ledger_for_map(
                     population_coordinate=len(rows),
                 )
             )
-            address_slots.append(_MapVersionSlot(handle=handle, version=version))
+            address_slots.append(
+                _MapVersionSlot(
+                    handle=handle,
+                    output_key=output_key,
+                    version=version,
+                )
+            )
             handle += 1
         slots[address] = address_slots
     population = TimelineProducedVersionPopulation(
@@ -157,8 +166,8 @@ def _synthetic_produced_ledger_for_map(
         row_count=len(rows),
         population_root=semantic_hash(
             {
-                "schema": "timeline.produced_version_population.internal.v1",
-                "row_roots": [row.row_root for row in rows],
+                "schema": "timeline.produced_version_population.internal.v2",
+                "row_roots": sorted(row.row_root for row in rows),
             }
         ),
     )
@@ -167,22 +176,24 @@ def _synthetic_produced_ledger_for_map(
         production_joins=(),
         production_join_population_root=semantic_hash(
             {
-                "schema": "timeline.version_production_join.internal.v1.population",
+                "schema": "timeline.version_production_join.internal.v2.population",
                 "join_roots": [],
             }
         ),
         enrichment_joins=(),
         enrichment_join_population_root=semantic_hash(
             {
-                "schema": "timeline.version_enrichment_join.internal.v1.population",
+                "schema": "timeline.version_enrichment_join.internal.v2.population",
                 "join_roots": [],
             }
         ),
         reconciliation_receipts=reconciliation,
         reconciliation_receipt_population_root=semantic_hash(
             {
-                "schema": "timeline.version_reconciliation_receipt.internal.v1.population",
-                "receipt_roots": [receipt.receipt_root for receipt in reconciliation],
+                "schema": "timeline.version_reconciliation_receipt.internal.v2.population",
+                "receipt_roots": sorted(
+                    receipt.receipt_root for receipt in reconciliation
+                ),
             }
         ),
     )
@@ -2919,20 +2930,16 @@ def test_occurrence_root_distinguishes_same_source_distinct_origin_rows() -> Non
     assert len(roots) == 2, "same-source distinct-origin rows collided on one root"
 
 
-def test_occurrence_root_conserves_multiplicity_of_an_exact_repeated_input() -> None:
-    """An exact repeated operation retains two terminal receipts.
-
-    Repeating the identical ``LegalOperation`` twice must produce two
-    distinct receipts with deterministic sequence multiplicity, not a
-    single collapsed row -- accounting multiplicity is conserved even
-    though the two receipts share one occurrence root (they are, by
-    construction, the same declared occurrence).
-    """
+def test_occurrence_root_refuses_an_indistinguishable_repeated_input() -> None:
+    """An exact repeated operation collides instead of gaining position identity."""
     from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import IRNodeKind, StructuralAction
     from lawvm.core.temporal import TemporalEvent, TemporalScope
     from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducerIdentityCollisionError,
+    )
 
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
@@ -2962,21 +2969,15 @@ def test_occurrence_root_conserves_multiplicity_of_an_exact_repeated_input() -> 
             source=operation.source,
         ),
     )
-    complete_accounts: list[TimelineCompleteVersionIndexAccount] = []
-    compile_timelines_ex(
-        base,
-        [operation, operation],
-        temporal_events=events,
-        complete_version_index_account_out=complete_accounts,
-    )
-    complete_account = complete_accounts[0]
-    assert len(complete_account.operation_receipts) == 2
-    sequences = sorted(receipt.sequence for receipt in complete_account.operation_receipts)
-    assert sequences == [0, 1]
-    # The exact repeated declared occurrence shares one occurrence root --
-    # multiplicity, not identity, distinguishes the two receipts.
-    roots = {receipt.occurrence_root for receipt in complete_account.operation_receipts}
-    assert len(roots) == 1
+    with pytest.raises(
+        TimelineProducerIdentityCollisionError,
+        match="duplicate producer root",
+    ):
+        compile_timelines_ex(
+            base,
+            [operation, operation],
+            temporal_events=events,
+        )
 
 
 def test_occurrence_root_reordering_input_list_carries_no_legal_precedence() -> None:
@@ -6469,3 +6470,554 @@ class TestDeclaredProducerPopulation:
         assert by_root[operation_producer.producer_root].enrichment_count == 0
         assert by_root[base_producer.producer_root].output_count == 1
         assert len(bundle.join_populations.reconciliation_receipts) == 1
+
+
+class TestIntrinsicTimelineOutputSubjects:
+    """Closed output subjects and stable keys carry intrinsic facts only."""
+
+    @staticmethod
+    def _version():
+        return TestDeclaredProducerPopulation._version()
+
+    @staticmethod
+    def _population(**overrides):
+        return TestDeclaredProducerPopulation._population(**overrides)
+
+    @staticmethod
+    def _base_producer(
+        root: str,
+        *,
+        coordinate: int = 0,
+        seed_kind: Literal["structural", "title_or_facet"] = "structural",
+    ):
+        return TestDeclaredProducerPopulation._base_producer(
+            root,
+            coordinate=coordinate,
+            seed_kind=seed_kind,
+        )
+
+    @staticmethod
+    def _operation_producer(
+        root: str,
+        *,
+        input_root: str = _ROOT_A,
+        coordinate: int = 0,
+    ):
+        return TestDeclaredProducerPopulation._operation_producer(
+            root,
+            input_root=input_root,
+            coordinate=coordinate,
+        )
+
+    @staticmethod
+    def _temporal_producer(
+        root: str,
+        *,
+        input_root: str = _ROOT_A,
+        coordinate: int = 0,
+    ):
+        return TestDeclaredProducerPopulation._temporal_producer(
+            root,
+            input_root=input_root,
+            coordinate=coordinate,
+        )
+
+    def test_subject_union_has_exact_eight_lanes_and_refuses_wrong_producer(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineAncestorDerivedDescendantOutputSubject,
+            TimelineBaseStructuralSeedOutputSubject,
+            TimelineBaseTitleOrFacetSeedOutputSubject,
+            TimelineOperationPrimaryOutputSubject,
+            TimelinePayloadDescendantOutputSubject,
+            TimelineRenumberDestinationOutputSubject,
+            TimelineRenumberSourceOutputSubject,
+            TimelineTemporalEventOutputSubject,
+            TimelineProducedVersionOutputRole,
+            _closed_output_subject_for_producer,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        structural = self._base_producer(_ROOT_A)
+        title = self._base_producer(_ROOT_B, seed_kind="title_or_facet")
+        operation = self._operation_producer(_ROOT_A)
+        event = self._temporal_producer(_ROOT_B)
+        roles_and_producers = (
+            (TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED, structural),
+            (TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED, title),
+            (TimelineProducedVersionOutputRole.OPERATION_PRIMARY, operation),
+            (TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT, operation),
+            (TimelineProducedVersionOutputRole.RENUMBER_SOURCE, operation),
+            (TimelineProducedVersionOutputRole.RENUMBER_DESTINATION, operation),
+            (
+                TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
+                operation,
+            ),
+            (TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT, event),
+        )
+        subjects = tuple(
+            _closed_output_subject_for_producer(
+                output_role=role,
+                address=address,
+                producer=producer,
+            )
+            for role, producer in roles_and_producers
+        )
+        assert tuple(type(subject) for subject in subjects) == (
+            TimelineBaseStructuralSeedOutputSubject,
+            TimelineBaseTitleOrFacetSeedOutputSubject,
+            TimelineOperationPrimaryOutputSubject,
+            TimelinePayloadDescendantOutputSubject,
+            TimelineRenumberSourceOutputSubject,
+            TimelineRenumberDestinationOutputSubject,
+            TimelineAncestorDerivedDescendantOutputSubject,
+            TimelineTemporalEventOutputSubject,
+        )
+        assert len({subject.identity_root for subject in subjects}) == 8
+        with pytest.raises(TypeError, match="requires OperationVersionProducer"):
+            _closed_output_subject_for_producer(
+                output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+                address=address,
+                producer=structural,
+            )
+
+    def test_input_coordinate_is_evicted_from_intrinsic_output_identity(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineProducerIdentityCollisionError,
+            TimelineProducedVersionOutputRole,
+            _closed_output_subject_for_producer,
+            _compute_output_key,
+        )
+
+        first = self._operation_producer(
+            _ROOT_A,
+            input_root=_ROOT_A,
+            coordinate=0,
+        )
+        second = self._operation_producer(
+            _ROOT_A,
+            input_root=_ROOT_B,
+            coordinate=99,
+        )
+        assert first.input_occurrence_ref.to_wire() != second.input_occurrence_ref.to_wire()
+        assert first.producer_root == second.producer_root
+
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        first_subject = _closed_output_subject_for_producer(
+            output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            address=address,
+            producer=first,
+        )
+        second_subject = _closed_output_subject_for_producer(
+            output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            address=address,
+            producer=second,
+        )
+        assert first_subject.identity_root == second_subject.identity_root
+        assert _compute_output_key(
+            producer=first,
+            output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            output_subject=first_subject,
+            address=address,
+            final_version=version,
+        ).key_root == _compute_output_key(
+            producer=second,
+            output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            output_subject=second_subject,
+            address=address,
+            final_version=version,
+        ).key_root
+        with pytest.raises(
+            TimelineProducerIdentityCollisionError,
+            match="duplicate producer root",
+        ):
+            self._population(operation=(first, second))
+
+        base_first = self._base_producer(_ROOT_A, coordinate=0)
+        base_second = self._base_producer(_ROOT_A, coordinate=99)
+        assert base_first.producer_root == base_second.producer_root
+        event_first = self._temporal_producer(
+            _ROOT_A,
+            input_root=_ROOT_A,
+            coordinate=0,
+        )
+        event_second = self._temporal_producer(
+            _ROOT_A,
+            input_root=_ROOT_B,
+            coordinate=99,
+        )
+        assert event_first.producer_root == event_second.producer_root
+
+    def test_duplicate_output_key_refuses_before_operation_slot_mutation(
+        self,
+    ) -> None:
+        from dataclasses import replace as dc_replace
+
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            TimelineOutputKeyCollisionError,
+            TimelineProducedVersionPopulation,
+        )
+
+        producer = self._operation_producer(_ROOT_A)
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(operation=(producer,))
+        )
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        landing = {
+            "address": address,
+            "version": version,
+            "occurrence_coordinate": 0,
+            "candidate_occurrence_root": _ROOT_A,
+            "operation_occurrence_root": _ROOT_A,
+            "execution_terminal_receipt_root": _ROOT_A,
+        }
+        workspace.land_operation_primary(**landing)
+        before_refusal = workspace.read_timelines()
+        with pytest.raises(
+            TimelineOutputKeyCollisionError,
+            match="duplicate intrinsic OutputKey",
+        ):
+            workspace.land_operation_primary(**landing)
+        assert workspace.read_timelines() == before_refusal
+        bundle = workspace.finish()
+        assert bundle.produced_version_population.row_count == 1
+        assert len(bundle.join_populations.reconciliation_receipts) == 1
+        row = bundle.produced_version_population.rows[0]
+        with pytest.raises(TimelineOutputKeyCollisionError):
+            TimelineProducedVersionPopulation(
+                rows=(row, dc_replace(row, population_coordinate=1)),
+                row_count=2,
+                population_root=_ROOT_A,
+            )
+
+    def test_same_value_and_address_remain_distinct_for_distinct_producers(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        first = self._operation_producer(_ROOT_A, coordinate=0)
+        second = self._operation_producer(_ROOT_B, coordinate=1)
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(operation=(first, second))
+        )
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        for coordinate, root in ((0, _ROOT_A), (1, _ROOT_B)):
+            workspace.land_operation_primary(
+                address=address,
+                version=version,
+                occurrence_coordinate=coordinate,
+                candidate_occurrence_root=root,
+                operation_occurrence_root=root,
+                execution_terminal_receipt_root=root,
+            )
+        bundle = workspace.finish()
+        assert bundle.timelines[address].versions == (version, version)
+        rows = bundle.produced_version_population.rows
+        assert len({row.output_key.key_root for row in rows}) == 2
+        assert len(bundle.join_populations.reconciliation_receipts) == 2
+
+    def test_malformed_base_refuses_before_slot_or_map_mutation(self) -> None:
+        from dataclasses import replace as dc_replace
+
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(self._population(base=(producer,)))
+        malformed = dc_replace(self._version(), content_hash=_ROOT_B)
+        with pytest.raises(ValueError, match="content_hash does not match"):
+            workspace.seed_base_structural_version(
+                address=LegalAddress(path=(("section", "1"),)),
+                version=malformed,
+                producer=producer,
+            )
+        assert dict(workspace.read_timelines()) == {}
+        bundle = workspace.finish()
+        assert bundle.produced_version_population.row_count == 0
+        assert bundle.join_populations.production_joins[0].output_count == 0
+
+    def test_enrichment_refuses_wrong_creator_and_stale_current_preimage(
+        self,
+    ) -> None:
+        from dataclasses import replace as dc_replace
+
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        base = self._base_producer(_ROOT_A)
+        event = self._temporal_producer(_ROOT_B)
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        after = dc_replace(version, expires="2000-01-01")
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(base=(base,), temporal_event=(event,))
+        )
+        workspace.seed_base_structural_version(
+            address=address,
+            version=version,
+            producer=base,
+        )
+        unchanged = workspace.read_timelines()
+        with pytest.raises(ValueError, match="creator root"):
+            workspace.enrich_landed_version(
+                address=address,
+                occurrence_handle=0,
+                before_version=version,
+                after_version=after,
+                temporal_event_producer=event,
+                creator_producer_root=_ROOT_B,
+            )
+        assert workspace.read_timelines() == unchanged
+        with pytest.raises(ValueError, match="address does not match"):
+            workspace.enrich_landed_version(
+                address=LegalAddress(path=(("section", "2"),)),
+                occurrence_handle=0,
+                before_version=version,
+                after_version=after,
+                temporal_event_producer=event,
+                creator_producer_root=base.producer_root,
+            )
+        assert workspace.read_timelines() == unchanged
+        stale = dc_replace(version, effective="1991-01-01")
+        with pytest.raises(ValueError, match="exact current slot version"):
+            workspace.enrich_landed_version(
+                address=address,
+                occurrence_handle=0,
+                before_version=stale,
+                after_version=dc_replace(stale, expires="2000-01-01"),
+                temporal_event_producer=event,
+                creator_producer_root=base.producer_root,
+            )
+        assert workspace.read_timelines() == unchanged
+        bundle = workspace.finish()
+        assert bundle.join_populations.enrichment_joins == ()
+        assert bundle.produced_version_population.rows[0].final_version == version
+
+    def test_retained_output_carriers_have_no_handle_field(self) -> None:
+        from dataclasses import fields, is_dataclass
+
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(self._population(base=(producer,)))
+        workspace.seed_base_structural_version(
+            address=LegalAddress(path=(("section", "1"),)),
+            version=self._version(),
+            producer=producer,
+        )
+        bundle = workspace.finish()
+
+        def _assert_no_handle_field(value) -> None:
+            if is_dataclass(value) and not isinstance(value, type):
+                for carrier_field in fields(value):
+                    assert "handle" not in carrier_field.name
+                    _assert_no_handle_field(getattr(value, carrier_field.name))
+            elif isinstance(value, tuple):
+                for member in value:
+                    _assert_no_handle_field(member)
+            elif isinstance(value, Mapping):
+                for key, member in value.items():
+                    _assert_no_handle_field(key)
+                    _assert_no_handle_field(member)
+
+        _assert_no_handle_field(bundle)
+
+    def test_private_handle_start_does_not_move_any_output_account_root(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        population = self._population(base=(producer,))
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+
+        def _finish_with_handle_start(handle_start: int):
+            workspace = TimelineMapWorkspace()
+            workspace.declare_producer_population(population)
+            workspace._next_handle = handle_start
+            workspace.seed_base_structural_version(
+                address=address,
+                version=version,
+                producer=producer,
+            )
+            return workspace.finish()
+
+        first = _finish_with_handle_start(0)
+        shifted = _finish_with_handle_start(41)
+        assert first.timelines == shifted.timelines
+        assert (
+            first.produced_version_population.population_root
+            == shifted.produced_version_population.population_root
+        )
+        assert (
+            first.join_populations.production_join_population_root
+            == shifted.join_populations.production_join_population_root
+        )
+        assert (
+            first.join_populations.reconciliation_receipt_population_root
+            == shifted.join_populations.reconciliation_receipt_population_root
+        )
+        first_receipt = first.join_populations.reconciliation_receipts[0]
+        shifted_receipt = shifted.join_populations.reconciliation_receipts[0]
+        assert first_receipt.map_occurrence == shifted_receipt.map_occurrence
+        assert first_receipt.receipt_root == shifted_receipt.receipt_root
+
+    def test_output_account_roots_do_not_commit_workspace_allocation_order(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        first_producer = self._operation_producer(_ROOT_A, coordinate=0)
+        second_producer = self._operation_producer(_ROOT_B, coordinate=1)
+        population = self._population(
+            operation=(first_producer, second_producer)
+        )
+        first_address = LegalAddress(path=(("section", "1"),))
+        second_address = LegalAddress(path=(("section", "2"),))
+        version = self._version()
+        landings = {
+            0: (first_address, _ROOT_A),
+            1: (second_address, _ROOT_B),
+        }
+
+        def _finish(order: tuple[int, int]):
+            workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+            workspace.declare_producer_population(population)
+            for coordinate in order:
+                address, root = landings[coordinate]
+                workspace.land_operation_primary(
+                    address=address,
+                    version=version,
+                    occurrence_coordinate=coordinate,
+                    candidate_occurrence_root=root,
+                    operation_occurrence_root=root,
+                    execution_terminal_receipt_root=root,
+                )
+            return workspace.finish()
+
+        forward = _finish((0, 1))
+        reverse = _finish((1, 0))
+        assert forward.timelines == reverse.timelines
+        assert (
+            forward.produced_version_population.population_root
+            == reverse.produced_version_population.population_root
+        )
+        assert (
+            forward.join_populations.production_join_population_root
+            == reverse.join_populations.production_join_population_root
+        )
+        assert (
+            forward.join_populations.reconciliation_receipt_population_root
+            == reverse.join_populations.reconciliation_receipt_population_root
+        )
+
+    def test_receipt_and_complete_account_roots_recompute_intrinsically(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import (
+            FinalOutputOccurrence,
+            TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA_V2,
+            TimelineVersionIndexFinalization,
+            _compute_output_key,
+        )
+        from lawvm.substrate.canonical_json import semantic_hash
+
+        *_, finalization = _timeline_carrier_samples()
+        assert type(finalization) is TimelineVersionIndexFinalization
+        ledger = finalization.produced_version_ledger
+        joins = finalization.join_populations
+        rows_by_identity = {row.row_identity: row for row in ledger.rows}
+        for receipt in joins.reconciliation_receipts:
+            row = rows_by_identity[receipt.produced_row_identity]
+            recomputed_key = _compute_output_key(
+                producer=row.producer,
+                output_role=row.output_role,
+                output_subject=row.output_subject,
+                address=row.address,
+                final_version=row.final_version,
+            )
+            assert recomputed_key == row.output_key
+            occurrence = FinalOutputOccurrence(
+                address=row.address,
+                output_key=recomputed_key,
+                final_version_root=recomputed_key.final_version_root,
+            )
+            assert occurrence.occurrence_root == receipt.map_occurrence.occurrence_root
+            assert receipt.receipt_root == semantic_hash(
+                {
+                    "schema": "timeline.version_reconciliation_receipt.internal.v2",
+                    "map_occurrence_root": occurrence.occurrence_root,
+                    "produced_row_identity": row.row_identity,
+                    "produced_row_root": row.row_root,
+                }
+            )
+        assert joins.reconciliation_receipt_population_root == semantic_hash(
+            {
+                "schema": (
+                    "timeline.version_reconciliation_receipt.internal.v2.population"
+                ),
+                "receipt_roots": sorted(
+                    receipt.receipt_root
+                    for receipt in joins.reconciliation_receipts
+                ),
+            }
+        )
+
+        account = finalization.complete_index_account
+        assert account.schema == TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA_V2
+        account_body = {
+            "schema": account.schema,
+            "complete_history_input_root": account.complete_history_input_root,
+            "legacy_input_account_root": (
+                account.legacy_index_account.input_account_root
+            ),
+            "finalized_map_root": account.finalized_map_root,
+            "base_receipts": [r._canonical_body() for r in account.base_receipts],
+            "operation_receipts": [
+                r._canonical_body() for r in account.operation_receipts
+            ],
+            "event_receipts": [r._canonical_body() for r in account.event_receipts],
+            "migration_receipts": [
+                r._canonical_body() for r in account.migration_receipts
+            ],
+            "contribution_receipts": [
+                r._canonical_body() for r in account.contribution_receipts
+            ],
+            "legacy_index_projection_root": account.legacy_index_projection_root,
+            "produced_version_population_root": (
+                account.produced_version_population_root
+            ),
+            "production_join_population_root": (
+                account.production_join_population_root
+            ),
+            "enrichment_join_population_root": (
+                account.enrichment_join_population_root
+            ),
+            "reconciliation_receipt_population_root": (
+                account.reconciliation_receipt_population_root
+            ),
+            "base_receipt_population_root": account.base_receipt_population_root,
+            "operation_receipt_population_root": (
+                account.operation_receipt_population_root
+            ),
+            "event_receipt_population_root": account.event_receipt_population_root,
+            "migration_receipt_population_root": (
+                account.migration_receipt_population_root
+            ),
+            "contribution_receipt_population_root": (
+                account.contribution_receipt_population_root
+            ),
+        }
+        assert account.reconciliation_receipt_population_root == (
+            joins.reconciliation_receipt_population_root
+        )
+        assert account.complete_index_root == semantic_hash(account_body)

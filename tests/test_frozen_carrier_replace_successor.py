@@ -325,16 +325,19 @@ from lawvm.core.timeline_results import (
 )
 from lawvm.core.timeline_occurrence import (
     BaseVersionProducer,
+    FinalOutputOccurrence,
     OperationVersionProducer,
+    OutputKey,
     TemporalEventVersionProducer,
     TimelineHistoryCandidateOccurrence,
     TimelineHistoryOriginKind,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineProducedVersionOutputRole,
-    TimelineProducedVersionOutputSubject,
     TimelineProducedVersionRow,
     _MapVersionSlot,
+    _closed_output_subject_for_producer,
+    _compute_output_key,
     _compute_row_identity,
     _compute_row_root,
 )
@@ -438,28 +441,53 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
         content_hash=irnode_content_hash(version_content),
     )
     address = LegalAddress(path=(("section", "1"),))
-    subject = TimelineProducedVersionOutputSubject.closed_for_producer(
-        output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
-        address=address,
-        handle=0,
-        producer=base,
+    other_address = LegalAddress(path=(("section", "2"),))
+    title_base = replace(base, seed_kind="title_or_facet")
+    subject_inputs = (
+        (TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED, base),
+        (TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED, title_base),
+        (TimelineProducedVersionOutputRole.OPERATION_PRIMARY, operation),
+        (TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT, operation),
+        (TimelineProducedVersionOutputRole.RENUMBER_SOURCE, operation),
+        (TimelineProducedVersionOutputRole.RENUMBER_DESTINATION, operation),
+        (
+            TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
+            operation,
+        ),
+        (TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT, event),
     )
-    row_identity = _compute_row_identity(
+    subjects = tuple(
+        _closed_output_subject_for_producer(
+            output_role=role,
+            address=address,
+            producer=producer,
+        )
+        for role, producer in subject_inputs
+    )
+    for closed_subject in subjects:
+        subject_successor = replace(closed_subject, address=other_address)
+        assert subject_successor.identity_root != closed_subject.identity_root
+        assert subject_successor != closed_subject
+    subject = subjects[0]
+    output_key = _compute_output_key(
         producer=base,
         output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
         output_subject=subject,
         address=address,
         final_version=version,
     )
+    row_identity = _compute_row_identity(output_key=output_key)
     row = TimelineProducedVersionRow(
         producer=base,
         output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
         output_subject=subject,
+        output_key=output_key,
         address=address,
         final_version=version,
         row_identity=row_identity,
         row_root=_compute_row_root(
             row_identity=row_identity,
+            output_key=output_key,
             producer=base,
             output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
             output_subject=subject,
@@ -477,19 +505,22 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
         content=successor_content,
         content_hash=irnode_content_hash(successor_content),
     )
-    successor_identity = _compute_row_identity(
+    successor_output_key = _compute_output_key(
         producer=base,
         output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
         output_subject=subject,
         address=address,
         final_version=version_successor,
     )
+    successor_identity = _compute_row_identity(output_key=successor_output_key)
     row_successor = replace(
         row,
         final_version=version_successor,
+        output_key=successor_output_key,
         row_identity=successor_identity,
         row_root=_compute_row_root(
             row_identity=successor_identity,
+            output_key=successor_output_key,
             producer=base,
             output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
             output_subject=subject,
@@ -502,9 +533,24 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
     assert row_successor.row_root != row.row_root
     assert row_successor != row
 
-    slot = _MapVersionSlot(handle=0, version=version)
+    key_successor = replace(output_key, final_version_root=root_b)
+    assert type(key_successor) is OutputKey
+    assert key_successor.key_root != output_key.key_root
+    final_occurrence = FinalOutputOccurrence(
+        address=address,
+        output_key=output_key,
+        final_version_root=output_key.final_version_root,
+    )
+    final_occurrence_successor = replace(
+        final_occurrence,
+        output_key=key_successor,
+        final_version_root=key_successor.final_version_root,
+    )
+    assert final_occurrence_successor.occurrence_root != final_occurrence.occurrence_root
+
+    slot = _MapVersionSlot(handle=0, output_key=output_key, version=version)
     slot_successor = replace(slot, handle=1)
-    assert slot.handle_root != slot_successor.handle_root
+    assert slot.output_key == slot_successor.output_key
     assert slot_successor != slot
 
     # The stored init=False fields are excluded from dataclass equality/hash;

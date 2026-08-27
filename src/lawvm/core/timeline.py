@@ -1432,17 +1432,52 @@ def compile_timelines(
         *,
         occurrence_coordinate: int,
     ) -> _OperationProductionRoots:
-        bind_root = semantic_hash(
-            {
-                "input_account_root": map_workspace._legacy_input_account_root,
-                "occurrence_coordinate": occurrence_coordinate,
-                "population_kind": TimelineInputPopulationKind.OPERATION_ROW.value,
-            }
+        if occurrence_coordinate < 0 or occurrence_coordinate >= len(ops):
+            raise ValueError("operation occurrence coordinate is outside input rows")
+        from lawvm.core.promotion_chain_carriers.execution_subject import (
+            closed_legal_operation_projection,
         )
+
+        core_operation = build_legal_operation_without_scope_confidence(
+            ops[occurrence_coordinate]
+        )
+        closed_operation = closed_legal_operation_projection(core_operation)
+        intrinsic_operation = {
+            name: value
+            for name, value in closed_operation.items()
+            if name != "sequence"
+        }
+        occurrence_body: JsonValue = {
+            "population_kind": TimelineInputPopulationKind.OPERATION_ROW.value,
+            "operation": intrinsic_operation,
+        }
         return _OperationProductionRoots(
-            candidate_occurrence_root=bind_root,
-            operation_occurrence_root=bind_root,
-            execution_terminal_receipt_root=bind_root,
+            candidate_occurrence_root=semantic_hash(
+                {
+                    "schema": "timeline.operation_candidate_occurrence.internal.v1",
+                    "occurrence": occurrence_body,
+                }
+            ),
+            operation_occurrence_root=semantic_hash(
+                {
+                    "schema": "timeline.operation_occurrence.internal.v1",
+                    "occurrence": occurrence_body,
+                }
+            ),
+            execution_terminal_receipt_root=semantic_hash(
+                {
+                    "schema": "timeline.operation_terminal.internal.v1",
+                    "occurrence": occurrence_body,
+                }
+            ),
+        )
+
+    def _temporal_event_occurrence_root(event: TemporalEvent) -> str:
+        return semantic_hash(
+            {
+                "schema": "timeline.temporal_event_occurrence.internal.v1",
+                "event": _timeline_input_temporal_event_projection(event),
+            }
         )
 
     def _operation_production_roots(
@@ -1453,25 +1488,6 @@ def compile_timelines(
     ) -> _OperationProductionRoots:
         del address, version
         return _operation_bind_roots(occurrence_coordinate=occurrence_coordinate)
-
-    def _provisional_operation_candidate_root(
-        *,
-        occurrence_coordinate: int,
-        address: LegalAddress,
-        version: ProvisionVersion,
-    ) -> str:
-        from lawvm.core.promotion_chain_carriers.execution_subject import (
-            closed_address_projection,
-        )
-
-        return semantic_hash(
-            {
-                "input_account_root": map_workspace._legacy_input_account_root,
-                "occurrence_coordinate": occurrence_coordinate,
-                "address": closed_address_projection(address),
-                "content_hash": version.content_hash,
-            }
-        )
 
     def _land_produced_version(
         *,
@@ -1554,14 +1570,7 @@ def compile_timelines(
             population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
             occurrence_coordinate=event_occurrence_coordinate,
         )
-        event_root = semantic_hash(
-            {
-                "event_id": event.event_id,
-                "kind": event.kind,
-                "effective": event.effective,
-                "coordinate": event_occurrence_coordinate,
-            }
-        )
+        event_root = _temporal_event_occurrence_root(event)
         map_workspace.apply_standalone_temporal_event_to_map(
             event,
             target_statute=base.statute_id,
@@ -2643,14 +2652,7 @@ def compile_timelines(
             population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
             occurrence_coordinate=event_coordinate,
         )
-        event_root = semantic_hash(
-            {
-                "event_id": _event.event_id,
-                "kind": _event.kind,
-                "effective": _event.effective,
-                "coordinate": event_coordinate,
-            }
-        )
+        event_root = _temporal_event_occurrence_root(_event)
         declared_event_producers.append(
             TemporalEventVersionProducer(
                 event_occurrence_ref=event_ref,
