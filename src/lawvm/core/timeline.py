@@ -211,7 +211,6 @@ from lawvm.core.commencement_totality_audit import (
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.operation_calculus import (
     project_operation_identity_population,
-    project_operation_producer_identity,
 )
 from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
     iter_overlay_default_effect_execution_authorization_false_violations,
@@ -1509,18 +1508,12 @@ def compile_timelines(
             raise RuntimeError(
                 "operation identity population row lost its exact input member"
             )
-        # Consume the proof-bounded owner verbatim. For partial source
-        # occurrences this retains a validated causal-parent effect while the
-        # missing-anchor residual remains visible; no frontend proposal,
-        # operation id, sequence, or population coordinate is a fallback.
-        identity_body: JsonValue = project_operation_producer_identity(
-            identity_row
-        )
-        operation_occurrence_root = semantic_hash(
-            {
-                "schema": "timeline.operation_occurrence.internal.v2",
-                "identity": identity_body,
-            }
+        # The population boundary already froze and recompute-validated the
+        # complete projection/root. Admission consumes that carrier fact
+        # verbatim: no rebindable projector, proposal spelling, operation id,
+        # sequence, or population coordinate can remint it here.
+        operation_occurrence_root = (
+            identity_row.producer_identity.producer_occurrence_root
         )
         return _OperationProductionRoots(
             candidate_occurrence_root=semantic_hash(

@@ -3710,8 +3710,9 @@ def _validate_output_subject_for_producer_with_types(
 
 
 def _build_output_subject_validator() -> Callable[..., None]:
-    """Capture the exact role classes once, outside rebindable globals."""
+    """Capture the exact role classes and validator outside rebindable globals."""
 
+    validation_helper = _validate_output_subject_for_producer_with_types
     base_structural_type = TimelineBaseStructuralSeedOutputSubject
     base_title_type = TimelineBaseTitleOrFacetSeedOutputSubject
     operation_primary_type = TimelineOperationPrimaryOutputSubject
@@ -3730,7 +3731,7 @@ def _build_output_subject_validator() -> Callable[..., None]:
         | OperationVersionProducer
         | TemporalEventVersionProducer,
     ) -> None:
-        _validate_output_subject_for_producer_with_types(
+        validation_helper(
             output_role=output_role,
             output_subject=output_subject,
             address=address,

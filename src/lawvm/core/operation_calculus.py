@@ -19,7 +19,7 @@ one generic failure.
 
 import hashlib
 import json
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -52,6 +52,9 @@ OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
 OUTCOME_SCHEMA = "lawvm.operation_outcome.observation.v1"
 OPERATION_IDENTITY_CROSSWALK_SCHEMA = (
     "lawvm.operation_identity_crosswalk.internal.v0"
+)
+OPERATION_PRODUCER_OCCURRENCE_SCHEMA = (
+    "timeline.operation_occurrence.internal.v2"
 )
 
 _MAX_STATE_HEAD_NODE_CACHE_BYTES = 64 * 1024 * 1024
@@ -253,6 +256,16 @@ class OperationIdentityResidualCode(StrEnum):
         "occurrence_derivation_parent_occurrence_mismatch"
     )
     DERIVATION_PARENT_AMBIGUOUS = "occurrence_derivation_parent_ambiguous"
+    DERIVATION_CYCLE = "occurrence_derivation_cycle"
+    DERIVATION_PARENT_UNRESOLVED = (
+        "occurrence_derivation_parent_unresolved"
+    )
+
+
+class OperationOccurrenceRelationKind(StrEnum):
+    """Closed semantic relation admitted into a derived occurrence identity."""
+
+    DERIVED_FROM_ADMITTED_PARENT = "derived_from_admitted_parent_occurrence"
 
 
 class OperationOutcomeDisposition(StrEnum):
@@ -448,40 +461,38 @@ def _dependency_projection(
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvedOperationOccurrenceDerivation:
-    """A frontend rider joined to one unique parent in the compile population.
+    """Causal relation admitted into one child occurrence identity.
 
-    The proposal's ``parent_effect_id`` is canonically recomputed and joined
-    to one exact parent operation.  A canonical parent occurrence id is
-    retained when the source has an exact anchor, but its absence does not
-    erase a uniquely joined causal effect from an otherwise closed source
-    cohort.
+    Proposal spelling and validator evidence stay on
+    :class:`OperationOccurrenceDerivationProof`.  Identity commits only the
+    declared semantic relation kind and the admitted parent producer-occurrence
+    root.  The root remains available for a partial, anchorless parent and
+    recursively commits a proved rider when the parent itself is derived.
     """
 
-    proposal: OperationOccurrenceDerivation
-    parent_occurrence_id: str | None
+    relation_kind: OperationOccurrenceRelationKind
+    parent_admitted_occurrence_root: str
 
-    proof_rule_id: ClassVar[str] = (
-        "core.operation_occurrence_derivation.exact_parent_join.v1"
-    )
     replay_authorized: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if type(self.proposal) is not OperationOccurrenceDerivation:
+        if type(self.relation_kind) is not OperationOccurrenceRelationKind:
             raise TypeError(
-                "ProvedOperationOccurrenceDerivation.proposal must be exactly "
-                "OperationOccurrenceDerivation"
+                "ProvedOperationOccurrenceDerivation.relation_kind must be exact"
             )
-        if self.parent_occurrence_id is None:
-            return
-        if type(self.parent_occurrence_id) is not str:
-            raise TypeError("parent_occurrence_id must be an exact str or None")
-        digest = self.parent_occurrence_id.removeprefix("sha256:")
+        if type(self.parent_admitted_occurrence_root) is not str:
+            raise TypeError(
+                "parent_admitted_occurrence_root must be an exact str"
+            )
+        digest = self.parent_admitted_occurrence_root.removeprefix("sha256:")
         if (
-            not self.parent_occurrence_id.startswith("sha256:")
+            not self.parent_admitted_occurrence_root.startswith("sha256:")
             or len(digest) != 64
             or any(char not in "0123456789abcdef" for char in digest)
         ):
-            raise ValueError("parent_occurrence_id must be a lowercase sha256 root")
+            raise ValueError(
+                "parent_admitted_occurrence_root must be a lowercase sha256 root"
+            )
 
 
 def _operation_occurrence_derivation_projection(
@@ -495,14 +506,11 @@ def _operation_occurrence_derivation_projection(
         raise TypeError(
             "derivation must be exactly ProvedOperationOccurrenceDerivation"
         )
-    proposal = derivation.proposal
     return {
-        "proof_rule_id": derivation.proof_rule_id,
-        "proposal_rule_id": proposal.rule_id,
-        "parent_effect_id": proposal.parent_effect_id,
-        "parent_occurrence_id": derivation.parent_occurrence_id,
-        "parent_action": proposal.parent_action.value,
-        "parent_target": _address_projection(proposal.parent_target),
+        "relation_kind": derivation.relation_kind.value,
+        "parent_admitted_occurrence_root": (
+            derivation.parent_admitted_occurrence_root
+        ),
     }
 
 
@@ -1116,7 +1124,12 @@ def _operation_occurrence_join_facts(
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationOccurrenceDerivationProof:
-    """Proof that one proposal names one unique same-compile parent effect."""
+    """Proof that one proposal names one admitted same-compile parent.
+
+    Coordinates and proposal fields are evidence-account facts.  The child
+    identity receives only :meth:`proved_derivation`, whose parent root is
+    validated against the final admitted population row.
+    """
 
     proposal: OperationOccurrenceDerivation
     child_operation: LegalOperation
@@ -1125,6 +1138,7 @@ class OperationOccurrenceDerivationProof:
     parent_occurrence_coordinate: int
     parent_effect_id: str
     parent_occurrence_id: str | None
+    parent_admitted_occurrence_root: str
 
     rule_id: ClassVar[str] = (
         "core.operation_occurrence_derivation.exact_parent_join.v1"
@@ -1165,9 +1179,35 @@ class OperationOccurrenceDerivationProof:
             raise ValueError(
                 "proved parent effect id does not recompute from the canonical parent"
             )
-        if self.parent_occurrence_id != parent_identity.occurrence_id:
+        if self.parent_occurrence_id is not None:
+            if type(self.parent_occurrence_id) is not str:
+                raise TypeError("parent_occurrence_id must be an exact str or None")
+            occurrence_digest = self.parent_occurrence_id.removeprefix("sha256:")
+            if (
+                not self.parent_occurrence_id.startswith("sha256:")
+                or len(occurrence_digest) != 64
+                or any(
+                    char not in "0123456789abcdef"
+                    for char in occurrence_digest
+                )
+            ):
+                raise ValueError(
+                    "parent_occurrence_id must be a lowercase sha256 root"
+                )
+        if type(self.parent_admitted_occurrence_root) is not str:
+            raise TypeError(
+                "parent_admitted_occurrence_root must be an exact str"
+            )
+        admitted_digest = self.parent_admitted_occurrence_root.removeprefix(
+            "sha256:"
+        )
+        if (
+            not self.parent_admitted_occurrence_root.startswith("sha256:")
+            or len(admitted_digest) != 64
+            or any(char not in "0123456789abcdef" for char in admitted_digest)
+        ):
             raise ValueError(
-                "proved parent occurrence id does not recompute from the canonical parent"
+                "parent_admitted_occurrence_root must be a lowercase sha256 root"
             )
         child_facts = _operation_occurrence_join_facts(self.child_operation)
         parent_facts = _operation_occurrence_join_facts(self.parent_operation)
@@ -1179,18 +1219,33 @@ class OperationOccurrenceDerivationProof:
     def to_projection(self) -> dict[str, JsonValue]:
         return {
             "rule_id": self.rule_id,
+            "proposal": {
+                "rule_id": self.proposal.rule_id,
+                "parent_effect_id": self.proposal.parent_effect_id,
+                "parent_action": self.proposal.parent_action.value,
+                "parent_target": _address_projection(
+                    self.proposal.parent_target
+                ),
+            },
             "child_occurrence_coordinate": self.child_occurrence_coordinate,
             "parent_occurrence_coordinate": self.parent_occurrence_coordinate,
             "parent_effect_id": self.parent_effect_id,
             "parent_occurrence_id": self.parent_occurrence_id,
+            "parent_admitted_occurrence_root": (
+                self.parent_admitted_occurrence_root
+            ),
         }
 
     def proved_derivation(self) -> ProvedOperationOccurrenceDerivation:
         """Return the small identity rider admitted by this exact proof."""
 
         return ProvedOperationOccurrenceDerivation(
-            proposal=self.proposal,
-            parent_occurrence_id=self.parent_occurrence_id,
+            relation_kind=(
+                OperationOccurrenceRelationKind.DERIVED_FROM_ADMITTED_PARENT
+            ),
+            parent_admitted_occurrence_root=(
+                self.parent_admitted_occurrence_root
+            ),
         )
 
 
@@ -1255,24 +1310,93 @@ def _operation_producer_occurrence_preimage(
     return projection
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class OperationProducerIdentityProjection:
+    """Frozen producer projection and the exact root admission consumes."""
+
+    effect_id: str
+    occurrence_id: str | None
+    occurrence_preimage: Mapping[str, JsonValue]
+    residual_codes: tuple[str, ...]
+    producer_occurrence_root: str = field(
+        init=False,
+        repr=False,
+        hash=False,
+    )
+
+    identity_schema: ClassVar[str] = OPERATION_IDENTITY_SCHEMA
+
+    def __post_init__(self) -> None:
+        if type(self.effect_id) is not str:
+            raise TypeError("effect_id must be an exact str")
+        if self.occurrence_id is not None and type(self.occurrence_id) is not str:
+            raise TypeError("occurrence_id must be an exact str or None")
+        if not isinstance(self.occurrence_preimage, Mapping):
+            raise TypeError("occurrence_preimage must be a JSON mapping")
+        object.__setattr__(
+            self,
+            "occurrence_preimage",
+            freeze_mapping(self.occurrence_preimage),
+        )
+        if type(self.residual_codes) is not tuple or any(
+            type(code) is not str or not code.strip()
+            for code in self.residual_codes
+        ):
+            raise TypeError(
+                "residual_codes must be a tuple of non-empty exact strings"
+            )
+        if self.residual_codes != tuple(sorted(self.residual_codes)):
+            raise ValueError("residual_codes must be in canonical sorted order")
+        object.__setattr__(
+            self,
+            "producer_occurrence_root",
+            semantic_hash(
+                {
+                    "schema": OPERATION_PRODUCER_OCCURRENCE_SCHEMA,
+                    "identity": self.to_projection(),
+                }
+            ),
+        )
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "identity_schema": self.identity_schema,
+            "effect_id": self.effect_id,
+            "occurrence_id": self.occurrence_id,
+            "occurrence_preimage": self.occurrence_preimage,
+            "residual_codes": list(self.residual_codes),
+        }
+
+
+def _build_operation_producer_identity_projection(
+    operation: LegalOperation,
+    identity: OperationIdentityProjection,
+    proved_derivation: ProvedOperationOccurrenceDerivation | None,
+) -> OperationProducerIdentityProjection:
+    return OperationProducerIdentityProjection(
+        effect_id=identity.effect_id,
+        occurrence_id=identity.occurrence_id,
+        occurrence_preimage=_operation_producer_occurrence_preimage(
+            operation,
+            identity,
+            proved_derivation,
+        ),
+        residual_codes=tuple(
+            sorted(str(residual.code) for residual in identity.residuals)
+        ),
+    )
+
+
 def _operation_producer_identity_body(
     operation: LegalOperation,
     identity: OperationIdentityProjection,
     proved_derivation: ProvedOperationOccurrenceDerivation | None,
 ) -> dict[str, JsonValue]:
-    return {
-        "identity_schema": identity.schema,
-        "effect_id": identity.effect_id,
-        "occurrence_id": identity.occurrence_id,
-        "occurrence_preimage": _operation_producer_occurrence_preimage(
-            operation,
-            identity,
-            proved_derivation,
-        ),
-        "residual_codes": sorted(
-            str(residual.code) for residual in identity.residuals
-        ),
-    }
+    return _build_operation_producer_identity_projection(
+        operation,
+        identity,
+        proved_derivation,
+    ).to_projection()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -1282,6 +1406,7 @@ class OperationIdentityPopulationRow:
     occurrence_coordinate: int
     operation: LegalOperation
     identity: OperationIdentityProjection
+    producer_identity: OperationProducerIdentityProjection
     derivation_proof: OperationOccurrenceDerivationProof | None = None
     derivation_residuals: tuple[OperationIdentityResidual, ...] = ()
 
@@ -1292,6 +1417,11 @@ class OperationIdentityPopulationRow:
             raise TypeError("operation must be exactly LegalOperation")
         if type(self.identity) is not OperationIdentityProjection:
             raise TypeError("identity must be exactly OperationIdentityProjection")
+        if type(self.producer_identity) is not OperationProducerIdentityProjection:
+            raise TypeError(
+                "producer_identity must be exactly "
+                "OperationProducerIdentityProjection"
+            )
         if self.derivation_proof is not None and type(
             self.derivation_proof
         ) is not OperationOccurrenceDerivationProof:
@@ -1328,6 +1458,26 @@ class OperationIdentityPopulationRow:
         for residual in self.derivation_residuals:
             if residual not in self.identity.residuals:
                 raise ValueError("identity must retain every derivation proof residual")
+        proved_derivation = (
+            self.derivation_proof.proved_derivation()
+            if self.derivation_proof is not None
+            else None
+        )
+        expected_producer_identity = (
+            _build_operation_producer_identity_projection(
+                self.operation,
+                self.identity,
+                proved_derivation,
+            )
+        )
+        if (
+            self.producer_identity != expected_producer_identity
+            or self.producer_identity.producer_occurrence_root
+            != expected_producer_identity.producer_occurrence_root
+        ):
+            raise ValueError(
+                "producer_identity does not recompute from the admitted row"
+            )
 
 
 def project_operation_producer_identity(
@@ -1337,12 +1487,7 @@ def project_operation_producer_identity(
 
     if type(row) is not OperationIdentityPopulationRow:
         raise TypeError("row must be exactly OperationIdentityPopulationRow")
-    proof = row.derivation_proof
-    return _operation_producer_identity_body(
-        row.operation,
-        row.identity,
-        proof.proved_derivation() if proof is not None else None,
-    )
+    return row.producer_identity.to_projection()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -1366,6 +1511,7 @@ class OperationIdentityPopulationProjection:
             raise TypeError("rows must contain exact OperationIdentityPopulationRow values")
         if len(self.rows) != len(self.input_operations):
             raise ValueError("identity rows must account for every input operation")
+        proof_parent_by_child: dict[int, int] = {}
         for coordinate, (operation, row) in enumerate(
             zip(self.input_operations, self.rows, strict=True)
         ):
@@ -1381,6 +1527,38 @@ class OperationIdentityPopulationProjection:
                 raise ValueError("proved parent coordinate is outside the input population")
             if self.input_operations[parent_coordinate] is not proof.parent_operation:
                 raise ValueError("proof parent is not the exact declared input member")
+            parent_row = self.rows[parent_coordinate]
+            if (
+                parent_row.operation.producer_occurrence_derivation is not None
+                and parent_row.derivation_proof is None
+            ):
+                raise ValueError(
+                    "a derivation proof cannot bind an unresolved derived parent"
+                )
+            if proof.parent_effect_id != parent_row.identity.effect_id:
+                raise ValueError(
+                    "proof parent effect does not match the admitted parent row"
+                )
+            if proof.parent_occurrence_id != parent_row.identity.occurrence_id:
+                raise ValueError(
+                    "proof parent occurrence id does not match the admitted parent row"
+                )
+            if (
+                proof.parent_admitted_occurrence_root
+                != parent_row.producer_identity.producer_occurrence_root
+            ):
+                raise ValueError(
+                    "proof parent root does not match the admitted parent row"
+                )
+            proof_parent_by_child[coordinate] = parent_coordinate
+        for start in proof_parent_by_child:
+            visited: set[int] = set()
+            coordinate = start
+            while coordinate in proof_parent_by_child:
+                if coordinate in visited:
+                    raise ValueError("proved derivation graph must be acyclic")
+                visited.add(coordinate)
+                coordinate = proof_parent_by_child[coordinate]
         object.__setattr__(
             self,
             "account_root",
@@ -1392,6 +1570,9 @@ class OperationIdentityPopulationProjection:
                             "occurrence_coordinate": row.occurrence_coordinate,
                             "effect_id": row.identity.effect_id,
                             "occurrence_id": row.identity.occurrence_id,
+                            "producer_occurrence_root": (
+                                row.producer_identity.producer_occurrence_root
+                            ),
                             "derivation_proof": (
                                 row.derivation_proof.to_projection()
                                 if row.derivation_proof is not None
@@ -1433,10 +1614,177 @@ def _derivation_residual(
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _DerivationParentResolution:
+    """One proposed relation's unique parent candidate or typed refusal."""
+
+    parent_coordinate: int | None
+    residuals: tuple[OperationIdentityResidual, ...]
+
+    def __post_init__(self) -> None:
+        if self.parent_coordinate is not None and (
+            type(self.parent_coordinate) is not int
+            or self.parent_coordinate < 0
+        ):
+            raise TypeError("parent_coordinate must be a non-negative int or None")
+        if type(self.residuals) is not tuple or any(
+            type(residual) is not OperationIdentityResidual
+            for residual in self.residuals
+        ):
+            raise TypeError("residuals must contain exact identity residuals")
+        if (self.parent_coordinate is None) == (not self.residuals):
+            raise ValueError(
+                "parent resolution requires exactly one of a coordinate or residuals"
+            )
+
+
+def _resolve_derivation_parent_candidate(
+    *,
+    operations: tuple[LegalOperation, ...],
+    base_identities: tuple[OperationIdentityProjection, ...],
+    child_coordinate: int,
+) -> _DerivationParentResolution:
+    operation = operations[child_coordinate]
+    proposal = operation.producer_occurrence_derivation
+    if proposal is None:
+        raise ValueError("derivation parent resolution requires a proposal")
+    structural_candidates = tuple(
+        coordinate
+        for coordinate, parent in enumerate(operations)
+        if coordinate != child_coordinate
+        and parent.action is proposal.parent_action
+        and parent.target == proposal.parent_target
+    )
+    if not structural_candidates:
+        return _DerivationParentResolution(
+            parent_coordinate=None,
+            residuals=_derivation_residual(
+                code=(
+                    OperationIdentityResidualCode.DERIVATION_PARENT_NOT_IN_POPULATION
+                ),
+                detail=(
+                    "no operation with the proposed parent action and target "
+                    "exists in this compile population"
+                ),
+            ),
+        )
+    effect_candidates = tuple(
+        coordinate
+        for coordinate in structural_candidates
+        if base_identities[coordinate].effect_id == proposal.parent_effect_id
+    )
+    if not effect_candidates:
+        return _DerivationParentResolution(
+            parent_coordinate=None,
+            residuals=_derivation_residual(
+                code=(
+                    OperationIdentityResidualCode.DERIVATION_PARENT_EFFECT_MISMATCH
+                ),
+                detail=(
+                    "the proposed parent effect id does not recompute from "
+                    "any action/target-matching parent"
+                ),
+            ),
+        )
+    child_join = _operation_occurrence_join_facts(operation)
+    joined_candidates = tuple(
+        coordinate
+        for coordinate in effect_candidates
+        if child_join is not None
+        and child_join
+        == _operation_occurrence_join_facts(operations[coordinate])
+    )
+    if not joined_candidates:
+        return _DerivationParentResolution(
+            parent_coordinate=None,
+            residuals=_derivation_residual(
+                code=(
+                    OperationIdentityResidualCode.DERIVATION_PARENT_OCCURRENCE_MISMATCH
+                ),
+                detail=(
+                    "the child does not share the closed source cohort with "
+                    "an effect-matching parent"
+                ),
+            ),
+        )
+    if len(joined_candidates) != 1:
+        return _DerivationParentResolution(
+            parent_coordinate=None,
+            residuals=_derivation_residual(
+                code=OperationIdentityResidualCode.DERIVATION_PARENT_AMBIGUOUS,
+                detail=(
+                    "the proposal resolves to more than one parent effect in "
+                    "the same source cohort"
+                ),
+            ),
+        )
+    (joined_parent_coordinate,) = joined_candidates
+    return _DerivationParentResolution(
+        parent_coordinate=joined_parent_coordinate,
+        residuals=(),
+    )
+
+
+def _derivation_cycle_coordinates(
+    parent_by_child: Mapping[int, int],
+) -> frozenset[int]:
+    """Return exactly the coordinates in cycles of an out-degree-one graph."""
+
+    complete: set[int] = set()
+    cycle_coordinates: set[int] = set()
+    for start in parent_by_child:
+        if start in complete:
+            continue
+        path: list[int] = []
+        path_index: dict[int, int] = {}
+        coordinate = start
+        while coordinate in parent_by_child and coordinate not in complete:
+            repeated_at = path_index.get(coordinate)
+            if repeated_at is not None:
+                cycle_coordinates.update(path[repeated_at:])
+                break
+            path_index[coordinate] = len(path)
+            path.append(coordinate)
+            coordinate = parent_by_child[coordinate]
+        complete.update(path)
+    return frozenset(cycle_coordinates)
+
+
+def _build_operation_identity_population_row(
+    *,
+    occurrence_coordinate: int,
+    operation: LegalOperation,
+    derivation_proof: OperationOccurrenceDerivationProof | None,
+    derivation_residuals: tuple[OperationIdentityResidual, ...],
+) -> OperationIdentityPopulationRow:
+    proved_derivation = (
+        derivation_proof.proved_derivation()
+        if derivation_proof is not None
+        else None
+    )
+    identity = _project_operation_identity(
+        operation,
+        proved_derivation=proved_derivation,
+        derivation_residuals=derivation_residuals,
+    )
+    return OperationIdentityPopulationRow(
+        occurrence_coordinate=occurrence_coordinate,
+        operation=operation,
+        identity=identity,
+        producer_identity=_build_operation_producer_identity_projection(
+            operation,
+            identity,
+            proved_derivation,
+        ),
+        derivation_proof=derivation_proof,
+        derivation_residuals=derivation_residuals,
+    )
+
+
 def project_operation_identity_population(
     operations: tuple[LegalOperation, ...],
 ) -> OperationIdentityPopulationProjection:
-    """Prove every proposed rider against one exact compile population."""
+    """Prove proposed parent relations in dependency order and account all rows."""
 
     if type(operations) is not tuple or any(
         type(operation) is not LegalOperation for operation in operations
@@ -1450,148 +1798,122 @@ def project_operation_identity_population(
         )
         for operation in operations
     )
-    base_producer_identities = tuple(
-        _operation_producer_identity_body(
-            operation,
-            identity,
-            None,
+    parent_resolutions = {
+        coordinate: _resolve_derivation_parent_candidate(
+            operations=operations,
+            base_identities=base_identities,
+            child_coordinate=coordinate,
         )
-        for operation, identity in zip(
-            operations,
-            base_identities,
-            strict=True,
+        for coordinate, operation in enumerate(operations)
+        if operation.producer_occurrence_derivation is not None
+    }
+    exact_parent_by_child: dict[int, int] = {}
+    for coordinate, resolution in parent_resolutions.items():
+        if resolution.parent_coordinate is not None:
+            exact_parent_by_child[coordinate] = resolution.parent_coordinate
+    cycle_coordinates = _derivation_cycle_coordinates(exact_parent_by_child)
+    children_by_parent: dict[int, list[int]] = {}
+    for child_coordinate, parent_coordinate in exact_parent_by_child.items():
+        children_by_parent.setdefault(parent_coordinate, []).append(
+            child_coordinate
         )
-    )
-    rows: list[OperationIdentityPopulationRow] = []
-    for child_coordinate, (operation, base_identity) in enumerate(
-        zip(operations, base_identities, strict=True)
-    ):
+
+    rows_by_coordinate: list[OperationIdentityPopulationRow | None] = [
+        None for _operation in operations
+    ]
+    ready: deque[int] = deque()
+    for coordinate, operation in enumerate(operations):
         proposal = operation.producer_occurrence_derivation
+        residuals: tuple[OperationIdentityResidual, ...] | None = None
         if proposal is None:
-            rows.append(
-                OperationIdentityPopulationRow(
-                    occurrence_coordinate=child_coordinate,
-                    operation=operation,
-                    identity=base_identity,
-                )
-            )
-            continue
-        duplicate_claim_coordinates = tuple(
-            coordinate
-            for coordinate, candidate in enumerate(operations)
-            if candidate.producer_occurrence_derivation == proposal
-            and base_producer_identities[coordinate]
-            == base_producer_identities[child_coordinate]
-        )
-        structural_candidates = tuple(
-            coordinate
-            for coordinate, parent in enumerate(operations)
-            if coordinate != child_coordinate
-            and parent.action is proposal.parent_action
-            and parent.target == proposal.parent_target
-        )
-        proof: OperationOccurrenceDerivationProof | None = None
-        proof_residuals: tuple[OperationIdentityResidual, ...]
-        if len(duplicate_claim_coordinates) != 1:
-            proof_residuals = _derivation_residual(
-                code=(
-                    OperationIdentityResidualCode.DERIVATION_PARENT_AMBIGUOUS
-                ),
+            residuals = ()
+        elif coordinate in cycle_coordinates:
+            residuals = _derivation_residual(
+                code=OperationIdentityResidualCode.DERIVATION_CYCLE,
                 detail=(
-                    "indistinguishable child occurrences repeat the same "
-                    "parent proposal in this compile population"
-                ),
-            )
-        elif not structural_candidates:
-            proof_residuals = _derivation_residual(
-                code=(
-                    OperationIdentityResidualCode.DERIVATION_PARENT_NOT_IN_POPULATION
-                ),
-                detail=(
-                    "no operation with the proposed parent action and target "
-                    "exists in this compile population"
+                    "the proposed derivation parent graph contains a cycle; "
+                    "no cyclic rider enters occurrence identity"
                 ),
             )
         else:
-            effect_candidates = tuple(
-                coordinate
-                for coordinate in structural_candidates
-                if base_identities[coordinate].effect_id
-                == proposal.parent_effect_id
-            )
-            if not effect_candidates:
-                proof_residuals = _derivation_residual(
+            resolution = parent_resolutions[coordinate]
+            if resolution.parent_coordinate is None:
+                residuals = resolution.residuals
+        if residuals is None:
+            continue
+        rows_by_coordinate[coordinate] = _build_operation_identity_population_row(
+            occurrence_coordinate=coordinate,
+            operation=operation,
+            derivation_proof=None,
+            derivation_residuals=residuals,
+        )
+        ready.append(coordinate)
+
+    while ready:
+        parent_coordinate = ready.popleft()
+        parent_row = rows_by_coordinate[parent_coordinate]
+        if parent_row is None:
+            raise RuntimeError("ready derivation parent has no admitted row")
+        child_coordinates = (
+            children_by_parent[parent_coordinate]
+            if parent_coordinate in children_by_parent
+            else []
+        )
+        for child_coordinate in child_coordinates:
+            if rows_by_coordinate[child_coordinate] is not None:
+                continue
+            operation = operations[child_coordinate]
+            proposal = operation.producer_occurrence_derivation
+            if proposal is None:
+                raise RuntimeError("derived child unexpectedly lost its proposal")
+            if (
+                parent_row.operation.producer_occurrence_derivation is not None
+                and parent_row.derivation_proof is None
+            ):
+                proof = None
+                residuals = _derivation_residual(
                     code=(
-                        OperationIdentityResidualCode.DERIVATION_PARENT_EFFECT_MISMATCH
+                        OperationIdentityResidualCode.DERIVATION_PARENT_UNRESOLVED
                     ),
                     detail=(
-                        "the proposed parent effect id does not recompute from "
-                        "any action/target-matching parent"
+                        "the proposed parent has an unresolved derivation; the "
+                        "child cannot bind a hypothetical parent occurrence"
                     ),
                 )
             else:
-                child_join = _operation_occurrence_join_facts(operation)
-                joined_candidates = tuple(
-                    coordinate
-                    for coordinate in effect_candidates
-                    if child_join is not None
-                    and child_join
-                    == _operation_occurrence_join_facts(operations[coordinate])
+                proof = OperationOccurrenceDerivationProof(
+                    proposal=proposal,
+                    child_operation=operation,
+                    parent_operation=parent_row.operation,
+                    child_occurrence_coordinate=child_coordinate,
+                    parent_occurrence_coordinate=parent_coordinate,
+                    parent_effect_id=parent_row.identity.effect_id,
+                    parent_occurrence_id=parent_row.identity.occurrence_id,
+                    parent_admitted_occurrence_root=(
+                        parent_row.producer_identity.producer_occurrence_root
+                    ),
                 )
-                if not joined_candidates:
-                    proof_residuals = _derivation_residual(
-                        code=(
-                            OperationIdentityResidualCode.DERIVATION_PARENT_OCCURRENCE_MISMATCH
-                        ),
-                        detail=(
-                            "the child does not share the closed source cohort "
-                            "with an effect-matching parent"
-                        ),
-                    )
-                elif len(joined_candidates) != 1:
-                    proof_residuals = _derivation_residual(
-                        code=(
-                            OperationIdentityResidualCode.DERIVATION_PARENT_AMBIGUOUS
-                        ),
-                        detail=(
-                            "the proposal resolves to more than one parent effect "
-                            "in the same source cohort"
-                        ),
-                    )
-                else:
-                    (parent_coordinate,) = joined_candidates
-                    parent_identity = base_identities[parent_coordinate]
-                    proof = OperationOccurrenceDerivationProof(
-                        proposal=proposal,
-                        child_operation=operation,
-                        parent_operation=operations[parent_coordinate],
-                        child_occurrence_coordinate=child_coordinate,
-                        parent_occurrence_coordinate=parent_coordinate,
-                        parent_effect_id=parent_identity.effect_id,
-                        parent_occurrence_id=parent_identity.occurrence_id,
-                    )
-                    proof_residuals = ()
-        identity = _project_operation_identity(
-            operation,
-            proved_derivation=(
-                proof.proved_derivation()
-                if proof is not None
-                else None
-            ),
-            derivation_residuals=proof_residuals,
-        )
-        rows.append(
-            OperationIdentityPopulationRow(
-                occurrence_coordinate=child_coordinate,
-                operation=operation,
-                identity=identity,
-                derivation_proof=proof,
-                derivation_residuals=proof_residuals,
+                residuals = ()
+            rows_by_coordinate[child_coordinate] = (
+                _build_operation_identity_population_row(
+                    occurrence_coordinate=child_coordinate,
+                    operation=operation,
+                    derivation_proof=proof,
+                    derivation_residuals=residuals,
+                )
             )
+            ready.append(child_coordinate)
+
+    if any(row is None for row in rows_by_coordinate):
+        raise RuntimeError(
+            "derivation dependency accounting did not resolve every input row"
         )
+    rows = tuple(
+        row for row in rows_by_coordinate if row is not None
+    )
     return OperationIdentityPopulationProjection(
         input_operations=operations,
-        rows=tuple(rows),
+        rows=rows,
     )
 
 
@@ -1980,15 +2302,23 @@ __all__ = [
     "NoOpRecord",
     "OccurrenceIdentityBody",
     "OperationIdentityCrosswalk",
+    "OperationIdentityPopulationProjection",
+    "OperationIdentityPopulationRow",
     "OperationIdentityProjection",
     "OperationIdentityResidual",
     "OperationIdentityResidualCode",
+    "OperationOccurrenceDerivationProof",
+    "OperationOccurrenceRelationKind",
     "OperationOutcome",
     "OperationOutcomeDisposition",
     "OperationOutcomeResidual",
     "OperationOutcomeSubtype",
+    "OperationProducerIdentityProjection",
     "OperationStateCarrier",
+    "ProvedOperationOccurrenceDerivation",
     "StateHeadCache",
     "derive_operation_outcome",
     "project_operation_identity",
+    "project_operation_identity_population",
+    "project_operation_producer_identity",
 ]

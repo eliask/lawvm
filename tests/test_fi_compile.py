@@ -67,7 +67,6 @@ from lawvm.finland.apply_loop_state import (
     FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_RULE_ID,
     FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
     FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID,
-    FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT,
     coalesce_final_timeline_history_candidates,
     finland_timeline_history_migration_manifest,
     timeline_history_coalescence_findings,
@@ -202,7 +201,9 @@ def test_timeline_history_manifest_census_and_content_root_are_exact() -> None:
     assert len(manifest.snapshot_subjects) == 10
     assert len(manifest.source_complete_scaffold_subjects) == 4
     assert manifest.subject_count == 41
-    assert manifest.manifest_root == FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT
+    assert manifest.manifest_root == (
+        "sha256:6679b3fa5450de78b0f8fac61559062ac47398ce17c926189a80030380eb9f38"
+    )
 
 
 def test_rebinding_history_manifest_globals_cannot_widen_admission(
@@ -1204,8 +1205,12 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
     from lawvm.core.timeline_temporal_events import temporal_overrides_for_op
     from lawvm.finland.frontend_compile import (
         FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID,
+        FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_FINDING_KIND,
         TemporaryEventCoalescenceResult,
+        TemporaryExpiryCoalescenceAccount,
+        TemporaryExpiryRepresentativeResidual,
         TemporaryExpiryRepresentativePolicy,
+        _temporary_expiry_representative_residual_finding,
         _temporary_events_for_op,
         coalesce_temporary_expiry_emissions,
     )
@@ -1338,6 +1343,54 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
             retained_emissions=result.retained_emissions[:-1],
             accounts=result.accounts,
             representative_policy=result.representative_policy,
+        )
+
+    equal_first = replace(account.retained_emission)
+    equal_second = replace(account.retained_emission)
+    assert equal_first is not equal_second and equal_first == equal_second
+    tie_result = coalesce_temporary_expiry_emissions(
+        (equal_first, equal_second)
+    )
+    reversed_tie_result = coalesce_temporary_expiry_emissions(
+        (equal_second, equal_first)
+    )
+    assert tie_result == reversed_tie_result
+    assert tie_result.accounts == ()
+    assert tie_result.retained_emissions == (equal_first, equal_second)
+    assert sorted(id(emission) for emission in tie_result.retained_emissions) == sorted(
+        (id(equal_first), id(equal_second))
+    )
+    tie_residual, = tie_result.representative_residuals
+    assert type(tie_residual) is TemporaryExpiryRepresentativeResidual
+    assert tie_residual.input_emissions == (equal_first, equal_second)
+    assert tie_residual.rule_family == "ontology_normalization"
+    assert tie_residual.strict_mode_disposition == "blocking_no_coalescence"
+    assert tie_residual.replay_authorized is False
+    tie_finding = _temporary_expiry_representative_residual_finding(
+        tie_residual,
+        amendment_id="2003/155",
+    )
+    assert tie_finding.kind == (
+        FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_FINDING_KIND
+    )
+    assert tie_finding.role == "obligation"
+    assert tie_finding.blocking is True
+    assert tie_finding.detail["input_emission_count"] == 2
+    assert tie_finding.detail["retained_event_count"] == 2
+
+    with pytest.raises(ValueError, match="one unique canonical"):
+        TemporaryExpiryCoalescenceAccount(
+            fact=tie_residual.fact,
+            retained_emission=equal_first,
+            coalesced_emissions=(equal_second,),
+            representative_policy=tie_result.representative_policy,
+        )
+    with pytest.raises(ValueError, match="one typed unresolved decision"):
+        TemporaryEventCoalescenceResult(
+            input_emissions=(equal_first, equal_second),
+            retained_emissions=(equal_first, equal_second),
+            accounts=(),
+            representative_policy=tie_result.representative_policy,
         )
 
     # The fold computes the minimum expiry candidate. Reapplying the same
@@ -4847,6 +4900,20 @@ def test_replay_xml_1993_1709_preserves_list_prefix_when_replacing_later_list() 
         identity_population.rows[coordinate] for coordinate in stage_coordinates
     )
     assert all(row.derivation_proof is not None for row in stage_rows)
+    stage_parent_roots = tuple(
+        row.derivation_proof.parent_admitted_occurrence_root
+        for row in stage_rows
+        if row.derivation_proof is not None
+    )
+    assert len(set(stage_parent_roots)) == 2
+    assert all(
+        row.derivation_proof is not None
+        and row.derivation_proof.parent_admitted_occurrence_root
+        == identity_population.rows[
+            row.derivation_proof.parent_occurrence_coordinate
+        ].producer_identity.producer_occurrence_root
+        for row in stage_rows
+    )
     occurrence_ids = tuple(row.identity.occurrence_id for row in stage_rows)
     assert all(occurrence_id is not None for occurrence_id in occurrence_ids)
     assert len(set(occurrence_ids)) == 2

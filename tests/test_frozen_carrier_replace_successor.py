@@ -561,7 +561,7 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
 
 
 def test_operation_identity_population_projection_is_replace_safe() -> None:
-    """Replacing its exact population recomputes the derived account root."""
+    """Replacing population and producer inputs recomputes stored roots."""
 
     from lawvm.core.ir import LegalOperation
     from lawvm.core.operation_calculus import project_operation_identity_population
@@ -580,6 +580,17 @@ def test_operation_identity_population_projection_is_replace_safe() -> None:
 
     assert emptied.account_root != populated.account_root
     assert emptied.account_root == project_operation_identity_population(()).account_root
+
+    producer = populated.rows[0].producer_identity
+    changed_producer = replace(
+        producer,
+        effect_id="sha256:" + ("f" * 64),
+    )
+    assert changed_producer.effect_id != producer.effect_id
+    assert (
+        changed_producer.producer_occurrence_root
+        != producer.producer_occurrence_root
+    )
 
 
 def test_replace_recomputes_init_false_occurrence_id_from_inputs() -> None:

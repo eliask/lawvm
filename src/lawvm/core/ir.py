@@ -500,8 +500,9 @@ class OperationOccurrenceDerivation:
     which a generated causal step was derived.  It is deliberately separate
     from ``op_id``/``sequence`` and from mutation semantics: replay does not
     branch on it, legal-operation equality ignores it, and closed execution
-    projections exclude it.  The operation-identity owner may commit it only
-    to the source-occurrence preimage.
+    projections exclude it.  The operation-identity owner may use it only as
+    evidence for a typed causal-parent proof; the proposal itself never enters
+    the source-occurrence identity preimage.
     """
 
     rule_id: str

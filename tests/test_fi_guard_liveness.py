@@ -2507,6 +2507,104 @@ def drill_dotted_subprovision_source_proof_blocked_frontend_compile() -> None:
     assert result.has_blocking
 
 
+def drill_operation_group_expiry_representative_unresolved_frontend_compile() -> None:
+    """Equal maximal expiry keys reach the frontend ledger as a blocking obligation.
+
+    Production lane: ``normalize_and_compile_ops`` coalesces duplicate
+    operation-group expiry emissions only under a unique canonical
+    representative; equal maximal compatibility keys must retain every
+    emission and emit the blocking unresolved-representative obligation.
+    One parsed operation cannot emit two equal expiry emissions, so the drill
+    wraps the production emission builder to stamp a synthetic expiry and add
+    one equal-value duplicate of each expiry emission; the coalescence owner,
+    the typed residual, and the finding wiring stay production-real.
+    """
+    import copy
+    import dataclasses
+
+    from unittest.mock import patch as _patch
+
+    import lawvm.finland.frontend_compile as frontend_compile_module
+    from lawvm.finland.frontend_compile import TemporaryEventEmission
+    from lawvm.finland.helpers import _fi_label_postprocessor
+
+    def _statute_xml(date: str) -> bytes:
+        return (
+            "<akomaNtoso><act>"
+            f'<meta><lifecycle><eventRef date="{date}"/></lifecycle></meta>'
+            "<body><section><num>3 §</num>"
+            "<subsection><num>1</num><content><p>Vanha teksti.</p></content></subsection>"
+            "</section></body></act></akomaNtoso>"
+        ).encode()
+
+    ctx = StatuteContext.from_xml(_statute_xml("2000-01-01"), _fi_label_postprocessor)
+    master = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+    muutos_tree = etree.fromstring(_statute_xml("2010-01-01"))
+
+    real_events_for_op = frontend_compile_module._temporary_events_for_op
+
+    def duplicating_events_for_op(
+        op: AmendmentOp,
+        amendment_id: str,
+        *,
+        target_statute: str = "",
+    ) -> tuple[TemporaryEventEmission, ...]:
+        if op.lo is not None and op.lo.source is not None and not op.lo.source.expires:
+            op = dataclasses.replace(
+                op,
+                lo=dataclasses.replace(
+                    op.lo,
+                    source=dataclasses.replace(
+                        op.lo.source,
+                        expires="2015-12-31",
+                    ),
+                ),
+            )
+        emissions = real_events_for_op(
+            op,
+            amendment_id,
+            target_statute=target_statute,
+        )
+        return (
+            *emissions,
+            *(
+                dataclasses.replace(emission)
+                for emission in emissions
+                if emission.event.kind == "expire"
+            ),
+        )
+
+    with _patch.object(
+        frontend_compile_module,
+        "_temporary_events_for_op",
+        duplicating_events_for_op,
+    ):
+        result = normalize_and_compile_ops(
+            johto="muutetaan väliaikaisesti 3 §:n 1 momentti seuraavasti:",
+            muutos_tree=muutos_tree,
+            master=master,
+            amendment_id="2010/100",
+            source_title="Laki väliaikaisesta muuttamisesta",
+            used_preamble_body_fallback=False,
+            parent_id="2000/1",
+        )
+
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED"
+    ]
+    assert hits, (
+        "equal maximal expiry representative keys did not reach the frontend "
+        "PhaseResult finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].detail["reason_code"] == "equal_maximal_compatibility_keys"
+    assert hits[0].detail["retained_event_count"] == 2
+    assert result.has_blocking
+
+
 def drill_coverage_claim_unmatched_totality_audit() -> None:
     """Unmatched coverage references reach the core audit surface.
 
@@ -5516,6 +5614,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
     "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED": (
         drill_dotted_subprovision_source_proof_blocked_frontend_compile
+    ),
+    "TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED": (
+        drill_operation_group_expiry_representative_unresolved_frontend_compile
     ),
     "COVERAGE.CLAIM_UNMATCHED": drill_coverage_claim_unmatched_totality_audit,
     "REPLAY_UNKNOWN_MUTATION_OUTCOME": drill_replay_unknown_mutation_outcome_apply_lane,

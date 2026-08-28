@@ -1155,6 +1155,10 @@ FINDING_REGISTRY: dict[str, FindingSpec] = {f.code: f for f in (
                 "audit", "info", "frontend_compile",
                 "multiple source operation rows emitted one identical operation-group expiry fact and were conserved in one typed coalescence account",
                 ("temporal_selection", "preservation"), role="observation"),
+    FindingSpec("TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED", "frontend_compile",
+                "ambiguity", "strict_fail", "frontend_compile",
+                "equal maximal compatibility keys leave no intrinsic operation-group expiry representative; all input events remain retained",
+                ("temporal_selection", "preservation", "strictness"), role="obligation"),
     # Fixed-term whole-law validity (määräaikainen laki) — statute-level bound.
     FindingSpec("TEMPORAL.FIXED_TERM_EXPIRY_UNPARSEABLE", "fixed_term_expiry",
                 "ambiguity", "strict_fail", "fixed_term_expiry",

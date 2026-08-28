@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 422,
+  "count": 423,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -2876,6 +2876,14 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "fixed_term_expiry",
       "phase": "fixed_term_expiry",
       "role": "observation"
+    },
+    "TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED": {
+      "description": "equal maximal compatibility keys leave no intrinsic operation-group expiry representative; all input events remain retained",
+      "enforcement": "strict_fail",
+      "family": "ambiguity",
+      "owner": "frontend_compile",
+      "phase": "frontend_compile",
+      "role": "obligation"
     },
     "TEMPORAL.POSSIBLE_EXPIRY_TEXT_UNSUPPORTED": {
       "description": "weak textual hint of a validity period without a recognised whole-law expiry clause",

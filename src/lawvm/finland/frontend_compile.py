@@ -8446,6 +8446,12 @@ FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID = (
 FI_TEMPORARY_EXPIRY_COALESCENCE_FINDING_KIND = (
     "TEMPORAL.DUPLICATE_OPERATION_GROUP_EXPIRY_COALESCED"
 )
+FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_RULE_ID = (
+    "fi.temporary_expiry.compatibility_representative_unresolved.v1"
+)
+FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_FINDING_KIND = (
+    "TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED"
+)
 
 
 class TemporaryExpiryRepresentativePolicy(StrEnum):
@@ -8570,13 +8576,71 @@ class TemporaryExpiryCoalescenceAccount:
                 "TemporaryExpiryCoalescenceAccount emissions must all carry "
                 "the exact accounted event fact"
             )
-        if self.retained_emission is not max(
-            accounted_emissions,
-            key=_temporary_event_compatibility_representative_key,
-        ):
+        representative_keys = tuple(
+            _temporary_event_compatibility_representative_key(emission)
+            for emission in accounted_emissions
+        )
+        maximum_key = max(representative_keys)
+        if representative_keys.count(maximum_key) != 1:
+            raise ValueError(
+                "TemporaryExpiryCoalescenceAccount requires one unique "
+                "canonical compatibility representative"
+            )
+        representative_index = representative_keys.index(maximum_key)
+        if self.retained_emission is not accounted_emissions[representative_index]:
             raise ValueError(
                 "TemporaryExpiryCoalescenceAccount retained emission does "
                 "not follow its canonical compatibility policy"
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TemporaryExpiryRepresentativeResidual:
+    """Equal maximal compatibility keys leave representative choice unresolved."""
+
+    fact: TemporaryEventFact
+    input_emissions: tuple[TemporaryEventEmission, ...]
+
+    rule_id: ClassVar[str] = (
+        FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_RULE_ID
+    )
+    rule_family: ClassVar[str] = "ontology_normalization"
+    reason_code: ClassVar[str] = "equal_maximal_compatibility_keys"
+    strict_mode_disposition: ClassVar[str] = "blocking_no_coalescence"
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.fact) is not TemporaryEventFact:
+            raise TypeError(
+                "TemporaryExpiryRepresentativeResidual.fact must be exact"
+            )
+        if (
+            type(self.input_emissions) is not tuple
+            or len(self.input_emissions) < 2
+            or any(
+                type(emission) is not TemporaryEventEmission
+                for emission in self.input_emissions
+            )
+        ):
+            raise TypeError(
+                "TemporaryExpiryRepresentativeResidual.input_emissions must "
+                "contain at least two exact emissions"
+            )
+        if any(
+            _temporary_event_fact(emission.event) != self.fact
+            for emission in self.input_emissions
+        ):
+            raise ValueError(
+                "representative residual inputs must carry one exact fact"
+            )
+        representative_keys = tuple(
+            _temporary_event_compatibility_representative_key(emission)
+            for emission in self.input_emissions
+        )
+        maximum_key = max(representative_keys)
+        if representative_keys.count(maximum_key) < 2:
+            raise ValueError(
+                "representative residual requires equal maximal compatibility keys"
             )
 
 
@@ -8597,6 +8661,9 @@ class TemporaryEventCoalescenceResult:
     retained_emissions: tuple[TemporaryEventEmission, ...]
     accounts: tuple[TemporaryExpiryCoalescenceAccount, ...]
     representative_policy: TemporaryExpiryRepresentativePolicy
+    representative_residuals: tuple[
+        TemporaryExpiryRepresentativeResidual, ...
+    ] = ()
 
     def __post_init__(self) -> None:
         for name, emissions in (
@@ -8613,6 +8680,13 @@ class TemporaryEventCoalescenceResult:
             for account in self.accounts
         ):
             raise TypeError("accounts must contain exact coalescence accounts")
+        if type(self.representative_residuals) is not tuple or any(
+            type(residual) is not TemporaryExpiryRepresentativeResidual
+            for residual in self.representative_residuals
+        ):
+            raise TypeError(
+                "representative_residuals must contain exact residuals"
+            )
         if (
             type(self.representative_policy)
             is not TemporaryExpiryRepresentativePolicy
@@ -8643,6 +8717,86 @@ class TemporaryEventCoalescenceResult:
                 "TemporaryEventCoalescenceResult must conserve the exact input "
                 "emission population"
             )
+        for residual in self.representative_residuals:
+            if any(
+                sum(
+                    retained is residual_emission
+                    for retained in self.retained_emissions
+                )
+                != 1
+                for residual_emission in residual.input_emissions
+            ):
+                raise ValueError(
+                    "unresolved representative inputs must each remain retained"
+                )
+
+        duplicate_groups: list[tuple[TemporaryEventEmission, ...]] = []
+        for emission in self.input_emissions:
+            fact = _temporary_event_fact(emission.event)
+            if (
+                fact.kind != "expire"
+                or fact.binding_mode
+                is not TemporalEventBindingMode.OPERATION_GROUP
+            ):
+                continue
+            matching_group = next(
+                (
+                    group
+                    for group in duplicate_groups
+                    if _temporary_event_fact(group[0].event) == fact
+                ),
+                None,
+            )
+            if matching_group is None:
+                duplicate_groups.append((emission,))
+            else:
+                duplicate_groups[duplicate_groups.index(matching_group)] = (
+                    *matching_group,
+                    emission,
+                )
+        for group in duplicate_groups:
+            if len(group) < 2:
+                continue
+            group_ids = sorted(id(emission) for emission in group)
+            matching_accounts = tuple(
+                account
+                for account in self.accounts
+                if sorted(
+                    id(emission)
+                    for emission in (
+                        account.retained_emission,
+                        *account.coalesced_emissions,
+                    )
+                )
+                == group_ids
+            )
+            matching_residuals = tuple(
+                residual
+                for residual in self.representative_residuals
+                if sorted(
+                    id(emission) for emission in residual.input_emissions
+                )
+                == group_ids
+            )
+            representative_keys = tuple(
+                _temporary_event_compatibility_representative_key(emission)
+                for emission in group
+            )
+            maximum_key = max(representative_keys)
+            has_representative_tie = (
+                representative_keys.count(maximum_key) > 1
+            )
+            if has_representative_tie:
+                if matching_accounts or len(matching_residuals) != 1:
+                    raise ValueError(
+                        "equal maximal representative keys require one typed "
+                        "unresolved decision"
+                    )
+            elif len(matching_accounts) != 1 or matching_residuals:
+                raise ValueError(
+                    "a unique maximal representative requires one exact "
+                    "coalescence account"
+                )
 
     @property
     def events(self) -> tuple[TemporalEvent, ...]:
@@ -8763,15 +8917,32 @@ def coalesce_temporary_expiry_emissions(
 
     retained_emissions: list[TemporaryEventEmission] = []
     accounts: list[TemporaryExpiryCoalescenceAccount] = []
+    representative_residuals: list[
+        TemporaryExpiryRepresentativeResidual
+    ] = []
     for group in groups:
         if not group.members:
             raise RuntimeError("temporary event coalescence produced an empty group")
-        representative_index = max(
-            range(len(group.members)),
-            key=lambda index: _temporary_event_compatibility_representative_key(
-                group.members[index]
-            ),
+        representative_keys = tuple(
+            _temporary_event_compatibility_representative_key(emission)
+            for emission in group.members
         )
+        maximum_key = max(representative_keys)
+        representative_indexes = tuple(
+            index
+            for index, key in enumerate(representative_keys)
+            if key == maximum_key
+        )
+        if len(representative_indexes) != 1:
+            retained_emissions.extend(group.members)
+            representative_residuals.append(
+                TemporaryExpiryRepresentativeResidual(
+                    fact=group.fact,
+                    input_emissions=group.members,
+                )
+            )
+            continue
+        (representative_index,) = representative_indexes
         representative = group.members[representative_index]
         retained_emissions.append(representative)
         coalesced_emissions = tuple(
@@ -8803,6 +8974,7 @@ def coalesce_temporary_expiry_emissions(
         representative_policy=(
             TemporaryExpiryRepresentativePolicy.CANONICAL_MAX_COMPATIBILITY_WITNESS
         ),
+        representative_residuals=tuple(representative_residuals),
     )
 
 
@@ -8851,10 +9023,10 @@ def _temporary_emission_finding_projection(
     *,
     disposition: str,
 ) -> dict[str, object]:
-    if disposition not in {"retained", "coalesced"}:
+    if disposition not in {"retained", "coalesced", "unresolved"}:
         raise ValueError(
-            "temporary emission finding disposition must be retained or "
-            "coalesced"
+            "temporary emission finding disposition must be retained, "
+            "coalesced, or unresolved"
         )
     return {
         "disposition": disposition,
@@ -8928,6 +9100,45 @@ def _temporary_expiry_coalescence_finding(
         },
         source_statute=amendment_id,
         blocking=False,
+    )
+
+
+def _temporary_expiry_representative_residual_finding(
+    residual: TemporaryExpiryRepresentativeResidual,
+    *,
+    amendment_id: str,
+) -> Finding:
+    fact = residual.fact
+    return Finding(
+        kind=FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_FINDING_KIND,
+        role="obligation",
+        stage="frontend_compile",
+        detail={
+            "message": (
+                "Equal maximal compatibility keys leave no intrinsic expiry "
+                "representative; every input event remains retained."
+            ),
+            "rule_id": residual.rule_id,
+            "rule_family": residual.rule_family,
+            "reason_code": residual.reason_code,
+            "strict_mode_disposition": residual.strict_mode_disposition,
+            "input_emission_count": len(residual.input_emissions),
+            "retained_event_count": len(residual.input_emissions),
+            "kind": fact.kind,
+            "effective": fact.effective,
+            "expires": fact.expires,
+            "group_id": fact.group_id,
+            "binding_mode": fact.binding_mode.value,
+            "source_rows": [
+                _temporary_emission_finding_projection(
+                    emission,
+                    disposition="unresolved",
+                )
+                for emission in residual.input_emissions
+            ],
+        },
+        source_statute=amendment_id,
+        blocking=True,
     )
 
 
@@ -11540,6 +11751,13 @@ def normalize_and_compile_ops(
             amendment_id=amendment_id,
         )
         for account in temporary_event_coalescence.accounts
+    )
+    frontend_findings_out.extend(
+        _temporary_expiry_representative_residual_finding(
+            residual,
+            amendment_id=amendment_id,
+        )
+        for residual in temporary_event_coalescence.representative_residuals
     )
 
     return PhaseResult(

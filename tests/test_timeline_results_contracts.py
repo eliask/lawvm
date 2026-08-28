@@ -842,11 +842,11 @@ def test_forged_distinct_derivation_riders_cannot_mint_producer_distinction() ->
         compile_timelines_ex(base, [first, second], include_plan=True)
 
 
-def test_shared_forged_rider_falls_back_while_exact_parent_proofs_distinguish() -> None:
+def test_same_parent_relation_collides_while_distinct_parent_relations_compile() -> None:
     from lawvm.core.operation_calculus import (
-        OperationIdentityResidualCode,
         project_operation_identity,
         project_operation_identity_population,
+        project_operation_producer_identity,
     )
 
     child_target = _address()
@@ -915,16 +915,401 @@ def test_shared_forged_rider_falls_back_while_exact_parent_proofs_distinguish() 
     )
     forged = project_operation_identity_population((*parents, *forged_children))
     forged_rows = forged.rows[-2:]
-    assert all(
-        row.derivation_proof is None
-        and tuple(residual.code for residual in row.derivation_residuals)
-        == (OperationIdentityResidualCode.DERIVATION_PARENT_AMBIGUOUS,)
-        for row in forged_rows
+    assert all(row.derivation_proof is not None for row in forged_rows)
+    assert len({row.identity.occurrence_id for row in forged_rows}) == 1
+    assert (
+        project_operation_producer_identity(forged_rows[0])
+        == project_operation_producer_identity(forged_rows[1])
     )
-    unridered_id = project_operation_identity(
-        dc_replace(children[0], producer_occurrence_derivation=None)
-    ).occurrence_id
-    assert {row.identity.occurrence_id for row in forged_rows} == {unridered_id}
+
+
+def test_proposal_spelling_cannot_distinguish_one_causal_parent_relation() -> None:
+    from lawvm.core.operation_calculus import (
+        project_operation_identity,
+        project_operation_identity_population,
+    )
+    from lawvm.core.timeline_occurrence import TimelineProducerIdentityCollisionError
+
+    source = OperationSource(
+        statute_id="2024/proposal-spelling",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:proposal-spelling",
+            byte_offset=8,
+            byte_len=12,
+            quote_hash="sha256:" + ("6a" * 32),
+        ),
+    )
+    parent_target = LegalAddress(path=(("section", "2"),))
+    parent = LegalOperation(
+        op_id="parent",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=parent_target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="parent"),
+        source=source,
+        group_id="group:proposal-spelling",
+    )
+    parent_effect_id = project_operation_identity(parent).effect_id
+
+    def child(*, rule_id: str, op_id: str, sequence: int) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=sequence,
+            action=StructuralAction.REPLACE,
+            target=_address(),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="child"),
+            source=source,
+            group_id="group:proposal-spelling",
+            producer_occurrence_derivation=OperationOccurrenceDerivation(
+                rule_id=rule_id,
+                parent_effect_id=parent_effect_id,
+                parent_action=parent.action,
+                parent_target=parent.target,
+            ),
+        )
+
+    children = (
+        child(rule_id="test.proposal.spelling.a", op_id="child-a", sequence=1),
+        child(rule_id="test.proposal.spelling.b", op_id="child-b", sequence=2),
+    )
+    population = project_operation_identity_population((parent, *children))
+    child_rows = population.rows[-2:]
+
+    assert all(row.derivation_proof is not None for row in child_rows)
+    assert (
+        child_rows[0].derivation_proof is not None
+        and child_rows[1].derivation_proof is not None
+    )
+    assert (
+        child_rows[0].derivation_proof.proposal.rule_id
+        != child_rows[1].derivation_proof.proposal.rule_id
+    )
+    assert child_rows[0].identity.effect_id == child_rows[1].identity.effect_id
+    assert (
+        child_rows[0].identity.occurrence_body
+        == child_rows[1].identity.occurrence_body
+    )
+    assert (
+        child_rows[0].identity.occurrence_id
+        == child_rows[1].identity.occurrence_id
+    )
+    assert child_rows[0].identity.legacy != child_rows[1].identity.legacy
+    assert (
+        child_rows[0].producer_identity.producer_occurrence_root
+        == child_rows[1].producer_identity.producer_occurrence_root
+    )
+    occurrence_body = child_rows[0].identity.occurrence_body
+    assert occurrence_body is not None and occurrence_body.derivation is not None
+    assert occurrence_body.to_projection()["derivation"] == {
+        "relation_kind": "derived_from_admitted_parent_occurrence",
+        "parent_admitted_occurrence_root": (
+            population.rows[0].producer_identity.producer_occurrence_root
+        ),
+    }
+
+    base = IRStatute(
+        statute_id="test/proposal-spelling",
+        title="Proposal spelling",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    with pytest.raises(TimelineProducerIdentityCollisionError):
+        compile_timelines_ex(base, [parent, *children])
+
+
+def test_mutual_derivation_cycle_is_typed_and_refused() -> None:
+    from lawvm.core.operation_calculus import (
+        OperationIdentityResidualCode,
+        project_operation_identity,
+        project_operation_identity_population,
+    )
+    from lawvm.core.timeline_occurrence import TimelineProducerIdentityCollisionError
+
+    source = OperationSource(
+        statute_id="2024/mutual-derivation-cycle",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:mutual-derivation-cycle",
+            byte_offset=0,
+            byte_len=10,
+            quote_hash="sha256:" + ("7b" * 32),
+        ),
+    )
+    sibling = LegalOperation(
+        op_id="sibling",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),
+        source=source,
+        group_id="group:mutual-derivation-cycle",
+    )
+    sibling_effect_id = project_operation_identity(sibling).effect_id
+
+    def cyclic_sibling(*, op_id: str, sequence: int, rule_id: str) -> LegalOperation:
+        return dc_replace(
+            sibling,
+            op_id=op_id,
+            sequence=sequence,
+            producer_occurrence_derivation=OperationOccurrenceDerivation(
+                rule_id=rule_id,
+                parent_effect_id=sibling_effect_id,
+                parent_action=sibling.action,
+                parent_target=sibling.target,
+            ),
+        )
+
+    operations = (
+        cyclic_sibling(op_id="sibling-a", sequence=1, rule_id="test.cycle.a"),
+        cyclic_sibling(op_id="sibling-b", sequence=2, rule_id="test.cycle.b"),
+    )
+    population = project_operation_identity_population(operations)
+
+    assert all(row.derivation_proof is None for row in population.rows)
+    assert all(
+        tuple(residual.code for residual in row.derivation_residuals)
+        == (OperationIdentityResidualCode.DERIVATION_CYCLE,)
+        for row in population.rows
+    )
+    assert all(
+        tuple(residual.code for residual in row.identity.residuals)
+        == (OperationIdentityResidualCode.DERIVATION_CYCLE,)
+        for row in population.rows
+    )
+    assert (
+        population.rows[0].producer_identity.producer_occurrence_root
+        == population.rows[1].producer_identity.producer_occurrence_root
+    )
+
+    base = IRStatute(
+        statute_id="test/mutual-derivation-cycle",
+        title="Mutual derivation cycle",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    with pytest.raises(TimelineProducerIdentityCollisionError):
+        compile_timelines_ex(base, list(operations))
+
+
+def test_chained_derivation_binds_the_admitted_parent_occurrence() -> None:
+    from lawvm.core.operation_calculus import (
+        OperationIdentityPopulationProjection,
+        project_operation_identity,
+        project_operation_identity_population,
+    )
+
+    source = OperationSource(
+        statute_id="2024/chained-derivations",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:chained-derivations",
+            byte_offset=16,
+            byte_len=12,
+            quote_hash="sha256:" + ("8c" * 32),
+        ),
+    )
+    parent_targets = (
+        LegalAddress(path=(("section", "2"),)),
+        LegalAddress(path=(("section", "3"),)),
+    )
+
+    def root_parent(index: int) -> LegalOperation:
+        target = parent_targets[index]
+        return LegalOperation(
+            op_id=f"root-parent-{index}",
+            sequence=index,
+            action=StructuralAction.INSERT,
+            target=target,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=target.leaf_label(),
+                text=f"root parent {index}",
+            ),
+            source=source,
+            group_id="group:chained-derivations",
+        )
+
+    middle_base = LegalOperation(
+        op_id="middle",
+        sequence=10,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "4"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="4", text="middle"),
+        source=source,
+        group_id="group:chained-derivations",
+    )
+    middle_effect_id = project_operation_identity(middle_base).effect_id
+    leaf = LegalOperation(
+        op_id="leaf",
+        sequence=20,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "5"),)),
+        destination=LegalAddress(path=(("section", "6"),)),
+        source=source,
+        group_id="group:chained-derivations",
+        producer_occurrence_derivation=OperationOccurrenceDerivation(
+            rule_id="test.chain.leaf",
+            parent_effect_id=middle_effect_id,
+            parent_action=middle_base.action,
+            parent_target=middle_base.target,
+        ),
+    )
+
+    def population_for_parent(index: int) -> OperationIdentityPopulationProjection:
+        parent = root_parent(index)
+        middle = dc_replace(
+            middle_base,
+            producer_occurrence_derivation=OperationOccurrenceDerivation(
+                rule_id=f"test.chain.middle.{index}",
+                parent_effect_id=project_operation_identity(parent).effect_id,
+                parent_action=parent.action,
+                parent_target=parent.target,
+            ),
+        )
+        return project_operation_identity_population((parent, middle, leaf))
+
+    first = population_for_parent(0)
+    second = population_for_parent(1)
+    first_middle, first_leaf = first.rows[1:]
+    second_middle, second_leaf = second.rows[1:]
+
+    assert first_middle.derivation_proof is not None
+    assert first_leaf.derivation_proof is not None
+    assert second_middle.derivation_proof is not None
+    assert second_leaf.derivation_proof is not None
+    assert first_leaf.derivation_proof.parent_occurrence_id == (
+        first_middle.identity.occurrence_id
+    )
+    assert first_leaf.derivation_proof.parent_admitted_occurrence_root == (
+        first_middle.producer_identity.producer_occurrence_root
+    )
+    assert second_leaf.derivation_proof.parent_occurrence_id == (
+        second_middle.identity.occurrence_id
+    )
+    assert second_leaf.derivation_proof.parent_admitted_occurrence_root == (
+        second_middle.producer_identity.producer_occurrence_root
+    )
+    assert (
+        first_leaf.derivation_proof.parent_occurrence_id
+        != second_leaf.derivation_proof.parent_occurrence_id
+    )
+    assert (
+        first_leaf.derivation_proof.parent_admitted_occurrence_root
+        != second_leaf.derivation_proof.parent_admitted_occurrence_root
+    )
+    assert (
+        first_middle.producer_identity.producer_occurrence_root
+        != second_middle.producer_identity.producer_occurrence_root
+    )
+    assert (
+        first_leaf.producer_identity.producer_occurrence_root
+        != second_leaf.producer_identity.producer_occurrence_root
+    )
+
+
+def test_production_consumes_the_frozen_population_producer_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.operation_calculus as calculus_module
+    from lawvm.core.timeline_occurrence import (
+        OperationVersionProducer,
+        TimelineProducerIdentityCollisionError,
+    )
+
+    base = IRStatute(
+        statute_id="test/frozen-operation-producer-root",
+        title="Frozen operation producer root",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2024/frozen-operation-producer-root",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:frozen-operation-producer-root",
+            byte_offset=0,
+            byte_len=8,
+            quote_hash="sha256:" + ("9d" * 32),
+        ),
+    )
+
+    def operation(*, op_id: str, sequence: int) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=sequence,
+            action=StructuralAction.REPLACE,
+            target=_address(),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+            source=source,
+        )
+
+    first = operation(op_id="legacy:first", sequence=1)
+    second = operation(op_id="legacy:second", sequence=2)
+    foreign = dc_replace(
+        first,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="foreign producer fact",
+        ),
+    )
+    first_row = calculus_module.project_operation_identity_population(
+        (first,)
+    ).rows[0]
+    foreign_row = calculus_module.project_operation_identity_population(
+        (foreign,)
+    ).rows[0]
+    with pytest.raises(ValueError, match="does not recompute"):
+        dc_replace(
+            first_row,
+            producer_identity=foreign_row.producer_identity,
+        )
+
+    def admitted_operation_root(result: TimelineCompilationResult) -> str:
+        joins = result.join_populations
+        assert joins is not None
+        producers = tuple(
+            join.producer
+            for join in joins.production_joins
+            if type(join.producer) is OperationVersionProducer
+        )
+        assert len(producers) == 1
+        return producers[0].operation_occurrence_root
+
+    expected_root = admitted_operation_root(compile_timelines_ex(base, [first]))
+
+    def legacy_projector(row: Any) -> dict[str, object]:
+        return {"legacy_operation_id": row.operation.op_id}
+
+    monkeypatch.setattr(
+        calculus_module,
+        "project_operation_producer_identity",
+        legacy_projector,
+    )
+    monkeypatch.setattr(
+        calculus_module,
+        "_operation_producer_identity_body",
+        legacy_projector,
+    )
+    monkeypatch.setattr(
+        timeline_module,
+        "project_operation_producer_identity",
+        legacy_projector,
+        raising=False,
+    )
+
+    assert admitted_operation_root(compile_timelines_ex(base, [first])) == (
+        expected_root
+    )
+    with pytest.raises(TimelineProducerIdentityCollisionError):
+        compile_timelines_ex(base, [first, second])
 
 
 def test_anchorless_parent_effect_proof_distinguishes_causal_suffix_stages() -> None:
@@ -1033,16 +1418,35 @@ def test_anchorless_parent_effect_proof_distinguishes_causal_suffix_stages() -> 
         (parents[0], children[0], repeated_child)
     )
     repeated_rows = repeated_population.rows[-2:]
-    assert all(
-        row.derivation_proof is None
-        and tuple(residual.code for residual in row.derivation_residuals)
-        == (OperationIdentityResidualCode.DERIVATION_PARENT_AMBIGUOUS,)
-        for row in repeated_rows
-    )
+    assert all(row.derivation_proof is not None for row in repeated_rows)
     assert (
         project_operation_producer_identity(repeated_rows[0])
         == project_operation_producer_identity(repeated_rows[1])
     )
+    from lawvm.core.timeline_occurrence import TimelineProducerIdentityCollisionError
+
+    base = IRStatute(
+        statute_id="test/anchorless-causal-stages",
+        title="Anchorless causal stages",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="16",
+                    children=(
+                        IRNode(kind=IRNodeKind.PARAGRAPH, label="12"),
+                        IRNode(kind=IRNodeKind.PARAGRAPH, label="13"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    with pytest.raises(TimelineProducerIdentityCollisionError):
+        compile_timelines_ex(
+            base,
+            [parents[0], children[0], repeated_child],
+        )
 
 
 def test_timeline_output_refuses_events_distinguished_only_by_event_id() -> None:

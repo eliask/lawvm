@@ -7011,6 +7011,74 @@ class TestIntrinsicTimelineOutputSubjects:
         bundle = workspace.finish()
         assert bundle.produced_version_population.row_count == 0
 
+    def test_rebound_validator_helper_and_constructor_cannot_rebind_admission(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import lawvm.core.timeline_occurrence as occurrence_module
+        from lawvm.core.timeline_occurrence import (
+            BaseVersionProducer,
+            OperationVersionProducer,
+            TemporalEventVersionProducer,
+            TimelineMapWorkspace,
+            TimelineOperationPrimaryOutputSubject,
+            TimelineProducedVersionOutputRole,
+            TimelineProducedVersionOutputSubject,
+        )
+
+        producer = self._operation_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+
+        def _rebound_constructor(
+            *,
+            output_role: TimelineProducedVersionOutputRole,
+            address: LegalAddress,
+            producer: BaseVersionProducer
+            | OperationVersionProducer
+            | TemporalEventVersionProducer,
+        ) -> TimelineProducedVersionOutputSubject:
+            del output_role
+            if type(producer) is not OperationVersionProducer:
+                raise AssertionError("test requires an operation producer")
+            return TimelineOperationPrimaryOutputSubject(
+                address=address,
+                operation_occurrence_root=producer.operation_occurrence_root,
+                execution_terminal_receipt_root=(
+                    producer.execution_terminal_receipt_root
+                ),
+                candidate_occurrence_root=producer.candidate_occurrence_root,
+            )
+
+        def _rebound_validation_helper(**_kwargs: Any) -> None:
+            return None
+
+        monkeypatch.setattr(
+            occurrence_module,
+            "_closed_output_subject_for_producer",
+            _rebound_constructor,
+        )
+        monkeypatch.setattr(
+            occurrence_module,
+            "_validate_output_subject_for_producer_with_types",
+            _rebound_validation_helper,
+        )
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(operation=(producer,))
+        )
+        with pytest.raises(TypeError, match="exact type does not match"):
+            workspace.land_payload_descendant(
+                address=address,
+                version=self._version(),
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            )
+        assert workspace.read_timelines() == {}
+        bundle = workspace.finish()
+        assert bundle.produced_version_population.row_count == 0
+
     def test_workspace_runtime_seal_blocks_install_slot_override_witness(
         self,
     ) -> None:
