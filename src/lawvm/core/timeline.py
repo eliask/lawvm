@@ -171,7 +171,6 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperationIdentity,
     TimelinePlanOperation,
     TimelinePlanOperationRef,
-    TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,
 )
 import lawvm.core.timeline_plan as _timeline_plan_module
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
@@ -210,7 +209,10 @@ from lawvm.core.commencement_totality_audit import (
     assert_selected_effect_totality,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.operation_calculus import project_operation_identity
+from lawvm.core.operation_calculus import (
+    project_operation_identity_population,
+    project_operation_producer_identity,
+)
 from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
     iter_overlay_default_effect_execution_authorization_false_violations,
 )
@@ -1473,6 +1475,13 @@ def compile_timelines(
     emit_warnings = False
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace()
+    core_identity_operations = tuple(
+        build_legal_operation_without_scope_confidence(operation)
+        for operation in ops
+    )
+    operation_identity_population = project_operation_identity_population(
+        core_identity_operations
+    )
 
     def _has_timeline(address: LegalAddress) -> bool:
         return map_workspace.contains_address(address)
@@ -1489,72 +1498,24 @@ def compile_timelines(
     ) -> _OperationProductionRoots:
         if occurrence_coordinate < 0 or occurrence_coordinate >= len(ops):
             raise ValueError("operation occurrence coordinate is outside input rows")
-        core_operation = build_legal_operation_without_scope_confidence(
-            ops[occurrence_coordinate]
+        core_operation = core_identity_operations[occurrence_coordinate]
+        # Both production admission and the plan consume the same population
+        # proof boundary.  A frontend derivation proposal appears here only
+        # after Core joined it to one exact same-compile parent.
+        identity_row = operation_identity_population.row_at(
+            occurrence_coordinate
         )
-        # Resolve the production boundary from the canonical owner directly.
-        # The module-level name remains the independently fallible plan
-        # observer seam; rebinding that observer must not change map writes.
-        from lawvm.core.operation_calculus import (
-            _dependency_projection,
-            _operation_occurrence_derivation_projection,
-            project_operation_identity as project_intrinsic_operation_identity,
+        if identity_row.operation is not core_operation:
+            raise RuntimeError(
+                "operation identity population row lost its exact input member"
+            )
+        # Consume the proof-bounded owner verbatim. For partial source
+        # occurrences this retains a validated causal-parent effect while the
+        # missing-anchor residual remains visible; no frontend proposal,
+        # operation id, sequence, or population coordinate is a fallback.
+        identity_body: JsonValue = project_operation_producer_identity(
+            identity_row
         )
-
-        identity = project_intrinsic_operation_identity(core_operation)
-        if identity.occurrence_body is not None:
-            # Consume the owner's projection verbatim. In particular, its
-            # predecessor is a frozen mapping; rebuilding an equal-looking
-            # mutable mapping here would create a second identity predicate.
-            occurrence_preimage: JsonValue = (
-                identity.occurrence_body.to_projection()
-            )
-        else:
-            # The canonical owner deliberately has no occurrence preimage for
-            # a residual identity. Keep those candidates conserved with an
-            # intrinsic, non-authorizing account instead of falling back to
-            # op_id, sequence, or the caller's occurrence coordinate.
-            source = core_operation.source
-            source_anchor = source.source_anchor if source is not None else None
-            occurrence_preimage = {
-                "effect_id": identity.effect_id,
-                "source_unit_id": source.statute_id if source is not None else "",
-                "source_artifact_id": (
-                    source_anchor.source_artifact_id
-                    if source_anchor is not None
-                    else ""
-                ),
-                "source_span": (
-                    [
-                        source_anchor.byte_offset,
-                        source_anchor.byte_offset + source_anchor.byte_len,
-                    ]
-                    if source_anchor is not None
-                    else None
-                ),
-                "source_quote_hash": (
-                    source_anchor.quote_hash if source_anchor is not None else ""
-                ),
-                "effective": source.effective if source is not None else "",
-                "atomic_group_id": core_operation.group_id or "",
-                "predecessor": _dependency_projection(
-                    core_operation.target_version_dependency
-                ),
-            }
-            derivation = _operation_occurrence_derivation_projection(
-                core_operation.producer_occurrence_derivation
-            )
-            if derivation is not None:
-                occurrence_preimage["derivation"] = derivation
-        identity_body: JsonValue = {
-            "identity_schema": identity.schema,
-            "effect_id": identity.effect_id,
-            "occurrence_id": identity.occurrence_id,
-            "occurrence_preimage": occurrence_preimage,
-            "residual_codes": sorted(
-                str(residual.code) for residual in identity.residuals
-            ),
-        }
         operation_occurrence_root = semantic_hash(
             {
                 "schema": "timeline.operation_occurrence.internal.v2",
@@ -2486,34 +2447,23 @@ def compile_timelines(
         if cached is not None:
             return cached
         source = operation.source
-        identity = TimelinePlanOperationIdentity()
-        if not operation.op_id:
-            identity = TimelinePlanOperationIdentity(
-                identity_status="unavailable",
-                residual_codes=(TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,),
-            )
+        projection = operation_identity_population.row_at(
+            occurrence_index
+        ).identity
+        if projection.effect_id and projection.occurrence_id:
+            identity_status = "resolved"
+        elif projection.effect_id:
+            identity_status = "partial"
         else:
-            try:
-                projection = project_operation_identity(operation)
-                if projection.effect_id and projection.occurrence_id:
-                    identity_status = "resolved"
-                elif projection.effect_id:
-                    identity_status = "partial"
-                else:
-                    identity_status = "unresolved"
-                identity = TimelinePlanOperationIdentity(
-                    effect_id=projection.effect_id,
-                    occurrence_id=projection.occurrence_id,
-                    identity_status=identity_status,
-                    residual_codes=tuple(
-                        sorted(str(residual.code) for residual in projection.residuals)
-                    ),
-                )
-            except (TypeError, ValueError):
-                identity = TimelinePlanOperationIdentity(
-                    identity_status="unavailable",
-                    residual_codes=(TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,),
-                )
+            identity_status = "unresolved"
+        identity = TimelinePlanOperationIdentity(
+            effect_id=projection.effect_id,
+            occurrence_id=projection.occurrence_id,
+            identity_status=identity_status,
+            residual_codes=tuple(
+                sorted(str(residual.code) for residual in projection.residuals)
+            ),
+        )
         reference = TimelinePlanOperationRef(
             source_statute=source.statute_id if source is not None else "",
             operation_id=operation.op_id,

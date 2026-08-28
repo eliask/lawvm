@@ -560,6 +560,28 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
     )
 
 
+def test_operation_identity_population_projection_is_replace_safe() -> None:
+    """Replacing its exact population recomputes the derived account root."""
+
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.operation_calculus import project_operation_identity_population
+    from lawvm.core.semantic_types import StructuralAction
+
+    operation = LegalOperation(
+        op_id="replace-safe-population",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="test/replace-safe-population"),
+    )
+    populated = project_operation_identity_population((operation,))
+    emptied = replace(populated, input_operations=(), rows=())
+
+    assert emptied.account_root != populated.account_root
+    assert emptied.account_root == project_operation_identity_population(()).account_root
+
+
 def test_replace_recomputes_init_false_occurrence_id_from_inputs() -> None:
     """Changing an init field reruns __post_init__ and derived identity."""
     first = TextSourceInstructionOccurrence(

@@ -90,34 +90,31 @@ class TestIsinstanceIntUnguardedRatchet:
 
 
 class TestIsinstanceIntUnguardedGuardLiveness:
-    def test_inventory_flags_bare_isinstance_int(self) -> None:
-        synthetic = _REPO_ROOT / "tests" / "_synthetic_isinstance_int_probe.py"
+    # The probes live in a per-test tmp dir: writing them into the repo
+    # tests/ tree races other xdist workers that walk and parse that tree.
+
+    def test_inventory_flags_bare_isinstance_int(self, tmp_path: Path) -> None:
+        synthetic = tmp_path / "_synthetic_isinstance_int_probe.py"
         text = "def f(x):\n    return isinstance(x, int)\n"
         synthetic.write_text(text, encoding="utf-8")
-        try:
-            sites = scan_isinstance_int_unguarded_sites(
-                _REPO_ROOT,
-                roots=(synthetic.parent,),
-            )
-            rel = synthetic.relative_to(_REPO_ROOT).as_posix()
-            hits = [site for site in sites if site.path == rel and site.line == 2]
-            assert hits, "inventory must flag bare isinstance(..., int)"
-        finally:
-            synthetic.unlink(missing_ok=True)
+        sites = scan_isinstance_int_unguarded_sites(
+            tmp_path,
+            roots=(tmp_path,),
+        )
+        rel = synthetic.relative_to(tmp_path).as_posix()
+        hits = [site for site in sites if site.path == rel and site.line == 2]
+        assert hits, "inventory must flag bare isinstance(..., int)"
 
-    def test_inventory_ignores_type_is_int(self) -> None:
-        synthetic = _REPO_ROOT / "tests" / "_synthetic_type_is_int_probe.py"
+    def test_inventory_ignores_type_is_int(self, tmp_path: Path) -> None:
+        synthetic = tmp_path / "_synthetic_type_is_int_probe.py"
         text = "def f(x):\n    return type(x) is int\n"
         synthetic.write_text(text, encoding="utf-8")
-        try:
-            sites = scan_isinstance_int_unguarded_sites(
-                _REPO_ROOT,
-                roots=(synthetic.parent,),
-            )
-            rel = synthetic.relative_to(_REPO_ROOT).as_posix()
-            assert not any(site.path == rel for site in sites)
-        finally:
-            synthetic.unlink(missing_ok=True)
+        sites = scan_isinstance_int_unguarded_sites(
+            tmp_path,
+            roots=(tmp_path,),
+        )
+        rel = synthetic.relative_to(tmp_path).as_posix()
+        assert not any(site.path == rel for site in sites)
 
 
 def _update_baseline() -> None:

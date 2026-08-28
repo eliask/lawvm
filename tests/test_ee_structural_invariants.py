@@ -25,13 +25,19 @@ Pinned corpus: 130042020016 → 120092023003 (Sekretäri- ja kontoritöö
 erialade riiklikppekava) at 2023-09-23. Verified zero open divergences
 against the RT consolidated oracle.
 """
-from typing import TYPE_CHECKING
+import hashlib
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from lawvm.core.invariant_detectors import run_invariant_detector_messages
+from lawvm.core.timeline_occurrence import (
+    _closed_address_projection_value,
+    _full_provision_version_projection,
+)
 from lawvm.estonia.fetch import open_rt_archive
 from lawvm.estonia.replay import replay_ee_to_pit, EEPitResult
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
 if TYPE_CHECKING:
     pass
@@ -136,6 +142,52 @@ def test_ee_curriculum_replay_is_clean_against_neutral_structural_detectors() ->
         "that needs an EE-specific edge rule — extend the shared "
         "detector's _NESTING_ORDER with the EE-legal parentchild pair.\n\n"
         + "\n".join(failures)
+    )
+
+
+def test_ee_curriculum_migrated_history_and_pit_digests_are_pinned() -> None:
+    """Pin the production side of the measured EE serving parity.
+
+    This deliberately does not recreate the deleted all-row diagnostic arm.
+    Under the Core derivation proof boundary, making the seven duplicate
+    snapshots coexist would require inventing causal parents that the EE
+    snapshot carrier does not claim.  The raw 18-row evidence population and
+    exact coalescence accounts are pinned separately; this test ratchets the
+    migrated 11-row serving history and complete PIT only.
+    """
+
+    result = _replay_curriculum()
+    assert result.timelines is not None
+    history_rows: list[dict[str, JsonValue]] = []
+    for address, timeline in result.timelines.items():
+        history_rows.append(
+            {
+                "address": _closed_address_projection_value(address),
+                "versions": [
+                    _full_provision_version_projection(version)
+                    for version in timeline.versions
+                ],
+            }
+        )
+    history_rows.sort(
+        key=lambda row: canonical_json_bytes(row["address"])
+    )
+    history_bytes = canonical_json_bytes(cast(JsonValue, history_rows))
+    assert sum(
+        len(timeline.versions) for timeline in result.timelines.values()
+    ) == 54
+    assert len(history_bytes) == 28_792
+    assert hashlib.sha256(history_bytes).hexdigest() == (
+        "d4ef15b95819112cc0081fb4b40e42ef1a18752789c5454d2fac48d7241e950c"
+    )
+
+    assert result.replayed is not None
+    pit_bytes = canonical_json_bytes(
+        cast(JsonValue, result.replayed.to_jsonable_dict())
+    )
+    assert len(pit_bytes) == 10_639
+    assert hashlib.sha256(pit_bytes).hexdigest() == (
+        "ce14dce223bcd9ed3b32d60a78b58db0a83ace89398ec2eb98c73e78760fd4f4"
     )
 
 

@@ -30,10 +30,13 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass, field, replace as dc_replace
 from datetime import date
 from difflib import SequenceMatcher
+from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, ParamSpec, TypeVar, cast
 from collections.abc import Callable, Iterator, Mapping, Sequence
 
 import lxml.etree as etree
+
+from lawvm.substrate.canonical_json import canonical_json_bytes
 
 _SECTION_LABEL_ORDER_RE = re.compile(r"(\d+)([a-z]?)", flags=re.I)
 _DIGITS_RE = re.compile(r"\d+")
@@ -8445,6 +8448,14 @@ FI_TEMPORARY_EXPIRY_COALESCENCE_FINDING_KIND = (
 )
 
 
+class TemporaryExpiryRepresentativePolicy(StrEnum):
+    """Declared evidence-only choice of one compatibility event carrier."""
+
+    CANONICAL_MAX_COMPATIBILITY_WITNESS = (
+        "canonical_max_compatibility_witness"
+    )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryEventSourceRow:
     """Exact operation row from which one temporary event was emitted."""
@@ -8507,6 +8518,7 @@ class TemporaryExpiryCoalescenceAccount:
     fact: TemporaryEventFact
     retained_emission: TemporaryEventEmission
     coalesced_emissions: tuple[TemporaryEventEmission, ...]
+    representative_policy: TemporaryExpiryRepresentativePolicy
 
     rule_id: ClassVar[str] = FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID
     rule_family: ClassVar[str] = "ontology_normalization"
@@ -8538,6 +8550,14 @@ class TemporaryExpiryCoalescenceAccount:
                 "TemporaryExpiryCoalescenceAccount.coalesced_emissions must "
                 "contain at least one exact TemporaryEventEmission"
             )
+        if (
+            type(self.representative_policy)
+            is not TemporaryExpiryRepresentativePolicy
+        ):
+            raise TypeError(
+                "TemporaryExpiryCoalescenceAccount.representative_policy "
+                "must be exact"
+            )
         accounted_emissions = (
             self.retained_emission,
             *self.coalesced_emissions,
@@ -8550,11 +8570,19 @@ class TemporaryExpiryCoalescenceAccount:
                 "TemporaryExpiryCoalescenceAccount emissions must all carry "
                 "the exact accounted event fact"
             )
+        if self.retained_emission is not max(
+            accounted_emissions,
+            key=_temporary_event_compatibility_representative_key,
+        ):
+            raise ValueError(
+                "TemporaryExpiryCoalescenceAccount retained emission does "
+                "not follow its canonical compatibility policy"
+            )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TemporaryEventGroup:
-    """Input-order-preserving candidate group for exact-fact coalescence."""
+    """Candidate group for exact-fact coalescence."""
 
     fact: TemporaryEventFact
     members: tuple[TemporaryEventEmission, ...]
@@ -8563,10 +8591,103 @@ class _TemporaryEventGroup:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryEventCoalescenceResult:
-    """Conserved event output and every duplicate-source account."""
+    """Total exact-object account for retained and coalesced emissions."""
 
-    events: tuple[TemporalEvent, ...]
+    input_emissions: tuple[TemporaryEventEmission, ...]
+    retained_emissions: tuple[TemporaryEventEmission, ...]
     accounts: tuple[TemporaryExpiryCoalescenceAccount, ...]
+    representative_policy: TemporaryExpiryRepresentativePolicy
+
+    def __post_init__(self) -> None:
+        for name, emissions in (
+            ("input_emissions", self.input_emissions),
+            ("retained_emissions", self.retained_emissions),
+        ):
+            if type(emissions) is not tuple or any(
+                type(emission) is not TemporaryEventEmission
+                for emission in emissions
+            ):
+                raise TypeError(f"{name} must contain exact emissions")
+        if type(self.accounts) is not tuple or any(
+            type(account) is not TemporaryExpiryCoalescenceAccount
+            for account in self.accounts
+        ):
+            raise TypeError("accounts must contain exact coalescence accounts")
+        if (
+            type(self.representative_policy)
+            is not TemporaryExpiryRepresentativePolicy
+        ):
+            raise TypeError("representative_policy must be exact")
+        if any(
+            account.representative_policy is not self.representative_policy
+            for account in self.accounts
+        ):
+            raise ValueError("every account must use the result policy")
+        if any(
+            sum(retained is account.retained_emission for retained in self.retained_emissions)
+            != 1
+            for account in self.accounts
+        ):
+            raise ValueError("every account representative must be retained exactly once")
+        coalesced_emissions = tuple(
+            emission
+            for account in self.accounts
+            for emission in account.coalesced_emissions
+        )
+        accounted_ids = sorted(
+            id(emission)
+            for emission in (*self.retained_emissions, *coalesced_emissions)
+        )
+        if accounted_ids != sorted(id(emission) for emission in self.input_emissions):
+            raise ValueError(
+                "TemporaryEventCoalescenceResult must conserve the exact input "
+                "emission population"
+            )
+
+    @property
+    def events(self) -> tuple[TemporalEvent, ...]:
+        return tuple(emission.event for emission in self.retained_emissions)
+
+
+def _temporary_event_compatibility_representative_key(
+    emission: TemporaryEventEmission,
+) -> bytes:
+    """Order one compatibility witness without granting it legal meaning.
+
+    Selecting the maximum canonical projection preserves the incumbent FI
+    representative for the motivating INSERT/RENUMBER pair.  Event ids and
+    legacy operation coordinates participate only in this evidence-carrier
+    compatibility decision; :class:`TemporaryEventFact` remains the complete
+    equality predicate for legal semantics.
+    """
+
+    operation = emission.source_row.operation
+    return canonical_json_bytes(
+        {
+            "event_id": emission.event.event_id,
+            "compatibility_op_id": emission.source_row.compatibility_op_id,
+            "operation": (
+                {
+                    "op_id": operation.op_id,
+                    "sequence": operation.sequence,
+                    "action": operation.action.value,
+                    "target": _temporary_address_finding_projection(
+                        operation.target
+                    ),
+                    "destination": (
+                        _temporary_address_finding_projection(
+                            operation.destination
+                        )
+                        if operation.destination is not None
+                        else None
+                    ),
+                    "witness_rule_id": operation.witness_rule_id,
+                }
+                if operation is not None
+                else None
+            ),
+        }
+    )
 
 
 def _temporary_event_fact(event: TemporalEvent) -> TemporaryEventFact:
@@ -8599,8 +8720,9 @@ def coalesce_temporary_expiry_emissions(
     not participate in the equality predicate.
     """
 
+    input_emissions = tuple(emissions)
     groups: list[_TemporaryEventGroup] = []
-    for emission in emissions:
+    for emission in input_emissions:
         if type(emission) is not TemporaryEventEmission:
             raise TypeError(
                 "temporary expiry coalescence requires exact emission carriers"
@@ -8639,15 +8761,29 @@ def coalesce_temporary_expiry_emissions(
             for group in groups
         ]
 
-    events: list[TemporalEvent] = []
+    retained_emissions: list[TemporaryEventEmission] = []
     accounts: list[TemporaryExpiryCoalescenceAccount] = []
     for group in groups:
-        member_iterator = iter(group.members)
-        representative = next(member_iterator, None)
-        if representative is None:
+        if not group.members:
             raise RuntimeError("temporary event coalescence produced an empty group")
-        events.append(representative.event)
-        coalesced_emissions = tuple(member_iterator)
+        representative_index = max(
+            range(len(group.members)),
+            key=lambda index: _temporary_event_compatibility_representative_key(
+                group.members[index]
+            ),
+        )
+        representative = group.members[representative_index]
+        retained_emissions.append(representative)
+        coalesced_emissions = tuple(
+            sorted(
+                (
+                    emission
+                    for index, emission in enumerate(group.members)
+                    if index != representative_index
+                ),
+                key=_temporary_event_compatibility_representative_key,
+            )
+        )
         if not coalesced_emissions:
             continue
         accounts.append(
@@ -8655,11 +8791,18 @@ def coalesce_temporary_expiry_emissions(
                 fact=group.fact,
                 retained_emission=representative,
                 coalesced_emissions=coalesced_emissions,
+                representative_policy=(
+                    TemporaryExpiryRepresentativePolicy.CANONICAL_MAX_COMPATIBILITY_WITNESS
+                ),
             )
         )
     return TemporaryEventCoalescenceResult(
-        events=tuple(events),
+        input_emissions=input_emissions,
+        retained_emissions=tuple(retained_emissions),
         accounts=tuple(accounts),
+        representative_policy=(
+            TemporaryExpiryRepresentativePolicy.CANONICAL_MAX_COMPATIBILITY_WITNESS
+        ),
     )
 
 
@@ -8744,6 +8887,7 @@ def _temporary_expiry_coalescence_finding(
             "rule_family": account.rule_family,
             "reason_code": account.reason_code,
             "strict_mode_disposition": account.strict_mode_disposition,
+            "representative_policy": account.representative_policy.value,
             "merged_source_row_count": len(accounted_emissions),
             "retained_event_count": 1,
             "coalesced_duplicate_count": len(
@@ -10109,6 +10253,8 @@ def normalize_and_compile_ops(
     precomputed_normalized_legal_operations: _CitedScopeNormalizedOperationProduct
     | None = None,
     precomputed_legal_operation_product: _LegalOperationProduct | None = None,
+    temporary_event_coalescence_out: list[TemporaryEventCoalescenceResult]
+    | None = None,
 ) -> "PhaseResult[list[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
@@ -10133,6 +10279,9 @@ def normalize_and_compile_ops(
         precomputed_normalized_legal_operations: Optional call-local,
             identity-bound scope-normalization product produced by cited-scope
             preflight; absent for ordinary callers.
+        temporary_event_coalescence_out: Optional typed observer sink for the
+            exact retained/coalesced emission account. Findings remain a
+            projection of this carrier, not its replacement.
 
     Returns:
         PhaseResult where:
@@ -11383,6 +11532,8 @@ def normalize_and_compile_ops(
     temporary_event_coalescence = coalesce_temporary_expiry_emissions(
         temporary_event_emissions
     )
+    if temporary_event_coalescence_out is not None:
+        temporary_event_coalescence_out.append(temporary_event_coalescence)
     frontend_findings_out.extend(
         _temporary_expiry_coalescence_finding(
             account,

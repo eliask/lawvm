@@ -16,7 +16,7 @@ trail. The actual tree mutation (``apply_op``) and snapshot emission stay in the
 caller — they close over the live ``state`` and many sinks — so this object owns
 *only* the group bookkeeping, which is the part that is pure and self-contained.
 """
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, is_dataclass
 from enum import Enum
 from typing import ClassVar, cast, final
@@ -693,6 +693,165 @@ _FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS = frozenset(
     }
 )
 
+FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT = (
+    "sha256:6679b3fa5450de78b0f8fac61559062ac47398ce17c926189a80030380eb9f38"
+)
+
+
+def _timeline_history_migration_subject_projection(
+    subject: FinlandTimelineHistoryMigrationSubject,
+) -> dict[str, JsonValue]:
+    target = subject.target
+    return {
+        "parent_statute_id": subject.parent_statute_id,
+        "amendment_id": subject.amendment_id,
+        "action": subject.action.value,
+        "target": {
+            "path": [[kind, label] for kind, label in target.path],
+            "special": target.special.value if target.special is not None else None,
+            "ordinals": [[index, ordinal] for index, ordinal in target.ordinals],
+            "root": target.root,
+        },
+        "retained_recognizer_rule_id": subject.retained_recognizer_rule_id,
+        "coalesced_recognizer_rule_id": subject.coalesced_recognizer_rule_id,
+    }
+
+
+def _sorted_timeline_history_migration_subjects(
+    subjects: frozenset[FinlandTimelineHistoryMigrationSubject],
+) -> list[dict[str, JsonValue]]:
+    return sorted(
+        (
+            _timeline_history_migration_subject_projection(subject)
+            for subject in subjects
+        ),
+        key=canonical_json_bytes,
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandTimelineHistoryMigrationManifest:
+    """Closed, content-hash-pinned owner of all 41 admitted subjects."""
+
+    repeal_subjects: frozenset[FinlandTimelineHistoryMigrationSubject]
+    snapshot_subjects: frozenset[FinlandTimelineHistoryMigrationSubject]
+    source_complete_scaffold_subjects: frozenset[
+        FinlandTimelineHistoryMigrationSubject
+    ]
+    manifest_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        for name, subjects, expected_count in (
+            ("repeal_subjects", self.repeal_subjects, 27),
+            ("snapshot_subjects", self.snapshot_subjects, 10),
+            (
+                "source_complete_scaffold_subjects",
+                self.source_complete_scaffold_subjects,
+                4,
+            ),
+        ):
+            if type(subjects) is not frozenset or any(
+                type(subject) is not FinlandTimelineHistoryMigrationSubject
+                for subject in subjects
+            ):
+                raise TypeError(f"{name} must contain exact migration subjects")
+            if len(subjects) != expected_count:
+                raise ValueError(
+                    f"{name} must contain exactly {expected_count} subjects"
+                )
+        populations = (
+            self.repeal_subjects,
+            self.snapshot_subjects,
+            self.source_complete_scaffold_subjects,
+        )
+        if len(frozenset().union(*populations)) != sum(
+            len(population) for population in populations
+        ):
+            raise ValueError("history migration manifest families must be disjoint")
+        manifest_root = project_finland_timeline_history_migration_manifest_root(
+            self
+        )
+        if manifest_root != FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT:
+            raise ValueError(
+                "Finland timeline history migration manifest content hash changed"
+            )
+        object.__setattr__(self, "manifest_root", manifest_root)
+
+    @property
+    def subject_count(self) -> int:
+        return (
+            len(self.repeal_subjects)
+            + len(self.snapshot_subjects)
+            + len(self.source_complete_scaffold_subjects)
+        )
+
+
+def project_finland_timeline_history_migration_manifest_root(
+    manifest: FinlandTimelineHistoryMigrationManifest,
+) -> str:
+    if type(manifest) is not FinlandTimelineHistoryMigrationManifest:
+        raise TypeError("manifest must be exact")
+    from lawvm.substrate.canonical_json import semantic_hash
+
+    return semantic_hash(
+        {
+            "schema": "lawvm.fi.timeline_history_migration_manifest.v1",
+            "repeal": _sorted_timeline_history_migration_subjects(
+                manifest.repeal_subjects
+            ),
+            "snapshot": _sorted_timeline_history_migration_subjects(
+                manifest.snapshot_subjects
+            ),
+            "source_complete_scaffold": (
+                _sorted_timeline_history_migration_subjects(
+                    manifest.source_complete_scaffold_subjects
+                )
+            ),
+        }
+    )
+
+
+def _build_closed_timeline_history_migration_owner() -> tuple[
+    Callable[[], FinlandTimelineHistoryMigrationManifest],
+    Callable[[FinlandTimelineHistoryMigrationSubject], bool],
+    Callable[[FinlandTimelineHistoryMigrationSubject], bool],
+    Callable[[FinlandTimelineHistoryMigrationSubject], bool],
+]:
+    # Copy the literal populations into a function-local owner.  The three
+    # compatibility globals remain inspectable, but rebinding any of them
+    # cannot change these captured populations or any validator below.
+    manifest = FinlandTimelineHistoryMigrationManifest(
+        repeal_subjects=frozenset(_FI_REPEAL_HISTORY_MIGRATION_SUBJECTS),
+        snapshot_subjects=frozenset(_FI_SNAPSHOT_HISTORY_MIGRATION_SUBJECTS),
+        source_complete_scaffold_subjects=frozenset(
+            _FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS
+        ),
+    )
+
+    def owner() -> FinlandTimelineHistoryMigrationManifest:
+        return manifest
+
+    def admits_repeal(subject: FinlandTimelineHistoryMigrationSubject) -> bool:
+        return subject in manifest.repeal_subjects
+
+    def admits_snapshot(subject: FinlandTimelineHistoryMigrationSubject) -> bool:
+        return subject in manifest.snapshot_subjects
+
+    def admits_source_complete_scaffold(
+        subject: FinlandTimelineHistoryMigrationSubject,
+    ) -> bool:
+        return subject in manifest.source_complete_scaffold_subjects
+
+    return owner, admits_repeal, admits_snapshot, admits_source_complete_scaffold
+
+
+(
+    finland_timeline_history_migration_manifest,
+    _closed_manifest_admits_repeal,
+    _closed_manifest_admits_snapshot,
+    _closed_manifest_admits_source_complete_scaffold,
+) = _build_closed_timeline_history_migration_owner()
+
 
 def _timeline_history_operation_without_recognizer_evidence(
     operation: LegalOperation,
@@ -848,10 +1007,15 @@ class FinlandTimelineHistoryRecognizerCoalescenceAccount:
         "accepted_adjudicated_exact_equivalence_with_complete_account"
     )
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _admits_subject: Callable[
+            [FinlandTimelineHistoryMigrationSubject], bool
+        ] = _closed_manifest_admits_repeal,
+    ) -> None:
         if (
             type(self.subject) is not FinlandTimelineHistoryMigrationSubject
-            or self.subject not in _FI_REPEAL_HISTORY_MIGRATION_SUBJECTS
+            or not _admits_subject(self.subject)
         ):
             raise ValueError(
                 "FinlandTimelineHistoryRecognizerCoalescenceAccount subject "
@@ -946,10 +1110,15 @@ class FinlandTimelineHistorySnapshotOwnershipMergeAccount:
         "accepted_adjudicated_complete_subtree_precedence_with_complete_account"
     )
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _admits_subject: Callable[
+            [FinlandTimelineHistoryMigrationSubject], bool
+        ] = _closed_manifest_admits_snapshot,
+    ) -> None:
         if (
             type(self.subject) is not FinlandTimelineHistoryMigrationSubject
-            or self.subject not in _FI_SNAPSHOT_HISTORY_MIGRATION_SUBJECTS
+            or not _admits_subject(self.subject)
         ):
             raise ValueError(
                 "FinlandTimelineHistorySnapshotOwnershipMergeAccount subject "
@@ -1054,11 +1223,15 @@ class FinlandTimelineHistorySourceCompleteScaffoldMergeAccount:
         "accepted_adjudicated_source_complete_precedence_with_complete_account"
     )
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _admits_subject: Callable[
+            [FinlandTimelineHistoryMigrationSubject], bool
+        ] = _closed_manifest_admits_source_complete_scaffold,
+    ) -> None:
         if (
             type(self.subject) is not FinlandTimelineHistoryMigrationSubject
-            or self.subject
-            not in _FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS
+            or not _admits_subject(self.subject)
         ):
             raise ValueError(
                 "FinlandTimelineHistorySourceCompleteScaffoldMergeAccount "
@@ -1248,11 +1421,16 @@ def _timeline_history_emission(
     )
 
 
-def coalesce_final_timeline_history_candidates(
+def _coalesce_final_timeline_history_candidates_with_admission(
     candidates: tuple[LegalOperation, ...],
     *,
     parent_statute_id: str,
     amendment_id: str,
+    admits_repeal: Callable[[FinlandTimelineHistoryMigrationSubject], bool],
+    admits_snapshot: Callable[[FinlandTimelineHistoryMigrationSubject], bool],
+    admits_source_complete_scaffold: Callable[
+        [FinlandTimelineHistoryMigrationSubject], bool
+    ],
 ) -> FinlandTimelineHistoryCoalescenceResult:
     """Apply only exact-manifest Finland compatibility-history merges."""
 
@@ -1342,7 +1520,7 @@ def coalesce_final_timeline_history_candidates(
                 ),
             )
             if (
-                subject not in _FI_REPEAL_HISTORY_MIGRATION_SUBJECTS
+                not admits_repeal(subject)
                 or retained.operation.action is not StructuralAction.REPEAL
                 or coalesced.operation.action is not StructuralAction.REPEAL
                 or not _timeline_history_operations_differ_only_as_declared(
@@ -1408,7 +1586,7 @@ def coalesce_final_timeline_history_candidates(
                 coalesced_recognizer_rule_id=coalesced_recognizer_rule_id,
             )
             if (
-                subject not in _FI_SNAPSHOT_HISTORY_MIGRATION_SUBJECTS
+                not admits_snapshot(subject)
                 or retained.operation.action is not StructuralAction.REPLACE
                 or coalesced.operation.action is not StructuralAction.REPLACE
                 or retained.operation.snapshot_ownership != "complete_subtree"
@@ -1480,8 +1658,7 @@ def coalesce_final_timeline_history_candidates(
                 == _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID
             )
             if (
-                subject
-                not in _FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS
+                not admits_source_complete_scaffold(subject)
                 or retained.operation.action is not StructuralAction.INSERT
                 or coalesced.operation.action is not StructuralAction.INSERT
                 or coalesced.operation.snapshot_ownership != "unresolved"
@@ -1536,6 +1713,36 @@ def coalesce_final_timeline_history_candidates(
         snapshot_ownership_accounts=tuple(snapshot_accounts),
         source_complete_scaffold_accounts=tuple(scaffold_accounts),
     )
+
+
+def _build_closed_timeline_history_coalescer() -> Callable[..., FinlandTimelineHistoryCoalescenceResult]:
+    admits_repeal = _closed_manifest_admits_repeal
+    admits_snapshot = _closed_manifest_admits_snapshot
+    admits_source_complete_scaffold = (
+        _closed_manifest_admits_source_complete_scaffold
+    )
+
+    def coalesce(
+        candidates: tuple[LegalOperation, ...],
+        *,
+        parent_statute_id: str,
+        amendment_id: str,
+    ) -> FinlandTimelineHistoryCoalescenceResult:
+        return _coalesce_final_timeline_history_candidates_with_admission(
+            candidates,
+            parent_statute_id=parent_statute_id,
+            amendment_id=amendment_id,
+            admits_repeal=admits_repeal,
+            admits_snapshot=admits_snapshot,
+            admits_source_complete_scaffold=admits_source_complete_scaffold,
+        )
+
+    return coalesce
+
+
+coalesce_final_timeline_history_candidates = (
+    _build_closed_timeline_history_coalescer()
+)
 
 
 def _timeline_history_emission_finding_projection(

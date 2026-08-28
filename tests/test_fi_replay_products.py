@@ -120,6 +120,11 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
+from lawvm.core.timeline_addresses import legal_address_identity_token
+from lawvm.finland.apply_loop_state import (
+    FinlandTimelineHistoryMigrationSubject,
+    finland_timeline_history_migration_manifest,
+)
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
@@ -6308,6 +6313,374 @@ def test_replay_xml_2013_588_coalesces_section_repeal_and_insert_scaffold_histor
         "source_complete_chapter_insert_base_merge_timeline_op_12"
     )
     assert source_versions[0].snapshot_ownership == "complete_subtree"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _FiHistoryMigrationProductPin:
+    """One canonical migrated product shared by exact manifest subjects."""
+
+    parent_statute_id: str
+    subject_count: int
+    materialized_len: int
+    materialized_sha256: str
+    timeline_history_len: int
+    timeline_history_sha256: str
+
+
+_FI_HISTORY_MIGRATION_PRODUCT_PINS = (
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1868/31-000",
+        subject_count=1,
+        materialized_len=123_080,
+        materialized_sha256=(
+            "12a0875421694e48c704ce5e440ae29318f5d605b965b2abc3368cb5acb25740"
+        ),
+        timeline_history_len=588_051,
+        timeline_history_sha256=(
+            "5c08814492d72a81a5385b57b586612dee5f86708a69facd3aa1eb5b4b7f51c7"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1959/266",
+        subject_count=1,
+        materialized_len=226_906,
+        materialized_sha256=(
+            "8a3259be57aca4105f6a4bb961a7aad6f0191866f8db0f7f799036814b4629c9"
+        ),
+        timeline_history_len=2_733_117,
+        timeline_history_sha256=(
+            "7203cfacd168b084de708e034fd63d2bf63f7e184962df0a8d1913c67a666f93"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1963/473",
+        subject_count=1,
+        materialized_len=70_228,
+        materialized_sha256=(
+            "0df1c9c2624df9e36eb231bbe6b3d8d0bf17b0c0237d85cfba79240774f4957c"
+        ),
+        timeline_history_len=800_505,
+        timeline_history_sha256=(
+            "2813569ac8b32978890cd24717d415a603891079d9fe745c00e4c08163362026"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1965/219",
+        subject_count=1,
+        materialized_len=18_335,
+        materialized_sha256=(
+            "94631e649eb582b8e841c2b2afb8fb2a8000640070607e2cad39ac3cb1d92dac"
+        ),
+        timeline_history_len=132_629,
+        timeline_history_sha256=(
+            "79208f47876bee45b94bc8563c7a3d839cf3cbbc811a5b84f3128b18f70998f7"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1973/131",
+        subject_count=2,
+        materialized_len=60_330,
+        materialized_sha256=(
+            "b5d072dfd2ba567eb945e31bbc8cf25c2319b8e2292479f277195b1f1d8e2745"
+        ),
+        timeline_history_len=287_568,
+        timeline_history_sha256=(
+            "1cc2dcf236f4140b330edf6ecfce3e1ba5a6bf503cd8b542ba4f4176255c6b2a"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1982/710",
+        subject_count=4,
+        materialized_len=80_174,
+        materialized_sha256=(
+            "779563ddeb2db0ae73df5112e4278dffae6ff735dfedaa411ea511c15074f040"
+        ),
+        timeline_history_len=759_126,
+        timeline_history_sha256=(
+            "c1299de5d0c7d054fa8144d32a010b33c98e3230f4731b1bdabac4fbc7426107"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1990/1116",
+        subject_count=3,
+        materialized_len=109_004,
+        materialized_sha256=(
+            "161aaf50c1a952fd35e066a0744d34a00136e1e56a51f992e553b49c5207cbd3"
+        ),
+        timeline_history_len=679_033,
+        timeline_history_sha256=(
+            "36cc8f9be93e68f2dfe84d2a6a9f6df4330aa58821c518ef5e757449bc8eafa8"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1992/1257",
+        subject_count=1,
+        materialized_len=202_506,
+        materialized_sha256=(
+            "ab019b95d5130c02ec7114815f3c8119ee76407b9ac42d9c19747ec422a70016"
+        ),
+        timeline_history_len=2_390_280,
+        timeline_history_sha256=(
+            "d861726cac60d29fc560dcddfadff744fad7c92af35dde37c0e308e3ddc03bb4"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1992/1535",
+        subject_count=2,
+        materialized_len=373_433,
+        materialized_sha256=(
+            "97b826fec8f94c3b0577c21f34a3a7fa9d6bbc0ec7d8e943cc555bf6e731e397"
+        ),
+        timeline_history_len=2_594_033,
+        timeline_history_sha256=(
+            "6376e586d9dc24c46bb4db0d6dbfb303a692cfe69f7fb06ba410ec5eb71d1ad0"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1993/1501",
+        subject_count=7,
+        materialized_len=669_051,
+        materialized_sha256=(
+            "84cad7e976a39176c984ea7418bc1b15836bbfa0fa0c34de398d1bf54e4f9646"
+        ),
+        timeline_history_len=10_225_605,
+        timeline_history_sha256=(
+            "5f6c54615e4e6cbb5517d72c24c66faf2cd21c8cc66db9c9de9754f8cedcddb0"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1995/1558",
+        subject_count=1,
+        materialized_len=270_771,
+        materialized_sha256=(
+            "ab735cf9438884633b34f39edc1bd40cdffca3069c37d5816b9fa63d8ca42006"
+        ),
+        timeline_history_len=2_640_622,
+        timeline_history_sha256=(
+            "e54c03e361860522fc0307d98bb1fd27386f8637cb515ef4b0c853650d4bd7db"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1995/398",
+        subject_count=1,
+        materialized_len=166_706,
+        materialized_sha256=(
+            "2d384f718c67aa697d7120c964081a0ba172dbc8abca675fa677338a7a2e052c"
+        ),
+        timeline_history_len=2_814_561,
+        timeline_history_sha256=(
+            "ec3356794c7f40580aa3eae04cc2c0f43f8a48a09e3b1d34a685dab788c52b94"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="1996/247",
+        subject_count=3,
+        materialized_len=131_240,
+        materialized_sha256=(
+            "b6213a2cd86ddbe06255b4ed67266d08260fdfa767f09c664cd9d08a977e0e06"
+        ),
+        timeline_history_len=723_293,
+        timeline_history_sha256=(
+            "bcda61931415c176b6df6471603351bdffd6a80c97adc7762e58b841e4fe4189"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2000/812",
+        subject_count=1,
+        materialized_len=51_405,
+        materialized_sha256=(
+            "6f5916a309ae6a369b328d48b21caa8796e0649bcc0b70ad63ba283e9fbb8c6d"
+        ),
+        timeline_history_len=185_819,
+        timeline_history_sha256=(
+            "56b4fb6ad1b733b42c9e531baa91c3080befbcc6b8fef118a4d91d58aca4a018"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2007/159",
+        subject_count=1,
+        materialized_len=103_354,
+        materialized_sha256=(
+            "85ed874554330b44f5de66caa86d2e246255069fdeda7f52226ecd2fde91892a"
+        ),
+        timeline_history_len=366_923,
+        timeline_history_sha256=(
+            "d20b493a61428c58de821a9bc993908c9dcc3cc916cd55dc25d085fb07fe66bf"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2007/556",
+        subject_count=1,
+        materialized_len=95_596,
+        materialized_sha256=(
+            "9a8708142524e7fe0912dec5990f8f38ad408f839f5edca8973e4b33c756454b"
+        ),
+        timeline_history_len=331_107,
+        timeline_history_sha256=(
+            "b4ba4c507f6bacbcd06ea4efb2f84982c4190836f023cdae49e56c91c95cb2c3"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2009/617",
+        subject_count=3,
+        materialized_len=137_616,
+        materialized_sha256=(
+            "72afbc0cf43cf3fd3c24d21d57a586a75dd91a12ddb21fc34d379a11df57e387"
+        ),
+        timeline_history_len=1_095_959,
+        timeline_history_sha256=(
+            "67d3c04bf95d5fbb155842fb9f69ca7cbb8c8c31f2575e84bf6433bd5a371d9b"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2011/304",
+        subject_count=2,
+        materialized_len=324_134,
+        materialized_sha256=(
+            "da7742cbe8f90f26d6549a27f3639c8c1869154a1a238ad823a6376e08b6bad7"
+        ),
+        timeline_history_len=1_094_649,
+        timeline_history_sha256=(
+            "e1f5d1e87e8dfec909c6206c1244f358a90e12288ff4bde33b10990ae98554e4"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2013/588",
+        subject_count=2,
+        materialized_len=405_962,
+        materialized_sha256=(
+            "05650e176bfaa1d7645648399b45672424483a1b3ea2baef85c2b7a873c6946f"
+        ),
+        timeline_history_len=1_363_447,
+        timeline_history_sha256=(
+            "450d4d4382d6071a86f8744d9df41159866e0f2f2be6f95ff42bfdfd906b618b"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2014/1174",
+        subject_count=1,
+        materialized_len=117_621,
+        materialized_sha256=(
+            "09ad206318bf699c02fb80fa14defc7c9b22fa422ce5e142524ba181e63f6dd9"
+        ),
+        timeline_history_len=363_238,
+        timeline_history_sha256=(
+            "de321dddf453b1cb23430dbfda90fdd184d361dd295323de4abf42bdf811c168"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2014/917",
+        subject_count=1,
+        materialized_len=1_054_001,
+        materialized_sha256=(
+            "12b9143e9c55b09cc0f547ffcc4e1d26eb5c4d71fc19ea9d69f0ca354c581503"
+        ),
+        timeline_history_len=9_990_667,
+        timeline_history_sha256=(
+            "4f65829d42eae1b973c409257edd07cf1e90f2834353dab930acfb668b99886e"
+        ),
+    ),
+    _FiHistoryMigrationProductPin(
+        parent_statute_id="2015/410",
+        subject_count=1,
+        materialized_len=314_828,
+        materialized_sha256=(
+            "710dd448b84792a9a83c9e26ade71844afdb1b27b4e9e3fe7998b34df67f0924"
+        ),
+        timeline_history_len=672_921,
+        timeline_history_sha256=(
+            "42954c1fae153736210b33cd09e67ee12c3b8161af4d8a2be50900d297c3e455"
+        ),
+    ),
+)
+
+
+def _fi_history_migration_subject_finding_matches(
+    finding: Finding,
+    subject: FinlandTimelineHistoryMigrationSubject,
+) -> bool:
+    return (
+        finding.source_statute == subject.amendment_id
+        and finding.detail.get("parent_statute_id") == subject.parent_statute_id
+        and finding.detail.get("target")
+        == legal_address_identity_token(subject.target)
+        and finding.detail.get("retained_recognizer_rule_id")
+        == subject.retained_recognizer_rule_id
+        and finding.detail.get("coalesced_recognizer_rule_id")
+        == subject.coalesced_recognizer_rule_id
+    )
+
+
+def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> None:
+    """Pin all admitted migrated products and each exact subject's finding."""
+
+    manifest = finland_timeline_history_migration_manifest()
+    subjects = (
+        manifest.repeal_subjects
+        | manifest.snapshot_subjects
+        | manifest.source_complete_scaffold_subjects
+    )
+    pins_by_parent = {
+        pin.parent_statute_id: pin
+        for pin in _FI_HISTORY_MIGRATION_PRODUCT_PINS
+    }
+    assert len(subjects) == 41
+    assert sum(pin.subject_count for pin in pins_by_parent.values()) == 41
+    assert set(pins_by_parent) == {
+        subject.parent_statute_id for subject in subjects
+    }
+    assert len(set(pins_by_parent) - {"1982/710", "2009/617"}) == 20
+
+    observed_materialized_digest_by_subject: dict[
+        FinlandTimelineHistoryMigrationSubject, str
+    ] = {}
+    for parent_statute_id, pin in pins_by_parent.items():
+        parent_subjects = tuple(
+            subject
+            for subject in subjects
+            if subject.parent_statute_id == parent_statute_id
+        )
+        assert len(parent_subjects) == pin.subject_count
+        replay = replay_xml_for_test(
+            parent_statute_id,
+            mode="official_consolidation",
+            quiet=True,
+            oracle_selector=ConsolidatedArtifactSelector.bench_comparable(),
+        )
+        materialized_bytes = _canonical_materialized_ir_bytes(
+            replay.products.materialized_state.ir
+        )
+        materialized_digest = hashlib.sha256(materialized_bytes).hexdigest()
+        assert len(materialized_bytes) == pin.materialized_len
+        assert materialized_digest == pin.materialized_sha256
+        assert replay.timelines is not None
+        timeline_history_bytes = _canonical_full_timeline_history_bytes(
+            replay.timelines
+        )
+        assert len(timeline_history_bytes) == pin.timeline_history_len
+        assert hashlib.sha256(timeline_history_bytes).hexdigest() == (
+            pin.timeline_history_sha256
+        )
+        for subject in parent_subjects:
+            matching_findings = tuple(
+                finding
+                for finding in replay.findings
+                if _fi_history_migration_subject_finding_matches(
+                    finding,
+                    subject,
+                )
+            )
+            assert len(matching_findings) == 1
+            observed_materialized_digest_by_subject[subject] = (
+                materialized_digest
+            )
+
+    assert set(observed_materialized_digest_by_subject) == subjects
+    assert all(
+        observed_materialized_digest_by_subject[subject]
+        == pins_by_parent[subject.parent_statute_id].materialized_sha256
+        for subject in subjects
+    )
 
 
 @pytest.mark.slow

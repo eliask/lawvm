@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, TypeVar, final
+from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
@@ -40,6 +40,7 @@ from lawvm.core.ir import (
     ScopePredicate,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, kind_str
+from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patch_replace
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import TemporalEvent
@@ -3540,7 +3541,7 @@ def _closed_output_subject_for_producer(
     raise ValueError("output_role is not a closed produced-version output role")
 
 
-def _validate_output_subject_for_producer(
+def _validate_output_subject_for_producer_with_types(
     *,
     output_role: TimelineProducedVersionOutputRole,
     output_subject: TimelineProducedVersionOutputSubject,
@@ -3548,6 +3549,30 @@ def _validate_output_subject_for_producer(
     producer: BaseVersionProducer
     | OperationVersionProducer
     | TemporalEventVersionProducer,
+    _base_structural_type: type[TimelineBaseStructuralSeedOutputSubject] = (
+        TimelineBaseStructuralSeedOutputSubject
+    ),
+    _base_title_type: type[TimelineBaseTitleOrFacetSeedOutputSubject] = (
+        TimelineBaseTitleOrFacetSeedOutputSubject
+    ),
+    _operation_primary_type: type[TimelineOperationPrimaryOutputSubject] = (
+        TimelineOperationPrimaryOutputSubject
+    ),
+    _payload_descendant_type: type[TimelinePayloadDescendantOutputSubject] = (
+        TimelinePayloadDescendantOutputSubject
+    ),
+    _renumber_source_type: type[TimelineRenumberSourceOutputSubject] = (
+        TimelineRenumberSourceOutputSubject
+    ),
+    _renumber_destination_type: type[TimelineRenumberDestinationOutputSubject] = (
+        TimelineRenumberDestinationOutputSubject
+    ),
+    _ancestor_descendant_type: type[
+        TimelineAncestorDerivedDescendantOutputSubject
+    ] = TimelineAncestorDerivedDescendantOutputSubject,
+    _temporal_event_type: type[TimelineTemporalEventOutputSubject] = (
+        TimelineTemporalEventOutputSubject
+    ),
 ) -> None:
     if type(output_role) is not TimelineProducedVersionOutputRole:
         raise TypeError("output_role must be TimelineProducedVersionOutputRole")
@@ -3560,28 +3585,28 @@ def _validate_output_subject_for_producer(
     role_type_contract = MappingProxyType(
         {
             TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED: (
-                TimelineBaseStructuralSeedOutputSubject
+                _base_structural_type
             ),
             TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED: (
-                TimelineBaseTitleOrFacetSeedOutputSubject
+                _base_title_type
             ),
             TimelineProducedVersionOutputRole.OPERATION_PRIMARY: (
-                TimelineOperationPrimaryOutputSubject
+                _operation_primary_type
             ),
             TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT: (
-                TimelinePayloadDescendantOutputSubject
+                _payload_descendant_type
             ),
             TimelineProducedVersionOutputRole.RENUMBER_SOURCE: (
-                TimelineRenumberSourceOutputSubject
+                _renumber_source_type
             ),
             TimelineProducedVersionOutputRole.RENUMBER_DESTINATION: (
-                TimelineRenumberDestinationOutputSubject
+                _renumber_destination_type
             ),
             TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT: (
-                TimelineAncestorDerivedDescendantOutputSubject
+                _ancestor_descendant_type
             ),
             TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT: (
-                TimelineTemporalEventOutputSubject
+                _temporal_event_type
             ),
         }
     )
@@ -3597,7 +3622,7 @@ def _validate_output_subject_for_producer(
             raise TypeError("base structural output requires BaseVersionProducer")
         if producer.seed_kind != "structural":
             raise ValueError("base structural output requires structural seed_kind")
-        expected = TimelineBaseStructuralSeedOutputSubject(
+        expected = _base_structural_type(
             address=address,
             base_occurrence_root=producer.base_occurrence_root,
             terminal_receipt_root=producer.terminal_receipt_root,
@@ -3609,7 +3634,7 @@ def _validate_output_subject_for_producer(
             raise ValueError(
                 "base title/facet output requires title_or_facet seed_kind"
             )
-        expected = TimelineBaseTitleOrFacetSeedOutputSubject(
+        expected = _base_title_type(
             address=address,
             base_occurrence_root=producer.base_occurrence_root,
             terminal_receipt_root=producer.terminal_receipt_root,
@@ -3619,7 +3644,7 @@ def _validate_output_subject_for_producer(
             raise TypeError(
                 "temporal-event output requires TemporalEventVersionProducer"
             )
-        expected = TimelineTemporalEventOutputSubject(
+        expected = _temporal_event_type(
             address=address,
             event_occurrence_root=producer.event_occurrence_root,
         )
@@ -3627,7 +3652,7 @@ def _validate_output_subject_for_producer(
         if type(producer) is not OperationVersionProducer:
             raise TypeError("operation output role requires OperationVersionProducer")
         if output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY:
-            expected = TimelineOperationPrimaryOutputSubject(
+            expected = _operation_primary_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
                 execution_terminal_receipt_root=(
@@ -3636,7 +3661,7 @@ def _validate_output_subject_for_producer(
                 candidate_occurrence_root=producer.candidate_occurrence_root,
             )
         elif output_role is TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT:
-            expected = TimelinePayloadDescendantOutputSubject(
+            expected = _payload_descendant_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
                 execution_terminal_receipt_root=(
@@ -3645,7 +3670,7 @@ def _validate_output_subject_for_producer(
                 candidate_occurrence_root=producer.candidate_occurrence_root,
             )
         elif output_role is TimelineProducedVersionOutputRole.RENUMBER_SOURCE:
-            expected = TimelineRenumberSourceOutputSubject(
+            expected = _renumber_source_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
                 execution_terminal_receipt_root=(
@@ -3654,7 +3679,7 @@ def _validate_output_subject_for_producer(
                 candidate_occurrence_root=producer.candidate_occurrence_root,
             )
         elif output_role is TimelineProducedVersionOutputRole.RENUMBER_DESTINATION:
-            expected = TimelineRenumberDestinationOutputSubject(
+            expected = _renumber_destination_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
                 execution_terminal_receipt_root=(
@@ -3666,7 +3691,7 @@ def _validate_output_subject_for_producer(
             output_role
             is TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT
         ):
-            expected = TimelineAncestorDerivedDescendantOutputSubject(
+            expected = _ancestor_descendant_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
                 execution_terminal_receipt_root=(
@@ -3682,6 +3707,48 @@ def _validate_output_subject_for_producer(
         raise ValueError(
             "output_subject intrinsic facts do not match its exact producer"
         )
+
+
+def _build_output_subject_validator() -> Callable[..., None]:
+    """Capture the exact role classes once, outside rebindable globals."""
+
+    base_structural_type = TimelineBaseStructuralSeedOutputSubject
+    base_title_type = TimelineBaseTitleOrFacetSeedOutputSubject
+    operation_primary_type = TimelineOperationPrimaryOutputSubject
+    payload_descendant_type = TimelinePayloadDescendantOutputSubject
+    renumber_source_type = TimelineRenumberSourceOutputSubject
+    renumber_destination_type = TimelineRenumberDestinationOutputSubject
+    ancestor_descendant_type = TimelineAncestorDerivedDescendantOutputSubject
+    temporal_event_type = TimelineTemporalEventOutputSubject
+
+    def validate(
+        *,
+        output_role: TimelineProducedVersionOutputRole,
+        output_subject: TimelineProducedVersionOutputSubject,
+        address: LegalAddress,
+        producer: BaseVersionProducer
+        | OperationVersionProducer
+        | TemporalEventVersionProducer,
+    ) -> None:
+        _validate_output_subject_for_producer_with_types(
+            output_role=output_role,
+            output_subject=output_subject,
+            address=address,
+            producer=producer,
+            _base_structural_type=base_structural_type,
+            _base_title_type=base_title_type,
+            _operation_primary_type=operation_primary_type,
+            _payload_descendant_type=payload_descendant_type,
+            _renumber_source_type=renumber_source_type,
+            _renumber_destination_type=renumber_destination_type,
+            _ancestor_descendant_type=ancestor_descendant_type,
+            _temporal_event_type=temporal_event_type,
+        )
+
+    return validate
+
+
+_validate_output_subject_for_producer = _build_output_subject_validator()
 
 
 def _provision_version_root(version: ProvisionVersion) -> str:
@@ -4314,6 +4381,110 @@ class _TimelineProducedRowDraft:
         self.row_identity = _compute_row_identity(output_key=self.output_key)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _PreparedMapVersionLanding:
+    """Fully validated map values prepared before a landing mutates state."""
+
+    slot: _MapVersionSlot
+    slots: tuple[_MapVersionSlot, ...]
+    timeline: ProvisionTimeline
+
+
+def _prepare_map_version_landing(
+    *,
+    address: LegalAddress,
+    version: ProvisionVersion,
+    output_key: OutputKey,
+    handle: int,
+    prior_slots: tuple[_MapVersionSlot, ...],
+    replace_prior_slots: bool,
+) -> _PreparedMapVersionLanding:
+    if output_key.address != address:
+        raise ValueError("map slot address does not match its OutputKey")
+    slot = _MapVersionSlot(
+        handle=handle,
+        output_key=output_key,
+        version=version,
+    )
+    slots = (slot,) if replace_prior_slots else (*prior_slots, slot)
+    return _PreparedMapVersionLanding(
+        slot=slot,
+        slots=slots,
+        timeline=ProvisionTimeline(
+            address=address,
+            versions=tuple(item.version for item in slots),
+        ),
+    )
+
+
+def _production_join_with_base_row(
+    last: TimelineVersionProductionJoin,
+    *,
+    row_identity: str,
+    row_root: str,
+) -> TimelineVersionProductionJoin:
+    return TimelineVersionProductionJoin(
+        producer=last.producer,
+        input_occurrence_root=last.input_occurrence_root,
+        terminal_receipt_root=last.terminal_receipt_root,
+        produced_row_identities=(row_identity,),
+        produced_row_roots=(row_root,),
+        enrichment_join_roots=last.enrichment_join_roots,
+        output_count=1,
+        enrichment_count=last.enrichment_count,
+        join_root=_production_join_root(
+            producer_root=last.producer.producer_root,
+            input_occurrence_root=last.input_occurrence_root,
+            terminal_receipt_root=last.terminal_receipt_root,
+            produced_row_identities=(row_identity,),
+            produced_row_roots=(row_root,),
+            enrichment_join_roots=last.enrichment_join_roots,
+        ),
+    )
+
+
+def _production_join_with_output_row(
+    last: TimelineVersionProductionJoin,
+    *,
+    row_identity: str,
+    row_root: str,
+) -> TimelineVersionProductionJoin:
+    produced_pairs = tuple(
+        sorted(
+            (
+                *zip(
+                    last.produced_row_identities,
+                    last.produced_row_roots,
+                    strict=True,
+                ),
+                (row_identity, row_root),
+            ),
+            key=lambda pair: pair[0],
+        )
+    )
+    produced_identities = tuple(identity for identity, _root in produced_pairs)
+    produced_roots = tuple(root for _identity, root in produced_pairs)
+    return TimelineVersionProductionJoin(
+        producer=last.producer,
+        input_occurrence_root=last.input_occurrence_root,
+        terminal_receipt_root=last.terminal_receipt_root,
+        produced_row_identities=produced_identities,
+        produced_row_roots=produced_roots,
+        enrichment_join_roots=last.enrichment_join_roots,
+        output_count=last.output_count + 1,
+        enrichment_count=last.enrichment_count,
+        join_root=_production_join_root(
+            producer_root=last.producer.producer_root,
+            input_occurrence_root=last.input_occurrence_root,
+            terminal_receipt_root=last.terminal_receipt_root,
+            produced_row_identities=produced_identities,
+            produced_row_roots=produced_roots,
+            enrichment_join_roots=last.enrichment_join_roots,
+        ),
+    )
+
+
+@final
 class TimelineMapWorkspace:
     """Private one-shot map workspace; freezes once via :meth:`finish`."""
 
@@ -4331,6 +4502,10 @@ class TimelineMapWorkspace:
         "_join_index_by_producer_root",
         "_finished",
     )
+
+    def __init_subclass__(cls, **kwargs: Never) -> None:
+        del cls, kwargs
+        raise TypeError("TimelineMapWorkspace is runtime-sealed")
 
     def __init__(self, *, legacy_input_account_root: str = "") -> None:
         self._timelines: dict[LegalAddress, ProvisionTimeline] = {}
@@ -4578,11 +4753,6 @@ class TimelineMapWorkspace:
                 return draft.producer
         raise ValueError("temporal enrichment could not locate creator producer")
 
-    def _allocate_handle(self) -> int:
-        handle = self._next_handle
-        self._next_handle += 1
-        return handle
-
     def _sync_timeline_from_slots(self, address: LegalAddress) -> None:
         slots = self._slots[address] if address in self._slots else []
         if not slots:
@@ -4596,44 +4766,6 @@ class TimelineMapWorkspace:
     def _sync_all_timelines_from_slots(self) -> None:
         for address in set(self._timelines) | set(self._slots):
             self._sync_timeline_from_slots(address)
-
-    def _install_slot(
-        self,
-        address: LegalAddress,
-        version: ProvisionVersion,
-        output_key: OutputKey,
-    ) -> _MapVersionSlot:
-        if output_key.address != address:
-            raise ValueError("map slot address does not match its OutputKey")
-        handle = self._allocate_handle()
-        slot = _MapVersionSlot(
-            handle=handle,
-            output_key=output_key,
-            version=version,
-        )
-        self._slots[address] = [slot]
-        self._handle_by_version_id[id(version)] = handle
-        self._sync_timeline_from_slots(address)
-        return slot
-
-    def _append_slot(
-        self,
-        address: LegalAddress,
-        version: ProvisionVersion,
-        output_key: OutputKey,
-    ) -> _MapVersionSlot:
-        if output_key.address != address:
-            raise ValueError("map slot address does not match its OutputKey")
-        handle = self._allocate_handle()
-        slot = _MapVersionSlot(
-            handle=handle,
-            output_key=output_key,
-            version=version,
-        )
-        self._slots.setdefault(address, []).append(slot)
-        self._handle_by_version_id[id(version)] = handle
-        self._sync_timeline_from_slots(address)
-        return slot
 
     def _replace_slot_version(
         self,
@@ -4745,25 +4877,42 @@ class TimelineMapWorkspace:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
-        slot = self._install_slot(address, version, draft.output_key)
-        if slot.handle != draft.occurrence_handle:
-            raise RuntimeError("allocated map handle diverged from validated draft")
+        row_root = _compute_row_root(
+            row_identity=draft.row_identity,
+            output_key=draft.output_key,
+            producer=producer,
+            output_role=draft.output_role,
+            output_subject=subject,
+            address=address,
+            final_version=version,
+            enrichment_chain_root=None,
+        )
+        prepared = _prepare_map_version_landing(
+            address=address,
+            version=version,
+            output_key=draft.output_key,
+            handle=draft.occurrence_handle,
+            prior_slots=(
+                tuple(self._slots[address]) if address in self._slots else ()
+            ),
+            replace_prior_slots=True,
+        )
+        updated_join = _production_join_with_base_row(
+            self._production_joins[join_index],
+            row_identity=draft.row_identity,
+            row_root=row_root,
+        )
+
+        # Commit only prevalidated values.  No method dispatch occurs after
+        # this first mutation, so subclass/override behavior cannot interpose
+        # between the serving slot and its row/join account.
+        self._next_handle += 1
+        self._slots[address] = list(prepared.slots)
+        self._handle_by_version_id[id(version)] = prepared.slot.handle
+        self._timelines[address] = prepared.timeline
         self._draft_by_output_key_root[output_key_root] = draft
         self._row_drafts.append(draft)
-        self._append_produced_to_base_join(
-            join_index=join_index,
-            row_identity=draft.row_identity,
-            row_root=_compute_row_root(
-                row_identity=draft.row_identity,
-                output_key=draft.output_key,
-                producer=producer,
-                output_role=draft.output_role,
-                output_subject=subject,
-                address=address,
-                final_version=version,
-                enrichment_chain_root=None,
-            ),
-        )
+        self._production_joins[join_index] = updated_join
 
     def seed_base_structural_version(
         self,
@@ -4795,34 +4944,6 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED,
         )
 
-    def _append_produced_to_base_join(
-        self,
-        *,
-        join_index: int,
-        row_identity: str,
-        row_root: str,
-    ) -> None:
-        last = self._production_joins[join_index]
-        updated = TimelineVersionProductionJoin(
-            producer=last.producer,
-            input_occurrence_root=last.input_occurrence_root,
-            terminal_receipt_root=last.terminal_receipt_root,
-            produced_row_identities=(row_identity,),
-            produced_row_roots=(row_root,),
-            enrichment_join_roots=last.enrichment_join_roots,
-            output_count=1,
-            enrichment_count=last.enrichment_count,
-            join_root=_production_join_root(
-                producer_root=last.producer.producer_root,
-                input_occurrence_root=last.input_occurrence_root,
-                terminal_receipt_root=last.terminal_receipt_root,
-                produced_row_identities=(row_identity,),
-                produced_row_roots=(row_root,),
-                enrichment_join_roots=last.enrichment_join_roots,
-            ),
-        )
-        self._production_joins[join_index] = updated
-
     def _operation_producer(
         self,
         *,
@@ -4841,51 +4962,6 @@ class TimelineMapWorkspace:
             execution_terminal_receipt_root=execution_terminal_receipt_root,
             candidate_occurrence_root=candidate_occurrence_root,
         )
-
-    def _append_produced_to_operation_join(
-        self,
-        *,
-        join_index: int,
-        row_identity: str,
-        row_root: str,
-    ) -> None:
-        last = self._production_joins[join_index]
-        produced_pairs = tuple(
-            sorted(
-                (
-                    *zip(
-                        last.produced_row_identities,
-                        last.produced_row_roots,
-                        strict=True,
-                    ),
-                    (row_identity, row_root),
-                ),
-                key=lambda pair: pair[0],
-            )
-        )
-        produced_identities = tuple(
-            identity for identity, _root in produced_pairs
-        )
-        produced_roots = tuple(root for _identity, root in produced_pairs)
-        updated = TimelineVersionProductionJoin(
-            producer=last.producer,
-            input_occurrence_root=last.input_occurrence_root,
-            terminal_receipt_root=last.terminal_receipt_root,
-            produced_row_identities=produced_identities,
-            produced_row_roots=produced_roots,
-            enrichment_join_roots=last.enrichment_join_roots,
-            output_count=last.output_count + 1,
-            enrichment_count=last.enrichment_count,
-            join_root=_production_join_root(
-                producer_root=last.producer.producer_root,
-                input_occurrence_root=last.input_occurrence_root,
-                terminal_receipt_root=last.terminal_receipt_root,
-                produced_row_identities=produced_identities,
-                produced_row_roots=produced_roots,
-                enrichment_join_roots=last.enrichment_join_roots,
-            ),
-        )
-        self._production_joins[join_index] = updated
 
     def _land_operation_role(
         self,
@@ -4923,14 +4999,6 @@ class TimelineMapWorkspace:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
-        if address in self._slots:
-            slot = self._append_slot(address, version, draft.output_key)
-        else:
-            slot = self._install_slot(address, version, draft.output_key)
-        if slot.handle != draft.occurrence_handle:
-            raise RuntimeError("allocated map handle diverged from validated draft")
-        self._draft_by_output_key_root[output_key_root] = draft
-        self._row_drafts.append(draft)
         row_root = _compute_row_root(
             row_identity=draft.row_identity,
             output_key=draft.output_key,
@@ -4941,11 +5009,29 @@ class TimelineMapWorkspace:
             final_version=version,
             enrichment_chain_root=None,
         )
-        self._append_produced_to_operation_join(
-            join_index=join_index,
+        prepared = _prepare_map_version_landing(
+            address=address,
+            version=version,
+            output_key=draft.output_key,
+            handle=draft.occurrence_handle,
+            prior_slots=(
+                tuple(self._slots[address]) if address in self._slots else ()
+            ),
+            replace_prior_slots=False,
+        )
+        updated_join = _production_join_with_output_row(
+            self._production_joins[join_index],
             row_identity=draft.row_identity,
             row_root=row_root,
         )
+
+        self._next_handle += 1
+        self._slots[address] = list(prepared.slots)
+        self._handle_by_version_id[id(version)] = prepared.slot.handle
+        self._timelines[address] = prepared.timeline
+        self._draft_by_output_key_root[output_key_root] = draft
+        self._row_drafts.append(draft)
+        self._production_joins[join_index] = updated_join
 
     def land_operation_primary(
         self,
@@ -5080,14 +5166,6 @@ class TimelineMapWorkspace:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
-        if address in self._slots:
-            slot = self._append_slot(address, version, draft.output_key)
-        else:
-            slot = self._install_slot(address, version, draft.output_key)
-        if slot.handle != draft.occurrence_handle:
-            raise RuntimeError("allocated map handle diverged from validated draft")
-        self._draft_by_output_key_root[output_key_root] = draft
-        self._row_drafts.append(draft)
         row_root = _compute_row_root(
             row_identity=draft.row_identity,
             output_key=draft.output_key,
@@ -5098,43 +5176,29 @@ class TimelineMapWorkspace:
             final_version=version,
             enrichment_chain_root=None,
         )
-        last = self._production_joins[join_index]
-        produced_pairs = tuple(
-            sorted(
-                (
-                    *zip(
-                        last.produced_row_identities,
-                        last.produced_row_roots,
-                        strict=True,
-                    ),
-                    (draft.row_identity, row_root),
-                ),
-                key=lambda pair: pair[0],
-            )
-        )
-        produced_identities = tuple(
-            identity for identity, _root in produced_pairs
-        )
-        produced_roots = tuple(root for _identity, root in produced_pairs)
-        updated = TimelineVersionProductionJoin(
-            producer=last.producer,
-            input_occurrence_root=last.input_occurrence_root,
-            terminal_receipt_root=last.terminal_receipt_root,
-            produced_row_identities=produced_identities,
-            produced_row_roots=produced_roots,
-            enrichment_join_roots=last.enrichment_join_roots,
-            output_count=last.output_count + 1,
-            enrichment_count=last.enrichment_count,
-            join_root=_production_join_root(
-                producer_root=last.producer.producer_root,
-                input_occurrence_root=last.input_occurrence_root,
-                terminal_receipt_root=last.terminal_receipt_root,
-                produced_row_identities=produced_identities,
-                produced_row_roots=produced_roots,
-                enrichment_join_roots=last.enrichment_join_roots,
+        prepared = _prepare_map_version_landing(
+            address=address,
+            version=version,
+            output_key=draft.output_key,
+            handle=draft.occurrence_handle,
+            prior_slots=(
+                tuple(self._slots[address]) if address in self._slots else ()
             ),
+            replace_prior_slots=False,
         )
-        self._production_joins[join_index] = updated
+        updated_join = _production_join_with_output_row(
+            self._production_joins[join_index],
+            row_identity=draft.row_identity,
+            row_root=row_root,
+        )
+
+        self._next_handle += 1
+        self._slots[address] = list(prepared.slots)
+        self._handle_by_version_id[id(version)] = prepared.slot.handle
+        self._timelines[address] = prepared.timeline
+        self._draft_by_output_key_root[output_key_root] = draft
+        self._row_drafts.append(draft)
+        self._production_joins[join_index] = updated_join
 
     def enrich_landed_version(
         self,
@@ -5395,21 +5459,57 @@ class TimelineMapWorkspace:
         )
 
 
+def _intrinsic_version_source_occurrence_projection(
+    source: OperationSource,
+) -> JsonValue:
+    """Project only source facts that identify a final-version occurrence.
+
+    The source unit, exact source anchor, effective moment, and branch/status
+    context locate the legal occurrence carried by the version.  The full
+    source carrier also contains acquisition/display evidence, correction and
+    commencement presentation, expiry explanation, and an apply-cardinality
+    diagnostic.  Those facts remain available through
+    :func:`_full_provision_version_projection`; they do not remint a produced
+    legal-version occurrence.
+    """
+
+    if type(source) is not OperationSource:
+        raise TypeError("source must be an exact OperationSource")
+    anchor = source.source_anchor
+    return {
+        "statute_id": source.statute_id,
+        "effective": source.effective,
+        "source_anchor": (
+            {
+                "source_artifact_id": anchor.source_artifact_id,
+                "byte_offset": anchor.byte_offset,
+                "byte_len": anchor.byte_len,
+                "quote_hash": anchor.quote_hash,
+            }
+            if anchor is not None
+            else None
+        ),
+        "authority_layer": source.authority_layer,
+        "legal_status": source.legal_status,
+        "branch_id": source.branch_id,
+        "scenario_id": source.scenario_id,
+    }
+
+
 def _intrinsic_final_version_projection(version: ProvisionVersion) -> JsonValue:
     """Project the intrinsic final value of one serving timeline version.
 
     Content, the effective/enacted/expiry interval, variant status,
-    applicability, source/status provenance, snapshot ownership, and the
-    semantic action/address/effective facts of a replay origin are facts of the
-    produced version. ``operation_sequence`` and the replay origin's ``op_id``
-    are compatibility enumeration coordinates, so neither may remint output
-    identity. The serving ``ProvisionVersion`` itself remains unchanged.
+    applicability, closed source-occurrence/status facts, snapshot ownership,
+    and the semantic action/address/effective facts of a replay origin are
+    facts of the produced version. ``operation_sequence`` and the replay
+    origin's ``op_id`` are compatibility enumeration coordinates, so neither
+    may remint output identity. The serving ``ProvisionVersion`` itself
+    remains unchanged.
     """
 
     if type(version) is not ProvisionVersion:
         raise TypeError("version must be an exact ProvisionVersion")
-    from lawvm.core.timeline import _timeline_input_source_projection
-
     source = version.source
     (
         _legacy_origin_op_id,
@@ -5428,7 +5528,9 @@ def _intrinsic_final_version_projection(version: ProvisionVersion) -> JsonValue:
         "applicability": list(_applicability_projection(version.applicability)),
         "content_root": irnode_content_hash(version.content),
         "source": (
-            _timeline_input_source_projection(source) if source is not None else None
+            _intrinsic_version_source_occurrence_projection(source)
+            if source is not None
+            else None
         ),
         "snapshot_ownership": version.snapshot_ownership,
         "replay_origin": {
@@ -5859,10 +5961,11 @@ class TimelineVersionIndexFinalization:
                         f"missing an indexed {population_name} address"
                     )
                 # Use the intrinsic final-version projection, not a four-field
-                # subset: expiry, variant/status, applicability, source/status
-                # provenance, and semantic replay-origin facts must move this
-                # join exactly like the finalized-map root they share. Legacy
-                # op/sequence enumeration is intentionally excluded.
+                # subset: expiry, variant/status, applicability, closed source
+                # occurrence/status facts, and semantic replay-origin facts
+                # must move this join exactly like the finalized-map root they
+                # share. Full source evidence and legacy op/sequence
+                # enumeration are intentionally excluded.
                 if not _indexed_version_joins_enrichment_chain(
                     item.version,
                     timeline.versions,

@@ -67,7 +67,9 @@ from lawvm.finland.apply_loop_state import (
     FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_RULE_ID,
     FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
     FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID,
+    FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT,
     coalesce_final_timeline_history_candidates,
+    finland_timeline_history_migration_manifest,
     timeline_history_coalescence_findings,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, FailedOp, classify_legal_operation_conversion_skip
@@ -190,6 +192,163 @@ def _timeline_history_test_operation(
         ),
         raw_text=f"surface witness for {witness_rule_id}",
         snapshot_ownership=snapshot_ownership,
+    )
+
+
+def test_timeline_history_manifest_census_and_content_root_are_exact() -> None:
+    manifest = finland_timeline_history_migration_manifest()
+
+    assert len(manifest.repeal_subjects) == 27
+    assert len(manifest.snapshot_subjects) == 10
+    assert len(manifest.source_complete_scaffold_subjects) == 4
+    assert manifest.subject_count == 41
+    assert manifest.manifest_root == FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT
+
+
+def test_rebinding_history_manifest_globals_cannot_widen_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.apply_loop_state as history_module
+    from lawvm.finland.apply_loop_state import (
+        FinlandTimelineHistoryEffectFact,
+        FinlandTimelineHistoryMigrationSubject,
+        FinlandTimelineHistoryRecognizerCoalescenceAccount,
+        FinlandTimelineHistorySnapshotOwnershipMergeAccount,
+        FinlandTimelineHistorySourceCompleteScaffoldMergeAccount,
+        _timeline_history_emission,
+    )
+
+    parent_statute_id = "2099/900"
+    amendment_id = "2099/901"
+
+    def assert_closed(
+        *,
+        global_name: str,
+        action: StructuralAction,
+        target: LegalAddress,
+        retained_rule: str,
+        coalesced_rule: str,
+        retained_snapshot: str,
+        coalesced_snapshot: str,
+    ) -> None:
+        payload = (
+            None
+            if action is StructuralAction.REPEAL
+            else IRNode(
+                kind=(
+                    IRNodeKind.CHAPTER
+                    if action is StructuralAction.INSERT
+                    else IRNodeKind.SECTION
+                ),
+                label=target.leaf_label(),
+                text="unauthorized manifest witness",
+            )
+        )
+        retained = _timeline_history_test_operation(
+            op_id=f"retained:{global_name}",
+            sequence=1,
+            action=action,
+            target=target,
+            payload=payload,
+            witness_rule_id=retained_rule,
+            source_statute_id=amendment_id,
+            snapshot_ownership=retained_snapshot,
+        )
+        coalesced = _timeline_history_test_operation(
+            op_id=f"coalesced:{global_name}",
+            sequence=2,
+            action=action,
+            target=target,
+            payload=payload,
+            witness_rule_id=coalesced_rule,
+            source_statute_id=amendment_id,
+            snapshot_ownership=coalesced_snapshot,
+        )
+        subject = FinlandTimelineHistoryMigrationSubject(
+            parent_statute_id=parent_statute_id,
+            amendment_id=amendment_id,
+            action=action,
+            target=target,
+            retained_recognizer_rule_id=retained_rule,
+            coalesced_recognizer_rule_id=coalesced_rule,
+        )
+        prior = getattr(history_module, global_name)
+        monkeypatch.setattr(history_module, global_name, frozenset((*prior, subject)))
+
+        result = coalesce_final_timeline_history_candidates(
+            (retained, coalesced),
+            parent_statute_id=parent_statute_id,
+            amendment_id=amendment_id,
+        )
+        assert result.candidates == (retained, coalesced)
+        retained_emission = _timeline_history_emission(retained)
+        coalesced_emission = _timeline_history_emission(coalesced)
+        assert retained_emission is not None and coalesced_emission is not None
+        fact = FinlandTimelineHistoryEffectFact(
+            effect_id=retained_emission.effect_id,
+            action=action,
+            target=target,
+            retained_snapshot_ownership=retained_snapshot,
+        )
+        if action is StructuralAction.REPEAL:
+            with pytest.raises(ValueError, match="not an exactly migrated repeal"):
+                FinlandTimelineHistoryRecognizerCoalescenceAccount(
+                    subject=subject,
+                    fact=fact,
+                    retained_emission=retained_emission,
+                    coalesced_emissions=(coalesced_emission,),
+                )
+        elif action is StructuralAction.REPLACE:
+            with pytest.raises(ValueError, match="not an exactly migrated snapshot"):
+                FinlandTimelineHistorySnapshotOwnershipMergeAccount(
+                    subject=subject,
+                    fact=fact,
+                    retained_emission=retained_emission,
+                    coalesced_emissions=(coalesced_emission,),
+                    ownership_asymmetry=("unresolved", "complete_subtree"),
+                )
+        else:
+            with pytest.raises(ValueError, match="not an exactly migrated insert"):
+                FinlandTimelineHistorySourceCompleteScaffoldMergeAccount(
+                    subject=subject,
+                    fact=fact,
+                    retained_emission=retained_emission,
+                    coalesced_emissions=(coalesced_emission,),
+                    ownership_relation=(
+                        coalesced_snapshot,
+                        retained_snapshot,
+                    ),
+                )
+        monkeypatch.undo()
+
+    assert_closed(
+        global_name="_FI_REPEAL_HISTORY_MIGRATION_SUBJECTS",
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "99"),)),
+        retained_rule="fi.repeal_vts_voimaantulo",
+        coalesced_rule="fi.recovery.uncovered_kumotaan",
+        retained_snapshot="unresolved",
+        coalesced_snapshot="unresolved",
+    )
+    assert_closed(
+        global_name="_FI_SNAPSHOT_HISTORY_MIGRATION_SUBJECTS",
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "9"), ("section", "99"))),
+        retained_rule="fi.recovery.uncovered_chapter_migrated_section_snapshot",
+        coalesced_rule="section_insert_chapter_merge_absorb",
+        retained_snapshot="complete_subtree",
+        coalesced_snapshot="unresolved",
+    )
+    assert_closed(
+        global_name="_FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("chapter", "9a"),)),
+        retained_rule=(
+            "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1"
+        ),
+        coalesced_rule="fi.recovery.uncovered_chapter_scaffold",
+        retained_snapshot="unresolved",
+        coalesced_snapshot="unresolved",
     )
 
 
@@ -1045,6 +1204,8 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
     from lawvm.core.timeline_temporal_events import temporal_overrides_for_op
     from lawvm.finland.frontend_compile import (
         FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID,
+        TemporaryEventCoalescenceResult,
+        TemporaryExpiryRepresentativePolicy,
         _temporary_events_for_op,
         coalesce_temporary_expiry_emissions,
     )
@@ -1106,6 +1267,10 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
     )
 
     result = coalesce_temporary_expiry_emissions(emissions)
+    assert result.input_emissions == emissions
+    assert result.representative_policy is (
+        TemporaryExpiryRepresentativePolicy.CANONICAL_MAX_COMPATIBILITY_WITNESS
+    )
     account, = result.accounts
     emitted_expiry, = tuple(
         event for event in result.events if event.kind == "expire"
@@ -1144,6 +1309,36 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
         "fi-temporary:2003/155:op_3:expire",
         "fi-temporary:2003/155:op_0:expire",
     )
+    assert account.retained_emission.event.event_id == (
+        "fi-temporary:2003/155:op_3:expire"
+    )
+    assert sorted(
+        id(emission)
+        for emission in (
+            *result.retained_emissions,
+            *account.coalesced_emissions,
+        )
+    ) == sorted(id(emission) for emission in emissions)
+
+    reversed_result = coalesce_temporary_expiry_emissions(
+        tuple(reversed(emissions))
+    )
+    reversed_account, = reversed_result.accounts
+    assert reversed_account.retained_emission is account.retained_emission
+    assert tuple(
+        event.event_id
+        for event in reversed_result.events
+        if event.kind == "expire"
+    ) == (account.retained_emission.event.event_id,)
+    assert reversed_result.representative_policy is result.representative_policy
+
+    with pytest.raises(ValueError, match="conserve the exact input"):
+        TemporaryEventCoalescenceResult(
+            input_emissions=emissions,
+            retained_emissions=result.retained_emissions[:-1],
+            accounts=result.accounts,
+            representative_policy=result.representative_policy,
+        )
 
     # The fold computes the minimum expiry candidate. Reapplying the same
     # cutoff therefore changes neither the selected override nor serving state.
@@ -1178,6 +1373,8 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
 
 
 def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_temporary() -> None:
+    from lawvm.finland.frontend_compile import TemporaryEventCoalescenceResult
+
     xml = b"""<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
       <act name="amendment">
         <body>
@@ -1207,6 +1404,7 @@ def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_tem
         )
     )
 
+    coalescence_accounts: list[TemporaryEventCoalescenceResult] = []
     phase = normalize_and_compile_ops(
         "lisätään testiasetukseen uusi 8 a § seuraavasti:",
         etree.fromstring(xml),
@@ -1216,6 +1414,7 @@ def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_tem
         used_preamble_body_fallback=False,
         parent_id="2014/834",
         strict_profile=None,
+        temporary_event_coalescence_out=coalescence_accounts,
     )
 
     assert len(phase.output) == 1
@@ -1229,6 +1428,10 @@ def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_tem
         ("commence", "2014/834", ""),
         ("expire", "2014/834", "2021-05-01"),
     ]
+    account, = coalescence_accounts
+    assert account.accounts == ()
+    assert account.events == phase.temporal_events
+    assert len(account.input_emissions) == len(account.retained_emissions) == 2
 
 
 def test_legal_operation_descendant_only_target_is_not_coerced_to_section() -> None:
@@ -4556,7 +4759,10 @@ def test_replay_xml_1982_1112_splits_first_moment_exception_tail_before_replacem
 
 
 def test_replay_xml_1993_1709_preserves_list_prefix_when_replacing_later_list() -> None:
-    from lawvm.core.operation_calculus import project_operation_identity
+    from lawvm.core.operation_calculus import (
+        project_operation_identity,
+        project_operation_identity_population,
+    )
 
     legal_operations: list[LegalOperation] = []
     replay = pinned_replay(
@@ -4628,21 +4834,44 @@ def test_replay_xml_1993_1709_preserves_list_prefix_when_replacing_later_list() 
     assert parent_targets == {"28", "103"}
     assert len(parent_effects) == 2
 
-    occurrence_ids = tuple(
-        project_operation_identity(operation).occurrence_id
-        for operation in overlapping_suffix_stages
+    identity_population = project_operation_identity_population(
+        tuple(legal_operations)
     )
+    stage_coordinates = tuple(
+        coordinate
+        for coordinate, operation in enumerate(legal_operations)
+        if operation in overlapping_suffix_stages
+    )
+    assert len(stage_coordinates) == 2
+    stage_rows = tuple(
+        identity_population.rows[coordinate] for coordinate in stage_coordinates
+    )
+    assert all(row.derivation_proof is not None for row in stage_rows)
+    occurrence_ids = tuple(row.identity.occurrence_id for row in stage_rows)
     assert all(occurrence_id is not None for occurrence_id in occurrence_ids)
     assert len(set(occurrence_ids)) == 2
+    assert len(
+        {
+            project_operation_identity(operation).occurrence_id
+            for operation in overlapping_suffix_stages
+        }
+    ) == 1
+    renamed_operations = tuple(
+        replace(
+            operation,
+            op_id=f"rewritten:{operation.op_id}",
+            sequence=operation.sequence + 1000,
+        )
+        if coordinate in stage_coordinates
+        else operation
+        for coordinate, operation in enumerate(legal_operations)
+    )
+    renamed_population = project_operation_identity_population(
+        renamed_operations
+    )
     renamed_occurrence_ids = tuple(
-        project_operation_identity(
-            replace(
-                operation,
-                op_id=f"rewritten:{operation.op_id}",
-                sequence=operation.sequence + 1000,
-            )
-        ).occurrence_id
-        for operation in overlapping_suffix_stages
+        renamed_population.rows[coordinate].identity.occurrence_id
+        for coordinate in stage_coordinates
     )
     assert renamed_occurrence_ids == occurrence_ids
 

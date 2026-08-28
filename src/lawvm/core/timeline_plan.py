@@ -340,14 +340,15 @@ class TimelinePlanOperationRef:
             raise TypeError(
                 "TimelinePlanOperationRef.identity must be TimelinePlanOperationIdentity"
             )
-        if not self.operation_id and (
-            self.identity.identity_status != "unavailable"
-            or TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE
+        if (
+            not self.operation_id
+            and self.identity.identity_status == "unavailable"
+            and TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE
             not in self.identity.residual_codes
         ):
             raise ValueError(
-                "TimelinePlanOperationRef.operation_id may be empty only when "
-                "identity carries the explicit unavailable residual"
+                "an unavailable blank-id TimelinePlanOperationRef must carry "
+                "the explicit unavailable residual"
             )
 
     def to_wire(self) -> dict[str, WireValue]:
