@@ -1,5 +1,7 @@
 import copy
 import datetime as dt
+import hashlib
+from collections.abc import Mapping
 from contextlib import redirect_stdout
 from dataclasses import dataclass, fields, replace as dc_replace
 from io import StringIO
@@ -32,6 +34,7 @@ from lawvm.core.tree_ops import check_invariants
 from lawvm.core.ir import LegalOperation
 from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.mutation_events import MutationEvent
@@ -63,7 +66,15 @@ from lawvm.core.timeline import compile_timelines
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline import select_active_version
 from lawvm.core.timeline import materialize_pit
-from lawvm.core.timeline_results import MaterializationLineagePlan, TombstoneRecord
+from lawvm.core.timeline_occurrence import (
+    _closed_address_projection_value,
+    _full_provision_version_projection,
+)
+from lawvm.core.timeline_results import (
+    MaterializationLineagePlan,
+    Timelines,
+    TombstoneRecord,
+)
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.replay_products import ReplayProducts, aggregate_canonical_op_stage
@@ -112,6 +123,42 @@ from lawvm.core.timeline_addresses import _retarget_root_node
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
+
+
+def _canonical_full_timeline_history_bytes(timelines: Timelines) -> bytes:
+    """Match the accepted adjudication's complete serving-history projection."""
+
+    rows: list[dict[str, JsonValue]] = []
+    for address, timeline in timelines.items():
+        rows.append(
+            {
+                "address": _closed_address_projection_value(address),
+                "versions": [
+                    _full_provision_version_projection(version)
+                    for version in timeline.versions
+                ],
+            }
+        )
+    rows.sort(key=lambda row: canonical_json_bytes(row["address"]))
+    return canonical_json_bytes(cast(JsonValue, rows))
+
+
+def _canonical_materialized_ir_bytes(node: IRNode) -> bytes:
+    return canonical_json_bytes(cast(JsonValue, node.to_jsonable_dict()))
+
+
+def _finding_emissions(finding: Finding) -> tuple[Mapping[str, Any], ...]:
+    emissions = finding.detail.get("emissions")
+    assert type(emissions) is tuple
+    assert all(isinstance(emission, Mapping) for emission in emissions)
+    return cast(tuple[Mapping[str, Any], ...], emissions)
+
+
+def _finding_operation(emission: Mapping[str, Any]) -> Mapping[str, Any]:
+    operation = emission.get("operation")
+    assert isinstance(operation, Mapping)
+    return cast(Mapping[str, Any], operation)
 
 def test_fi_label_norm_fast_path_keeps_trailing_decoration_contract() -> None:
     from lawvm.finland.replay_products import fi_label_norm
@@ -2676,6 +2723,118 @@ def test_replay_xml_1984_602_pure_kumotaan_split_momentti_repeals_section_16_sub
 
 def test_replay_xml_cross_layout_wrapper_exclusion_reaches_full_process() -> None:
     replay = pinned_replay("1982/710", mode="official_consolidation", quiet=True)
+    materialized_bytes = _canonical_materialized_ir_bytes(
+        replay.products.materialized_state.ir
+    )
+    assert len(materialized_bytes) == 80_174
+    assert hashlib.sha256(materialized_bytes).hexdigest() == (
+        "779563ddeb2db0ae73df5112e4278dffae6ff735dfedaa411ea511c15074f040"
+    )
+    assert replay.timelines is not None
+    timeline_bytes = _canonical_full_timeline_history_bytes(replay.timelines)
+    assert len(timeline_bytes) == 759_126
+    assert hashlib.sha256(timeline_bytes).hexdigest() == (
+        "c1299de5d0c7d054fa8144d32a010b33c98e3230f4731b1bdabac4fbc7426107"
+    )
+
+    expected_history_rows = {
+        "chapter:3/section:26a": (
+            LegalAddress(path=(("chapter", "3"), ("section", "26a"))),
+            "2015/263",
+            "landed_exact_timeline_vts_repeal_P_26a",
+            3,
+            "fi-recovery:2015/263:f81f12038aad598d4f2f",
+        ),
+        "chapter:3/section:27a": (
+            LegalAddress(path=(("chapter", "3"), ("section", "27a"))),
+            "2005/937",
+            "landed_exact_timeline_vts_repeal_P_27a",
+            1,
+            "fi-recovery:2005/937:752162084690f526830e",
+        ),
+        "chapter:3/section:27b": (
+            LegalAddress(path=(("chapter", "3"), ("section", "27b"))),
+            "2005/937",
+            "landed_exact_timeline_vts_repeal_P_27b",
+            2,
+            "fi-recovery:2005/937:1023cf3fc4c64ea8bea8",
+        ),
+        "chapter:3/section:27c": (
+            LegalAddress(path=(("chapter", "3"), ("section", "27c"))),
+            "2005/937",
+            "landed_exact_timeline_vts_repeal_P_27c",
+            3,
+            "fi-recovery:2005/937:1c5e9d210545ce7058ea",
+        ),
+    }
+    history_findings = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.FI_RECOGNIZER_EFFECT_HISTORY_COALESCED"
+    )
+    assert len(history_findings) == 4
+    findings_by_target = {
+        cast(str, finding.detail["target"]): finding
+        for finding in history_findings
+    }
+    assert set(findings_by_target) == set(expected_history_rows)
+    for target, (
+        address,
+        source_statute,
+        retained_op_id,
+        retained_sequence,
+        coalesced_op_id,
+    ) in expected_history_rows.items():
+        finding = findings_by_target[target]
+        assert finding.source_statute == source_statute
+        assert finding.detail["rule_id"] == (
+            "fi.timeline_history.recognizer_effect_coalescence.v1"
+        )
+        assert finding.detail["input_emission_count"] == 2
+        assert finding.detail["retained_version_count"] == 1
+        assert finding.detail["coalesced_duplicate_count"] == 1
+        assert finding.detail["contract_status"] == (
+            "process_local_pending_owner_freeze_ratification"
+        )
+        assert finding.detail["replay_authorized"] is False
+        emissions = {
+            cast(str, emission["disposition"]): emission
+            for emission in _finding_emissions(finding)
+        }
+        assert set(emissions) == {"retained", "coalesced"}
+        retained = emissions["retained"]
+        coalesced = emissions["coalesced"]
+        assert retained["recognizer_rule_id"] == "fi.repeal_vts_voimaantulo"
+        assert coalesced["recognizer_rule_id"] == (
+            "fi.recovery.uncovered_kumotaan"
+        )
+        assert retained["effect_id"] == coalesced["effect_id"]
+        retained_operation = _finding_operation(retained)
+        coalesced_operation = _finding_operation(coalesced)
+        assert retained_operation["op_id"] == retained_op_id
+        assert retained_operation["sequence"] == retained_sequence
+        assert coalesced_operation["op_id"] == coalesced_op_id
+        assert retained_operation["source"] == coalesced_operation["source"]
+
+        source_versions = tuple(
+            version
+            for version in replay.timelines[address].versions
+            if version.source is not None
+            and version.source.statute_id == source_statute
+            and version.replay_origin is not None
+            and version.replay_origin.action is StructuralAction.REPEAL
+        )
+        assert len(source_versions) == 1
+        version = source_versions[0]
+        assert version.replay_origin is not None
+        assert version.replay_origin.op_id == retained_op_id
+        assert version.operation_sequence == retained_sequence
+        assert version.snapshot_ownership == "tombstone"
+        assert select_active_version(
+            replay.timelines[address],
+            version.effective,
+        ) is version
+
     wrapper_exclusions = tuple(
         finding
         for finding in replay.findings
@@ -5911,7 +6070,120 @@ def test_replay_xml_2009_617_moves_sections_39_to_41_into_inserted_chapter_4a() 
     existing section family under chapter 4 because the structural move bridge
     only trusted pseudo-chapter marker sections, not real inserted chapters.
     """
-    replay = pinned_replay("2009/617", stop_before="2017/816", mode="legal_pit", quiet=True)
+    replay = pinned_replay(
+        "2009/617",
+        stop_before="2017/816",
+        mode="legal_pit",
+        quiet=True,
+    )
+
+    materialized_bytes = _canonical_materialized_ir_bytes(
+        replay.products.materialized_state.ir
+    )
+    assert len(materialized_bytes) == 128_930
+    assert hashlib.sha256(materialized_bytes).hexdigest() == (
+        "d49444b24206911c340c1e7b81f10f95cf1715ced5a736636379da75efcfcd58"
+    )
+    assert replay.timelines is not None
+    timeline_bytes = _canonical_full_timeline_history_bytes(replay.timelines)
+    assert len(timeline_bytes) == 698_675
+    assert hashlib.sha256(timeline_bytes).hexdigest() == (
+        "7c7cc09c5727a8f46a9fcd29141e4d32914e3174947f0474cdbc99e140b1b860"
+    )
+
+    expected_history_rows = {
+        "chapter:4a/section:39": (
+            LegalAddress(path=(("chapter", "4a"), ("section", "39"))),
+            "uncov_chapter_migrated_section_snapshot_4a_39",
+            "landed_recovery_timeline_op_41",
+        ),
+        "chapter:4a/section:40": (
+            LegalAddress(path=(("chapter", "4a"), ("section", "40"))),
+            "uncov_chapter_migrated_section_snapshot_4a_40",
+            "landed_recovery_timeline_op_42",
+        ),
+        "chapter:4a/section:41": (
+            LegalAddress(path=(("chapter", "4a"), ("section", "41"))),
+            "uncov_chapter_migrated_section_snapshot_4a_41",
+            "landed_recovery_timeline_op_43",
+        ),
+    }
+    history_findings = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.FI_SNAPSHOT_OWNERSHIP_ASYMMETRY_MERGED"
+    )
+    assert len(history_findings) == 3
+    findings_by_target = {
+        cast(str, finding.detail["target"]): finding
+        for finding in history_findings
+    }
+    assert set(findings_by_target) == set(expected_history_rows)
+    for target, (
+        address,
+        retained_op_id,
+        coalesced_op_id,
+    ) in expected_history_rows.items():
+        finding = findings_by_target[target]
+        assert finding.source_statute == "2016/533"
+        assert finding.detail["rule_id"] == (
+            "fi.timeline_history.snapshot_ownership_asymmetry_merge.v1"
+        )
+        assert finding.detail["input_emission_count"] == 2
+        assert finding.detail["retained_version_count"] == 1
+        assert finding.detail["coalesced_duplicate_count"] == 1
+        assert finding.detail["snapshot_ownership_asymmetry"] == (
+            "unresolved",
+            "complete_subtree",
+        )
+        assert finding.detail["retained_snapshot_ownership"] == (
+            "complete_subtree"
+        )
+        assert finding.detail["contract_status"] == (
+            "process_local_pending_owner_freeze_ratification"
+        )
+        assert finding.detail["replay_authorized"] is False
+        emissions = {
+            cast(str, emission["disposition"]): emission
+            for emission in _finding_emissions(finding)
+        }
+        assert set(emissions) == {"retained", "coalesced"}
+        retained = emissions["retained"]
+        coalesced = emissions["coalesced"]
+        assert retained["recognizer_rule_id"] == (
+            "fi.recovery.uncovered_chapter_migrated_section_snapshot"
+        )
+        assert retained["snapshot_ownership"] == "complete_subtree"
+        assert coalesced["recognizer_rule_id"] == (
+            "section_insert_chapter_merge_absorb"
+        )
+        assert coalesced["snapshot_ownership"] == "unresolved"
+        assert retained["effect_id"] == coalesced["effect_id"]
+        retained_operation = _finding_operation(retained)
+        coalesced_operation = _finding_operation(coalesced)
+        assert retained_operation["op_id"] == retained_op_id
+        assert retained_operation["sequence"] == 0
+        assert coalesced_operation["op_id"] == coalesced_op_id
+        assert retained_operation["source"] == coalesced_operation["source"]
+
+        source_versions = tuple(
+            version
+            for version in replay.timelines[address].versions
+            if version.source is not None
+            and version.source.statute_id == "2016/533"
+            and version.replay_origin is not None
+            and version.replay_origin.action is StructuralAction.REPLACE
+        )
+        assert len(source_versions) == 1
+        version = source_versions[0]
+        assert version.replay_origin is not None
+        assert version.replay_origin.op_id == retained_op_id
+        assert version.operation_sequence == 0
+        assert version.snapshot_ownership == "complete_subtree"
+        assert select_active_version(
+            replay.timelines[address],
+            version.effective,
+        ) is version
 
     for label in ("39", "40", "41"):
         sec_in_4a = replay.materialized_state.find_section(label, "4a")
@@ -5919,6 +6191,123 @@ def test_replay_xml_2009_617_moves_sections_39_to_41_into_inserted_chapter_4a() 
 
         sec_in_4 = replay.materialized_state.find_section(label, "4")
         assert sec_in_4 is None, f"§{label} must not remain in chapter 4 after move to 4a"
+
+
+def test_replay_xml_1868_31_coalesces_section_and_complete_snapshot_history() -> None:
+    replay = pinned_replay("1868/31-000", mode="official_consolidation", quiet=True)
+    materialized_bytes = _canonical_materialized_ir_bytes(
+        replay.products.materialized_state.ir
+    )
+    assert hashlib.sha256(materialized_bytes).hexdigest() == (
+        "12a0875421694e48c704ce5e440ae29318f5d605b965b2abc3368cb5acb25740"
+    )
+
+    history_findings = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.FI_SNAPSHOT_OWNERSHIP_ASYMMETRY_MERGED"
+        and finding.source_statute == "1991/759"
+        and finding.detail.get("target") == "chapter:4/section:46"
+    )
+    assert len(history_findings) == 1
+    finding = history_findings[0]
+    assert finding.detail["retained_recognizer_rule_id"] == (
+        "fi.recovery.uncovered_chapter_migrated_section_snapshot"
+    )
+    assert finding.detail["coalesced_recognizer_rule_id"] == "fi.section_ref"
+    emissions = {
+        cast(str, emission["disposition"]): emission
+        for emission in _finding_emissions(finding)
+    }
+    assert _finding_operation(emissions["retained"])["op_id"] == (
+        "uncov_chapter_migrated_section_snapshot_4_46"
+    )
+    assert _finding_operation(emissions["coalesced"])["op_id"] == (
+        "landed_exact_timeline_op_9"
+    )
+
+    assert replay.timelines is not None
+    address = LegalAddress(path=(("chapter", "4"), ("section", "46")))
+    source_versions = tuple(
+        version
+        for version in replay.timelines[address].versions
+        if version.source is not None
+        and version.source.statute_id == "1991/759"
+        and version.replay_origin is not None
+        and version.replay_origin.action is StructuralAction.REPLACE
+    )
+    assert len(source_versions) == 1
+    assert source_versions[0].replay_origin is not None
+    assert source_versions[0].replay_origin.op_id == (
+        "uncov_chapter_migrated_section_snapshot_4_46"
+    )
+    assert source_versions[0].snapshot_ownership == "complete_subtree"
+
+
+def test_replay_xml_2013_588_coalesces_section_repeal_and_insert_scaffold_history() -> None:
+    replay = pinned_replay("2013/588", mode="official_consolidation", quiet=True)
+    materialized_bytes = _canonical_materialized_ir_bytes(
+        replay.products.materialized_state.ir
+    )
+    assert hashlib.sha256(materialized_bytes).hexdigest() == (
+        "05650e176bfaa1d7645648399b45672424483a1b3ea2baef85c2b7a873c6946f"
+    )
+
+    repeal_findings = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.FI_RECOGNIZER_EFFECT_HISTORY_COALESCED"
+        and finding.source_statute == "2025/133"
+        and finding.detail.get("target") == "part:2/chapter:4/section:29a"
+    )
+    scaffold_findings = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MERGED"
+        and finding.source_statute == "2019/108"
+        and finding.detail.get("target") == "part:4/chapter:11a"
+    )
+    assert len(repeal_findings) == 1
+    assert len(scaffold_findings) == 1
+    repeal_finding = repeal_findings[0]
+    scaffold_finding = scaffold_findings[0]
+    assert repeal_finding.detail["retained_recognizer_rule_id"] == "fi.section_ref"
+    assert scaffold_finding.detail["snapshot_ownership_relation"] == (
+        "unresolved",
+        "complete_subtree",
+    )
+    assert scaffold_finding.detail["retained_snapshot_ownership"] == (
+        "complete_subtree"
+    )
+    scaffold_emissions = {
+        cast(str, emission["disposition"]): emission
+        for emission in _finding_emissions(scaffold_finding)
+    }
+    assert _finding_operation(scaffold_emissions["retained"])["op_id"] == (
+        "source_complete_chapter_insert_base_merge_timeline_op_12"
+    )
+    assert _finding_operation(scaffold_emissions["coalesced"])["op_id"] == (
+        "uncov_chapter_create_root_11a"
+    )
+
+    assert replay.timelines is not None
+    chapter_address = LegalAddress(
+        path=(("part", "4"), ("chapter", "11a"))
+    )
+    source_versions = tuple(
+        version
+        for version in replay.timelines[chapter_address].versions
+        if version.source is not None
+        and version.source.statute_id == "2019/108"
+        and version.replay_origin is not None
+        and version.replay_origin.action is StructuralAction.INSERT
+    )
+    assert len(source_versions) == 1
+    assert source_versions[0].replay_origin is not None
+    assert source_versions[0].replay_origin.op_id == (
+        "source_complete_chapter_insert_base_merge_timeline_op_12"
+    )
+    assert source_versions[0].snapshot_ownership == "complete_subtree"
 
 
 @pytest.mark.slow

@@ -70,6 +70,8 @@ def _require_produced_version_ledger(compiled: object):
 def _synthetic_produced_ledger_for_map(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
 ):
+    from dataclasses import replace as dc_replace
+
     from lawvm.core.timeline_occurrence import (
         BaseVersionProducer,
         TimelineProducedVersionJoinPopulations,
@@ -161,13 +163,19 @@ def _synthetic_produced_ledger_for_map(
             )
             handle += 1
         slots[address] = address_slots
+    canonical_rows = tuple(
+        dc_replace(row, population_coordinate=coordinate)
+        for coordinate, row in enumerate(
+            sorted(rows, key=lambda candidate: candidate.row_root)
+        )
+    )
     population = TimelineProducedVersionPopulation(
-        rows=tuple(rows),
-        row_count=len(rows),
+        rows=canonical_rows,
+        row_count=len(canonical_rows),
         population_root=semantic_hash(
             {
-                "schema": "timeline.produced_version_population.internal.v2",
-                "row_roots": sorted(row.row_root for row in rows),
+                "schema": "timeline.produced_version_population.internal.v3",
+                "row_roots": [row.row_root for row in canonical_rows],
             }
         ),
     )
@@ -176,24 +184,24 @@ def _synthetic_produced_ledger_for_map(
         production_joins=(),
         production_join_population_root=semantic_hash(
             {
-                "schema": "timeline.version_production_join.internal.v2.population",
+                "schema": "timeline.version_production_join.internal.v3.population",
                 "join_roots": [],
             }
         ),
         enrichment_joins=(),
         enrichment_join_population_root=semantic_hash(
             {
-                "schema": "timeline.version_enrichment_join.internal.v2.population",
+                "schema": "timeline.version_enrichment_join.internal.v3.population",
                 "join_roots": [],
             }
         ),
         reconciliation_receipts=reconciliation,
         reconciliation_receipt_population_root=semantic_hash(
             {
-                "schema": "timeline.version_reconciliation_receipt.internal.v2.population",
-                "receipt_roots": sorted(
+                "schema": "timeline.version_reconciliation_receipt.internal.v3.population",
+                "receipt_roots": [
                     receipt.receipt_root for receipt in reconciliation
-                ),
+                ],
             }
         ),
     )
@@ -5669,12 +5677,13 @@ def test_rejects_forged_descendant_with_altered_snapshot_ownership() -> None:
         )
 
 
-def test_rejects_forged_descendant_with_altered_replay_origin() -> None:
-    """A descendant row with an altered replay-origin field must be rejected."""
+def test_rejects_forged_descendant_with_altered_semantic_replay_origin() -> None:
+    """A descendant with an altered semantic origin action must be rejected."""
 
     from dataclasses import replace as dc_replace
 
     from lawvm.core.ir import ProvisionTimeline
+    from lawvm.core.semantic_types import StructuralAction
     from lawvm.core.timeline_occurrence import (
         TimelineCompleteVersionIndexAccount,
         TimelineVersionIndexFinalization,
@@ -5686,7 +5695,7 @@ def test_rejects_forged_descendant_with_altered_replay_origin() -> None:
     assert real_version.replay_origin is not None
     forged_origin = dc_replace(
         real_version.replay_origin,
-        op_id="forged-op-id",
+        action=StructuralAction.REPEAL,
     )
     forged_version = dc_replace(real_version, replay_origin=forged_origin)
     forged_timelines = dict(compiled.timelines)
@@ -6670,21 +6679,27 @@ class TestIntrinsicTimelineOutputSubjects:
         )
         address = LegalAddress(path=(("section", "1"),))
         version = self._version()
-        landing = {
-            "address": address,
-            "version": version,
-            "occurrence_coordinate": 0,
-            "candidate_occurrence_root": _ROOT_A,
-            "operation_occurrence_root": _ROOT_A,
-            "execution_terminal_receipt_root": _ROOT_A,
-        }
-        workspace.land_operation_primary(**landing)
+        workspace.land_operation_primary(
+            address=address,
+            version=version,
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_A,
+            operation_occurrence_root=_ROOT_A,
+            execution_terminal_receipt_root=_ROOT_A,
+        )
         before_refusal = workspace.read_timelines()
         with pytest.raises(
             TimelineOutputKeyCollisionError,
             match="duplicate intrinsic OutputKey",
         ):
-            workspace.land_operation_primary(**landing)
+            workspace.land_operation_primary(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            )
         assert workspace.read_timelines() == before_refusal
         bundle = workspace.finish()
         assert bundle.produced_version_population.row_count == 1
@@ -6871,6 +6886,77 @@ class TestIntrinsicTimelineOutputSubjects:
         assert first_receipt.map_occurrence == shifted_receipt.map_occurrence
         assert first_receipt.receipt_root == shifted_receipt.receipt_root
 
+    def test_final_version_identity_excludes_legacy_operation_enumeration(
+        self,
+    ) -> None:
+        from dataclasses import replace as dc_replace
+
+        from lawvm.core.ir import ProvisionWriteOrigin
+        from lawvm.core.semantic_types import StructuralAction
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            _finalized_map_root,
+        )
+
+        producer = self._operation_producer(_ROOT_A)
+        population = self._population(operation=(producer,))
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+
+        def _finish(*, sequence: int, op_id: str):
+            enumerated_version = dc_replace(
+                version,
+                operation_sequence=sequence,
+                replay_origin=ProvisionWriteOrigin(
+                    op_id=op_id,
+                    action=StructuralAction.REPLACE,
+                    original_target=address,
+                    landed_target=address,
+                    resolved_effective=version.effective,
+                ),
+            )
+            workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+            workspace.declare_producer_population(population)
+            workspace.land_operation_primary(
+                address=address,
+                version=enumerated_version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            )
+            return workspace.finish()
+
+        first = _finish(sequence=1, op_id="batch:1")
+        renumbered = _finish(sequence=99, op_id="batch:99")
+        (first_row,) = first.produced_version_population.rows
+        (renumbered_row,) = renumbered.produced_version_population.rows
+        (first_receipt,) = first.join_populations.reconciliation_receipts
+        (renumbered_receipt,) = (
+            renumbered.join_populations.reconciliation_receipts
+        )
+        (first_version,) = first.timelines[address].versions
+        (renumbered_version,) = renumbered.timelines[address].versions
+
+        assert first_version.operation_sequence == 1
+        assert renumbered_version.operation_sequence == 99
+        assert first_version.replay_origin is not None
+        assert renumbered_version.replay_origin is not None
+        assert first_version.replay_origin.op_id == "batch:1"
+        assert renumbered_version.replay_origin.op_id == "batch:99"
+        assert first_row.output_key == renumbered_row.output_key
+        assert first_row.row_identity == renumbered_row.row_identity
+        assert first_row.row_root == renumbered_row.row_root
+        assert (
+            first.produced_version_population.population_root
+            == renumbered.produced_version_population.population_root
+        )
+        assert first.join_populations == renumbered.join_populations
+        assert first_receipt == renumbered_receipt
+        assert _finalized_map_root(first.timelines) == _finalized_map_root(
+            renumbered.timelines
+        )
+
     def test_output_account_roots_do_not_commit_workspace_allocation_order(
         self,
     ) -> None:
@@ -6906,19 +6992,153 @@ class TestIntrinsicTimelineOutputSubjects:
 
         forward = _finish((0, 1))
         reverse = _finish((1, 0))
-        assert forward.timelines == reverse.timelines
-        assert (
-            forward.produced_version_population.population_root
-            == reverse.produced_version_population.population_root
+        assert forward == reverse
+        assert tuple(
+            row.row_root for row in forward.produced_version_population.rows
+        ) == tuple(
+            sorted(
+                row.row_root
+                for row in forward.produced_version_population.rows
+            )
         )
-        assert (
-            forward.join_populations.production_join_population_root
-            == reverse.join_populations.production_join_population_root
+        assert tuple(
+            row.population_coordinate
+            for row in forward.produced_version_population.rows
+        ) == tuple(range(forward.produced_version_population.row_count))
+        assert tuple(
+            join.join_root for join in forward.join_populations.production_joins
+        ) == tuple(
+            sorted(
+                join.join_root
+                for join in forward.join_populations.production_joins
+            )
         )
-        assert (
-            forward.join_populations.reconciliation_receipt_population_root
-            == reverse.join_populations.reconciliation_receipt_population_root
+        assert tuple(
+            receipt.receipt_root
+            for receipt in forward.join_populations.reconciliation_receipts
+        ) == tuple(
+            sorted(
+                receipt.receipt_root
+                for receipt in forward.join_populations.reconciliation_receipts
+            )
         )
+
+    def test_rebound_subject_constructor_cannot_rebind_admission(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import lawvm.core.timeline_occurrence as occurrence_module
+        from lawvm.core.timeline_occurrence import (
+            BaseVersionProducer,
+            OperationVersionProducer,
+            TemporalEventVersionProducer,
+            TimelineMapWorkspace,
+            TimelineOperationPrimaryOutputSubject,
+            TimelineProducedVersionOutputRole,
+            TimelineProducedVersionOutputSubject,
+        )
+
+        producer = self._operation_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+
+        def _rebound_constructor(
+            *,
+            output_role: TimelineProducedVersionOutputRole,
+            address: LegalAddress,
+            producer: BaseVersionProducer
+            | OperationVersionProducer
+            | TemporalEventVersionProducer,
+        ) -> TimelineProducedVersionOutputSubject:
+            del output_role
+            if type(producer) is not OperationVersionProducer:
+                raise AssertionError("test requires an operation producer")
+            return TimelineOperationPrimaryOutputSubject(
+                address=address,
+                operation_occurrence_root=producer.operation_occurrence_root,
+                execution_terminal_receipt_root=(
+                    producer.execution_terminal_receipt_root
+                ),
+                candidate_occurrence_root=producer.candidate_occurrence_root,
+            )
+
+        monkeypatch.setattr(
+            occurrence_module,
+            "_closed_output_subject_for_producer",
+            _rebound_constructor,
+        )
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(operation=(producer,))
+        )
+        with pytest.raises(TypeError, match="exact type does not match"):
+            workspace.land_payload_descendant(
+                address=address,
+                version=self._version(),
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            )
+        assert workspace.read_timelines() == {}
+        bundle = workspace.finish()
+        assert bundle.produced_version_population.row_count == 0
+
+    def test_stateful_availability_subclass_is_inert_before_duplicate_mutation(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            TimelineOutputKeyCollisionError,
+        )
+
+        availability_calls = 0
+
+        def _stateful_availability(
+            _workspace: TimelineMapWorkspace,
+            *,
+            output_key_root: str,
+        ) -> None:
+            nonlocal availability_calls
+            availability_calls += 1
+            if availability_calls > 1:
+                raise TimelineOutputKeyCollisionError(
+                    output_key_root=output_key_root
+                )
+
+        stateful_workspace_type = type(
+            "StatefulTimelineMapWorkspace",
+            (TimelineMapWorkspace,),
+            {"_require_output_key_available": _stateful_availability},
+        )
+        producer = self._operation_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        workspace = stateful_workspace_type(
+            legacy_input_account_root=_ROOT_A
+        )
+        workspace.declare_producer_population(
+            self._population(operation=(producer,))
+        )
+        landing = {
+            "address": address,
+            "version": version,
+            "occurrence_coordinate": 0,
+            "candidate_occurrence_root": _ROOT_A,
+            "operation_occurrence_root": _ROOT_A,
+            "execution_terminal_receipt_root": _ROOT_A,
+        }
+        workspace.land_operation_primary(**landing)
+        before_refusal = workspace.read_timelines()
+        with pytest.raises(
+            TimelineOutputKeyCollisionError,
+            match="duplicate intrinsic OutputKey",
+        ):
+            workspace.land_operation_primary(**landing)
+
+        assert availability_calls == 0
+        assert workspace.read_timelines() == before_refusal
+        bundle = workspace.finish()
+        assert bundle.produced_version_population.row_count == 1
 
     def test_receipt_and_complete_account_roots_recompute_intrinsically(
         self,
@@ -6954,7 +7174,7 @@ class TestIntrinsicTimelineOutputSubjects:
             assert occurrence.occurrence_root == receipt.map_occurrence.occurrence_root
             assert receipt.receipt_root == semantic_hash(
                 {
-                    "schema": "timeline.version_reconciliation_receipt.internal.v2",
+                    "schema": "timeline.version_reconciliation_receipt.internal.v3",
                     "map_occurrence_root": occurrence.occurrence_root,
                     "produced_row_identity": row.row_identity,
                     "produced_row_root": row.row_root,
@@ -6963,7 +7183,7 @@ class TestIntrinsicTimelineOutputSubjects:
         assert joins.reconciliation_receipt_population_root == semantic_hash(
             {
                 "schema": (
-                    "timeline.version_reconciliation_receipt.internal.v2.population"
+                    "timeline.version_reconciliation_receipt.internal.v3.population"
                 ),
                 "receipt_roots": sorted(
                     receipt.receipt_root

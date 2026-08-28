@@ -58,7 +58,13 @@ from lawvm.core.canonical_intent import (
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
+from lawvm.core.ir import (
+    IRNode,
+    LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS,
+    LegalAddress,
+    LegalOperation,
+    ScopePredicate,
+)
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectRejectionCode,
@@ -1355,6 +1361,9 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "parameter_update",
         "range_migration",
     }
+)
+_LEGAL_OPERATION_NON_BOUNDARY_IDENTITY_SET = (
+    LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS
 )
 
 # OperationSource lanes: these six are projected in the source slice; ``raw_text`` is

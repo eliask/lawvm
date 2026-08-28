@@ -86,6 +86,31 @@ def test_ee_curriculum_replay_is_clean_against_neutral_structural_detectors() ->
     (no EE-specific edge rules are needed for the curriculum corpus).
     """
     result = _replay_curriculum()
+    accounts = result.timeline_snapshot_coalescence_accounts
+    assert len(result.applied_snapshot_ops) == 18
+    assert [
+        1 + len(account.coalesced_emissions) for account in accounts
+    ] == [4, 2, 4]
+    assert [
+        account.retained_emission.operation.op_id for account in accounts
+    ] == ["ee_snap_1", "ee_snap_12", "ee_snap_16"]
+    assert [
+        [
+            emission.operation.op_id
+            for emission in account.coalesced_emissions
+        ]
+        for account in accounts
+    ] == [
+        ["ee_snap_4", "ee_snap_6", "ee_snap_7"],
+        ["ee_snap_20"],
+        ["ee_snap_18", "ee_snap_17", "ee_snap_19"],
+    ]
+    assert len(result.timeline_snapshot_coalescence_findings) == 3
+    assert all(
+        finding.kind == "TIME.EE_SNAPSHOT_INTRINSIC_FACT_COALESCED"
+        and not finding.blocking
+        for finding in result.timeline_snapshot_coalescence_findings
+    )
     tree = result.replayed
     assert tree is not None, "replay_ee_to_pit did not produce a tree"
     body = tree.body

@@ -13,8 +13,14 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.branch_authority import branch_context_from_source
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.ir import IRNode, LegalAddress, OperationSource
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    OperationOccurrenceDerivation,
+    OperationSource,
+)
 from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.mutation_boundary import (
@@ -266,6 +272,9 @@ FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID = (
 )
 FI_TIMELINE_EXPRESSION_PAYLOAD_PROJECTION_MARKER_STRIP_RULE_ID = (
     "fi.timeline.expression_payload_projection_marker_strip.v1"
+)
+FI_SUFFIX_MIGRATION_PARENT_EFFECT_DERIVATION_RULE_ID = (
+    "fi.timeline.item_insert_suffix.parent_effect_derivation.v1"
 )
 _EXPRESSION_PAYLOAD_PROJECTION_ATTR = (
     EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR
@@ -2901,6 +2910,19 @@ def emit_granular_subsection_timeline_ops(
         if receipt.recovery_rule_ids == (
             RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER.value,
         ):
+            parent_identity = project_operation_identity(exact_row)
+            if not parent_identity.effect_id:
+                raise RuntimeError(
+                    "FI_SUFFIX_MIGRATION_PARENT_EFFECT_ID_UNRESOLVED"
+                )
+            occurrence_derivation = OperationOccurrenceDerivation(
+                rule_id=(
+                    FI_SUFFIX_MIGRATION_PARENT_EFFECT_DERIVATION_RULE_ID
+                ),
+                parent_effect_id=parent_identity.effect_id,
+                parent_action=exact_row.action,
+                parent_target=exact_row.target,
+            )
             # Renumber sources must be observed before the same-wave INSERT
             # enters the target slot; otherwise the first migration would
             # capture the newly inserted item instead of the prior occupant.
@@ -2940,6 +2962,9 @@ def emit_granular_subsection_timeline_ops(
                             )
                         ),
                         execution_authorization=None,
+                        producer_occurrence_derivation=(
+                            occurrence_derivation
+                        ),
                     )
                 )
         rows.append(exact_row)

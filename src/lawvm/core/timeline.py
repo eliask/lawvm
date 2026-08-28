@@ -721,6 +721,28 @@ def _timeline_input_temporal_event_projection(event: TemporalEvent) -> JsonValue
     }
 
 
+def _timeline_intrinsic_temporal_event_projection(
+    event: TemporalEvent,
+) -> JsonValue:
+    """Project an event occurrence without its compatibility enumeration id.
+
+    The event's action family, temporal bounds, binding/group facts, typed
+    activation rule, target selector, exact scope, derived-intent witness, and
+    source facts distinguish semantic occurrences. ``event_id`` is excluded:
+    several producers enumerate it, and spelling that coordinate differently
+    must not create a second intrinsic producer.
+    """
+
+    projection = _timeline_input_temporal_event_projection(event)
+    if "event_id" not in projection:
+        raise ValueError("temporal-event projection lost its legacy event id")
+    return {
+        name: value
+        for name, value in projection.items()
+        if name != "event_id"
+    }
+
+
 def _timeline_input_migration_projection(event: MigrationEvent) -> JsonValue:
     """Project one migration event and retain opaque witnesses as residuals."""
 
@@ -1069,6 +1091,43 @@ def _iter_timeline_base_seed_nodes(
     return tuple(seeded_nodes)
 
 
+_TIMELINE_BASE_SEED_IDENTITY_SCHEMA = (
+    "timeline.base_seed_occurrence.internal.v2"
+)
+
+
+def _timeline_base_seed_identity_projection(
+    address: LegalAddress,
+    *,
+    content_root: str,
+    facet: str | None = None,
+) -> JsonValue:
+    """Project a base seed at its exact committed serving-map address.
+
+    The canonical base walk supplies the same ``LegalAddress`` later installed
+    as the serving-map key and rejoined by
+    :func:`_joined_base_occurrence_roots_from_base_timelines`. Its sparse
+    ordinal can therefore bind two surface occurrences whose flattened
+    kind/label/content facts coincide but whose omitted parent context differs.
+    This is a bounded location-key exception, not a claim that traversal
+    position is intrinsic provision identity; no free row ordinal is admitted.
+    """
+
+    if type(address) is not LegalAddress:
+        raise TypeError("base seed address must be an exact LegalAddress")
+    if type(content_root) is not str or not content_root:
+        raise TypeError("base seed content_root must be non-empty text")
+    if facet is not None and (type(facet) is not str or not facet):
+        raise TypeError("base seed facet must be non-empty text or None")
+    return {
+        "schema": _TIMELINE_BASE_SEED_IDENTITY_SCHEMA,
+        "address_role": "serving_map_committed_legal_address",
+        "address": _timeline_input_address_projection(address),
+        "content_root": content_root,
+        "facet": facet,
+    }
+
+
 def _timeline_base_seed_rows(
     base: IRStatute,
     *,
@@ -1095,10 +1154,10 @@ def _timeline_base_seed_rows(
                 root=address.root,
             )
         seeded_rows.append(
-            {
-                "address": _timeline_input_address_projection(address),
-                "content_root": irnode_content_hash(node),
-            }
+            _timeline_base_seed_identity_projection(
+                address,
+                content_root=irnode_content_hash(node),
+            )
         )
     return seeded_rows
 
@@ -1138,10 +1197,6 @@ def _joined_base_occurrence_roots_from_base_timelines(
     matching base-seed version in the finalized map.
     """
 
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_address_projection,
-    )
-
     roots: list[str] = []
     for address, node in _iter_timeline_base_seed_nodes(base):
         if address.special is not None:
@@ -1157,10 +1212,10 @@ def _joined_base_occurrence_roots_from_base_timelines(
                 root=address.root,
             )
         row_root = semantic_hash(
-            {
-                "address": closed_address_projection(address),
-                "content_root": irnode_content_hash(node),
-            }
+            _timeline_base_seed_identity_projection(
+                address,
+                content_root=irnode_content_hash(node),
+            )
         )
         timeline = timelines.get(address)
         if timeline is None:
@@ -1179,10 +1234,10 @@ def _joined_base_occurrence_roots_from_base_timelines(
                 f"the finalized timelines map: {address!r}"
             )
         timeline_root = semantic_hash(
-            {
-                "address": closed_address_projection(address),
-                "content_root": base_version.content_hash,
-            }
+            _timeline_base_seed_identity_projection(
+                address,
+                content_root=base_version.content_hash,
+            )
         )
         if row_root != timeline_root:
             raise ValueError(
@@ -1434,40 +1489,90 @@ def compile_timelines(
     ) -> _OperationProductionRoots:
         if occurrence_coordinate < 0 or occurrence_coordinate >= len(ops):
             raise ValueError("operation occurrence coordinate is outside input rows")
-        from lawvm.core.promotion_chain_carriers.execution_subject import (
-            closed_legal_operation_projection,
-        )
-
         core_operation = build_legal_operation_without_scope_confidence(
             ops[occurrence_coordinate]
         )
-        closed_operation = closed_legal_operation_projection(core_operation)
-        intrinsic_operation = {
-            name: value
-            for name, value in closed_operation.items()
-            if name != "sequence"
+        # Resolve the production boundary from the canonical owner directly.
+        # The module-level name remains the independently fallible plan
+        # observer seam; rebinding that observer must not change map writes.
+        from lawvm.core.operation_calculus import (
+            _dependency_projection,
+            _operation_occurrence_derivation_projection,
+            project_operation_identity as project_intrinsic_operation_identity,
+        )
+
+        identity = project_intrinsic_operation_identity(core_operation)
+        if identity.occurrence_body is not None:
+            # Consume the owner's projection verbatim. In particular, its
+            # predecessor is a frozen mapping; rebuilding an equal-looking
+            # mutable mapping here would create a second identity predicate.
+            occurrence_preimage: JsonValue = (
+                identity.occurrence_body.to_projection()
+            )
+        else:
+            # The canonical owner deliberately has no occurrence preimage for
+            # a residual identity. Keep those candidates conserved with an
+            # intrinsic, non-authorizing account instead of falling back to
+            # op_id, sequence, or the caller's occurrence coordinate.
+            source = core_operation.source
+            source_anchor = source.source_anchor if source is not None else None
+            occurrence_preimage = {
+                "effect_id": identity.effect_id,
+                "source_unit_id": source.statute_id if source is not None else "",
+                "source_artifact_id": (
+                    source_anchor.source_artifact_id
+                    if source_anchor is not None
+                    else ""
+                ),
+                "source_span": (
+                    [
+                        source_anchor.byte_offset,
+                        source_anchor.byte_offset + source_anchor.byte_len,
+                    ]
+                    if source_anchor is not None
+                    else None
+                ),
+                "source_quote_hash": (
+                    source_anchor.quote_hash if source_anchor is not None else ""
+                ),
+                "effective": source.effective if source is not None else "",
+                "atomic_group_id": core_operation.group_id or "",
+                "predecessor": _dependency_projection(
+                    core_operation.target_version_dependency
+                ),
+            }
+            derivation = _operation_occurrence_derivation_projection(
+                core_operation.producer_occurrence_derivation
+            )
+            if derivation is not None:
+                occurrence_preimage["derivation"] = derivation
+        identity_body: JsonValue = {
+            "identity_schema": identity.schema,
+            "effect_id": identity.effect_id,
+            "occurrence_id": identity.occurrence_id,
+            "occurrence_preimage": occurrence_preimage,
+            "residual_codes": sorted(
+                str(residual.code) for residual in identity.residuals
+            ),
         }
-        occurrence_body: JsonValue = {
-            "population_kind": TimelineInputPopulationKind.OPERATION_ROW.value,
-            "operation": intrinsic_operation,
-        }
+        operation_occurrence_root = semantic_hash(
+            {
+                "schema": "timeline.operation_occurrence.internal.v2",
+                "identity": identity_body,
+            }
+        )
         return _OperationProductionRoots(
             candidate_occurrence_root=semantic_hash(
                 {
-                    "schema": "timeline.operation_candidate_occurrence.internal.v1",
-                    "occurrence": occurrence_body,
+                    "schema": "timeline.operation_candidate_occurrence.internal.v2",
+                    "operation_occurrence_root": operation_occurrence_root,
                 }
             ),
-            operation_occurrence_root=semantic_hash(
-                {
-                    "schema": "timeline.operation_occurrence.internal.v1",
-                    "occurrence": occurrence_body,
-                }
-            ),
+            operation_occurrence_root=operation_occurrence_root,
             execution_terminal_receipt_root=semantic_hash(
                 {
-                    "schema": "timeline.operation_terminal.internal.v1",
-                    "occurrence": occurrence_body,
+                    "schema": "timeline.operation_terminal.internal.v2",
+                    "operation_occurrence_root": operation_occurrence_root,
                 }
             ),
         )
@@ -1475,8 +1580,8 @@ def compile_timelines(
     def _temporal_event_occurrence_root(event: TemporalEvent) -> str:
         return semantic_hash(
             {
-                "schema": "timeline.temporal_event_occurrence.internal.v1",
-                "event": _timeline_input_temporal_event_projection(event),
+                "schema": "timeline.temporal_event_occurrence.internal.v2",
+                "event": _timeline_intrinsic_temporal_event_projection(event),
             }
         )
 
@@ -1650,10 +1755,10 @@ def compile_timelines(
             content_hash=irnode_content_hash(node),
         )
         base_root = semantic_hash(
-            {
-                "address": _timeline_input_address_projection(address),
-                "content_root": initial_version.content_hash,
-            }
+            _timeline_base_seed_identity_projection(
+                address,
+                content_root=initial_version.content_hash,
+            )
         )
         base_seed_plan.append(
             (
@@ -1789,11 +1894,11 @@ def compile_timelines(
         content_hash=irnode_content_hash(title_node),
     )
     title_root = semantic_hash(
-        {
-            "address": _timeline_input_address_projection(title_address),
-            "content_root": title_version.content_hash,
-            "facet": "statute_title",
-        }
+        _timeline_base_seed_identity_projection(
+            title_address,
+            content_root=title_version.content_hash,
+            facet="statute_title",
+        )
     )
     title_producer = BaseVersionProducer(
         input_occurrence_ref=TimelineInputOccurrenceRef(

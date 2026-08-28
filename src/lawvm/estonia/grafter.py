@@ -41,7 +41,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 from collections.abc import Sequence
 import xml.etree.ElementTree as ET
 
@@ -57,7 +57,9 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     LegalOperation,
+    OperationOccurrenceDerivation,
     OperationSource,
+    TargetVersionDependency,
     TextPatchSpec,
     TextSelector,
 )
@@ -102,6 +104,7 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.estonia.ee_write_receipts import emit_ee_op_receipt
 from lawvm.estonia.act_identity_registry import lookup_ee_act_identity
 from lawvm.core.op_ordering import order_ops
+from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.estonia.ordering import ee_ordering_profile
 from lawvm.estonia.peg import (
     _EE_DASH_CLASS,
@@ -9548,6 +9551,459 @@ def _ee_section_snapshot_path(full_path: tree_ops.Path) -> tree_ops.Path | None:
     return full_path
 
 
+EE_TIMELINE_SNAPSHOT_COALESCENCE_RULE_ID = (
+    "ee.timeline_snapshot.intrinsic_fact_coalescence.v1"
+)
+EE_TIMELINE_SNAPSHOT_COALESCENCE_FINDING_KIND = (
+    "TIME.EE_SNAPSHOT_INTRINSIC_FACT_COALESCED"
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class EETimelineSnapshotEmission:
+    """One exact operation emitted by EE's post-apply snapshot channel."""
+
+    operation: LegalOperation
+
+    def __post_init__(self) -> None:
+        if type(self.operation) is not LegalOperation:
+            raise TypeError(
+                "EETimelineSnapshotEmission.operation must be exactly "
+                "LegalOperation"
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class EETimelineSnapshotFact:
+    """Intrinsic snapshot occurrence facts, excluding compatibility evidence.
+
+    This is the EE surface's typed view of the canonical operation-identity
+    owner's result. ``op_id``, ``sequence``, and unanchored source prose are
+    deliberately absent: the complete emission remains in the coalescence
+    account, but those compatibility/evidence fields cannot distinguish one
+    legal-state snapshot occurrence.
+    """
+
+    identity_schema: str
+    effect_id: str
+    occurrence_id: str | None
+    source_unit_id: str
+    source_artifact_id: str
+    source_span: tuple[int, int] | None
+    source_quote_hash: str
+    effective: str
+    atomic_group_id: str
+    predecessor: TargetVersionDependency | None
+    derivation: OperationOccurrenceDerivation | None
+    residual_codes: tuple[str, ...]
+
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("identity_schema", self.identity_schema),
+            ("effect_id", self.effect_id),
+            ("source_unit_id", self.source_unit_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("source_quote_hash", self.source_quote_hash),
+            ("effective", self.effective),
+            ("atomic_group_id", self.atomic_group_id),
+        ):
+            if type(value) is not str:
+                raise TypeError(
+                    f"EETimelineSnapshotFact.{field_name} must be exactly str"
+                )
+        if self.effect_id and re.fullmatch(
+            r"sha256:[0-9a-f]{64}", self.effect_id
+        ) is None:
+            raise ValueError(
+                "EETimelineSnapshotFact.effect_id must be empty or a sha256 id"
+            )
+        if self.occurrence_id is not None and (
+            type(self.occurrence_id) is not str
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", self.occurrence_id) is None
+        ):
+            raise TypeError(
+                "EETimelineSnapshotFact.occurrence_id must be a sha256 id or None"
+            )
+        if self.source_span is not None and (
+            type(self.source_span) is not tuple
+            or len(self.source_span) != 2
+            or any(type(bound) is not int for bound in self.source_span)
+            or self.source_span[0] < 0
+            or self.source_span[1] <= self.source_span[0]
+        ):
+            raise TypeError(
+                "EETimelineSnapshotFact.source_span must be an exact non-empty "
+                "half-open tuple or None"
+            )
+        if self.predecessor is not None and type(
+            self.predecessor
+        ) is not TargetVersionDependency:
+            raise TypeError(
+                "EETimelineSnapshotFact.predecessor must be exactly "
+                "TargetVersionDependency or None"
+            )
+        if self.derivation is not None and type(
+            self.derivation
+        ) is not OperationOccurrenceDerivation:
+            raise TypeError(
+                "EETimelineSnapshotFact.derivation must be exactly "
+                "OperationOccurrenceDerivation or None"
+            )
+        if type(self.residual_codes) is not tuple or any(
+            type(code) is not str or not code for code in self.residual_codes
+        ):
+            raise TypeError(
+                "EETimelineSnapshotFact.residual_codes must contain exact "
+                "non-empty strings"
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class EETimelineSnapshotCoalescenceAccount:
+    """Conserved account for repeated intrinsic snapshot facts."""
+
+    fact: EETimelineSnapshotFact
+    retained_emission: EETimelineSnapshotEmission
+    coalesced_emissions: tuple[EETimelineSnapshotEmission, ...]
+
+    rule_id: ClassVar[str] = EE_TIMELINE_SNAPSHOT_COALESCENCE_RULE_ID
+    rule_family: ClassVar[str] = "ontology_normalization"
+    reason_code: ClassVar[str] = "identical_intrinsic_timeline_snapshot_fact"
+    strict_mode_disposition: ClassVar[str] = (
+        "accepted_exact_equivalence_with_complete_account"
+    )
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.fact) is not EETimelineSnapshotFact:
+            raise TypeError(
+                "EETimelineSnapshotCoalescenceAccount.fact must be exactly "
+                "EETimelineSnapshotFact"
+            )
+        if not self.fact.effect_id:
+            raise ValueError(
+                "snapshot coalescence requires a resolved intrinsic effect id"
+            )
+        if type(self.retained_emission) is not EETimelineSnapshotEmission:
+            raise TypeError(
+                "EETimelineSnapshotCoalescenceAccount.retained_emission must "
+                "be exactly EETimelineSnapshotEmission"
+            )
+        if (
+            type(self.coalesced_emissions) is not tuple
+            or not self.coalesced_emissions
+            or any(
+                type(emission) is not EETimelineSnapshotEmission
+                for emission in self.coalesced_emissions
+            )
+        ):
+            raise TypeError(
+                "EETimelineSnapshotCoalescenceAccount.coalesced_emissions "
+                "must contain at least one exact emission"
+            )
+        if any(
+            _ee_timeline_snapshot_fact(emission) != self.fact
+            for emission in (
+                self.retained_emission,
+                *self.coalesced_emissions,
+            )
+        ):
+            raise ValueError(
+                "snapshot coalescence account emissions must carry one exact "
+                "intrinsic fact"
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _EETimelineSnapshotGroup:
+    fact: EETimelineSnapshotFact
+    members: tuple[EETimelineSnapshotEmission, ...]
+    coalescible: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class EETimelineSnapshotCoalescenceResult:
+    """Retained timeline inputs plus every conserved duplicate emission."""
+
+    input_emissions: tuple[EETimelineSnapshotEmission, ...]
+    operations: tuple[LegalOperation, ...]
+    accounts: tuple[EETimelineSnapshotCoalescenceAccount, ...]
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.input_emissions) is not tuple
+            or any(
+                type(emission) is not EETimelineSnapshotEmission
+                for emission in self.input_emissions
+            )
+            or type(self.operations) is not tuple
+            or any(type(operation) is not LegalOperation for operation in self.operations)
+            or type(self.accounts) is not tuple
+            or any(
+                type(account) is not EETimelineSnapshotCoalescenceAccount
+                for account in self.accounts
+            )
+        ):
+            raise TypeError(
+                "EETimelineSnapshotCoalescenceResult requires exact typed "
+                "tuple populations"
+            )
+        input_operations = tuple(
+            emission.operation for emission in self.input_emissions
+        )
+        coalesced_operations = tuple(
+            emission.operation
+            for account in self.accounts
+            for emission in account.coalesced_emissions
+        )
+        if sorted(map(id, input_operations)) != sorted(
+            map(id, (*self.operations, *coalesced_operations))
+        ):
+            raise ValueError(
+                "EETimelineSnapshotCoalescenceResult did not conserve the "
+                "exact input population"
+            )
+        if any(
+            sum(
+                operation is account.retained_emission.operation
+                for operation in self.operations
+            )
+            != 1
+            for account in self.accounts
+        ):
+            raise ValueError(
+                "EETimelineSnapshotCoalescenceResult did not retain each "
+                "accounted intrinsic fact exactly once"
+            )
+
+    @property
+    def retained_count(self) -> int:
+        return len(self.operations)
+
+    @property
+    def coalesced_count(self) -> int:
+        return sum(
+            len(account.coalesced_emissions) for account in self.accounts
+        )
+
+    @property
+    def input_count(self) -> int:
+        return len(self.input_emissions)
+
+
+def _ee_timeline_snapshot_fact(
+    emission: EETimelineSnapshotEmission,
+) -> EETimelineSnapshotFact:
+    if type(emission) is not EETimelineSnapshotEmission:
+        raise TypeError(
+            "snapshot fact projection requires exactly "
+            "EETimelineSnapshotEmission"
+        )
+    operation = emission.operation
+    identity = project_operation_identity(operation)
+    source = operation.source
+    source_anchor = source.source_anchor if source is not None else None
+    return EETimelineSnapshotFact(
+        identity_schema=identity.schema,
+        effect_id=identity.effect_id,
+        occurrence_id=identity.occurrence_id,
+        source_unit_id=source.statute_id if source is not None else "",
+        source_artifact_id=(
+            source_anchor.source_artifact_id
+            if source_anchor is not None
+            else ""
+        ),
+        source_span=(
+            (
+                source_anchor.byte_offset,
+                source_anchor.byte_offset + source_anchor.byte_len,
+            )
+            if source_anchor is not None
+            else None
+        ),
+        source_quote_hash=(
+            source_anchor.quote_hash if source_anchor is not None else ""
+        ),
+        effective=source.effective if source is not None else "",
+        atomic_group_id=operation.group_id or "",
+        predecessor=operation.target_version_dependency,
+        derivation=operation.producer_occurrence_derivation,
+        residual_codes=tuple(
+            sorted(str(residual.code) for residual in identity.residuals)
+        ),
+    )
+
+
+def coalesce_ee_timeline_snapshot_emissions(
+    emissions: Sequence[EETimelineSnapshotEmission],
+) -> EETimelineSnapshotCoalescenceResult:
+    """Coalesce only exact intrinsic facts from the EE snapshot channel.
+
+    The canonical operation-identity projector owns effect semantics. An
+    unresolved effect is retained unchanged, as is every non-repeated fact.
+    Complete operations, including compatibility ids and source prose, remain
+    owned by the returned account whenever one fact repeats.
+    """
+
+    input_emissions = tuple(emissions)
+    groups: list[_EETimelineSnapshotGroup] = []
+    for emission in input_emissions:
+        if type(emission) is not EETimelineSnapshotEmission:
+            raise TypeError(
+                "EE snapshot coalescence requires exact emission carriers"
+            )
+        fact = _ee_timeline_snapshot_fact(emission)
+        coalescible = bool(fact.effect_id)
+        matching_index = next(
+            (
+                index
+                for index, group in enumerate(groups)
+                if coalescible
+                and group.coalescible
+                and group.fact == fact
+            ),
+            None,
+        )
+        if matching_index is None:
+            groups.append(
+                _EETimelineSnapshotGroup(
+                    fact=fact,
+                    members=(emission,),
+                    coalescible=coalescible,
+                )
+            )
+            continue
+        matching = groups[matching_index]
+        groups[matching_index] = _EETimelineSnapshotGroup(
+            fact=matching.fact,
+            members=(*matching.members, emission),
+            coalescible=True,
+        )
+
+    operations: list[LegalOperation] = []
+    accounts: list[EETimelineSnapshotCoalescenceAccount] = []
+    for group in groups:
+        representative, *coalesced = group.members
+        operations.append(representative.operation)
+        if not coalesced:
+            continue
+        accounts.append(
+            EETimelineSnapshotCoalescenceAccount(
+                fact=group.fact,
+                retained_emission=representative,
+                coalesced_emissions=tuple(coalesced),
+            )
+        )
+    return EETimelineSnapshotCoalescenceResult(
+        input_emissions=input_emissions,
+        operations=tuple(operations),
+        accounts=tuple(accounts),
+    )
+
+
+def _ee_snapshot_address_finding_projection(
+    address: LegalAddress,
+) -> dict[str, object]:
+    return {
+        "path": [[kind, label] for kind, label in address.path],
+        "special": address.special.value if address.special is not None else None,
+        "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
+        "root": address.root,
+    }
+
+
+def _ee_snapshot_emission_finding_projection(
+    emission: EETimelineSnapshotEmission,
+    *,
+    disposition: Literal["retained", "coalesced"],
+) -> dict[str, object]:
+    operation = emission.operation
+    source = operation.source
+    return {
+        "disposition": disposition,
+        "compatibility_op_id": operation.op_id,
+        "compatibility_sequence": operation.sequence,
+        "action": operation.action.value,
+        "target": _ee_snapshot_address_finding_projection(operation.target),
+        "source_statute": source.statute_id if source is not None else "",
+        "source_anchor": (
+            source.source_anchor.as_jsonable()
+            if source is not None and source.source_anchor is not None
+            else None
+        ),
+        "source_text": source.raw_text[:400] if source is not None else "",
+    }
+
+
+def ee_timeline_snapshot_coalescence_findings(
+    accounts: Sequence[EETimelineSnapshotCoalescenceAccount],
+) -> tuple[Finding, ...]:
+    """Project every snapshot coalescence account into a registered finding."""
+
+    findings: list[Finding] = []
+    for account in accounts:
+        if type(account) is not EETimelineSnapshotCoalescenceAccount:
+            raise TypeError(
+                "snapshot coalescence findings require exact account carriers"
+            )
+        fact = account.fact
+        findings.append(
+            Finding(
+                kind=EE_TIMELINE_SNAPSHOT_COALESCENCE_FINDING_KIND,
+                role="observation",
+                stage="temporal_postprocessing",
+                detail={
+                    "message": (
+                        "Multiple EE post-apply snapshot emissions carried "
+                        "one intrinsic timeline fact; one compatibility row "
+                        "was retained and every repeated emission is conserved "
+                        "in the typed account."
+                    ),
+                    "rule_id": account.rule_id,
+                    "rule_family": account.rule_family,
+                    "reason_code": account.reason_code,
+                    "strict_mode_disposition": (
+                        account.strict_mode_disposition
+                    ),
+                    "input_snapshot_count": (
+                        1 + len(account.coalesced_emissions)
+                    ),
+                    "retained_snapshot_count": 1,
+                    "coalesced_snapshot_count": len(
+                        account.coalesced_emissions
+                    ),
+                    "effect_id": fact.effect_id,
+                    "occurrence_id": fact.occurrence_id,
+                    "source_unit_id": fact.source_unit_id,
+                    "source_artifact_id": fact.source_artifact_id,
+                    "source_span": fact.source_span,
+                    "source_quote_hash": fact.source_quote_hash,
+                    "effective": fact.effective,
+                    "atomic_group_id": fact.atomic_group_id,
+                    "residual_codes": fact.residual_codes,
+                    "emissions": [
+                        _ee_snapshot_emission_finding_projection(
+                            account.retained_emission,
+                            disposition="retained",
+                        ),
+                        *(
+                            _ee_snapshot_emission_finding_projection(
+                                emission,
+                                disposition="coalesced",
+                            )
+                            for emission in account.coalesced_emissions
+                        ),
+                    ],
+                },
+                source_statute=fact.source_unit_id,
+                blocking=False,
+            )
+        )
+    return tuple(findings)
+
+
 def _ee_text_replace_run_sort_key(op: LegalOperation) -> tuple[int, int, int, int]:
     """Sort same-source text_replace runs: longer old_text first, then by scope.
 
@@ -10480,7 +10936,9 @@ def apply_ee_ops(
                     def _find_sections(node, path=()):
                         results = []
                         for ch in node.children:
-                            ch_path = path + ((ch.kind, ch.label),)
+                            ch_path = path + (
+                                (ch.kind.value, ch.label or ""),
+                            )
                             if ch.kind == IRNodeKind.SECTION:
                                 results.append((ch_path, ch))
                             elif ch.kind in (IRNodeKind.CHAPTER, IRNodeKind.PART, IRNodeKind.DIVISION):

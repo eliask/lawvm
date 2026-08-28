@@ -44,6 +44,8 @@ from lawvm.core.timeline_results import (
 from lawvm.core.timeline_consistency import ingest_consolidated, verify_consistency
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.estonia.grafter import (
+    EETimelineSnapshotCoalescenceAccount,
+    EETimelineSnapshotEmission,
     _extract_intro_statute_fragment,
     _first_tavatekst_text,
     _normalize_num,
@@ -59,6 +61,8 @@ from lawvm.estonia.grafter import (
     # ``AttributeError`` after the migration.
     apply_ee_ops,  # noqa: F401
     apply_ee_ops_conserved,
+    coalesce_ee_timeline_snapshot_emissions,
+    ee_timeline_snapshot_coalescence_findings,
     parse_ee_amendment_ops,
     parse_ee_statute,
 )
@@ -1499,6 +1503,10 @@ class EEPitResult:
     temporal_events: tuple[TemporalEvent, ...] = ()
     compiled_ops: tuple[LegalOperation, ...] = ()
     applied_snapshot_ops: tuple[LegalOperation, ...] = ()
+    timeline_snapshot_coalescence_accounts: tuple[
+        EETimelineSnapshotCoalescenceAccount, ...
+    ] = ()
+    timeline_snapshot_coalescence_findings: tuple[Finding, ...] = ()
 
     # Consistency check
     divergences: list[Any] = field(default_factory=list)
@@ -2169,6 +2177,20 @@ def replay_ee_to_pit(
         return result
 
     result.applied_snapshot_ops = tuple(lo_ops_out)
+    snapshot_coalescence = coalesce_ee_timeline_snapshot_emissions(
+        tuple(
+            EETimelineSnapshotEmission(operation=operation)
+            for operation in lo_ops_out
+        )
+    )
+    result.timeline_snapshot_coalescence_accounts = (
+        snapshot_coalescence.accounts
+    )
+    result.timeline_snapshot_coalescence_findings = (
+        ee_timeline_snapshot_coalescence_findings(
+            snapshot_coalescence.accounts
+        )
+    )
     _log(f"Timeline snapshots emitted: {len(lo_ops_out)}")
 
     # ── Step 5b: Timeline-primary — compile timelines + materialize PIT ────
@@ -2182,7 +2204,7 @@ def replay_ee_to_pit(
         )
         compiled_timelines = compile_timelines_ex(
             replay_base,
-            lo_ops_out,
+            list(snapshot_coalescence.operations),
             temporal_events=result.temporal_events,
         )
         timelines = dict(compiled_timelines.timelines)

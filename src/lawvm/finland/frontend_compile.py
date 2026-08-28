@@ -30,7 +30,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass, field, replace as dc_replace
 from datetime import date
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
+from typing import TYPE_CHECKING, ClassVar, ParamSpec, TypeVar, cast
 from collections.abc import Callable, Iterator, Mapping, Sequence
 
 import lxml.etree as etree
@@ -137,6 +137,8 @@ from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
     TemporalEventBindingMode,
+    TemporalEventKind,
+    TemporalOperationSelector,
     TemporalScope,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -8435,25 +8437,375 @@ def _enrich_ops_from_amendment_tree(
 # _tag_temporary_ops — tag ops from temporary amendments
 # ---------------------------------------------------------------------------
 
+FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID = (
+    "fi.temporary_expiry.intrinsic_fact_coalescence.v1"
+)
+FI_TEMPORARY_EXPIRY_COALESCENCE_FINDING_KIND = (
+    "TEMPORAL.DUPLICATE_OPERATION_GROUP_EXPIRY_COALESCED"
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TemporaryEventSourceRow:
+    """Exact operation row from which one temporary event was emitted."""
+
+    operation: LegalOperation | None
+    compatibility_op_id: str
+
+    def __post_init__(self) -> None:
+        if self.operation is not None and type(self.operation) is not LegalOperation:
+            raise TypeError(
+                "TemporaryEventSourceRow.operation must be exactly "
+                "LegalOperation or None"
+            )
+        if type(self.compatibility_op_id) is not str:
+            raise TypeError(
+                "TemporaryEventSourceRow.compatibility_op_id must be an "
+                "exact str"
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TemporaryEventEmission:
+    """One event paired with the exact source row that emitted it."""
+
+    event: TemporalEvent
+    source_row: TemporaryEventSourceRow
+
+    def __post_init__(self) -> None:
+        if type(self.event) is not TemporalEvent:
+            raise TypeError(
+                "TemporaryEventEmission.event must be exactly TemporalEvent"
+            )
+        if type(self.source_row) is not TemporaryEventSourceRow:
+            raise TypeError(
+                "TemporaryEventEmission.source_row must be exactly "
+                "TemporaryEventSourceRow"
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TemporaryEventFact:
+    """Complete temporary-event semantics, excluding compatibility event id."""
+
+    kind: TemporalEventKind
+    scope: TemporalScope
+    effective: str
+    expires: str
+    source: OperationSource | None
+    activation_rule: ActivationRule | None
+    group_id: str | None
+    derived_from_effect_intent: str | None
+    target_operation: TemporalOperationSelector | None
+    binding_mode: TemporalEventBindingMode
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TemporaryExpiryCoalescenceAccount:
+    """Conserved account for source rows merged into one expiry fact."""
+
+    fact: TemporaryEventFact
+    retained_emission: TemporaryEventEmission
+    coalesced_emissions: tuple[TemporaryEventEmission, ...]
+
+    rule_id: ClassVar[str] = FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID
+    rule_family: ClassVar[str] = "ontology_normalization"
+    reason_code: ClassVar[str] = "identical_operation_group_expiry_fact"
+    strict_mode_disposition: ClassVar[str] = (
+        "accepted_exact_equivalence_with_complete_account"
+    )
+
+    def __post_init__(self) -> None:
+        if type(self.fact) is not TemporaryEventFact:
+            raise TypeError(
+                "TemporaryExpiryCoalescenceAccount.fact must be exactly "
+                "TemporaryEventFact"
+            )
+        if type(self.retained_emission) is not TemporaryEventEmission:
+            raise TypeError(
+                "TemporaryExpiryCoalescenceAccount.retained_emission must be "
+                "exactly TemporaryEventEmission"
+            )
+        if (
+            type(self.coalesced_emissions) is not tuple
+            or not self.coalesced_emissions
+            or any(
+                type(emission) is not TemporaryEventEmission
+                for emission in self.coalesced_emissions
+            )
+        ):
+            raise TypeError(
+                "TemporaryExpiryCoalescenceAccount.coalesced_emissions must "
+                "contain at least one exact TemporaryEventEmission"
+            )
+        accounted_emissions = (
+            self.retained_emission,
+            *self.coalesced_emissions,
+        )
+        if any(
+            _temporary_event_fact(emission.event) != self.fact
+            for emission in accounted_emissions
+        ):
+            raise ValueError(
+                "TemporaryExpiryCoalescenceAccount emissions must all carry "
+                "the exact accounted event fact"
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _TemporaryEventGroup:
+    """Input-order-preserving candidate group for exact-fact coalescence."""
+
+    fact: TemporaryEventFact
+    members: tuple[TemporaryEventEmission, ...]
+    coalescible: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TemporaryEventCoalescenceResult:
+    """Conserved event output and every duplicate-source account."""
+
+    events: tuple[TemporalEvent, ...]
+    accounts: tuple[TemporaryExpiryCoalescenceAccount, ...]
+
+
+def _temporary_event_fact(event: TemporalEvent) -> TemporaryEventFact:
+    binding_mode = event.binding_mode
+    if binding_mode is None:
+        raise TypeError(
+            "temporary event binding_mode must be resolved before coalescence"
+        )
+    return TemporaryEventFact(
+        kind=event.kind,
+        scope=event.scope,
+        effective=event.effective,
+        expires=event.expires,
+        source=event.source,
+        activation_rule=event.activation_rule,
+        group_id=event.group_id,
+        derived_from_effect_intent=event.derived_from_effect_intent,
+        target_operation=event.target_operation,
+        binding_mode=binding_mode,
+    )
+
+
+def coalesce_temporary_expiry_emissions(
+    emissions: Sequence[TemporaryEventEmission],
+) -> TemporaryEventCoalescenceResult:
+    """Merge only byte-for-semantics equal group expiry facts.
+
+    Every input remains represented either by its emitted event or by one
+    ``TemporaryExpiryCoalescenceAccount`` member. Compatibility event ids do
+    not participate in the equality predicate.
+    """
+
+    groups: list[_TemporaryEventGroup] = []
+    for emission in emissions:
+        if type(emission) is not TemporaryEventEmission:
+            raise TypeError(
+                "temporary expiry coalescence requires exact emission carriers"
+            )
+        fact = _temporary_event_fact(emission.event)
+        coalescible = (
+            fact.kind == "expire"
+            and fact.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
+        )
+        matching_group = next(
+            (
+                group
+                for group in groups
+                if coalescible
+                and group.coalescible
+                and group.fact == fact
+            ),
+            None,
+        )
+        if matching_group is None:
+            groups.append(
+                _TemporaryEventGroup(
+                    fact=fact,
+                    members=(emission,),
+                    coalescible=coalescible,
+                )
+            )
+            continue
+        groups = [
+            dc_replace(
+                group,
+                members=(*group.members, emission),
+            )
+            if group is matching_group
+            else group
+            for group in groups
+        ]
+
+    events: list[TemporalEvent] = []
+    accounts: list[TemporaryExpiryCoalescenceAccount] = []
+    for group in groups:
+        member_iterator = iter(group.members)
+        representative = next(member_iterator, None)
+        if representative is None:
+            raise RuntimeError("temporary event coalescence produced an empty group")
+        events.append(representative.event)
+        coalesced_emissions = tuple(member_iterator)
+        if not coalesced_emissions:
+            continue
+        accounts.append(
+            TemporaryExpiryCoalescenceAccount(
+                fact=group.fact,
+                retained_emission=representative,
+                coalesced_emissions=coalesced_emissions,
+            )
+        )
+    return TemporaryEventCoalescenceResult(
+        events=tuple(events),
+        accounts=tuple(accounts),
+    )
+
+
+def _temporary_address_finding_projection(
+    address: LegalAddress,
+) -> dict[str, object]:
+    return {
+        "path": [[kind, label] for kind, label in address.path],
+        "special": address.special.value if address.special is not None else None,
+        "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
+        "root": address.root,
+    }
+
+
+def _temporary_source_row_finding_projection(
+    row: TemporaryEventSourceRow,
+) -> dict[str, object]:
+    operation = row.operation
+    if operation is None:
+        return {
+            "compatibility_op_id": row.compatibility_op_id,
+            "operation_status": "unavailable",
+        }
+    source = operation.source
+    return {
+        "compatibility_op_id": row.compatibility_op_id,
+        "operation_status": "available",
+        "action": operation.action.value,
+        "target": _temporary_address_finding_projection(operation.target),
+        "destination": (
+            _temporary_address_finding_projection(operation.destination)
+            if operation.destination is not None
+            else None
+        ),
+        "source_statute": source.statute_id if source is not None else "",
+        "source_anchor": (
+            source.source_anchor.as_jsonable()
+            if source is not None and source.source_anchor is not None
+            else None
+        ),
+    }
+
+
+def _temporary_emission_finding_projection(
+    emission: TemporaryEventEmission,
+    *,
+    disposition: str,
+) -> dict[str, object]:
+    if disposition not in {"retained", "coalesced"}:
+        raise ValueError(
+            "temporary emission finding disposition must be retained or "
+            "coalesced"
+        )
+    return {
+        "disposition": disposition,
+        "compatibility_event_id": emission.event.event_id,
+        **_temporary_source_row_finding_projection(emission.source_row),
+    }
+
+
+def _temporary_expiry_coalescence_finding(
+    account: TemporaryExpiryCoalescenceAccount,
+    *,
+    amendment_id: str,
+) -> Finding:
+    fact = account.fact
+    accounted_emissions = (
+        account.retained_emission,
+        *account.coalesced_emissions,
+    )
+    return Finding(
+        kind=FI_TEMPORARY_EXPIRY_COALESCENCE_FINDING_KIND,
+        role="observation",
+        stage="frontend_compile",
+        detail={
+            "message": (
+                "Multiple source operation rows emitted one identical "
+                "operation-group expiry fact; one event was retained and "
+                "every merged source row is conserved in this account."
+            ),
+            "rule_id": account.rule_id,
+            "rule_family": account.rule_family,
+            "reason_code": account.reason_code,
+            "strict_mode_disposition": account.strict_mode_disposition,
+            "merged_source_row_count": len(accounted_emissions),
+            "retained_event_count": 1,
+            "coalesced_duplicate_count": len(
+                account.coalesced_emissions
+            ),
+            "kind": fact.kind,
+            "effective": fact.effective,
+            "expires": fact.expires,
+            "group_id": fact.group_id,
+            "binding_mode": fact.binding_mode.value,
+            "scope": {
+                "target_statute": fact.scope.target_statute,
+                "exact_addresses": [
+                    _temporary_address_finding_projection(address)
+                    for address in fact.scope.exact_addresses
+                ],
+                "address_prefixes": [
+                    _temporary_address_finding_projection(address)
+                    for address in fact.scope.address_prefixes
+                ],
+                "include_future_descendants": (
+                    fact.scope.include_future_descendants
+                ),
+            },
+            "source_rows": [
+                _temporary_emission_finding_projection(
+                    account.retained_emission,
+                    disposition="retained",
+                ),
+                *(
+                    _temporary_emission_finding_projection(
+                        emission,
+                        disposition="coalesced",
+                    )
+                    for emission in account.coalesced_emissions
+                ),
+            ],
+        },
+        source_statute=amendment_id,
+        blocking=False,
+    )
+
 
 def _temporary_events_for_op(
     op: AmendmentOp,
     amendment_id: str,
     *,
     target_statute: str = "",
-) -> tuple[TemporalEvent, ...]:
+) -> tuple[TemporaryEventEmission, ...]:
     """Build executable temporal carriers for one temporary amendment op."""
     source = op.lo.source if (op.lo is not None and op.lo.source is not None) else None
     start_date = (source.effective if source is not None else "") or ""
     end_date = (source.expires if source is not None else "") or ""
+    raw_source_text = source.raw_text if source is not None else ""
     activation_rule = (
         ActivationRule(
             kind="fixed_date",
             effective_date=start_date,
-            raw_text=str(getattr(source, "raw_text", "") or ""),
+            raw_text=raw_source_text,
         )
         if start_date
-        else ActivationRule(kind="immediate", raw_text=str(getattr(source, "raw_text", "") or ""))
+        else ActivationRule(kind="immediate", raw_text=raw_source_text)
     )
     scope = TemporalScope(
         target_statute=target_statute or amendment_id,
@@ -8490,7 +8842,14 @@ def _temporary_events_for_op(
                 binding_mode=TemporalEventBindingMode.OPERATION_GROUP,
             )
         )
-    return tuple(events)
+    source_row = TemporaryEventSourceRow(
+        operation=op.lo,
+        compatibility_op_id=op.op_id,
+    )
+    return tuple(
+        TemporaryEventEmission(event=event, source_row=source_row)
+        for event in events
+    )
 
 
 def _body_text_for_temporary_op(
@@ -8538,7 +8897,7 @@ def _tag_temporary_ops(
     target_statute: str = "",
     muutos_tree: "etree._Element | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
-) -> tuple[list[AmendmentOp], list[TemporalEvent]]:
+) -> tuple[list[AmendmentOp], list[TemporaryEventEmission]]:
     """Return a new list with ``is_temporary=True`` on every op.
 
     Called when the johtolause contains "väliaikaisesti" (or the source title
@@ -8562,7 +8921,7 @@ def _tag_temporary_ops(
     from lawvm.finland.ops import temporary_signal_for_op
 
     tagged: list[AmendmentOp] = []
-    temporal_events: list[TemporalEvent] = []
+    temporal_events: list[TemporaryEventEmission] = []
     for op in ops:
         if temporary_signal_for_op(op):
             tagged.append(op)
@@ -8719,7 +9078,7 @@ def _tag_expiring_source_ops(
     *,
     amendment_id: str,
     target_statute: str = "",
-) -> tuple[list[AmendmentOp], list[TemporalEvent]]:
+) -> tuple[list[AmendmentOp], list[TemporaryEventEmission]]:
     """Promote ops with typed finite source expiry to temporary ops.
 
     Whole-amendment fixed-term clauses are parsed into ``OperationSource.expires``
@@ -8731,7 +9090,7 @@ def _tag_expiring_source_ops(
     from lawvm.finland.ops import temporary_signal_for_op
 
     tagged: list[AmendmentOp] = []
-    temporal_events: list[TemporalEvent] = []
+    temporal_events: list[TemporaryEventEmission] = []
     for op in ops:
         if temporary_signal_for_op(op):
             tagged.append(op)
@@ -10419,7 +10778,7 @@ def normalize_and_compile_ops(
     # Tag temporary ops (väliaikaisesti).  This is a coarse signal; the live
     # TemporalEvent carrier still prefers commencement/expiry sentences when
     # they are available separately from the amendment body.
-    temporary_temporal_events: list[TemporalEvent] = []
+    temporary_event_emissions: list[TemporaryEventEmission] = []
     if ops:
         ops = _stamp_explicit_payload_fixed_term_expiry(
             ops,
@@ -10432,7 +10791,7 @@ def normalize_and_compile_ops(
             amendment_id=amendment_id,
             target_statute=parent_id or "",
         )
-        temporary_temporal_events.extend(source_expiry_events)
+        temporary_event_emissions.extend(source_expiry_events)
     if ops:
         if _is_temporary_whole:
             ops, temp_events = _tag_temporary_ops(
@@ -10442,7 +10801,7 @@ def normalize_and_compile_ops(
                 muutos_tree=muutos_tree,
                 source_model=source_model,
             )
-            temporary_temporal_events.extend(temp_events)
+            temporary_event_emissions.extend(temp_events)
         elif _temporary_targets is not None:
             # Scoped: only tag ops whose typed target level/label is in the
             # corresponding set.  A chapter label is never compared with a
@@ -10469,7 +10828,7 @@ def normalize_and_compile_ops(
                         source_model=source_model,
                     )
                     tagged_ops.extend(temp_tagged)
-                    temporary_temporal_events.extend(temp_events)
+                    temporary_event_emissions.extend(temp_events)
                 else:
                     tagged_ops.append(op)
             ops = tagged_ops
@@ -11021,10 +11380,21 @@ def normalize_and_compile_ops(
             )
         )
 
+    temporary_event_coalescence = coalesce_temporary_expiry_emissions(
+        temporary_event_emissions
+    )
+    frontend_findings_out.extend(
+        _temporary_expiry_coalescence_finding(
+            account,
+            amendment_id=amendment_id,
+        )
+        for account in temporary_event_coalescence.accounts
+    )
+
     return PhaseResult(
         output=ops,
         findings=tuple(frontend_findings_out),
-        temporal_events=tuple(temporary_temporal_events),
+        temporal_events=temporary_event_coalescence.events,
     )
 
 

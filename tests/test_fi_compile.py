@@ -38,6 +38,8 @@ from lawvm.core.ir import (
 )
 from lawvm.core.stage_result import StageResult
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.operation_calculus import project_operation_identity
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -58,6 +60,16 @@ from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
 from lawvm.core.write_receipt import DivergenceKind
 from lawvm.finland.apply_resolved_op import FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID
+from lawvm.finland.apply_loop_state import (
+    FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND,
+    FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_RULE_ID,
+    FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND,
+    FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_RULE_ID,
+    FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
+    FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID,
+    coalesce_final_timeline_history_candidates,
+    timeline_history_coalescence_findings,
+)
 from lawvm.finland.ops import OpType, AmendmentOp, FailedOp, classify_legal_operation_conversion_skip
 from lawvm.finland.op_provenance import (
     ConfidenceTier,
@@ -143,6 +155,599 @@ def _source_metadata_test_op() -> tuple[AmendmentOp, LegalOperation]:
         AmendmentOp(op_id="source-metadata", op_type=OpType.REPLACE, lo=lo),
         lo,
     )
+
+
+def _timeline_history_test_operation(
+    *,
+    op_id: str,
+    sequence: int,
+    action: StructuralAction,
+    target: LegalAddress,
+    witness_rule_id: str,
+    source_statute_id: str,
+    payload: IRNode | None = None,
+    snapshot_ownership: str = "unresolved",
+    group_id: str = "synthetic-history-effect",
+) -> LegalOperation:
+    return LegalOperation(
+        op_id=op_id,
+        sequence=sequence,
+        action=action,
+        target=target,
+        payload=payload,
+        source=OperationSource(
+            statute_id=source_statute_id,
+            enacted="2099-01-01",
+            effective="2099-02-01",
+            raw_text="one exact synthetic source clause",
+        ),
+        provenance_tags=(f"recognizer:{witness_rule_id}",),
+        group_id=group_id,
+        witness_rule_id=witness_rule_id,
+        parse_witness=ParseWitness(
+            rule_id=witness_rule_id,
+            source_span=(sequence, sequence + 1),
+        ),
+        raw_text=f"surface witness for {witness_rule_id}",
+        snapshot_ownership=snapshot_ownership,
+    )
+
+
+def test_final_timeline_merge_coalesces_exact_vts_uncovered_repeal_fact() -> None:
+    parent_statute_id = "1982/710"
+    amendment_id = "2005/937"
+    target = LegalAddress(path=(("chapter", "3"), ("section", "27a")))
+    vts = _timeline_history_test_operation(
+        op_id="legacy-vts-27a",
+        sequence=17,
+        action=StructuralAction.REPEAL,
+        target=target,
+        witness_rule_id="fi.repeal_vts_voimaantulo",
+        source_statute_id=amendment_id,
+    )
+    uncovered = _timeline_history_test_operation(
+        op_id="legacy-uncovered-27a",
+        sequence=91,
+        action=StructuralAction.REPEAL,
+        target=target,
+        witness_rule_id="fi.recovery.uncovered_kumotaan",
+        source_statute_id=amendment_id,
+    )
+    assert (
+        project_operation_identity(vts).effect_id
+        == project_operation_identity(uncovered).effect_id
+    )
+
+    result = coalesce_final_timeline_history_candidates(
+        (uncovered, vts),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+
+    assert result.candidates == (vts,)
+    assert len(result.recognizer_accounts) == 1
+    assert result.snapshot_ownership_accounts == ()
+    account = result.recognizer_accounts[0]
+    assert account.rule_id == FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_RULE_ID
+    assert account.retained_emission.operation is vts
+    assert account.coalesced_emissions[0].operation is uncovered
+    assert account.fact.effect_id == project_operation_identity(vts).effect_id
+
+    findings = timeline_history_coalescence_findings(
+        result,
+        amendment_id=amendment_id,
+    )
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.kind == FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND
+    assert not finding.blocking
+    assert finding.detail["input_emission_count"] == 2
+    assert finding.detail["retained_version_count"] == 1
+    assert finding.detail["coalesced_duplicate_count"] == 1
+    assert finding.detail["contract_status"] == (
+        "process_local_pending_owner_freeze_ratification"
+    )
+    emissions = cast(tuple[dict[str, Any], ...], finding.detail["emissions"])
+    assert {
+        (emission["recognizer_rule_id"], emission["disposition"])
+        for emission in emissions
+    } == {
+        ("fi.repeal_vts_voimaantulo", "retained"),
+        ("fi.recovery.uncovered_kumotaan", "coalesced"),
+    }
+    spec = get_finding_spec(finding.kind)
+    assert spec is not None
+    assert spec.role == "observation"
+    assert spec.default_enforcement == "info"
+
+    rewritten_vts = _timeline_history_test_operation(
+        op_id="enumeration-spelling-vts",
+        sequence=900,
+        action=StructuralAction.REPEAL,
+        target=target,
+        witness_rule_id="fi.repeal_vts_voimaantulo",
+        source_statute_id=amendment_id,
+    )
+    rewritten_uncovered = _timeline_history_test_operation(
+        op_id="enumeration-spelling-uncovered",
+        sequence=3,
+        action=StructuralAction.REPEAL,
+        target=target,
+        witness_rule_id="fi.recovery.uncovered_kumotaan",
+        source_statute_id=amendment_id,
+    )
+    rewritten = coalesce_final_timeline_history_candidates(
+        (rewritten_vts, rewritten_uncovered),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert len(rewritten.candidates) == 1
+    assert rewritten.candidates[0].witness_rule_id == "fi.repeal_vts_voimaantulo"
+    assert (
+        project_operation_identity(rewritten.candidates[0]).effect_id
+        == account.fact.effect_id
+    )
+
+    non_evidence_drift = _timeline_history_test_operation(
+        op_id="legacy-uncovered-27a",
+        sequence=91,
+        action=StructuralAction.REPEAL,
+        target=target,
+        witness_rule_id="fi.recovery.uncovered_kumotaan",
+        source_statute_id=amendment_id,
+        group_id="different-semantic-group",
+    )
+    assert (
+        project_operation_identity(vts).effect_id
+        == project_operation_identity(non_evidence_drift).effect_id
+    )
+    refused = coalesce_final_timeline_history_candidates(
+        (vts, non_evidence_drift),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert refused.candidates == (vts, non_evidence_drift)
+    assert refused.recognizer_accounts == ()
+
+    unauthorized_subject = coalesce_final_timeline_history_candidates(
+        (vts, uncovered),
+        parent_statute_id="1963/473",
+        amendment_id=amendment_id,
+    )
+    assert unauthorized_subject.candidates == (vts, uncovered)
+    assert unauthorized_subject.recognizer_accounts == ()
+
+
+def test_final_timeline_merge_owns_snapshot_ownership_asymmetry() -> None:
+    parent_statute_id = "2009/617"
+    amendment_id = "2016/533"
+    target = LegalAddress(path=(("chapter", "4a"), ("section", "39")))
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="39",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="Complete replacement."),),
+    )
+    unresolved = _timeline_history_test_operation(
+        op_id="legacy-chapter-merge-39",
+        sequence=41,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        witness_rule_id="section_insert_chapter_merge_absorb",
+        source_statute_id=amendment_id,
+        snapshot_ownership="unresolved",
+    )
+    complete = _timeline_history_test_operation(
+        op_id="legacy-uncovered-snapshot-39",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        witness_rule_id=(
+            "fi.recovery.uncovered_chapter_migrated_section_snapshot"
+        ),
+        source_statute_id=amendment_id,
+        snapshot_ownership="complete_subtree",
+    )
+    assert (
+        project_operation_identity(unresolved).effect_id
+        == project_operation_identity(complete).effect_id
+    )
+
+    result = coalesce_final_timeline_history_candidates(
+        (complete, unresolved),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+
+    assert result.candidates == (complete,)
+    assert result.recognizer_accounts == ()
+    assert len(result.snapshot_ownership_accounts) == 1
+    account = result.snapshot_ownership_accounts[0]
+    assert account.rule_id == FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_RULE_ID
+    assert account.ownership_asymmetry == ("unresolved", "complete_subtree")
+    assert account.retained_emission.operation is complete
+    assert account.coalesced_emissions[0].operation is unresolved
+    assert account.fact.retained_snapshot_ownership == "complete_subtree"
+
+    findings = timeline_history_coalescence_findings(
+        result,
+        amendment_id=amendment_id,
+    )
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.kind == FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND
+    assert not finding.blocking
+    assert finding.detail["snapshot_ownership_asymmetry"] == (
+        "unresolved",
+        "complete_subtree",
+    )
+    assert finding.detail["retained_snapshot_ownership"] == "complete_subtree"
+    emissions = cast(tuple[dict[str, Any], ...], finding.detail["emissions"])
+    assert {
+        (emission["recognizer_rule_id"], emission["snapshot_ownership"])
+        for emission in emissions
+    } == {
+        ("section_insert_chapter_merge_absorb", "unresolved"),
+        (
+            "fi.recovery.uncovered_chapter_migrated_section_snapshot",
+            "complete_subtree",
+        ),
+    }
+    spec = get_finding_spec(finding.kind)
+    assert spec is not None
+    assert spec.role == "observation"
+    assert spec.default_enforcement == "info"
+
+    rewritten_unresolved = _timeline_history_test_operation(
+        op_id="enumeration-spelling-chapter",
+        sequence=800,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        witness_rule_id="section_insert_chapter_merge_absorb",
+        source_statute_id=amendment_id,
+        snapshot_ownership="unresolved",
+    )
+    rewritten_complete = _timeline_history_test_operation(
+        op_id="enumeration-spelling-complete",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        witness_rule_id=(
+            "fi.recovery.uncovered_chapter_migrated_section_snapshot"
+        ),
+        source_statute_id=amendment_id,
+        snapshot_ownership="complete_subtree",
+    )
+    rewritten = coalesce_final_timeline_history_candidates(
+        (rewritten_unresolved, rewritten_complete),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert len(rewritten.candidates) == 1
+    assert rewritten.candidates[0].snapshot_ownership == "complete_subtree"
+    assert (
+        project_operation_identity(rewritten.candidates[0]).effect_id
+        == account.fact.effect_id
+    )
+
+    non_evidence_drift = _timeline_history_test_operation(
+        op_id="legacy-chapter-merge-39",
+        sequence=41,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        witness_rule_id="section_insert_chapter_merge_absorb",
+        source_statute_id=amendment_id,
+        snapshot_ownership="unresolved",
+        group_id="different-semantic-group",
+    )
+    assert (
+        project_operation_identity(non_evidence_drift).effect_id
+        == project_operation_identity(complete).effect_id
+    )
+    refused = coalesce_final_timeline_history_candidates(
+        (non_evidence_drift, complete),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert refused.candidates == (non_evidence_drift, complete)
+    assert refused.snapshot_ownership_accounts == ()
+
+    unauthorized_subject = coalesce_final_timeline_history_candidates(
+        (unresolved, complete),
+        parent_statute_id="2007/556",
+        amendment_id=amendment_id,
+    )
+    assert unauthorized_subject.candidates == (unresolved, complete)
+    assert unauthorized_subject.snapshot_ownership_accounts == ()
+
+
+def test_final_timeline_merge_admits_exact_section_uncovered_repeal_pair() -> None:
+    parent_statute_id = "1959/266"
+    amendment_id = "1990/697"
+    target = LegalAddress(
+        path=(("part", "1"), ("chapter", "3"), ("section", "19a"))
+    )
+    section = _timeline_history_test_operation(
+        op_id="landed-section-19a",
+        sequence=4,
+        action=StructuralAction.REPEAL,
+        target=target,
+        witness_rule_id="fi.section_ref",
+        source_statute_id=amendment_id,
+    )
+    uncovered = _timeline_history_test_operation(
+        op_id="uncovered-repeal-19a",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=target,
+        witness_rule_id="fi.recovery.uncovered_kumotaan",
+        source_statute_id=amendment_id,
+    )
+
+    result = coalesce_final_timeline_history_candidates(
+        (section, uncovered),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+
+    assert result.candidates == (section,)
+    assert len(result.recognizer_accounts) == 1
+    assert result.snapshot_ownership_accounts == ()
+    assert result.source_complete_scaffold_accounts == ()
+    account = result.recognizer_accounts[0]
+    assert account.subject.retained_recognizer_rule_id == "fi.section_ref"
+    assert account.subject.coalesced_recognizer_rule_id == (
+        "fi.recovery.uncovered_kumotaan"
+    )
+    assert account.retained_emission.operation is section
+    assert account.coalesced_emissions[0].operation is uncovered
+    assert sorted(map(id, (section, uncovered))) == sorted(
+        map(
+            id,
+            (
+                *result.candidates,
+                *(emission.operation for emission in account.coalesced_emissions),
+            ),
+        )
+    )
+    finding = timeline_history_coalescence_findings(
+        result,
+        amendment_id=amendment_id,
+    )[0]
+    assert finding.kind == (
+        FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND
+    )
+    assert finding.detail["retained_recognizer_rule_id"] == "fi.section_ref"
+
+    unmanifested_vts = replace(
+        section,
+        op_id="unmanifested-vts-19a",
+        sequence=8,
+        witness_rule_id="fi.repeal_vts_voimaantulo",
+        provenance_tags=("recognizer:fi.repeal_vts_voimaantulo",),
+        parse_witness=ParseWitness(
+            rule_id="fi.repeal_vts_voimaantulo",
+            source_span=(8, 9),
+        ),
+    )
+    refused = coalesce_final_timeline_history_candidates(
+        (unmanifested_vts, uncovered),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert refused.candidates == (unmanifested_vts, uncovered)
+    assert refused.recognizer_accounts == ()
+
+
+def test_final_timeline_merge_admits_exact_section_snapshot_pair() -> None:
+    parent_statute_id = "1868/31-000"
+    amendment_id = "1991/759"
+    target = LegalAddress(path=(("chapter", "4"), ("section", "46")))
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="46",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="Complete replacement."),),
+    )
+    section = _timeline_history_test_operation(
+        op_id="landed-section-46",
+        sequence=11,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        witness_rule_id="fi.section_ref",
+        source_statute_id=amendment_id,
+        snapshot_ownership="unresolved",
+    )
+    complete = _timeline_history_test_operation(
+        op_id="uncovered-complete-46",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        witness_rule_id=(
+            "fi.recovery.uncovered_chapter_migrated_section_snapshot"
+        ),
+        source_statute_id=amendment_id,
+        snapshot_ownership="complete_subtree",
+    )
+
+    result = coalesce_final_timeline_history_candidates(
+        (section, complete),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+
+    assert result.candidates == (complete,)
+    assert len(result.snapshot_ownership_accounts) == 1
+    account = result.snapshot_ownership_accounts[0]
+    assert account.subject.coalesced_recognizer_rule_id == "fi.section_ref"
+    assert account.retained_emission.operation is complete
+    assert account.coalesced_emissions[0].operation is section
+
+    unmanifested_chapter_merge = replace(
+        section,
+        op_id="unmanifested-chapter-merge-46",
+        sequence=12,
+        witness_rule_id="section_insert_chapter_merge_absorb",
+        provenance_tags=("recognizer:section_insert_chapter_merge_absorb",),
+        parse_witness=ParseWitness(
+            rule_id="section_insert_chapter_merge_absorb",
+            source_span=(12, 13),
+        ),
+    )
+    refused = coalesce_final_timeline_history_candidates(
+        (unmanifested_chapter_merge, complete),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert refused.candidates == (unmanifested_chapter_merge, complete)
+    assert refused.snapshot_ownership_accounts == ()
+
+
+def test_final_timeline_merge_prefers_source_complete_occupied_insert() -> None:
+    parent_statute_id = "2007/159"
+    amendment_id = "2014/250"
+    target = LegalAddress(path=(("chapter", "5c"),))
+    payload = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="5c",
+        children=(IRNode(kind=IRNodeKind.HEADING, text="Synthetic chapter."),),
+    )
+    source_complete = _timeline_history_test_operation(
+        op_id="source-complete-occupied-5c",
+        sequence=20,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=payload,
+        witness_rule_id=(
+            "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1"
+        ),
+        source_statute_id=amendment_id,
+    )
+    scaffold = _timeline_history_test_operation(
+        op_id="uncovered-scaffold-5c",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=payload,
+        witness_rule_id="fi.recovery.uncovered_chapter_scaffold",
+        source_statute_id=amendment_id,
+    )
+
+    result = coalesce_final_timeline_history_candidates(
+        (scaffold, source_complete),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+
+    assert result.candidates == (source_complete,)
+    assert result.recognizer_accounts == ()
+    assert result.snapshot_ownership_accounts == ()
+    assert len(result.source_complete_scaffold_accounts) == 1
+    account = result.source_complete_scaffold_accounts[0]
+    assert account.rule_id == (
+        FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID
+    )
+    assert account.ownership_relation == ("unresolved", "unresolved")
+    assert account.retained_emission.operation is source_complete
+    assert account.coalesced_emissions[0].operation is scaffold
+    finding = timeline_history_coalescence_findings(
+        result,
+        amendment_id=amendment_id,
+    )[0]
+    assert finding.kind == (
+        FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND
+    )
+    assert finding.detail["snapshot_ownership_relation"] == (
+        "unresolved",
+        "unresolved",
+    )
+    assert finding.detail["contract_status"] == (
+        "process_local_pending_owner_freeze_ratification"
+    )
+    spec = get_finding_spec(finding.kind)
+    assert spec is not None
+    assert spec.role == "observation"
+    assert spec.default_enforcement == "info"
+
+    semantic_drift = replace(scaffold, group_id="different-semantic-group")
+    refused_drift = coalesce_final_timeline_history_candidates(
+        (source_complete, semantic_drift),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert refused_drift.candidates == (source_complete, semantic_drift)
+    assert refused_drift.source_complete_scaffold_accounts == ()
+
+    refused_subject = coalesce_final_timeline_history_candidates(
+        (source_complete, scaffold),
+        parent_statute_id="2007/160",
+        amendment_id=amendment_id,
+    )
+    assert refused_subject.candidates == (source_complete, scaffold)
+    assert refused_subject.source_complete_scaffold_accounts == ()
+
+
+def test_final_timeline_merge_preserves_source_complete_base_merge_ownership() -> None:
+    parent_statute_id = "2013/588"
+    amendment_id = "2019/108"
+    target = LegalAddress(path=(("part", "4"), ("chapter", "11a")))
+    payload = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="11a",
+        children=(IRNode(kind=IRNodeKind.HEADING, text="Synthetic chapter."),),
+    )
+    source_complete = _timeline_history_test_operation(
+        op_id="source-complete-base-merge-11a",
+        sequence=13,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=payload,
+        witness_rule_id=(
+            "fi.timeline.source_complete_chapter_insert_base_merge.v1"
+        ),
+        source_statute_id=amendment_id,
+        snapshot_ownership="complete_subtree",
+    )
+    scaffold = _timeline_history_test_operation(
+        op_id="uncovered-scaffold-11a",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=payload,
+        witness_rule_id="fi.recovery.uncovered_chapter_scaffold",
+        source_statute_id=amendment_id,
+        snapshot_ownership="unresolved",
+    )
+
+    result = coalesce_final_timeline_history_candidates(
+        (source_complete, scaffold),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+
+    assert result.candidates == (source_complete,)
+    assert len(result.source_complete_scaffold_accounts) == 1
+    account = result.source_complete_scaffold_accounts[0]
+    assert account.ownership_relation == ("unresolved", "complete_subtree")
+    assert account.fact.retained_snapshot_ownership == "complete_subtree"
+    assert result.candidates[0].snapshot_ownership == "complete_subtree"
+
+    downgraded_source = replace(
+        source_complete,
+        snapshot_ownership="unresolved",
+    )
+    refused = coalesce_final_timeline_history_candidates(
+        (downgraded_source, scaffold),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert refused.candidates == (downgraded_source, scaffold)
+    assert refused.source_complete_scaffold_accounts == ()
 
 
 def test_amendment_op_source_metadata_fast_path_matches_replace() -> None:
@@ -413,21 +1018,163 @@ def test_temporary_expiry_stamps_the_operation_without_capping_background() -> N
         ),
     )
 
-    commence, expire = _temporary_events_for_op(
+    commence_emission, expire_emission = _temporary_events_for_op(
         op,
         "2025/368",
         target_statute="2024/482",
     )
+    commence = commence_emission.event
+    expire = expire_emission.event
     assert commence.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
     assert expire.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
     assert expire.scope.target_statute == "2024/482"
     assert expire.scope.exact_addresses == (address,)
 
-    _commence, unproved_expire = _temporary_events_for_op(op, "2025/368")
+    _commence_emission, unproved_expire_emission = _temporary_events_for_op(
+        op,
+        "2025/368",
+    )
+    unproved_expire = unproved_expire_emission.event
     assert (
         unproved_expire.binding_mode
         is TemporalEventBindingMode.OPERATION_GROUP
     )
+
+
+def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> None:
+    from lawvm.core.timeline_temporal_events import temporal_overrides_for_op
+    from lawvm.finland.frontend_compile import (
+        FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID,
+        _temporary_events_for_op,
+        coalesce_temporary_expiry_emissions,
+    )
+
+    address = LegalAddress(
+        path=(
+            ("chapter", "2"),
+            ("section", "6"),
+            ("subsection", "2"),
+        )
+    )
+    source = OperationSource(
+        statute_id="2003/155",
+        effective="2003-08-01",
+        expires="2008-08-01",
+    )
+    inserted = LegalOperation(
+        op_id="op_3",
+        sequence=3,
+        action=StructuralAction.INSERT,
+        target=address,
+        source=source,
+        group_id="2003/155",
+    )
+    renumbered = LegalOperation(
+        op_id="op_0",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=address,
+        destination=LegalAddress(
+            path=(
+                ("chapter", "2"),
+                ("section", "6"),
+                ("subsection", "3"),
+            )
+        ),
+        source=source,
+        group_id="2003/155",
+    )
+    emissions = (
+        *_temporary_events_for_op(
+            AmendmentOp(
+                op_id=inserted.op_id,
+                op_type=OpType.INSERT,
+                lo=inserted,
+            ),
+            "2003/155",
+            target_statute="1982/710",
+        ),
+        *_temporary_events_for_op(
+            AmendmentOp(
+                op_id=renumbered.op_id,
+                op_type=OpType.REPLACE,
+                lo=renumbered,
+            ),
+            "2003/155",
+            target_statute="1982/710",
+        ),
+    )
+
+    result = coalesce_temporary_expiry_emissions(emissions)
+    account, = result.accounts
+    emitted_expiry, = tuple(
+        event for event in result.events if event.kind == "expire"
+    )
+    assert len(
+        tuple(event for event in result.events if event.kind == "commence")
+    ) == 2
+    input_expiries = tuple(
+        emission.event
+        for emission in emissions
+        if emission.event.kind == "expire"
+    )
+
+    assert account.rule_id == FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID
+    assert account.rule_family == "ontology_normalization"
+    assert account.reason_code == "identical_operation_group_expiry_fact"
+    assert account.strict_mode_disposition == (
+        "accepted_exact_equivalence_with_complete_account"
+    )
+    accounted_emissions = (
+        account.retained_emission,
+        *account.coalesced_emissions,
+    )
+    assert len(accounted_emissions) == 2
+    assert {
+        emission.source_row.operation.action
+        for emission in accounted_emissions
+        if emission.source_row.operation is not None
+    } == {StructuralAction.INSERT, StructuralAction.RENUMBER}
+    assert account.fact.expires == "2008-08-01"
+    assert account.fact.scope.exact_addresses == (address,)
+    assert tuple(
+        emission.event.event_id
+        for emission in accounted_emissions
+    ) == (
+        "fi-temporary:2003/155:op_3:expire",
+        "fi-temporary:2003/155:op_0:expire",
+    )
+
+    # The fold computes the minimum expiry candidate. Reapplying the same
+    # cutoff therefore changes neither the selected override nor serving state.
+    assert temporal_overrides_for_op(
+        inserted,
+        (emitted_expiry,),
+        target_statute="1982/710",
+        touched_addresses=(address,),
+    ) == temporal_overrides_for_op(
+        inserted,
+        input_expiries,
+        target_statute="1982/710",
+        touched_addresses=(address,),
+    )
+
+    rewritten = tuple(
+        replace(
+            emission,
+            event=replace(
+                emission.event,
+                event_id=f"rewritten:{emission.event.event_id}",
+            ),
+        )
+        for emission in emissions
+    )
+    rewritten_result = coalesce_temporary_expiry_emissions(rewritten)
+    rewritten_account, = rewritten_result.accounts
+    assert rewritten_account.fact == account.fact
+    assert len(
+        tuple(event for event in rewritten_result.events if event.kind == "expire")
+    ) == 1
 
 
 def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_temporary() -> None:
@@ -3809,7 +4556,15 @@ def test_replay_xml_1982_1112_splits_first_moment_exception_tail_before_replacem
 
 
 def test_replay_xml_1993_1709_preserves_list_prefix_when_replacing_later_list() -> None:
-    replay = pinned_replay("1993/1709", mode="official_consolidation", quiet=True)
+    from lawvm.core.operation_calculus import project_operation_identity
+
+    legal_operations: list[LegalOperation] = []
+    replay = pinned_replay(
+        "1993/1709",
+        mode="official_consolidation",
+        quiet=True,
+        lo_ops_out=legal_operations,
+    )
     atomic_suffix_frontier = tuple(
         finding
         for finding in replay.findings
@@ -3841,6 +4596,56 @@ def test_replay_xml_1993_1709_preserves_list_prefix_when_replacing_later_list() 
             "suffix migrations but no proved amendment-level pre-act→post-act "
             "migration composition"
         )
+
+    overlapping_suffix_stages = tuple(
+        operation
+        for operation in legal_operations
+        if operation.action is StructuralAction.RENUMBER
+        and operation.source is not None
+        and operation.source.statute_id == "2000/882"
+        and operation.target.leaf_kind() == "paragraph"
+        and operation.target.leaf_label() == "103"
+        and operation.destination is not None
+        and operation.destination.leaf_kind() == "paragraph"
+        and operation.destination.leaf_label() == "104"
+    )
+    assert len(overlapping_suffix_stages) == 2
+    derivations = tuple(
+        operation.producer_occurrence_derivation
+        for operation in overlapping_suffix_stages
+    )
+    assert all(derivation is not None for derivation in derivations)
+    parent_targets = {
+        derivation.parent_target.leaf_label()
+        for derivation in derivations
+        if derivation is not None
+    }
+    parent_effects = {
+        derivation.parent_effect_id
+        for derivation in derivations
+        if derivation is not None
+    }
+    assert parent_targets == {"28", "103"}
+    assert len(parent_effects) == 2
+
+    occurrence_ids = tuple(
+        project_operation_identity(operation).occurrence_id
+        for operation in overlapping_suffix_stages
+    )
+    assert all(occurrence_id is not None for occurrence_id in occurrence_ids)
+    assert len(set(occurrence_ids)) == 2
+    renamed_occurrence_ids = tuple(
+        project_operation_identity(
+            replace(
+                operation,
+                op_id=f"rewritten:{operation.op_id}",
+                sequence=operation.sequence + 1000,
+            )
+        ).occurrence_id
+        for operation in overlapping_suffix_stages
+    )
+    assert renamed_occurrence_ids == occurrence_ids
+
     section1 = extract_ir_sections(replay.materialized_state.ir)["section:1"]
     text = " ".join(irnode_to_text(section1).split())
 

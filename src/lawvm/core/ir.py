@@ -41,6 +41,12 @@ TIMELINE_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
         "unresolved",
     }
 )
+# Explicit non-executable LegalOperation lane.  This compile-local evidence is
+# consumed only by intrinsic occurrence identity and must never enter the
+# closed mutation/execution projection used by the committed replay core.
+LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS = frozenset(
+    {"producer_occurrence_derivation"}
+)
 _PROVISION_VERSION_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_DATE_SENTINEL = "0000-00-00"
 
@@ -486,6 +492,53 @@ class TargetVersionDependency:
             )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class OperationOccurrenceDerivation:
+    """Intrinsic parent-effect fact for one generated operation occurrence.
+
+    This non-authorizing rider identifies the semantic operation effect from
+    which a generated causal step was derived.  It is deliberately separate
+    from ``op_id``/``sequence`` and from mutation semantics: replay does not
+    branch on it, legal-operation equality ignores it, and closed execution
+    projections exclude it.  The operation-identity owner may commit it only
+    to the source-occurrence preimage.
+    """
+
+    rule_id: str
+    parent_effect_id: str
+    parent_action: StructuralAction
+    parent_target: LegalAddress
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.rule_id) is not str
+            or not self.rule_id.strip()
+            or self.rule_id != self.rule_id.strip()
+        ):
+            raise TypeError(
+                "OperationOccurrenceDerivation.rule_id must be an exact "
+                "non-blank str"
+            )
+        if (
+            type(self.parent_effect_id) is not str
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", self.parent_effect_id)
+        ):
+            raise TypeError(
+                "OperationOccurrenceDerivation.parent_effect_id must be a "
+                "sha256 content identifier"
+            )
+        if type(self.parent_action) is not StructuralAction:
+            raise TypeError(
+                "OperationOccurrenceDerivation.parent_action must be exactly "
+                "StructuralAction"
+            )
+        if type(self.parent_target) is not LegalAddress:
+            raise TypeError(
+                "OperationOccurrenceDerivation.parent_target must be exactly "
+                "LegalAddress"
+            )
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class LegalOperation:
     """A single compiled legal state change."""
@@ -562,6 +615,16 @@ class LegalOperation:
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
     execution_authorization: "ExecutionAuthorization | None" = None  # pep649-forward-ref: import cycle with execution_authorization via phase_result
     target_version_dependency: TargetVersionDependency | None = None
+    # Compile-local occurrence identity for a generated causal step.  This is
+    # evidence about derivation, not part of the executable operation or a
+    # replay permit, so it is excluded from equality and every closed
+    # legal-operation projection.  The intrinsic occurrence projector is its
+    # sole semantic consumer.
+    producer_occurrence_derivation: OperationOccurrenceDerivation | None = field(
+        default=None,
+        compare=False,
+        repr=False,
+    )
     # A source-owned structural split carried by a RENUMBER operation.  The
     # core stores and validates the neutral carrier; jurisdiction frontends
     # mint it and replay/timeline consume only the typed selectors.
@@ -611,6 +674,15 @@ class LegalOperation:
             raise TypeError(
                 "LegalOperation.target_version_dependency must be a "
                 "TargetVersionDependency instance when provided"
+            )
+        if (
+            self.producer_occurrence_derivation is not None
+            and type(self.producer_occurrence_derivation)
+            is not OperationOccurrenceDerivation
+        ):
+            raise TypeError(
+                "LegalOperation.producer_occurrence_derivation must be exactly "
+                "OperationOccurrenceDerivation when provided"
             )
         if self.text_split is not None and not isinstance(self.text_split, TextSplitSpec):
             raise TypeError(
@@ -761,6 +833,9 @@ def build_legal_operation_retargeting_scope(
         raw_text=operation.raw_text,
         execution_authorization=operation.execution_authorization,
         target_version_dependency=operation.target_version_dependency,
+        producer_occurrence_derivation=(
+            operation.producer_occurrence_derivation
+        ),
         text_split=operation.text_split,
         parameter_update=operation.parameter_update,
         insert_order=operation.insert_order,
@@ -797,6 +872,9 @@ def build_legal_operation_for_statute_audit_roots(
         raw_text=operation.raw_text,
         execution_authorization=operation.execution_authorization,
         target_version_dependency=operation.target_version_dependency,
+        producer_occurrence_derivation=(
+            operation.producer_occurrence_derivation
+        ),
         text_split=operation.text_split,
         parameter_update=operation.parameter_update,
         insert_order=operation.insert_order,
@@ -831,6 +909,9 @@ def build_legal_operation_without_scope_confidence(
         raw_text=operation.raw_text,
         execution_authorization=operation.execution_authorization,
         target_version_dependency=operation.target_version_dependency,
+        producer_occurrence_derivation=(
+            operation.producer_occurrence_derivation
+        ),
         text_split=operation.text_split,
         parameter_update=operation.parameter_update,
         insert_order=operation.insert_order,

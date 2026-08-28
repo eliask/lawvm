@@ -74,6 +74,8 @@ from lawvm.finland.apply_loop_state import (
     AmendmentOpIdPopulationAccount,
     PrimaryTimelineOwnership,
     admit_final_timeline_candidates,
+    coalesce_final_timeline_history_candidates,
+    timeline_history_coalescence_findings,
 )
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.citation_routing import (
@@ -3117,6 +3119,22 @@ def process_muutoslaki_resolved(
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
+        )
+        timeline_history_coalescence = (
+            coalesce_final_timeline_history_candidates(
+                tuple(amendment_timeline_candidates),
+                parent_statute_id=parent_id,
+                amendment_id=amendment_id,
+            )
+        )
+        process_findings.extend(
+            timeline_history_coalescence_findings(
+                timeline_history_coalescence,
+                amendment_id=amendment_id,
+            )
+        )
+        amendment_timeline_candidates[:] = (
+            timeline_history_coalescence.candidates
         )
         final_candidate_admission = admit_final_timeline_candidates(
             tuple(amendment_timeline_candidates),

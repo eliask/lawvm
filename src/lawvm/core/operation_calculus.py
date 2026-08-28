@@ -33,6 +33,7 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     LegalOperation,
+    OperationOccurrenceDerivation,
     ScopePredicate,
     TargetVersionDependency,
     TextPatchSpec,
@@ -432,6 +433,25 @@ def _dependency_projection(
     }
 
 
+def _operation_occurrence_derivation_projection(
+    derivation: OperationOccurrenceDerivation | None,
+) -> dict[str, JsonValue] | None:
+    """Project a generated step's typed parent effect without legacy ids."""
+
+    if derivation is None:
+        return None
+    if type(derivation) is not OperationOccurrenceDerivation:
+        raise TypeError(
+            "derivation must be exactly OperationOccurrenceDerivation"
+        )
+    return {
+        "rule_id": derivation.rule_id,
+        "parent_effect_id": derivation.parent_effect_id,
+        "parent_action": derivation.parent_action.value,
+        "parent_target": _address_projection(derivation.parent_target),
+    }
+
+
 def _domain_hash(domain: str, body: JsonValue) -> str:
     envelope: dict[str, JsonValue] = {
         "schema": OPERATION_IDENTITY_SCHEMA,
@@ -566,6 +586,7 @@ class OccurrenceIdentityBody:
     effective: str
     atomic_group_id: str
     predecessor: Mapping[str, JsonValue] | None
+    derivation: OperationOccurrenceDerivation | None = None
 
     replay_authorized: ClassVar[bool] = False
 
@@ -573,11 +594,19 @@ class OccurrenceIdentityBody:
         # Named freeze owner for the optional predecessor map: copy then seal
         # via freeze_mapping so callers cannot alias-mutate nested JsonValue.
         if self.predecessor is None:
-            return
-        object.__setattr__(self, "predecessor", freeze_mapping(self.predecessor))
+            pass
+        else:
+            object.__setattr__(self, "predecessor", freeze_mapping(self.predecessor))
+        if self.derivation is not None and type(
+            self.derivation
+        ) is not OperationOccurrenceDerivation:
+            raise TypeError(
+                "OccurrenceIdentityBody.derivation must be exactly "
+                "OperationOccurrenceDerivation or None"
+            )
 
     def to_projection(self) -> dict[str, JsonValue]:
-        return {
+        projection: dict[str, JsonValue] = {
             "effect_id": self.effect_id,
             "source_unit_id": self.source_unit_id,
             "source_artifact_id": self.source_artifact_id,
@@ -587,6 +616,14 @@ class OccurrenceIdentityBody:
             "atomic_group_id": self.atomic_group_id,
             "predecessor": self.predecessor,
         }
+        derivation = _operation_occurrence_derivation_projection(
+            self.derivation
+        )
+        # Keep every pre-existing occurrence id byte-identical.  The additive
+        # key exists only for an actually derived operation occurrence.
+        if derivation is not None:
+            projection["derivation"] = derivation
+        return projection
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -913,6 +950,7 @@ def project_operation_identity(operation: LegalOperation) -> OperationIdentityPr
                 effective=source.effective,
                 atomic_group_id=operation.group_id or "",
                 predecessor=_dependency_projection(operation.target_version_dependency),
+                derivation=operation.producer_occurrence_derivation,
             )
             occurrence_id = _domain_hash(
                 "occurrence",

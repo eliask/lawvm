@@ -504,3 +504,52 @@ def test_duplicate_top_level_supplements_produce_and_reconcile() -> None:
             "sha256:"
         )
     )
+
+
+def test_duplicate_base_content_uses_only_committed_serving_address_ordinal() -> None:
+    """Equal flattened content retains its exact serving-map location key."""
+
+    from lawvm.core.timeline import compile_timelines_ex
+
+    duplicate = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="A",
+        children=(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="1",
+                text="byte-identical supplement",
+            ),
+        ),
+    )
+    statute = IRStatute(
+        statute_id="test/identical-duplicate-supplements/1",
+        title="Identical duplicate supplements",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(duplicate, duplicate),
+    )
+
+    compiled = compile_timelines_ex(statute, [], include_plan=False)
+    ledger = compiled.produced_version_ledger
+    assert ledger is not None
+    schedule_rows = tuple(
+        row
+        for row in ledger.rows
+        if row.address.path == (("schedule", "A"),)
+    )
+    assert len(schedule_rows) == 2
+    first_row, second_row = schedule_rows
+    assert {first_row.address.ordinals, second_row.address.ordinals} == {
+        ((0, 1),),
+        ((0, 2),),
+    }
+    assert (
+        first_row.output_key.final_version_root
+        == second_row.output_key.final_version_root
+    )
+    assert first_row.producer.producer_root != second_row.producer.producer_root
+    assert first_row.output_key.key_root != second_row.output_key.key_root
+    assert first_row.output_subject.address == first_row.address
+    assert second_row.output_subject.address == second_row.address
+    assert first_row.address in compiled.timelines
+    assert second_row.address in compiled.timelines

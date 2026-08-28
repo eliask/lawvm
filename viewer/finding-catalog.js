@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 417,
+  "count": 422,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -2789,6 +2789,14 @@ window.LAWVM_FINDING_CATALOG = {
       "phase": "fixed_term_expiry",
       "role": "observation"
     },
+    "TEMPORAL.DUPLICATE_OPERATION_GROUP_EXPIRY_COALESCED": {
+      "description": "multiple source operation rows emitted one identical operation-group expiry fact and were conserved in one typed coalescence account",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "frontend_compile",
+      "phase": "frontend_compile",
+      "role": "observation"
+    },
     "TEMPORAL.DURATION_ARITHMETIC_AUTHORITY_MISSING": {
       "description": "duration-form whole-law validity outside the pinned 150/1930 §3 year/month rule's input domain (non-commencement anchor, unsupported unit, or unparseable period); the end is never computed ad hoc",
       "enforcement": "strict_fail",
@@ -2973,6 +2981,14 @@ window.LAWVM_FINDING_CATALOG = {
       "phase": "timeline",
       "role": "observation"
     },
+    "TIME.EE_SNAPSHOT_INTRINSIC_FACT_COALESCED": {
+      "description": "Estonia post-apply compatibility emissions for one intrinsic timeline snapshot fact were conserved in one typed coalescence account",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "estonia.grafter",
+      "phase": "temporal_postprocessing",
+      "role": "observation"
+    },
     "TIME.EMPTY_SAME_DAY_INTERVAL": {
       "description": "timeline contains a zero-length same-day effective/expiry interval",
       "enforcement": "warn",
@@ -3004,6 +3020,30 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "compile_result",
       "phase": "timeline",
       "role": "obligation"
+    },
+    "TIME.FI_RECOGNIZER_EFFECT_HISTORY_COALESCED": {
+      "description": "Finland exact-manifest primary and uncovered-repeal compatibility emissions for one effect were conserved in one typed history-coalescence account",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "apply_loop_state",
+      "phase": "temporal_postprocessing",
+      "role": "observation"
+    },
+    "TIME.FI_SNAPSHOT_OWNERSHIP_ASYMMETRY_MERGED": {
+      "description": "Finland same-effect replacement emissions with unresolved versus complete-subtree snapshot ownership were conserved under complete-subtree semantics",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "apply_loop_state",
+      "phase": "temporal_postprocessing",
+      "role": "observation"
+    },
+    "TIME.FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MERGED": {
+      "description": "Finland exact-manifest source-complete chapter insert and redundant uncovered scaffold emissions were conserved under the source-complete row's ownership semantics",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "apply_loop_state",
+      "phase": "temporal_postprocessing",
+      "role": "observation"
     },
     "TIME.MATERIALIZATION_BASE_IDENTITY_MISSING": {
       "description": "base-less PIT materialization used the compatibility statute-id placeholder because no authoritative base statute identity was provided",

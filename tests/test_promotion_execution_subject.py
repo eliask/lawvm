@@ -20,8 +20,10 @@ import pytest
 
 from lawvm.core.ir import (
     IRNode,
+    LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS,
     LegalAddress,
     LegalOperation,
+    OperationOccurrenceDerivation,
     ParameterUpdateSpec,
     ScopePredicate,
     TextSelector,
@@ -295,9 +297,12 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
     # ``range_migration`` is an additive optional projection lane: ordinary
     # operations intentionally omit it so their v1 identity bytes remain
     # stable, while populated range riders are committed and validated.
-    assert set(projection) | {"range_migration"} == {
-        field.name for field in dc.fields(LegalOperation)
-    }
+    assert set(projection) | {"range_migration"} == (
+        {
+            field.name for field in dc.fields(LegalOperation)
+        }
+        - LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS
+    )
     assert projection.get("range_migration") is None
     assert projection["op_id"] == "op:1"
     assert projection["sequence"] == 7
@@ -336,6 +341,18 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
         ),
     )
     assert closed_legal_operation_projection(changed_dependency) != projection
+
+    occurrence_derived = dc.replace(
+        operation,
+        producer_occurrence_derivation=OperationOccurrenceDerivation(
+            rule_id="test.generated_parent_effect.v1",
+            parent_effect_id=f"sha256:{'a' * 64}",
+            parent_action=operation.action,
+            parent_target=operation.target,
+        ),
+    )
+    assert occurrence_derived == operation
+    assert closed_legal_operation_projection(occurrence_derived) == projection
 
 
 def test_closed_legal_operation_projection_binds_populated_renumber_text_split():

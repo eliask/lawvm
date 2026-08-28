@@ -9,6 +9,7 @@ receipt; it does not change replay semantics).
 import pytest
 
 from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -20,7 +21,16 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_results import MaterializationCoverage, MaterializationResult
 from lawvm.estonia.fetch import AmendmentRef
-from lawvm.estonia.grafter import apply_ee_ops, apply_ee_ops_conserved, EEApplyResult
+from lawvm.estonia.ee_instruction_waist import make_text_rewrite_witness
+from lawvm.estonia.grafter import (
+    EEApplyResult,
+    EETimelineSnapshotEmission,
+    EE_TIMELINE_SNAPSHOT_COALESCENCE_FINDING_KIND,
+    apply_ee_ops,
+    apply_ee_ops_conserved,
+    coalesce_ee_timeline_snapshot_emissions,
+    ee_timeline_snapshot_coalescence_findings,
+)
 from lawvm.replay_adjudication import CompileAdjudication
 
 def _statute_with_section(label: str = "5", text: str = "Original text") -> IRStatute:
@@ -43,6 +53,153 @@ def _replace_op(*, op_id: str, sequence: int, label: str, text: str, source_id: 
         payload=IRNode(kind=IRNodeKind.SECTION, label=label, text=text),
         source=OperationSource(statute_id=source_id),
     )
+
+
+def _snapshot_emission(
+    *,
+    op_id: str,
+    sequence: int,
+    text: str = "same snapshot",
+    source_id: str = "ee/amend",
+    effective: str = "2026-01-01",
+    source_text: str = "",
+    typed_payload_witness: bool = False,
+) -> EETimelineSnapshotEmission:
+    attrs = (
+        {
+            "rewrite_witness": make_text_rewrite_witness(
+                "source clause",
+                old_surface="old",
+                new_surface="new",
+            )
+        }
+        if typed_payload_witness
+        else {}
+    )
+    return EETimelineSnapshotEmission(
+        operation=LegalOperation(
+            op_id=op_id,
+            sequence=sequence,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "5"),)),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="5",
+                text=text,
+                attrs=attrs,
+            ),
+            source=OperationSource(
+                statute_id=source_id,
+                effective=effective,
+                raw_text=source_text,
+            ),
+        )
+    )
+
+
+def test_timeline_snapshot_coalescence_conserves_one_intrinsic_fact() -> None:
+    """Compatibility spelling and unanchored prose cannot mint occurrences."""
+
+    retained = _snapshot_emission(
+        op_id="ee_snap_4",
+        sequence=4,
+        source_text="first parent clause",
+    )
+    repeated = _snapshot_emission(
+        op_id="renamed-compatibility-row",
+        sequence=91,
+        source_text="second parent clause",
+    )
+
+    result = coalesce_ee_timeline_snapshot_emissions((retained, repeated))
+
+    assert result.input_count == 2
+    assert result.retained_count == 1
+    assert result.coalesced_count == 1
+    assert result.operations == (retained.operation,)
+    assert len(result.accounts) == 1
+    account = result.accounts[0]
+    assert account.retained_emission is retained
+    assert account.coalesced_emissions == (repeated,)
+    assert account.fact.effect_id.startswith("sha256:")
+    assert account.fact.occurrence_id is None
+    assert account.fact.residual_codes == (
+        "occurrence_source_anchor_missing",
+    )
+    assert account.rule_id == (
+        "ee.timeline_snapshot.intrinsic_fact_coalescence.v1"
+    )
+    assert account.rule_family == "ontology_normalization"
+    assert account.strict_mode_disposition == (
+        "accepted_exact_equivalence_with_complete_account"
+    )
+
+    findings = ee_timeline_snapshot_coalescence_findings(result.accounts)
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.kind == EE_TIMELINE_SNAPSHOT_COALESCENCE_FINDING_KIND
+    assert not finding.blocking
+    assert finding.detail["input_snapshot_count"] == 2
+    assert finding.detail["retained_snapshot_count"] == 1
+    assert finding.detail["coalesced_snapshot_count"] == 1
+    emissions = finding.detail["emissions"]
+    assert [row["disposition"] for row in emissions] == [
+        "retained",
+        "coalesced",
+    ]
+    assert [row["compatibility_op_id"] for row in emissions] == [
+        "ee_snap_4",
+        "renamed-compatibility-row",
+    ]
+    assert [row["source_text"] for row in emissions] == [
+        "first parent clause",
+        "second parent clause",
+    ]
+    finding_spec = get_finding_spec(finding.kind)
+    assert finding_spec is not None
+    assert finding_spec.role == "observation"
+
+
+def test_timeline_snapshot_coalescence_refuses_semantic_or_unresolved_drift() -> None:
+    """Different facts and unprojectable effects remain separate inputs."""
+
+    baseline = _snapshot_emission(op_id="baseline", sequence=1)
+    different_payload = _snapshot_emission(
+        op_id="different-payload",
+        sequence=2,
+        text="different snapshot",
+    )
+    different_source = _snapshot_emission(
+        op_id="different-source",
+        sequence=3,
+        source_id="ee/other-amendment",
+    )
+    unresolved_first = _snapshot_emission(
+        op_id="unresolved-first",
+        sequence=4,
+        typed_payload_witness=True,
+    )
+    unresolved_second = _snapshot_emission(
+        op_id="unresolved-second",
+        sequence=5,
+        typed_payload_witness=True,
+    )
+
+    emissions = (
+        baseline,
+        different_payload,
+        different_source,
+        unresolved_first,
+        unresolved_second,
+    )
+    result = coalesce_ee_timeline_snapshot_emissions(emissions)
+
+    assert result.operations == tuple(
+        emission.operation for emission in emissions
+    )
+    assert result.accounts == ()
+    assert result.input_count == len(emissions)
+    assert result.coalesced_count == 0
 
 
 def test_apply_ee_ops_conserved_partitions_accepted_and_skipped() -> None:

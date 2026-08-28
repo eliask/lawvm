@@ -21,6 +21,7 @@ Properties tested:
 import copy
 import warnings
 import string
+from collections.abc import Mapping
 from dataclasses import replace as dc_replace
 from datetime import date, timedelta
 from itertools import pairwise
@@ -8002,6 +8003,30 @@ def test_1982_710_section_6_keeps_2006_1329_first_moment_after_temporary_expiry(
       is no longer active at 2009-01-01
     """
     master = replay_1982_710_legal_pit
+
+    coalescence_findings = tuple(
+        finding
+        for finding in master.findings
+        if finding.kind
+        == "TEMPORAL.DUPLICATE_OPERATION_GROUP_EXPIRY_COALESCED"
+        and finding.source_statute == "2003/155"
+        and finding.detail["expires"] == "2008-08-01"
+    )
+    coalescence_finding, = coalescence_findings
+    assert coalescence_finding.detail["merged_source_row_count"] == 2
+    assert coalescence_finding.detail["retained_event_count"] == 1
+    assert coalescence_finding.detail["coalesced_duplicate_count"] == 1
+    assert coalescence_finding.detail["rule_family"] == "ontology_normalization"
+    assert coalescence_finding.detail["strict_mode_disposition"] == (
+        "accepted_exact_equivalence_with_complete_account"
+    )
+    source_rows = coalescence_finding.detail["source_rows"]
+    assert isinstance(source_rows, tuple)
+    assert {
+        row["action"]
+        for row in source_rows
+        if isinstance(row, Mapping)
+    } == {"insert", "renumber"}
 
     timelines = master.timelines or {}
 

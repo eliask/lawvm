@@ -664,10 +664,10 @@ def test_timeline_output_refuses_duplicate_intrinsic_plan_identity() -> None:
         quote_hash="sha256:" + "a" * 64,
     )
 
-    def operation() -> LegalOperation:
+    def operation(*, op_id: str, sequence: int) -> LegalOperation:
         return LegalOperation(
-            op_id="same-coordinate",
-            sequence=0,
+            op_id=op_id,
+            sequence=sequence,
             action=StructuralAction.REPLACE,
             target=address,
             payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
@@ -687,7 +687,52 @@ def test_timeline_output_refuses_duplicate_intrinsic_plan_identity() -> None:
     ):
         compile_timelines_ex(
             base,
-            [operation(), operation()],
+            [
+                operation(op_id="batch:1", sequence=1),
+                operation(op_id="batch:2", sequence=2),
+            ],
+            include_plan=True,
+        )
+
+
+def test_timeline_output_refuses_events_distinguished_only_by_event_id() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/duplicate-event-identity",
+        title="Duplicate event identity",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="text"),),
+        ),
+    )
+
+    def event(event_id: str) -> TemporalEvent:
+        return TemporalEvent(
+            event_id=event_id,
+            kind="expire",
+            expires="2024-01-01",
+            source=OperationSource(
+                statute_id="2024/duplicate-events",
+                expires="2024-01-01",
+            ),
+            scope=TemporalScope(
+                target_statute=base.statute_id,
+                exact_addresses=(address,),
+            ),
+        )
+
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducerIdentityCollisionError,
+    )
+
+    with pytest.raises(
+        TimelineProducerIdentityCollisionError,
+        match="duplicate producer root",
+    ):
+        compile_timelines_ex(
+            base,
+            [],
+            temporal_events=(event("batch:event:1"), event("batch:event:2")),
             include_plan=True,
         )
 

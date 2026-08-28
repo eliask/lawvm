@@ -648,6 +648,11 @@ def test_replay_ee_to_pit_does_not_reapply_unsliced_insert_on_later_same_act_sli
     assert result.n_ops_missing == 0
     assert result.n_con_missing == 0
     assert result.divergences == []
+    assert all(
+        type(kind) is str
+        for snapshot in result.applied_snapshot_ops
+        for kind, _label in snapshot.target.path
+    )
 
 
 def test_replay_ee_to_pit_closes_spordiseadus_insert_after_duplication_family() -> None:

@@ -13,6 +13,7 @@ from lawvm.core.elaboration_context import TargetContext, TargetUnitKind
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
+from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.temporal import (
     TemporalEvent,
     TemporalOperationSelector,
@@ -97,6 +98,7 @@ from lawvm.finland.replay_history_emission import (
     FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID,
     FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
     FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID,
+    FI_SUFFIX_MIGRATION_PARENT_EFFECT_DERIVATION_RULE_ID,
     FI_SECTION_MOVE_INSERT_DESTINATION_REBIND_PROJECTION_RULE_ID,
     FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID,
     FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID,
@@ -8920,12 +8922,32 @@ def test_apply_group_withholds_item_insert_suffix_without_typed_substep_preceden
         StructuralAction.RENUMBER,
         StructuralAction.INSERT,
     ]
-    assert proved_rows[0].target.path == target
-    assert proved_rows[0].destination is not None
-    assert proved_rows[0].destination.path == destination
+    migration_row, insert_row = proved_rows
+    assert migration_row.target.path == target
+    assert migration_row.destination is not None
+    assert migration_row.destination.path == destination
+    occurrence_derivation = migration_row.producer_occurrence_derivation
+    assert occurrence_derivation is not None
+    assert occurrence_derivation.rule_id == (
+        FI_SUFFIX_MIGRATION_PARENT_EFFECT_DERIVATION_RULE_ID
+    )
+    assert occurrence_derivation.parent_action is StructuralAction.INSERT
+    assert occurrence_derivation.parent_target.path == target
+    assert occurrence_derivation.parent_effect_id == (
+        project_operation_identity(insert_row).effect_id
+    )
+    assert occurrence_derivation.parent_effect_id == (
+        project_operation_identity(
+            dc_replace(
+                insert_row,
+                op_id="renamed-parent-compatibility-id",
+                sequence=91,
+            )
+        ).effect_id
+    )
     # IR stores Finnish item targets as paragraph nodes; export preserves that
     # canonical address rather than the legacy semantic ``item`` spelling.
-    assert proved_rows[1].target.path == target
+    assert insert_row.target.path == target
     assert proved_pathologies == []
 
     # Producer evidence ordering must not accidentally manufacture composite

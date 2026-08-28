@@ -21,7 +21,13 @@ from lawvm.core.canonical_intent import (
     OccupancyPolicy,
     Replace,
 )
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import (
+    IRNode,
+    LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+)
 from lawvm.core.compile_result import AdmissibleBindingCoverage
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.parse_witness import ParseWitness
@@ -1420,10 +1426,15 @@ def test_boundary_manifest_covers_every_legal_operation_field():
 
     from lawvm.finland.execution_subject_adapter import (
         _LEGAL_OPERATION_BOUNDARY_READ_SET,
+        _LEGAL_OPERATION_NON_BOUNDARY_IDENTITY_SET,
     )
 
     assert {field.name for field in dc.fields(LegalOperation)} == set(
         _LEGAL_OPERATION_BOUNDARY_READ_SET
+        | _LEGAL_OPERATION_NON_BOUNDARY_IDENTITY_SET
+    )
+    assert _LEGAL_OPERATION_NON_BOUNDARY_IDENTITY_SET == (
+        LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS
     )
 
 
