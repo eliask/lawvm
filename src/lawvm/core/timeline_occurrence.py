@@ -3752,8 +3752,92 @@ def _build_output_subject_validator() -> Callable[..., None]:
 _validate_output_subject_for_producer = _build_output_subject_validator()
 
 
-def _provision_version_root(version: ProvisionVersion) -> str:
-    return semantic_hash(_intrinsic_final_version_projection(version))
+def _intrinsic_version_source_occurrence_projection(
+    source: OperationSource,
+    _source_type: type[OperationSource] = OperationSource,
+) -> JsonValue:
+    """Project source facts that identify a final-version occurrence."""
+
+    if type(source) is not _source_type:
+        raise TypeError("source must be an exact OperationSource")
+    anchor = source.source_anchor
+    return {
+        "statute_id": source.statute_id,
+        "effective": source.effective,
+        "source_anchor": (
+            {
+                "source_artifact_id": anchor.source_artifact_id,
+                "byte_offset": anchor.byte_offset,
+                "byte_len": anchor.byte_len,
+                "quote_hash": anchor.quote_hash,
+            }
+            if anchor is not None
+            else None
+        ),
+        "authority_layer": source.authority_layer,
+        "legal_status": source.legal_status,
+        "branch_id": source.branch_id,
+        "scenario_id": source.scenario_id,
+    }
+
+
+def _intrinsic_final_version_projection(
+    version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+    _project_origin: Callable[
+        [ProvisionWriteOrigin | None],
+        _ReplayOriginProjection,
+    ] = _replay_origin_projection,
+    _project_applicability: Callable[
+        [Sequence[ScopePredicate]], tuple[tuple[str, tuple[str, ...]], ...]
+    ] = _applicability_projection,
+    _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
+    _project_source: Callable[[OperationSource], JsonValue] = (
+        _intrinsic_version_source_occurrence_projection
+    ),
+    _schema: str = _INTRINSIC_FINAL_VERSION_SCHEMA,
+) -> JsonValue:
+    """Project intrinsic final value without legacy enumeration coordinates."""
+
+    if type(version) is not _version_type:
+        raise TypeError("version must be an exact ProvisionVersion")
+    source = version.source
+    (
+        _legacy_origin_op_id,
+        origin_action,
+        origin_original,
+        origin_landed,
+        origin_destination,
+        origin_effective,
+    ) = _project_origin(version.replay_origin)
+    return {
+        "schema": _schema,
+        "effective": version.effective,
+        "enacted": version.enacted,
+        "expires": version.expires,
+        "variant_kind": version.variant_kind,
+        "applicability": list(_project_applicability(version.applicability)),
+        "content_root": _content_hash(version.content),
+        "source": _project_source(source) if source is not None else None,
+        "snapshot_ownership": version.snapshot_ownership,
+        "replay_origin": {
+            "action": origin_action,
+            "original_target": origin_original,
+            "landed_target": origin_landed,
+            "declared_destination": origin_destination,
+            "resolved_effective": origin_effective,
+        },
+    }
+
+
+def _provision_version_root(
+    version: ProvisionVersion,
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _intrinsic_final_version_projection
+    ),
+    _semantic_hash: Callable[[JsonValue], str] = semantic_hash,
+) -> str:
+    return _semantic_hash(_project_version(version))
 
 
 def _closed_address_projection_value(address: LegalAddress) -> JsonValue:
@@ -3762,6 +3846,20 @@ def _closed_address_projection_value(address: LegalAddress) -> JsonValue:
     )
 
     return closed_address_projection(address)
+
+
+def _validate_final_version_carrier(
+    version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+    _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
+) -> None:
+    if type(version) is not _version_type:
+        raise TypeError("version must be an exact ProvisionVersion")
+    recomputed = _content_hash(version.content)
+    if version.content_hash != recomputed:
+        raise ValueError(
+            "ProvisionVersion.content_hash does not match recomputed content hash"
+        )
 
 
 @final
@@ -3776,26 +3874,38 @@ class OutputKey:
     final_version_root: str
     key_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
-        _require_account_root(self.producer_root)
-        if type(self.output_role) is not TimelineProducedVersionOutputRole:
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue], str] = _require_account_root,
+        _role_type: type[TimelineProducedVersionOutputRole] = (
+            TimelineProducedVersionOutputRole
+        ),
+        _address_type: type[LegalAddress] = LegalAddress,
+        _project_address: Callable[[LegalAddress], JsonValue] = (
+            _closed_address_projection_value
+        ),
+        _semantic_hash: Callable[[JsonValue], str] = semantic_hash,
+        _key_schema: str = _OUTPUT_KEY_SCHEMA,
+    ) -> None:
+        _require_root(self.producer_root)
+        if type(self.output_role) is not _role_type:
             raise TypeError("OutputKey.output_role must be exact")
-        _require_account_root(self.output_subject_identity_root)
-        if type(self.address) is not LegalAddress:
+        _require_root(self.output_subject_identity_root)
+        if type(self.address) is not _address_type:
             raise TypeError("OutputKey.address must be an exact LegalAddress")
-        _require_account_root(self.final_version_root)
+        _require_root(self.final_version_root)
         object.__setattr__(
             self,
             "key_root",
-            semantic_hash(
+            _semantic_hash(
                 {
-                    "schema": _OUTPUT_KEY_SCHEMA,
+                    "schema": _key_schema,
                     "producer_root": self.producer_root,
                     "output_role": self.output_role.value,
                     "output_subject_identity_root": (
                         self.output_subject_identity_root
                     ),
-                    "address": _closed_address_projection_value(self.address),
+                    "address": _project_address(self.address),
                     "final_version_root": self.final_version_root,
                 }
             ),
@@ -3812,6 +3922,11 @@ def _compute_output_key(
     _validate_output_subject: Callable[..., None] = (
         _validate_output_subject_for_producer
     ),
+    _validate_version: Callable[[ProvisionVersion], None] = (
+        _validate_final_version_carrier
+    ),
+    _key_type: type[OutputKey] = OutputKey,
+    _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
 ) -> OutputKey:
     _validate_output_subject(
         output_role=output_role,
@@ -3819,14 +3934,43 @@ def _compute_output_key(
         address=address,
         producer=producer,
     )
-    _validate_final_version_carrier(final_version)
-    return OutputKey(
+    _validate_version(final_version)
+    return _key_type(
         producer_root=producer.producer_root,
         output_role=output_role,
         output_subject_identity_root=output_subject.identity_root,
         address=address,
-        final_version_root=_provision_version_root(final_version),
+        final_version_root=_version_root(final_version),
     )
+
+
+def _validate_output_key_against_row_fields(
+    *,
+    output_key: OutputKey,
+    producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+    output_role: TimelineProducedVersionOutputRole,
+    output_subject: TimelineProducedVersionOutputSubject,
+    address: LegalAddress,
+    final_version: ProvisionVersion,
+    _key_type: type[OutputKey] = OutputKey,
+    _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+) -> None:
+    """Cross-check every key fact against its exact row primitive."""
+
+    if type(output_key) is not _key_type:
+        raise TypeError("output_key must be an exact OutputKey")
+    if output_key.producer_root != producer.producer_root:
+        raise ValueError("output_key producer_root does not match row producer")
+    if output_key.output_role is not output_role:
+        raise ValueError("output_key output_role does not match row output role")
+    if output_key.output_subject_identity_root != output_subject.identity_root:
+        raise ValueError(
+            "output_key subject root does not match row output subject"
+        )
+    if output_key.address != address:
+        raise ValueError("output_key address does not match row address")
+    if output_key.final_version_root != _version_root(final_version):
+        raise ValueError("output_key version root does not match row final version")
 
 
 @final
@@ -3860,16 +4004,6 @@ def _compute_row_identity(
             "output_key_root": output_key.key_root,
         }
     )
-
-
-def _validate_final_version_carrier(version: ProvisionVersion) -> None:
-    if type(version) is not ProvisionVersion:
-        raise TypeError("version must be an exact ProvisionVersion")
-    recomputed = irnode_content_hash(version.content)
-    if version.content_hash != recomputed:
-        raise ValueError(
-            "ProvisionVersion.content_hash does not match recomputed content hash"
-        )
 
 
 def _producer_canonical_body(
@@ -3948,6 +4082,15 @@ class TimelineProducedVersionRow:
         _validate_output_subject: Callable[..., None] = (
             _validate_output_subject_for_producer
         ),
+        _recompute_output_key: Callable[..., OutputKey] = _compute_output_key,
+        _cross_check_output_key: Callable[..., None] = (
+            _validate_output_key_against_row_fields
+        ),
+        _validate_version: Callable[[ProvisionVersion], None] = (
+            _validate_final_version_carrier
+        ),
+        _recompute_row_identity: Callable[..., str] = _compute_row_identity,
+        _recompute_row_root: Callable[..., str] = _compute_row_root,
     ) -> None:
         if type(self.producer) not in {
             BaseVersionProducer,
@@ -3975,8 +4118,16 @@ class TimelineProducedVersionRow:
             raise ValueError("population_coordinate must be a non-negative int")
         if self.enrichment_chain_root is not None:
             _require_account_root(self.enrichment_chain_root)
-        _validate_final_version_carrier(self.final_version)
-        expected_output_key = _compute_output_key(
+        _validate_version(self.final_version)
+        _cross_check_output_key(
+            output_key=self.output_key,
+            producer=self.producer,
+            output_role=self.output_role,
+            output_subject=self.output_subject,
+            address=self.address,
+            final_version=self.final_version,
+        )
+        expected_output_key = _recompute_output_key(
             producer=self.producer,
             output_role=self.output_role,
             output_subject=self.output_subject,
@@ -3985,10 +4136,10 @@ class TimelineProducedVersionRow:
         )
         if self.output_key != expected_output_key:
             raise ValueError("output_key does not recompute from row fields")
-        expected_identity = _compute_row_identity(output_key=self.output_key)
+        expected_identity = _recompute_row_identity(output_key=self.output_key)
         if self.row_identity != expected_identity:
             raise ValueError("row_identity does not recompute from row fields")
-        expected_root = _compute_row_root(
+        expected_root = _recompute_row_root(
             row_identity=self.row_identity,
             output_key=self.output_key,
             producer=self.producer,
@@ -4371,8 +4522,16 @@ class _TimelineProducedRowDraft:
         final_version: ProvisionVersion,
         occurrence_handle: int,
         enrichment_chain_root: str | None = None,
+        _compute_key: Callable[..., OutputKey] = _compute_output_key,
+        _cross_check_key: Callable[..., None] = (
+            _validate_output_key_against_row_fields
+        ),
+        _validate_version: Callable[[ProvisionVersion], None] = (
+            _validate_final_version_carrier
+        ),
+        _compute_identity: Callable[..., str] = _compute_row_identity,
     ) -> None:
-        _validate_final_version_carrier(final_version)
+        _validate_version(final_version)
         self.producer = producer
         self.output_role = output_role
         self.output_subject = output_subject
@@ -4380,14 +4539,22 @@ class _TimelineProducedRowDraft:
         self.final_version = final_version
         self.enrichment_chain_root = enrichment_chain_root
         self.occurrence_handle = occurrence_handle
-        self.output_key = _compute_output_key(
+        self.output_key = _compute_key(
             producer=producer,
             output_role=output_role,
             output_subject=output_subject,
             address=address,
             final_version=final_version,
         )
-        self.row_identity = _compute_row_identity(output_key=self.output_key)
+        _cross_check_key(
+            output_key=self.output_key,
+            producer=producer,
+            output_role=output_role,
+            output_subject=output_subject,
+            address=address,
+            final_version=final_version,
+        )
+        self.row_identity = _compute_identity(output_key=self.output_key)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -5466,90 +5633,6 @@ class TimelineMapWorkspace:
             produced_version_population=population,
             join_populations=joins,
         )
-
-
-def _intrinsic_version_source_occurrence_projection(
-    source: OperationSource,
-) -> JsonValue:
-    """Project only source facts that identify a final-version occurrence.
-
-    The source unit, exact source anchor, effective moment, and branch/status
-    context locate the legal occurrence carried by the version.  The full
-    source carrier also contains acquisition/display evidence, correction and
-    commencement presentation, expiry explanation, and an apply-cardinality
-    diagnostic.  Those facts remain available through
-    :func:`_full_provision_version_projection`; they do not remint a produced
-    legal-version occurrence.
-    """
-
-    if type(source) is not OperationSource:
-        raise TypeError("source must be an exact OperationSource")
-    anchor = source.source_anchor
-    return {
-        "statute_id": source.statute_id,
-        "effective": source.effective,
-        "source_anchor": (
-            {
-                "source_artifact_id": anchor.source_artifact_id,
-                "byte_offset": anchor.byte_offset,
-                "byte_len": anchor.byte_len,
-                "quote_hash": anchor.quote_hash,
-            }
-            if anchor is not None
-            else None
-        ),
-        "authority_layer": source.authority_layer,
-        "legal_status": source.legal_status,
-        "branch_id": source.branch_id,
-        "scenario_id": source.scenario_id,
-    }
-
-
-def _intrinsic_final_version_projection(version: ProvisionVersion) -> JsonValue:
-    """Project the intrinsic final value of one serving timeline version.
-
-    Content, the effective/enacted/expiry interval, variant status,
-    applicability, closed source-occurrence/status facts, snapshot ownership,
-    and the semantic action/address/effective facts of a replay origin are
-    facts of the produced version. ``operation_sequence`` and the replay
-    origin's ``op_id`` are compatibility enumeration coordinates, so neither
-    may remint output identity. The serving ``ProvisionVersion`` itself
-    remains unchanged.
-    """
-
-    if type(version) is not ProvisionVersion:
-        raise TypeError("version must be an exact ProvisionVersion")
-    source = version.source
-    (
-        _legacy_origin_op_id,
-        origin_action,
-        origin_original,
-        origin_landed,
-        origin_destination,
-        origin_effective,
-    ) = _replay_origin_projection(version.replay_origin)
-    return {
-        "schema": _INTRINSIC_FINAL_VERSION_SCHEMA,
-        "effective": version.effective,
-        "enacted": version.enacted,
-        "expires": version.expires,
-        "variant_kind": version.variant_kind,
-        "applicability": list(_applicability_projection(version.applicability)),
-        "content_root": irnode_content_hash(version.content),
-        "source": (
-            _intrinsic_version_source_occurrence_projection(source)
-            if source is not None
-            else None
-        ),
-        "snapshot_ownership": version.snapshot_ownership,
-        "replay_origin": {
-            "action": origin_action,
-            "original_target": origin_original,
-            "landed_target": origin_landed,
-            "declared_destination": origin_destination,
-            "resolved_effective": origin_effective,
-        },
-    }
 
 
 def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:

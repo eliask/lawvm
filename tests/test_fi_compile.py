@@ -1201,11 +1201,15 @@ def test_temporary_expiry_stamps_the_operation_without_capping_background() -> N
     )
 
 
-def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> None:
+def test_temporary_expiry_coalesces_one_fact_with_complete_source_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.frontend_compile as frontend_compile_module
     from lawvm.core.timeline_temporal_events import temporal_overrides_for_op
     from lawvm.finland.frontend_compile import (
         FI_TEMPORARY_EXPIRY_COALESCENCE_RULE_ID,
         FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_FINDING_KIND,
+        TemporaryEventFact,
         TemporaryEventCoalescenceResult,
         TemporaryExpiryCoalescenceAccount,
         TemporaryExpiryRepresentativeResidual,
@@ -1331,30 +1335,27 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
         for emission in emissions
         if emission.event.kind == "commence"
     )
-    first_commence, _other_commence = commence_emissions
-    forged_commence = replace(
-        first_commence,
-        event=replace(
-            first_commence.event,
-            event_id="fi-temporary:2003/155:forged:commence",
-        ),
-        source_row=replace(
+    first_commence, other_commence = commence_emissions
+    with pytest.raises(
+        ValueError,
+        match="compatibility_op_id must recompute from its exact operation",
+    ):
+        replace(
             first_commence.source_row,
             compatibility_op_id="forged-commence-compatibility",
-        ),
-    )
+        )
     commence_fact = _temporary_event_fact(first_commence.event)
     with pytest.raises(ValueError, match="fact must be an expiry"):
         TemporaryExpiryCoalescenceAccount(
             fact=commence_fact,
             retained_emission=first_commence,
-            coalesced_emissions=(forged_commence,),
+            coalesced_emissions=(other_commence,),
             representative_policy=result.representative_policy,
         )
     with pytest.raises(ValueError, match="fact must be an expiry"):
         TemporaryExpiryRepresentativeResidual(
             fact=commence_fact,
-            input_emissions=(first_commence, forged_commence),
+            input_emissions=(first_commence, other_commence),
         )
     with pytest.raises(ValueError, match="operation-group binding"):
         TemporaryExpiryCoalescenceAccount(
@@ -1367,29 +1368,32 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
             representative_policy=result.representative_policy,
         )
     commence_result = coalesce_temporary_expiry_emissions(
-        (first_commence, forged_commence)
+        (first_commence, other_commence)
     )
     assert commence_result.accounts == ()
     assert commence_result.representative_residuals == ()
     assert commence_result.retained_emissions == (
         first_commence,
-        forged_commence,
+        other_commence,
     )
     assert tuple(event.kind for event in commence_result.events) == (
         "commence",
         "commence",
     )
 
-    extra_expiry = replace(
-        account.retained_emission,
-        event=replace(
-            account.retained_emission.event,
-            event_id="fi-temporary:2003/155:extra:expire",
+    third_operation = replace(
+        inserted,
+        op_id="op_-1",
+        sequence=4,
+    )
+    _third_commence, extra_expiry = _temporary_events_for_op(
+        AmendmentOp(
+            op_id=third_operation.op_id,
+            op_type=OpType.INSERT,
+            lo=third_operation,
         ),
-        source_row=replace(
-            account.retained_emission.source_row,
-            compatibility_op_id="extra-expiry-compatibility",
-        ),
+        "2003/155",
+        target_statute="1982/710",
     )
     with pytest.raises(
         ValueError,
@@ -1466,6 +1470,53 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
             coalesced_emissions=(equal_second,),
             representative_policy=tie_result.representative_policy,
         )
+
+    other_address = LegalAddress(
+        path=(("chapter", "3"), ("section", "7"))
+    )
+    other_source = OperationSource(
+        statute_id="2004/200",
+        effective="2004-09-01",
+        expires="2009-09-01",
+    )
+    other_operation = LegalOperation(
+        op_id="op_other",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=other_address,
+        source=other_source,
+        group_id="2004/200",
+    )
+    distinct_commence, _distinct_expiry = _temporary_events_for_op(
+        AmendmentOp(
+            op_id=other_operation.op_id,
+            op_type=OpType.INSERT,
+            lo=other_operation,
+        ),
+        "2004/200",
+        target_statute="1999/100",
+    )
+    assert _temporary_event_fact(distinct_commence.event) != commence_fact
+
+    def forged_constant_expiry_fact(
+        _event: TemporalEvent,
+    ) -> TemporaryEventFact:
+        return account.fact
+
+    monkeypatch.setattr(
+        frontend_compile_module,
+        "_temporary_event_fact",
+        forged_constant_expiry_fact,
+    )
+    commence_partition = coalesce_temporary_expiry_emissions(
+        (first_commence, distinct_commence)
+    )
+    assert commence_partition.retained_emissions == (
+        first_commence,
+        distinct_commence,
+    )
+    assert commence_partition.accounts == ()
+    assert commence_partition.representative_residuals == ()
     with pytest.raises(ValueError, match="one typed unresolved decision"):
         TemporaryEventCoalescenceResult(
             input_emissions=(equal_first, equal_second),
@@ -1488,22 +1539,19 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
         touched_addresses=(address,),
     )
 
-    rewritten = tuple(
+    with pytest.raises(
+        ValueError,
+        match="event_id does not recompute from its operation and group",
+    ):
         replace(
-            emission,
+            account.retained_emission,
             event=replace(
-                emission.event,
-                event_id=f"rewritten:{emission.event.event_id}",
+                account.retained_emission.event,
+                event_id=(
+                    f"rewritten:{account.retained_emission.event.event_id}"
+                ),
             ),
         )
-        for emission in emissions
-    )
-    rewritten_result = coalesce_temporary_expiry_emissions(rewritten)
-    rewritten_account, = rewritten_result.accounts
-    assert rewritten_account.fact == account.fact
-    assert len(
-        tuple(event for event in rewritten_result.events if event.kind == "expire")
-    ) == 1
 
 
 def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_temporary() -> None:

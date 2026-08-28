@@ -84,7 +84,7 @@ non-positive-law source state from Code-expression projection.
 | Provision identity and lineage | `OBSERVATION` + `PREDECESSOR` | `core.provision_identity` has observation carriers; `IdentityLedger` freezes migration events and truthfully emits identity-not-computed results. The Finland exact whole-node Replace path supplies the first real structural transition consumer but carries no identity consequence. | There is no relation-first `EstablishedProvisionIdentity | ImportedIncarnationIdentity | ProvisionIdentityUnresolved` owner, exact-locus imported bootstrap, nominal imported assignment/base-version occurrence, same-slot continuity consequence, complete source-assignment/destination-occupancy binding, or closed scoped `LegalIdentityStateValue`/history. Incarnation and assignment carriers still combine identity with lifecycle/interval facts; version identity includes authority support. `IdentityLedger` is an address-migration observation ledger, while timeless address-cycle checks and timeline rekey/rebirth logic still reconstruct lineage at query/history time. |
 | Legal absence | `PREDECESSOR` | Timeline versions can carry `content=None`; compilation emits `TimelineAbsenceAdmissionContext`; PIT validates selected absence against operation/source/compile bindings. | The target is the address-locus-first programme in `LAWVM_LEGAL_NEGATIVE_STATE_PROGRAM.md`, but no qualified producer/history/consumer cutover exists. Permanent repeal is not yet a state-owned negative region. Query-time admission and tombstone/content sentinels remain predecessors; `ExplicitlyAbsent` and `NoStateAtQuery` are not yet backed uniformly by checked negative state. |
 | U.S. legal-expression/codification relation | `OBSERVATION` + `PREDECESSOR` | `us_federal.codification_ledger` carries typed originating-work, underlying-Act replay-account, relation-ledger, checkpoint, and comparison evidence; `nonpositive.resolve_nonpositive_target` supplies parenthetical/href/Table III/note witnesses; the dry-run exposes the source join. The serving compatibility route can use classification evidence to land a Public Law amendment on a USC address. | No exact source-law/Code-expression subject split, complete candidate universe, proposition-nominal relation outcome/account/check, active relation history, underlying-Act legal-state consumer, or Code-expression projection cutover exists. Direct editorial classification-to-USC mutation remains a predecessor. `unmapped` is not proved uncodified status, and fixed-false/projection-only reports are not authority. Detailed U.S.-local target: `jurisdictions/us/spec/US_NONPOSITIVE_TITLES.md` §8. |
-| Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. The five-partition producer denominator (`TimelineDeclaredProducerPopulation`, with structurally present but exactly empty migration and committed-contribution arms) is declared immutably before the first write; every write path requires declared membership, and every writable declared producer holds a predeclared zero-output production join. Operation producers reuse one population-wide canonical effect/occurrence projection. Core resolves proposed derivations as an acyclic dependency graph; the identity rider commits only the declared relation kind and the final admitted parent producer-occurrence root, never proposal evidence or failed-proposal status. The production builder freezes each population row's producer projection and root; the row recomputes it through a definition-time captured canonical builder rather than the rebindable production global, and admission consumes the stored root verbatim. Temporal-event producers exclude legacy `event_id`; final-version identity excludes `operation_sequence`, replay-origin `op_id`, and source presentation/apply-diagnostic fields while committing the closed source occurrence. Rows, production/enrichment joins, and reconciliation receipts retain canonical intrinsic-root order. The eight-way role/type validator captures its exact classes and inner helper in one definition-time closure; output-key and produced-row consumers in turn capture that outer validator at definition time. The workspace is runtime-sealed, and direct landings precompute every fallible fact before mutation and then commit without overridable dispatch. A base seed may retain only the exact ordinal-bearing `LegalAddress` emitted by the canonical base walk, installed as its serving-map key, and rejoined during finalization. That bounded location key preserves real flattened siblings whose content coincides but whose omitted parent context differs; it is explicitly not a claim that traversal position is intrinsic provision identity. Private integer handles remain construction-time coordinates with no root or retained field. | Finland emission surfaces answer the intrinsic predicate: the two suffix-migration stages bind different admitted causal-parent relations, while an exact repeat binds the same relation and collides. Duplicate operation-group expiries coalesce only under a unique canonical representative; their accounts and unresolved residuals are closed to the duplicate operation-group-expiry universe. Equal maximal compatibility keys retain every emission and produce a typed blocking unresolved decision whose equal-value tie result is invariant under reversal. The 41 adjudicated recognizer-duplication history pairs (7 original plus 34 formerly blocking pairs across 20 parents) are migrated process-locally under a content-hash-pinned exact-subject manifest. Executable tests independently literal-pin the manifest root as well as the 27/10/4 census, every current migrated materialized digest, and the complete migrated timeline-history digest of every affected parent. The earlier all-row byte-parity comparisons remain measurements, not committed counterfactual proofs. The full corpus sweep was collision-free, but owner ratification remains pending at the freeze step. Unmanifested pairs remain typed blocking collisions; no positional fallback is admitted. The standalone-event atomic write plan, an enforced exclusive writer across every serving mutation route, post-construction frozen-root mutation resistance, account integration of the declared population, and a checker independent of the mutable workspace remain later contracts. |
+| Timeline output occurrence/freeze | `TRANSITIONAL` + `SERVING` | `TimelineMapWorkspace`, produced-version rows, reconciliation receipts, `TimelineVersionIndexFinalization`, and the complete-version-index account co-produce the serving map and accounts. The immutable five-partition producer denominator is declared before the first write, every write requires membership, and every writable producer starts with a zero-output join. For each operation row the inspectable producer supplies a candidate, while the row independently rederives the complete intrinsic identity and producer projection from the exact `LegalOperation`, admitted derivation, and retained derivation residuals through definition-time-captured operation-calculus callables; supplied projections are comparison values only. An unresolved effect producer commits its recomputable `EffectIdentityBody` facts. Draft and final-row construction capture output-key computation, and the final row cross-checks producer root, role, subject root, address, and final-version root against its own fields. The role/type validator separately captures its exact classes and helper. Expiry coalescence captures the event-fact projector at the builder and each account, residual, and result validation boundary. Exact-operation temporary emissions bind compatibility id, event source, exact target scope, owned group/date facts, and event shape to the source operation; an operationless row requires a blank compatibility id and contributes no unproved evidence discriminator to representative ordering. The workspace is runtime-sealed and direct landings precompute fallible facts before mutation. Private integer handles remain construction-only. | Finland qualification still establishes only proposition-local evidence: two suffix stages bind distinct causal parents while an exact repeat collides; the 41 adjudicated recognizer-duplication pairs remain process-local under the content-pinned manifest, with literal census and product pins. Unmanifested pairs remain typed blocking collisions. Workspace aliasing, post-construction `object.__setattr__` mutation, the standalone-event writer (including its external target-statute/amendment arguments), enforced exclusive writer ownership, account integration of the declared population, and a checker independent of the mutable workspace remain later contracts. |
 | PIT selection and composition | `SERVING` + `PREDECESSOR` | `materialize_pit_ex` returns `MaterializationResult`, `IRStatute`, degradation metadata, tombstones, coverage, and substantial lineage/materialization evidence. The final Finland caller supplies lineage-adjusted timeline mappings plus loose base/query/callback/admission inputs rather than a subject built from the final `TimelineCompilationResult`. | There is no closed `MaterializationRequest`/`MaterializationSubject`, exact base-root-plus-timeline locus denominator, complete final-index candidate population, `SelectedLegalStateCut`, overlap-partitioned snapshot-relation set, closed legal-state value, or completed/withheld/unavailable result algebra. Selection remains interleaved with content cleaning, sparse-ownership inference, migration/rekey choice, query-time absence admission, topology heuristics, and publication projection. |
 | Computation lifecycle/check/seal/retention/reuse | `TRANSITIONAL` + `PREDECESSOR` | `StageResult`, `PhaseResult`, transition/certificate accounts, public certificate schema, promotion-chain carriers, and a bounded assurance composition pilot exist. Artifact-store and reuse-admission scaffolds are implemented in Core and exercised by tests. | There is no landed common claim/producer/computation-reference lifecycle with proposition-nominal outcomes, accounts, checks, and checked wrappers. `StageResult` remains a broad generic compatibility carrier; `PhaseResult.merge` retains later-output-wins plus accumulated semantic side streams. Current artifact identity combines semantic and retention concerns, storage IO lives in Core, and no non-test source consumer of the store/reuse scaffold was found at the review base. A universal dossier is not the target. |
 | Dependency closure/freshness/incremental reconstruction | `OBSERVATION` + `PREDECESSOR` | `StageDependencySchema` rejects missing, unknown, or duplicate declared string roles; `StageReuseAdmission` compares stored-artifact dependency roots with supplied live-head roots. Finland cited scope has one detached five-role schema used by tests/qualification surfaces. | Declared role-map completeness is not a qualified dependency theorem. There is no production owner for a complete current closure account, freshness obligations, exact checked reuse decisions, current/prior unit correspondence, removed-unit accounting, or fresh aggregate reconstruction. The store-coupled scaffold and live-head equality cannot claim semantic reuse; no serving or persistent cutover follows. |
@@ -387,17 +387,30 @@ including every excluded evidence and compatibility field.
 
 Operation producer roots are derived once for the complete declared operation
 population by the canonical effect/occurrence owner. Each population row
-carries the production builder's frozen producer projection and root, then
-recomputes both through a definition-time captured canonical builder that does
-not resolve the production builder global. Production admission consumes the
-stored root verbatim. Rebinding the builder or a later projector therefore
-cannot make construction and checking agree on a widened preimage. Changing
-only `op_id` or sequence cannot create another producer. The production
-boundary and plan both consume that same population identity, including for a
-blank legacy `op_id`.
-If the canonical owner is unresolved, both carry the same typed identity status
-and residuals; if two inputs remain indistinguishable, production refuses the
-repeated producer root and the plan records the same collision class.
+receives the production builder's frozen candidate identity, producer
+projection, and root. Its validator then rederives the complete
+`OperationIdentityProjection` and `OperationProducerIdentityProjection` from
+the exact `LegalOperation`, admitted derivation, and retained derivation
+residuals. Every module-owned projector and preimage helper on that
+recomputation path is captured at definition time; neither supplied projection
+is an input to the check. Production remains inspectable, so rebinding a
+producer helper can only create a candidate that the closed row recomputation
+refuses. Admission consumes the validated stored root verbatim. Changing only
+`op_id` or sequence cannot create another producer. The production boundary
+and plan both consume that same population identity, including for a blank
+legacy `op_id`.
+
+If effect identity is unresolved, the producer preimage commits the already
+typed and recomputable `EffectIdentityBody` facts. Failed canonical bytes and
+their diagnostic vocabulary remain evidence rather than producer distinction.
+If two inputs are still indistinguishable, production refuses the repeated
+producer root and the plan records the same collision class.
+
+Draft construction and `TimelineProducedVersionRow` each reach output-key
+construction through a definition-time-captured `_compute_output_key`
+reference. The final row independently cross-checks the key's producer root,
+role, subject identity root, address, and final-version root against its own
+fields before accepting the recomputed key.
 Temporal-event roots commit kind and temporal bounds, binding/group facts,
 activation rule, exact selector and scope, derived-intent witness, and source
 facts, but not enumerated `event_id`.
@@ -417,7 +430,8 @@ account, but that proposal-derived status is excluded from the producer
 preimage. Its producer root is exactly the unridered root for the same
 operation. The only producer residual codes retained are redundant intrinsic
 missing-effect-id, source-unit, effective-moment, and exact-anchor statuses,
-each recomputed from facts already committed in that preimage.
+each recomputed from facts committed in that preimage; the missing-effect case
+now includes its typed effect body.
 The two `1993/1709` Finland suffix stages bind different parent relations and
 remain distinct; an exact repeated stage binds the same relation and collides.
 
@@ -425,13 +439,23 @@ Duplicate operation-group expiry emissions are coalesced at the emission
 surface by `TemporaryEventCoalescenceResult`, which validates the exact input
 object population against retained plus coalesced emissions and requires its
 accounts and representative residuals to exactly partition only duplicate
-operation-group expiry facts. Commencement and other binding domains cannot be
-labeled coalesced. The declared canonical-max compatibility-witness policy may
-coalesce only when the maximal key is unique. Equal maximal keys do not select
-by position: every input stays retained and a typed blocking representative
-residual records the unresolved compatibility decision. For intrinsically
-equal emission objects, reversing their input order yields an equal validated
-result carrier.
+operation-group expiry facts. The coalescer, both account carriers, and the
+result partition validator capture the exact event-fact projector at definition
+time, so rebinding its module symbol cannot recast commencement as expiry.
+
+When an exact `LegalOperation` exists, `TemporaryEventEmission` binds the
+source-row compatibility id, event source object, exact target scope, owned
+group and temporal facts, and event-id shape to that operation. When no exact
+operation exists at this boundary, the source row must carry a blank
+compatibility id and representative ordering omits both that unproved
+discriminator and the event id. The external target-statute and amendment
+arguments remain part of the later standalone-event writer contract; this
+carrier does not claim to prove them. The declared canonical-max policy may
+coalesce only when the maximal proved key is unique. Equal maximal keys do not
+select by position: every input stays retained and a typed blocking residual
+records the unresolved compatibility decision. For intrinsically equal
+emission objects, reversing their input order yields an equal validated result
+carrier.
 `normalize_and_compile_ops` can retain the typed result through its explicit
 coalescence-result sink; projecting findings does not erase the account when
 that evidence product is requested.

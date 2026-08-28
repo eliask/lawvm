@@ -8462,6 +8462,17 @@ class TemporaryExpiryRepresentativePolicy(StrEnum):
     )
 
 
+def _temporary_address_finding_projection(
+    address: LegalAddress,
+) -> dict[str, object]:
+    return {
+        "path": [[kind, label] for kind, label in address.path],
+        "special": address.special.value if address.special is not None else None,
+        "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
+        "root": address.root,
+    }
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryEventSourceRow:
     """Exact operation row from which one temporary event was emitted."""
@@ -8469,8 +8480,11 @@ class TemporaryEventSourceRow:
     operation: LegalOperation | None
     compatibility_op_id: str
 
-    def __post_init__(self) -> None:
-        if self.operation is not None and type(self.operation) is not LegalOperation:
+    def __post_init__(
+        self,
+        _operation_type: type[LegalOperation] = LegalOperation,
+    ) -> None:
+        if self.operation is not None and type(self.operation) is not _operation_type:
             raise TypeError(
                 "TemporaryEventSourceRow.operation must be exactly "
                 "LegalOperation or None"
@@ -8480,6 +8494,29 @@ class TemporaryEventSourceRow:
                 "TemporaryEventSourceRow.compatibility_op_id must be an "
                 "exact str"
             )
+        if self.operation is None:
+            if self.compatibility_op_id:
+                raise ValueError(
+                    "an operation-less temporary source row cannot claim a "
+                    "compatibility_op_id"
+                )
+        elif self.compatibility_op_id != self.operation.op_id:
+            raise ValueError(
+                "TemporaryEventSourceRow.compatibility_op_id must recompute "
+                "from its exact operation"
+            )
+
+
+def _temporary_operation_event_key(operation: LegalOperation) -> str:
+    if operation.op_id:
+        return operation.op_id
+    section_labels = tuple(
+        label for kind, label in operation.target.path if kind == "section"
+    )
+    if section_labels:
+        (section_label, *_other_section_labels) = section_labels
+        return section_label
+    return "op"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -8489,16 +8526,114 @@ class TemporaryEventEmission:
     event: TemporalEvent
     source_row: TemporaryEventSourceRow
 
-    def __post_init__(self) -> None:
-        if type(self.event) is not TemporalEvent:
+    def __post_init__(
+        self,
+        _event_type: type[TemporalEvent] = TemporalEvent,
+        _source_row_type: type[TemporaryEventSourceRow] = TemporaryEventSourceRow,
+        _operation_group_mode: TemporalEventBindingMode = (
+            TemporalEventBindingMode.OPERATION_GROUP
+        ),
+        _activation_type: type[ActivationRule] = ActivationRule,
+        _event_key: Callable[[LegalOperation], str] = _temporary_operation_event_key,
+    ) -> None:
+        if type(self.event) is not _event_type:
             raise TypeError(
                 "TemporaryEventEmission.event must be exactly TemporalEvent"
             )
-        if type(self.source_row) is not TemporaryEventSourceRow:
+        if type(self.source_row) is not _source_row_type:
             raise TypeError(
                 "TemporaryEventEmission.source_row must be exactly "
                 "TemporaryEventSourceRow"
             )
+        operation = self.source_row.operation
+        source = operation.source if operation is not None else None
+        if self.event.source is not source:
+            raise ValueError(
+                "TemporaryEventEmission event source must be the exact "
+                "operation source"
+            )
+        expected_addresses = (operation.target,) if operation is not None else ()
+        scope = self.event.scope
+        if (
+            scope.exact_addresses != expected_addresses
+            or scope.address_prefixes
+            or scope.predicates
+            or scope.include_future_descendants
+        ):
+            raise ValueError(
+                "TemporaryEventEmission scope must bind exactly the source "
+                "operation target"
+            )
+        if self.event.binding_mode is not _operation_group_mode:
+            raise ValueError(
+                "TemporaryEventEmission requires operation-group binding"
+            )
+        if (
+            self.event.target_operation is not None
+            or self.event.derived_from_effect_intent is not None
+        ):
+            raise ValueError(
+                "TemporaryEventEmission cannot carry an unrelated selector "
+                "or effect-intent rider"
+            )
+        expected_group = ""
+        if operation is not None:
+            if operation.group_id:
+                expected_group = operation.group_id
+            elif source is not None and source.statute_id:
+                expected_group = source.statute_id
+        if expected_group and self.event.group_id != expected_group:
+            raise ValueError(
+                "TemporaryEventEmission group must match its operation facts"
+            )
+
+        start_date = source.effective if source is not None else ""
+        end_date = source.expires if source is not None else ""
+        raw_source_text = source.raw_text if source is not None else ""
+        if self.event.kind == "commence":
+            expected_activation = (
+                _activation_type(
+                    kind="fixed_date",
+                    effective_date=start_date,
+                    raw_text=raw_source_text,
+                )
+                if start_date
+                else _activation_type(kind="immediate", raw_text=raw_source_text)
+            )
+            if (
+                self.event.effective != start_date
+                or self.event.expires
+                or self.event.activation_rule != expected_activation
+            ):
+                raise ValueError(
+                    "TemporaryEventEmission commencement facts do not "
+                    "recompute from the operation source"
+                )
+        elif self.event.kind == "expire":
+            if (
+                not end_date
+                or self.event.effective
+                or self.event.expires != end_date
+                or self.event.activation_rule is not None
+            ):
+                raise ValueError(
+                    "TemporaryEventEmission expiry facts do not recompute "
+                    "from the operation source"
+                )
+        else:
+            raise ValueError(
+                "TemporaryEventEmission supports only commence and expire events"
+            )
+        if operation is not None:
+            expected_event_id = (
+                f"fi-temporary:{self.event.group_id}:"
+                f"{_event_key(operation)}:{self.event.kind}"
+            )
+            if self.event.event_id != expected_event_id:
+                raise ValueError(
+                    "TemporaryEventEmission event_id does not recompute from "
+                    "its operation and group"
+                )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -8517,6 +8652,63 @@ class TemporaryEventFact:
     binding_mode: TemporalEventBindingMode
 
 
+def _temporary_event_fact(
+    event: TemporalEvent,
+    _fact_type: type[TemporaryEventFact] = TemporaryEventFact,
+) -> TemporaryEventFact:
+    binding_mode = event.binding_mode
+    if binding_mode is None:
+        raise TypeError(
+            "temporary event binding_mode must be resolved before coalescence"
+        )
+    return _fact_type(
+        kind=event.kind,
+        scope=event.scope,
+        effective=event.effective,
+        expires=event.expires,
+        source=event.source,
+        activation_rule=event.activation_rule,
+        group_id=event.group_id,
+        derived_from_effect_intent=event.derived_from_effect_intent,
+        target_operation=event.target_operation,
+        binding_mode=binding_mode,
+    )
+
+
+def _temporary_event_compatibility_representative_key(
+    emission: TemporaryEventEmission,
+    _canonical_bytes: Callable[[object], bytes] = canonical_json_bytes,
+    _project_address: Callable[[LegalAddress], dict[str, object]] = (
+        _temporary_address_finding_projection
+    ),
+) -> bytes:
+    """Order only compatibility facts proved by the exact emission carrier."""
+
+    operation = emission.source_row.operation
+    return _canonical_bytes(
+        {
+            "event_id": emission.event.event_id if operation is not None else "",
+            "compatibility_op_id": operation.op_id if operation is not None else "",
+            "operation": (
+                {
+                    "op_id": operation.op_id,
+                    "sequence": operation.sequence,
+                    "action": operation.action.value,
+                    "target": _project_address(operation.target),
+                    "destination": (
+                        _project_address(operation.destination)
+                        if operation.destination is not None
+                        else None
+                    ),
+                    "witness_rule_id": operation.witness_rule_id,
+                }
+                if operation is not None
+                else None
+            ),
+        }
+    )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryExpiryCoalescenceAccount:
     """Conserved account for source rows merged into one expiry fact."""
@@ -8533,7 +8725,15 @@ class TemporaryExpiryCoalescenceAccount:
         "accepted_exact_equivalence_with_complete_account"
     )
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _project_fact: Callable[[TemporalEvent], TemporaryEventFact] = (
+            _temporary_event_fact
+        ),
+        _representative_key: Callable[[TemporaryEventEmission], bytes] = (
+            _temporary_event_compatibility_representative_key
+        ),
+    ) -> None:
         if type(self.fact) is not TemporaryEventFact:
             raise TypeError(
                 "TemporaryExpiryCoalescenceAccount.fact must be exactly "
@@ -8581,7 +8781,7 @@ class TemporaryExpiryCoalescenceAccount:
             *self.coalesced_emissions,
         )
         if any(
-            _temporary_event_fact(emission.event) != self.fact
+            _project_fact(emission.event) != self.fact
             for emission in accounted_emissions
         ):
             raise ValueError(
@@ -8589,7 +8789,7 @@ class TemporaryExpiryCoalescenceAccount:
                 "the exact accounted event fact"
             )
         representative_keys = tuple(
-            _temporary_event_compatibility_representative_key(emission)
+            _representative_key(emission)
             for emission in accounted_emissions
         )
         maximum_key = max(representative_keys)
@@ -8629,7 +8829,15 @@ class TemporaryExpiryRepresentativeResidual:
     strict_mode_disposition: ClassVar[str] = "blocking_no_coalescence"
     replay_authorized: ClassVar[bool] = False
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _project_fact: Callable[[TemporalEvent], TemporaryEventFact] = (
+            _temporary_event_fact
+        ),
+        _representative_key: Callable[[TemporaryEventEmission], bytes] = (
+            _temporary_event_compatibility_representative_key
+        ),
+    ) -> None:
         if type(self.fact) is not TemporaryEventFact:
             raise TypeError(
                 "TemporaryExpiryRepresentativeResidual.fact must be exact"
@@ -8659,14 +8867,14 @@ class TemporaryExpiryRepresentativeResidual:
                 "contain at least two exact emissions"
             )
         if any(
-            _temporary_event_fact(emission.event) != self.fact
+            _project_fact(emission.event) != self.fact
             for emission in self.input_emissions
         ):
             raise ValueError(
                 "representative residual inputs must carry one exact fact"
             )
         representative_keys = tuple(
-            _temporary_event_compatibility_representative_key(emission)
+            _representative_key(emission)
             for emission in self.input_emissions
         )
         maximum_key = max(representative_keys)
@@ -8697,7 +8905,15 @@ class TemporaryEventCoalescenceResult:
         TemporaryExpiryRepresentativeResidual, ...
     ] = ()
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _project_fact: Callable[[TemporalEvent], TemporaryEventFact] = (
+            _temporary_event_fact
+        ),
+        _representative_key: Callable[[TemporaryEventEmission], bytes] = (
+            _temporary_event_compatibility_representative_key
+        ),
+    ) -> None:
         for name, emissions in (
             ("input_emissions", self.input_emissions),
             ("retained_emissions", self.retained_emissions),
@@ -8769,7 +8985,7 @@ class TemporaryEventCoalescenceResult:
 
         duplicate_groups: list[_TemporaryEventGroup] = []
         for emission in self.input_emissions:
-            fact = _temporary_event_fact(emission.event)
+            fact = _project_fact(emission.event)
             if (
                 fact.kind != "expire"
                 or fact.binding_mode
@@ -8852,7 +9068,7 @@ class TemporaryEventCoalescenceResult:
                 == group_ids
             )
             representative_keys = tuple(
-                _temporary_event_compatibility_representative_key(emission)
+                _representative_key(emission)
                 for emission in group.members
             )
             maximum_key = max(representative_keys)
@@ -8881,69 +9097,14 @@ class TemporaryEventCoalescenceResult:
         return tuple(emission.event for emission in self.retained_emissions)
 
 
-def _temporary_event_compatibility_representative_key(
-    emission: TemporaryEventEmission,
-) -> bytes:
-    """Order one compatibility witness without granting it legal meaning.
-
-    Selecting the maximum canonical projection preserves the incumbent FI
-    representative for the motivating INSERT/RENUMBER pair.  Event ids and
-    legacy operation coordinates participate only in this evidence-carrier
-    compatibility decision; :class:`TemporaryEventFact` remains the complete
-    equality predicate for legal semantics.
-    """
-
-    operation = emission.source_row.operation
-    return canonical_json_bytes(
-        {
-            "event_id": emission.event.event_id,
-            "compatibility_op_id": emission.source_row.compatibility_op_id,
-            "operation": (
-                {
-                    "op_id": operation.op_id,
-                    "sequence": operation.sequence,
-                    "action": operation.action.value,
-                    "target": _temporary_address_finding_projection(
-                        operation.target
-                    ),
-                    "destination": (
-                        _temporary_address_finding_projection(
-                            operation.destination
-                        )
-                        if operation.destination is not None
-                        else None
-                    ),
-                    "witness_rule_id": operation.witness_rule_id,
-                }
-                if operation is not None
-                else None
-            ),
-        }
-    )
-
-
-def _temporary_event_fact(event: TemporalEvent) -> TemporaryEventFact:
-    binding_mode = event.binding_mode
-    if binding_mode is None:
-        raise TypeError(
-            "temporary event binding_mode must be resolved before coalescence"
-        )
-    return TemporaryEventFact(
-        kind=event.kind,
-        scope=event.scope,
-        effective=event.effective,
-        expires=event.expires,
-        source=event.source,
-        activation_rule=event.activation_rule,
-        group_id=event.group_id,
-        derived_from_effect_intent=event.derived_from_effect_intent,
-        target_operation=event.target_operation,
-        binding_mode=binding_mode,
-    )
-
-
 def coalesce_temporary_expiry_emissions(
     emissions: Sequence[TemporaryEventEmission],
+    _project_fact: Callable[[TemporalEvent], TemporaryEventFact] = (
+        _temporary_event_fact
+    ),
+    _representative_key: Callable[[TemporaryEventEmission], bytes] = (
+        _temporary_event_compatibility_representative_key
+    ),
 ) -> TemporaryEventCoalescenceResult:
     """Merge only byte-for-semantics equal group expiry facts.
 
@@ -8959,7 +9120,7 @@ def coalesce_temporary_expiry_emissions(
             raise TypeError(
                 "temporary expiry coalescence requires exact emission carriers"
             )
-        fact = _temporary_event_fact(emission.event)
+        fact = _project_fact(emission.event)
         coalescible = (
             fact.kind == "expire"
             and fact.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
@@ -9002,7 +9163,7 @@ def coalesce_temporary_expiry_emissions(
         if not group.members:
             raise RuntimeError("temporary event coalescence produced an empty group")
         representative_keys = tuple(
-            _temporary_event_compatibility_representative_key(emission)
+            _representative_key(emission)
             for emission in group.members
         )
         maximum_key = max(representative_keys)
@@ -9030,7 +9191,7 @@ def coalesce_temporary_expiry_emissions(
                     for index, emission in enumerate(group.members)
                     if index != representative_index
                 ),
-                key=_temporary_event_compatibility_representative_key,
+                key=_representative_key,
             )
         )
         if not coalesced_emissions:
@@ -9054,17 +9215,6 @@ def coalesce_temporary_expiry_emissions(
         ),
         representative_residuals=tuple(representative_residuals),
     )
-
-
-def _temporary_address_finding_projection(
-    address: LegalAddress,
-) -> dict[str, object]:
-    return {
-        "path": [[kind, label] for kind, label in address.path],
-        "special": address.special.value if address.special is not None else None,
-        "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
-        "root": address.root,
-    }
 
 
 def _temporary_source_row_finding_projection(
@@ -9227,7 +9377,12 @@ def _temporary_events_for_op(
     target_statute: str = "",
 ) -> tuple[TemporaryEventEmission, ...]:
     """Build executable temporal carriers for one temporary amendment op."""
-    source = op.lo.source if (op.lo is not None and op.lo.source is not None) else None
+    operation = op.lo
+    source = (
+        operation.source
+        if operation is not None and operation.source is not None
+        else None
+    )
     start_date = (source.effective if source is not None else "") or ""
     end_date = (source.expires if source is not None else "") or ""
     raw_source_text = source.raw_text if source is not None else ""
@@ -9242,9 +9397,15 @@ def _temporary_events_for_op(
     )
     scope = TemporalScope(
         target_statute=target_statute or amendment_id,
-        exact_addresses=(op.lo.target,) if op.lo is not None else (),
+        exact_addresses=(operation.target,) if operation is not None else (),
     )
-    event_key = op.op_id or _frontend_target_view(op.target_selector).target_section or "op"
+    event_key = (
+        _temporary_operation_event_key(operation)
+        if operation is not None
+        else op.op_id
+        or _frontend_target_view(op.target_selector).target_section
+        or "op"
+    )
     events = [
         TemporalEvent(
             event_id=f"fi-temporary:{amendment_id}:{event_key}:commence",
@@ -9276,8 +9437,8 @@ def _temporary_events_for_op(
             )
         )
     source_row = TemporaryEventSourceRow(
-        operation=op.lo,
-        compatibility_op_id=op.op_id,
+        operation=operation,
+        compatibility_op_id=operation.op_id if operation is not None else "",
     )
     return tuple(
         TemporaryEventEmission(event=event, source_row=source_row)

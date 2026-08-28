@@ -38,6 +38,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.operation_calculus import project_operation_identity_population
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -6635,6 +6636,7 @@ def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> Non
         FinlandTimelineHistoryMigrationSubject, str
     ] = {}
     for parent_statute_id, pin in pins_by_parent.items():
+        legal_operations: list[LegalOperation] = []
         parent_subjects = tuple(
             subject
             for subject in subjects
@@ -6646,7 +6648,12 @@ def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> Non
             mode="official_consolidation",
             quiet=True,
             oracle_selector=ConsolidatedArtifactSelector.bench_comparable(),
+            lo_ops_out=legal_operations,
         )
+        identity_population = project_operation_identity_population(
+            tuple(legal_operations)
+        )
+        assert all(row.identity.effect_id for row in identity_population.rows)
         materialized_bytes = _canonical_materialized_ir_bytes(
             replay.products.materialized_state.ir
         )

@@ -7147,6 +7147,115 @@ class TestIntrinsicTimelineOutputSubjects:
         bundle = workspace.finish()
         assert bundle.produced_version_population.row_count == 0
 
+    def test_foreign_root_output_key_wrapper_is_closed_and_cross_checked(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import lawvm.core.timeline_occurrence as occurrence_module
+        from lawvm.core.timeline_occurrence import (
+            OutputKey,
+            TimelineMapWorkspace,
+            TimelineProducedVersionOutputRole,
+            _TimelineProducedRowDraft,
+            _compute_output_key,
+        )
+
+        producer = self._operation_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+
+        def foreign_root_key(**kwargs: Any) -> OutputKey:
+            return replace(
+                _compute_output_key(**kwargs),
+                producer_root=_ROOT_B,
+            )
+
+        def delegating_draft(**kwargs: Any) -> _TimelineProducedRowDraft:
+            return _TimelineProducedRowDraft(
+                **kwargs,
+                _compute_key=occurrence_module._compute_output_key,
+            )
+
+        monkeypatch.setattr(
+            occurrence_module,
+            "_compute_output_key",
+            foreign_root_key,
+        )
+        monkeypatch.setattr(
+            occurrence_module,
+            "_TimelineProducedRowDraft",
+            delegating_draft,
+        )
+        poisoned_workspace = TimelineMapWorkspace(
+            legacy_input_account_root=_ROOT_A
+        )
+        poisoned_workspace.declare_producer_population(
+            self._population(operation=(producer,))
+        )
+        with pytest.raises(
+            ValueError,
+            match="producer_root does not match row producer",
+        ):
+            poisoned_workspace.land_payload_descendant(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            )
+        assert poisoned_workspace.read_timelines() == {}
+        assert (
+            poisoned_workspace.finish().produced_version_population.row_count
+            == 0
+        )
+
+        # Restoring only the captured draft class leaves the module-global
+        # key wrapper rebound.  Definition-time capture keeps the ordinary
+        # land-to-finish path on the original computation.
+        monkeypatch.setattr(
+            occurrence_module,
+            "_TimelineProducedRowDraft",
+            _TimelineProducedRowDraft,
+        )
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(operation=(producer,))
+        )
+        workspace.land_payload_descendant(
+            address=address,
+            version=version,
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_A,
+            operation_occurrence_root=_ROOT_A,
+            execution_terminal_receipt_root=_ROOT_A,
+        )
+        bundle = workspace.finish()
+        row, = bundle.produced_version_population.rows
+        assert row.output_key.producer_root == row.producer.producer_root
+        assert row.output_key.output_role is row.output_role
+        assert row.output_key.output_subject_identity_root == (
+            row.output_subject.identity_root
+        )
+        assert row.output_key.address == row.address
+
+        mismatched_keys = (
+            replace(row.output_key, producer_root=_ROOT_B),
+            replace(
+                row.output_key,
+                output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+            ),
+            replace(row.output_key, output_subject_identity_root=_ROOT_B),
+            replace(
+                row.output_key,
+                address=LegalAddress(path=(("section", "2"),)),
+            ),
+            replace(row.output_key, final_version_root=_ROOT_B),
+        )
+        for mismatched_key in mismatched_keys:
+            with pytest.raises(ValueError, match="output_key .* does not match"):
+                replace(row, output_key=mismatched_key)
+
     def test_workspace_runtime_seal_blocks_install_slot_override_witness(
         self,
     ) -> None:

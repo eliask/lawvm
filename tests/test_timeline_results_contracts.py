@@ -14,6 +14,8 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ScopePredicate,
     TargetVersionDependency,
+    TextPatchSpec,
+    TextSelector,
 )
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
@@ -63,6 +65,7 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperationRef,
     TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,
 )
+from lawvm.substrate.canonical_json import canonical_json_bytes
 
 def _address() -> LegalAddress:
     return LegalAddress(path=(("section", "1"),))
@@ -1448,6 +1451,234 @@ def test_population_row_recomputation_rejects_delegating_builder_widening(
         match="producer_identity does not recompute from the admitted row",
     ):
         calculus_module.project_operation_identity_population((operation,))
+
+
+def test_population_row_recomputation_rejects_rebound_preimage_helper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.operation_calculus as calculus_module
+    from lawvm.core.operation_calculus import (
+        OperationIdentityProjection,
+        ProvedOperationOccurrenceDerivation,
+    )
+
+    source = OperationSource(
+        statute_id="2024/rebound-preimage",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:rebound-preimage",
+            byte_offset=2,
+            byte_len=8,
+            quote_hash="sha256:" + ("5b" * 32),
+        ),
+    )
+    first = LegalOperation(
+        op_id="legacy:preimage:first",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=source,
+    )
+    second = dc_replace(
+        first,
+        op_id="legacy:preimage:second",
+        sequence=2,
+    )
+    real_preimage = calculus_module._operation_producer_occurrence_preimage
+
+    def widened_preimage(
+        operation: LegalOperation,
+        identity: OperationIdentityProjection,
+        proved_derivation: ProvedOperationOccurrenceDerivation | None,
+    ) -> dict[str, object]:
+        projection = real_preimage(operation, identity, proved_derivation)
+        return {
+            **projection,
+            "legacy_operation_id": operation.op_id,
+        }
+
+    monkeypatch.setattr(
+        calculus_module,
+        "_operation_producer_occurrence_preimage",
+        widened_preimage,
+    )
+    with pytest.raises(
+        ValueError,
+        match="producer_identity does not recompute from the admitted row",
+    ):
+        calculus_module.project_operation_identity_population((first, second))
+
+
+def test_population_row_recomputation_rejects_rebound_identity_projector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.operation_calculus as calculus_module
+    from lawvm.core.operation_calculus import (
+        OperationIdentityResidual,
+        OperationIdentityProjection,
+        ProvedOperationOccurrenceDerivation,
+    )
+
+    source = OperationSource(
+        statute_id="2024/rebound-identity-projector",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:rebound-identity-projector",
+            byte_offset=4,
+            byte_len=12,
+            quote_hash="sha256:" + ("6c" * 32),
+        ),
+    )
+    first = LegalOperation(
+        op_id="legacy:identity:first",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=source,
+    )
+    second = dc_replace(
+        first,
+        op_id="legacy:identity:second",
+        sequence=2,
+    )
+    real_projector = calculus_module._project_operation_identity
+
+    def widened_projector(
+        operation: LegalOperation,
+        *,
+        proved_derivation: ProvedOperationOccurrenceDerivation | None,
+        derivation_residuals: tuple[OperationIdentityResidual, ...],
+    ) -> OperationIdentityProjection:
+        projected = real_projector(
+            operation,
+            proved_derivation=proved_derivation,
+            derivation_residuals=derivation_residuals,
+        )
+        occurrence_body = projected.occurrence_body
+        if occurrence_body is None:
+            raise AssertionError("attack requires a complete occurrence")
+        forged_id = "sha256:" + (
+            ("31" if operation.op_id.endswith("first") else "32") * 32
+        )
+        return dc_replace(
+            projected,
+            effect_id=forged_id,
+            occurrence_body=dc_replace(
+                occurrence_body,
+                effect_id=forged_id,
+            ),
+            occurrence_id=forged_id,
+        )
+
+    monkeypatch.setattr(
+        calculus_module,
+        "_project_operation_identity",
+        widened_projector,
+    )
+    with pytest.raises(
+        ValueError,
+        match="identity does not recompute from the exact operation row",
+    ):
+        calculus_module.project_operation_identity_population((first, second))
+
+
+def test_unresolved_effect_preimage_commits_known_effect_body() -> None:
+    from lawvm.core.operation_calculus import (
+        OperationIdentityResidualCode,
+        project_operation_identity_population,
+    )
+    from lawvm.core.semantic_types import TextPatchKindEnum
+
+    source = OperationSource(
+        statute_id="2024/unresolved-effect-body",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:unresolved-effect-body",
+            byte_offset=6,
+            byte_len=10,
+            quote_hash="sha256:" + ("7d" * 32),
+        ),
+    )
+    payload_failure = LegalOperation(
+        op_id="malformed:payload",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="payload failure",
+            attrs={"non_canonical": cast(Any, b"payload")},
+        ),
+        source=source,
+    )
+    rider_failure = LegalOperation(
+        op_id="malformed:rider",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="different valid payload",
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old"),
+            replacement=cast(Any, b"replacement"),
+        ),
+        source=source,
+    )
+
+    payload_row, rider_row = project_operation_identity_population(
+        (payload_failure, rider_failure)
+    ).rows
+    assert payload_row.identity.effect_id == rider_row.identity.effect_id == ""
+    assert payload_row.identity.effect_body != rider_row.identity.effect_body
+    assert tuple(residual.code for residual in payload_row.identity.residuals) == (
+        OperationIdentityResidualCode.EFFECT_PAYLOAD_UNAVAILABLE,
+        OperationIdentityResidualCode.EFFECT_ID_MISSING,
+    )
+    assert tuple(residual.code for residual in rider_row.identity.residuals) == (
+        OperationIdentityResidualCode.EFFECT_RIDER_UNAVAILABLE,
+        OperationIdentityResidualCode.EFFECT_ID_MISSING,
+    )
+    assert payload_row.producer_identity.residual_codes == (
+        str(OperationIdentityResidualCode.EFFECT_ID_MISSING),
+    )
+    assert rider_row.producer_identity.residual_codes == (
+        str(OperationIdentityResidualCode.EFFECT_ID_MISSING),
+    )
+    assert canonical_json_bytes(
+        payload_row.producer_identity.occurrence_preimage["effect_body"]
+    ) == canonical_json_bytes(payload_row.identity.effect_body.to_projection())
+    assert canonical_json_bytes(
+        rider_row.producer_identity.occurrence_preimage["effect_body"]
+    ) == canonical_json_bytes(rider_row.identity.effect_body.to_projection())
+    assert (
+        payload_row.producer_identity.producer_occurrence_root
+        != rider_row.producer_identity.producer_occurrence_root
+    )
+
+    valid_row, = project_operation_identity_population(
+        (dc_replace(payload_failure, payload=IRNode(kind=IRNodeKind.SECTION)),)
+    ).rows
+    assert "effect_body" not in valid_row.producer_identity.occurrence_preimage
+
+    base = IRStatute(
+        statute_id="test/unresolved-effect-body",
+        title="Unresolved effect body",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    with pytest.raises((TypeError, ValueError)):
+        compile_timelines_ex(base, [payload_failure], include_plan=True)
+    with pytest.raises((TypeError, ValueError)):
+        compile_timelines_ex(base, [rider_failure], include_plan=True)
 
 
 def test_anchorless_parent_effect_proof_distinguishes_causal_suffix_stages() -> None:
