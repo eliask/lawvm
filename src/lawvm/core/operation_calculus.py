@@ -20,7 +20,7 @@ one generic failure.
 import hashlib
 import json
 from collections import OrderedDict, deque
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias
@@ -1373,6 +1373,25 @@ def _build_operation_producer_identity_projection(
     identity: OperationIdentityProjection,
     proved_derivation: ProvedOperationOccurrenceDerivation | None,
 ) -> OperationProducerIdentityProjection:
+    source = operation.source
+    source_anchor = source.source_anchor if source is not None else None
+    intrinsic_residual_codes: list[str] = []
+    if not identity.effect_id:
+        intrinsic_residual_codes.append(
+            str(OperationIdentityResidualCode.EFFECT_ID_MISSING)
+        )
+    if source is None or not source.statute_id.strip():
+        intrinsic_residual_codes.append(
+            str(OperationIdentityResidualCode.SOURCE_UNIT_MISSING)
+        )
+    if source is None or not source.effective.strip():
+        intrinsic_residual_codes.append(
+            str(OperationIdentityResidualCode.EFFECT_MOMENT_MISSING)
+        )
+    if source_anchor is None:
+        intrinsic_residual_codes.append(
+            str(OperationIdentityResidualCode.SOURCE_ANCHOR_MISSING)
+        )
     return OperationProducerIdentityProjection(
         effect_id=identity.effect_id,
         occurrence_id=identity.occurrence_id,
@@ -1381,9 +1400,11 @@ def _build_operation_producer_identity_projection(
             identity,
             proved_derivation,
         ),
-        residual_codes=tuple(
-            sorted(str(residual.code) for residual in identity.residuals)
-        ),
+        # These codes add no producer distinction: each recomputes from the
+        # intrinsic empty/present values already committed above.  Effect
+        # canonicalization diagnostics and derivation proposal/proof failures
+        # remain on the identity/evidence account and never enter this root.
+        residual_codes=tuple(sorted(intrinsic_residual_codes)),
     )
 
 
@@ -1410,7 +1431,17 @@ class OperationIdentityPopulationRow:
     derivation_proof: OperationOccurrenceDerivationProof | None = None
     derivation_residuals: tuple[OperationIdentityResidual, ...] = ()
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _recompute_producer_identity: Callable[
+            [
+                LegalOperation,
+                OperationIdentityProjection,
+                ProvedOperationOccurrenceDerivation | None,
+            ],
+            OperationProducerIdentityProjection,
+        ] = _build_operation_producer_identity_projection,
+    ) -> None:
         if type(self.occurrence_coordinate) is not int or self.occurrence_coordinate < 0:
             raise TypeError("occurrence_coordinate must be a non-negative exact int")
         if type(self.operation) is not LegalOperation:
@@ -1463,12 +1494,10 @@ class OperationIdentityPopulationRow:
             if self.derivation_proof is not None
             else None
         )
-        expected_producer_identity = (
-            _build_operation_producer_identity_projection(
-                self.operation,
-                self.identity,
-                proved_derivation,
-            )
+        expected_producer_identity = _recompute_producer_identity(
+            self.operation,
+            self.identity,
+            proved_derivation,
         )
         if (
             self.producer_identity != expected_producer_identity

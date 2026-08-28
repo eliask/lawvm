@@ -3809,8 +3809,11 @@ def _compute_output_key(
     output_subject: TimelineProducedVersionOutputSubject,
     address: LegalAddress,
     final_version: ProvisionVersion,
+    _validate_output_subject: Callable[..., None] = (
+        _validate_output_subject_for_producer
+    ),
 ) -> OutputKey:
-    _validate_output_subject_for_producer(
+    _validate_output_subject(
         output_role=output_role,
         output_subject=output_subject,
         address=address,
@@ -3940,7 +3943,12 @@ class TimelineProducedVersionRow:
         hash=False,
     )
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _validate_output_subject: Callable[..., None] = (
+            _validate_output_subject_for_producer
+        ),
+    ) -> None:
         if type(self.producer) not in {
             BaseVersionProducer,
             OperationVersionProducer,
@@ -3949,7 +3957,7 @@ class TimelineProducedVersionRow:
             raise TypeError("producer must be an exact writable producer variant")
         if type(self.output_role) is not TimelineProducedVersionOutputRole:
             raise TypeError("output_role must be TimelineProducedVersionOutputRole")
-        _validate_output_subject_for_producer(
+        _validate_output_subject(
             output_role=self.output_role,
             output_subject=self.output_subject,
             address=self.address,

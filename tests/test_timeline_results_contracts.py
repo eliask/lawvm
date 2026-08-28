@@ -842,6 +842,88 @@ def test_forged_distinct_derivation_riders_cannot_mint_producer_distinction() ->
         compile_timelines_ex(base, [first, second], include_plan=True)
 
 
+def test_failed_derivation_proposal_cannot_distinguish_duplicate_producer() -> None:
+    from lawvm.core.operation_calculus import (
+        OperationIdentityResidualCode,
+        project_operation_identity_population,
+    )
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducerIdentityCollisionError,
+    )
+
+    address = _address()
+    source = OperationSource(
+        statute_id="2024/failed-proposal-duplicate",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:failed-proposal-duplicate",
+            byte_offset=5,
+            byte_len=11,
+            quote_hash="sha256:" + ("3c" * 32),
+        ),
+    )
+    first = LegalOperation(
+        op_id="legacy:first",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=source,
+    )
+    second = dc_replace(
+        first,
+        op_id="legacy:second",
+        sequence=2,
+        producer_occurrence_derivation=OperationOccurrenceDerivation(
+            rule_id="test.absent_parent_proposal.v1",
+            parent_effect_id="sha256:" + ("7a" * 32),
+            parent_action=StructuralAction.INSERT,
+            parent_target=LegalAddress(path=(("section", "9"),)),
+        ),
+    )
+
+    population = project_operation_identity_population((first, second))
+    first_row, failed_proposal_row = population.rows
+    assert failed_proposal_row.derivation_proof is None
+    assert tuple(
+        residual.code
+        for residual in failed_proposal_row.derivation_residuals
+    ) == (
+        OperationIdentityResidualCode.DERIVATION_PARENT_NOT_IN_POPULATION,
+    )
+    assert tuple(
+        residual.code for residual in failed_proposal_row.identity.residuals
+    ) == (
+        OperationIdentityResidualCode.DERIVATION_PARENT_NOT_IN_POPULATION,
+    )
+    unridered_row, = project_operation_identity_population(
+        (dc_replace(second, producer_occurrence_derivation=None),)
+    ).rows
+    assert failed_proposal_row.producer_identity == unridered_row.producer_identity
+    assert (
+        first_row.producer_identity.producer_occurrence_root
+        == failed_proposal_row.producer_identity.producer_occurrence_root
+    )
+    assert first_row.producer_identity.residual_codes == ()
+    assert failed_proposal_row.producer_identity.residual_codes == ()
+
+    base = IRStatute(
+        statute_id="test/failed-proposal-duplicate",
+        title="Failed proposal duplicate",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),
+            ),
+        ),
+    )
+    with pytest.raises(
+        TimelineProducerIdentityCollisionError,
+        match="duplicate producer root",
+    ):
+        compile_timelines_ex(base, [first, second], include_plan=True)
+
+
 def test_same_parent_relation_collides_while_distinct_parent_relations_compile() -> None:
     from lawvm.core.operation_calculus import (
         project_operation_identity,
@@ -1310,6 +1392,62 @@ def test_production_consumes_the_frozen_population_producer_root(
     )
     with pytest.raises(TimelineProducerIdentityCollisionError):
         compile_timelines_ex(base, [first, second])
+
+
+def test_population_row_recomputation_rejects_delegating_builder_widening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.operation_calculus as calculus_module
+    from lawvm.core.operation_calculus import (
+        OperationIdentityProjection,
+        OperationProducerIdentityProjection,
+        ProvedOperationOccurrenceDerivation,
+    )
+
+    operation = LegalOperation(
+        op_id="legacy:poisoned-builder",
+        sequence=73,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/poisoned-builder",
+            effective="2024-01-01",
+            source_anchor=SourceAnchor(
+                source_artifact_id="artifact:poisoned-builder",
+                byte_offset=3,
+                byte_len=9,
+                quote_hash="sha256:" + ("8b" * 32),
+            ),
+        ),
+    )
+    real_builder = (
+        calculus_module._build_operation_producer_identity_projection
+    )
+
+    def widened_builder(
+        candidate: LegalOperation,
+        identity: OperationIdentityProjection,
+        proved_derivation: ProvedOperationOccurrenceDerivation | None,
+    ) -> OperationProducerIdentityProjection:
+        projection = real_builder(candidate, identity, proved_derivation)
+        occurrence_preimage = dict(projection.occurrence_preimage)
+        occurrence_preimage["legacy_operation_id"] = candidate.op_id
+        return dc_replace(
+            projection,
+            occurrence_preimage=occurrence_preimage,
+        )
+
+    monkeypatch.setattr(
+        calculus_module,
+        "_build_operation_producer_identity_projection",
+        widened_builder,
+    )
+    with pytest.raises(
+        ValueError,
+        match="producer_identity does not recompute from the admitted row",
+    ):
+        calculus_module.project_operation_identity_population((operation,))
 
 
 def test_anchorless_parent_effect_proof_distinguishes_causal_suffix_stages() -> None:

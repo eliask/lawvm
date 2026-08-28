@@ -18,7 +18,7 @@ Pipeline stages executed here:
 7. Frontend observation emission (deduplication signals, scope-anchor analysis)
 """
 
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 import contextvars
 import copy
 from contextlib import contextmanager
@@ -8539,6 +8539,18 @@ class TemporaryExpiryCoalescenceAccount:
                 "TemporaryExpiryCoalescenceAccount.fact must be exactly "
                 "TemporaryEventFact"
             )
+        if self.fact.kind != "expire":
+            raise ValueError(
+                "TemporaryExpiryCoalescenceAccount fact must be an expiry"
+            )
+        if (
+            self.fact.binding_mode
+            is not TemporalEventBindingMode.OPERATION_GROUP
+        ):
+            raise ValueError(
+                "TemporaryExpiryCoalescenceAccount fact must use "
+                "operation-group binding"
+            )
         if type(self.retained_emission) is not TemporaryEventEmission:
             raise TypeError(
                 "TemporaryExpiryCoalescenceAccount.retained_emission must be "
@@ -8586,8 +8598,16 @@ class TemporaryExpiryCoalescenceAccount:
                 "TemporaryExpiryCoalescenceAccount requires one unique "
                 "canonical compatibility representative"
             )
-        representative_index = representative_keys.index(maximum_key)
-        if self.retained_emission is not accounted_emissions[representative_index]:
+        (canonical_representative,) = tuple(
+            emission
+            for emission, key in zip(
+                accounted_emissions,
+                representative_keys,
+                strict=True,
+            )
+            if key == maximum_key
+        )
+        if self.retained_emission is not canonical_representative:
             raise ValueError(
                 "TemporaryExpiryCoalescenceAccount retained emission does "
                 "not follow its canonical compatibility policy"
@@ -8613,6 +8633,18 @@ class TemporaryExpiryRepresentativeResidual:
         if type(self.fact) is not TemporaryEventFact:
             raise TypeError(
                 "TemporaryExpiryRepresentativeResidual.fact must be exact"
+            )
+        if self.fact.kind != "expire":
+            raise ValueError(
+                "TemporaryExpiryRepresentativeResidual fact must be an expiry"
+            )
+        if (
+            self.fact.binding_mode
+            is not TemporalEventBindingMode.OPERATION_GROUP
+        ):
+            raise ValueError(
+                "TemporaryExpiryRepresentativeResidual fact must use "
+                "operation-group binding"
             )
         if (
             type(self.input_emissions) is not tuple
@@ -8708,11 +8740,16 @@ class TemporaryEventCoalescenceResult:
             for account in self.accounts
             for emission in account.coalesced_emissions
         )
-        accounted_ids = sorted(
+        accounted_ids = Counter(
             id(emission)
-            for emission in (*self.retained_emissions, *coalesced_emissions)
+            for emission in (
+                *self.retained_emissions,
+                *coalesced_emissions,
+            )
         )
-        if accounted_ids != sorted(id(emission) for emission in self.input_emissions):
+        if accounted_ids != Counter(
+            id(emission) for emission in self.input_emissions
+        ):
             raise ValueError(
                 "TemporaryEventCoalescenceResult must conserve the exact input "
                 "emission population"
@@ -8730,7 +8767,7 @@ class TemporaryEventCoalescenceResult:
                     "unresolved representative inputs must each remain retained"
                 )
 
-        duplicate_groups: list[tuple[TemporaryEventEmission, ...]] = []
+        duplicate_groups: list[_TemporaryEventGroup] = []
         for emission in self.input_emissions:
             fact = _temporary_event_fact(emission.event)
             if (
@@ -8739,33 +8776,66 @@ class TemporaryEventCoalescenceResult:
                 is not TemporalEventBindingMode.OPERATION_GROUP
             ):
                 continue
-            matching_group = next(
-                (
-                    group
-                    for group in duplicate_groups
-                    if _temporary_event_fact(group[0].event) == fact
-                ),
-                None,
+            matching_groups = tuple(
+                group for group in duplicate_groups if group.fact == fact
             )
-            if matching_group is None:
-                duplicate_groups.append((emission,))
-            else:
-                duplicate_groups[duplicate_groups.index(matching_group)] = (
-                    *matching_group,
-                    emission,
+            if not matching_groups:
+                duplicate_groups.append(
+                    _TemporaryEventGroup(
+                        fact=fact,
+                        members=(emission,),
+                        coalescible=True,
+                    )
                 )
-        for group in duplicate_groups:
-            if len(group) < 2:
                 continue
-            group_ids = sorted(id(emission) for emission in group)
-            matching_accounts = tuple(
-                account
-                for account in self.accounts
-                if sorted(
+            (matching_group,) = matching_groups
+            duplicate_groups = [
+                dc_replace(
+                    group,
+                    members=(*group.members, emission),
+                )
+                if group is matching_group
+                else group
+                for group in duplicate_groups
+            ]
+        duplicate_groups = [
+            group for group in duplicate_groups if len(group.members) >= 2
+        ]
+        required_group_populations = Counter(
+            tuple(sorted(id(emission) for emission in group.members))
+            for group in duplicate_groups
+        )
+        accounted_group_populations = Counter(
+            tuple(
+                sorted(
                     id(emission)
                     for emission in (
                         account.retained_emission,
                         *account.coalesced_emissions,
+                    )
+                )
+            )
+            for account in self.accounts
+        ) + Counter(
+            tuple(
+                sorted(id(emission) for emission in residual.input_emissions)
+            )
+            for residual in self.representative_residuals
+        )
+        for group in duplicate_groups:
+            group_ids = tuple(
+                sorted(id(emission) for emission in group.members)
+            )
+            matching_accounts = tuple(
+                account
+                for account in self.accounts
+                if tuple(
+                    sorted(
+                        id(emission)
+                        for emission in (
+                            account.retained_emission,
+                            *account.coalesced_emissions,
+                        )
                     )
                 )
                 == group_ids
@@ -8773,14 +8843,17 @@ class TemporaryEventCoalescenceResult:
             matching_residuals = tuple(
                 residual
                 for residual in self.representative_residuals
-                if sorted(
-                    id(emission) for emission in residual.input_emissions
+                if tuple(
+                    sorted(
+                        id(emission)
+                        for emission in residual.input_emissions
+                    )
                 )
                 == group_ids
             )
             representative_keys = tuple(
                 _temporary_event_compatibility_representative_key(emission)
-                for emission in group
+                for emission in group.members
             )
             maximum_key = max(representative_keys)
             has_representative_tie = (
@@ -8797,6 +8870,11 @@ class TemporaryEventCoalescenceResult:
                     "a unique maximal representative requires one exact "
                     "coalescence account"
                 )
+        if accounted_group_populations != required_group_populations:
+            raise ValueError(
+                "coalescence accounts and residuals must exactly partition "
+                "duplicate operation-group expiry populations"
+            )
 
     @property
     def events(self) -> tuple[TemporalEvent, ...]:

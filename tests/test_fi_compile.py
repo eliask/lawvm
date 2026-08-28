@@ -1210,6 +1210,7 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
         TemporaryExpiryCoalescenceAccount,
         TemporaryExpiryRepresentativeResidual,
         TemporaryExpiryRepresentativePolicy,
+        _temporary_event_fact,
         _temporary_expiry_representative_residual_finding,
         _temporary_events_for_op,
         coalesce_temporary_expiry_emissions,
@@ -1324,6 +1325,86 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account() -> N
             *account.coalesced_emissions,
         )
     ) == sorted(id(emission) for emission in emissions)
+
+    commence_emissions = tuple(
+        emission
+        for emission in emissions
+        if emission.event.kind == "commence"
+    )
+    first_commence, _other_commence = commence_emissions
+    forged_commence = replace(
+        first_commence,
+        event=replace(
+            first_commence.event,
+            event_id="fi-temporary:2003/155:forged:commence",
+        ),
+        source_row=replace(
+            first_commence.source_row,
+            compatibility_op_id="forged-commence-compatibility",
+        ),
+    )
+    commence_fact = _temporary_event_fact(first_commence.event)
+    with pytest.raises(ValueError, match="fact must be an expiry"):
+        TemporaryExpiryCoalescenceAccount(
+            fact=commence_fact,
+            retained_emission=first_commence,
+            coalesced_emissions=(forged_commence,),
+            representative_policy=result.representative_policy,
+        )
+    with pytest.raises(ValueError, match="fact must be an expiry"):
+        TemporaryExpiryRepresentativeResidual(
+            fact=commence_fact,
+            input_emissions=(first_commence, forged_commence),
+        )
+    with pytest.raises(ValueError, match="operation-group binding"):
+        TemporaryExpiryCoalescenceAccount(
+            fact=replace(
+                account.fact,
+                binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+            ),
+            retained_emission=account.retained_emission,
+            coalesced_emissions=account.coalesced_emissions,
+            representative_policy=result.representative_policy,
+        )
+    commence_result = coalesce_temporary_expiry_emissions(
+        (first_commence, forged_commence)
+    )
+    assert commence_result.accounts == ()
+    assert commence_result.representative_residuals == ()
+    assert commence_result.retained_emissions == (
+        first_commence,
+        forged_commence,
+    )
+    assert tuple(event.kind for event in commence_result.events) == (
+        "commence",
+        "commence",
+    )
+
+    extra_expiry = replace(
+        account.retained_emission,
+        event=replace(
+            account.retained_emission.event,
+            event_id="fi-temporary:2003/155:extra:expire",
+        ),
+        source_row=replace(
+            account.retained_emission.source_row,
+            compatibility_op_id="extra-expiry-compatibility",
+        ),
+    )
+    with pytest.raises(
+        ValueError,
+        match="requires one exact coalescence account",
+    ):
+        TemporaryEventCoalescenceResult(
+            input_emissions=(
+                account.retained_emission,
+                *account.coalesced_emissions,
+                extra_expiry,
+            ),
+            retained_emissions=(account.retained_emission, extra_expiry),
+            accounts=(account,),
+            representative_policy=result.representative_policy,
+        )
 
     reversed_result = coalesce_temporary_expiry_emissions(
         tuple(reversed(emissions))
