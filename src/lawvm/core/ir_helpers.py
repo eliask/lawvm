@@ -10,7 +10,7 @@ import contextvars
 from dataclasses import dataclass, replace
 from functools import wraps
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, ParamSpec, Protocol, TypeVar
 from collections.abc import Callable, Iterator
 
 from lawvm.core.semantic_types import IRNodeKind
@@ -47,6 +47,10 @@ def _ir_mapping(value, *, owner: str) -> Mapping[str, JsonValue]:
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
+
+
+class _HexDigest(Protocol):
+    def hexdigest(self) -> str: ...
 
 
 @dataclass(slots=True, match_args=False)
@@ -390,7 +394,11 @@ def irnode_to_text(node: "IRNode") -> str:  # pep649-forward-ref: runtime-name /
     return " ".join(parts)
 
 
-def irnode_content_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name
+def irnode_content_hash(
+    node: "IRNode | None",  # pep649-forward-ref: runtime-name
+    _to_text: Callable[["IRNode"], str] = irnode_to_text,
+    _new_digest: Callable[[bytes], _HexDigest] = hashlib.sha256,
+) -> str:
     """Return SHA-256 hex digest of irnode_to_text(node), or '' for None.
 
     lawvm-contract: core.ir_helpers.irnode_content_hash@1
@@ -408,8 +416,8 @@ def irnode_content_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: ru
     if node is None:
         result = ""
     else:
-        text = irnode_to_text(node)
-        result = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        text = _to_text(node)
+        result = _new_digest(text.encode("utf-8")).hexdigest()
     if (node is None and result != "") or (node is not None and len(result) != 64):
         raise ValueError("hash is empty for tombstone, 64 hex chars for live content")
     return result

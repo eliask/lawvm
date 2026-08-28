@@ -65,7 +65,7 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperationRef,
     TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,
 )
-from lawvm.substrate.canonical_json import canonical_json_bytes
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
 def _address() -> LegalAddress:
     return LegalAddress(path=(("section", "1"),))
@@ -1582,6 +1582,265 @@ def test_population_row_recomputation_rejects_rebound_identity_projector(
         match="identity does not recompute from the exact operation row",
     ):
         calculus_module.project_operation_identity_population((first, second))
+
+
+def test_operation_identity_carriers_refuse_nonexact_scalar_witnesses() -> None:
+    from lawvm.core.operation_calculus import (
+        project_operation_identity_population,
+    )
+
+    operation = LegalOperation(
+        op_id="legacy:exact-identity-scalars",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 1),),
+        ),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/exact-identity-scalars",
+            effective="2024-01-01",
+            source_anchor=SourceAnchor(
+                source_artifact_id="artifact:exact-identity-scalars",
+                byte_offset=1,
+                byte_len=8,
+                quote_hash="sha256:" + ("4a" * 32),
+            ),
+        ),
+    )
+    row, = project_operation_identity_population((operation,)).rows
+    occurrence_body = row.identity.occurrence_body
+    assert occurrence_body is not None
+
+    class TextSubtype(str):
+        pass
+
+    with pytest.raises(TypeError, match="source_unit_id must be an exact str"):
+        dc_replace(
+            occurrence_body,
+            source_unit_id=TextSubtype(occurrence_body.source_unit_id),
+        )
+    with pytest.raises(TypeError, match="source_span must contain exact ints"):
+        dc_replace(
+            occurrence_body,
+            source_span=(True, occurrence_body.source_span[1]),
+        )
+
+    bool_ordinal_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, True),),
+    )
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        dc_replace(
+            row.identity.effect_body,
+            target=bool_ordinal_address,
+        )
+
+
+def test_operation_derivation_refuses_projection_distinct_parent_target() -> None:
+    from lawvm.core.operation_calculus import (
+        project_operation_identity,
+        project_operation_identity_population,
+    )
+
+    source = OperationSource(
+        statute_id="2024/derivation-parent-target",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:derivation-parent-target",
+            byte_offset=1,
+            byte_len=8,
+            quote_hash="sha256:" + ("7a" * 32),
+        ),
+    )
+    integer_parent_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    parent = LegalOperation(
+        op_id="legacy:derivation-parent",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=integer_parent_target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="parent"),
+        source=source,
+    )
+    parent_effect_id = project_operation_identity(parent).effect_id
+    child = LegalOperation(
+        op_id="legacy:derivation-child",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "2"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="child"),
+        source=source,
+        producer_occurrence_derivation=OperationOccurrenceDerivation(
+            rule_id="test.derived_from_parent",
+            parent_effect_id=parent_effect_id,
+            parent_action=parent.action,
+            parent_target=LegalAddress(
+                path=(("section", "1"),),
+                ordinals=((0, True),),
+            ),
+        ),
+    )
+
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        project_operation_identity_population((parent, child))
+
+
+def test_operation_identity_freeze_chain_uses_captured_helper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.frozen_values as frozen_values_module
+    from lawvm.core.operation_calculus import (
+        project_operation_identity_population,
+    )
+
+    operation = LegalOperation(
+        op_id="legacy:captured-freeze-chain",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/captured-freeze-chain",
+            effective="2024-01-01",
+            source_anchor=SourceAnchor(
+                source_artifact_id="artifact:captured-freeze-chain",
+                byte_offset=2,
+                byte_len=8,
+                quote_hash="sha256:" + ("5a" * 32),
+            ),
+        ),
+    )
+    baseline, = project_operation_identity_population((operation,)).rows
+
+    def replacement_freeze_value(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("the replacement helper must not be traversed")
+
+    monkeypatch.setattr(
+        frozen_values_module,
+        "_freeze_value",
+        replacement_freeze_value,
+    )
+    recomputed, = project_operation_identity_population((operation,)).rows
+    assert (
+        recomputed.producer_identity.producer_occurrence_root
+        == baseline.producer_identity.producer_occurrence_root
+    )
+    assert canonical_json_bytes(recomputed.identity.to_projection()) == (
+        canonical_json_bytes(baseline.identity.to_projection())
+    )
+
+
+def test_operation_identity_captures_semantic_projection_methods(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.frozen_values as frozen_values_module
+    from lawvm.core.operation_calculus import (
+        EffectIdentityBody,
+        OccurrenceIdentityBody,
+        OperationProducerIdentityProjection,
+        project_operation_identity_population,
+    )
+    from lawvm.core.range_migration import (
+        RangeMigrationSpec,
+        RangeMigrationStep,
+    )
+
+    source = OperationSource(
+        statute_id="2024/captured-projection-methods",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:captured-projection-methods",
+            byte_offset=3,
+            byte_len=8,
+            quote_hash="sha256:" + ("6a" * 32),
+        ),
+    )
+    payload_operation = LegalOperation(
+        op_id="legacy:captured-payload-method",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="new",
+            attrs={"nested": {"value": "captured"}},
+        ),
+        source=source,
+    )
+    range_source = LegalAddress(
+        path=(("chapter", "1"), ("section", "8")),
+    )
+    range_destination = LegalAddress(
+        path=(("chapter", "1"), ("section", "9")),
+    )
+    range_operation = LegalOperation(
+        op_id="legacy:captured-range-method",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=range_source,
+        destination=range_destination,
+        range_migration=RangeMigrationSpec(
+            steps=(
+                RangeMigrationStep(
+                    source=range_source,
+                    destination=range_destination,
+                ),
+            )
+        ),
+        source=source,
+    )
+    baseline = project_operation_identity_population(
+        (payload_operation, range_operation)
+    )
+
+    def replacement_projection(*_args: Any, **_kwargs: Any) -> dict[str, JsonValue]:
+        return {"replacement": True}
+
+    monkeypatch.setattr(IRNode, "to_jsonable_dict", replacement_projection)
+    monkeypatch.setattr(RangeMigrationSpec, "as_dict", replacement_projection)
+    monkeypatch.setattr(EffectIdentityBody, "to_projection", replacement_projection)
+    monkeypatch.setattr(
+        OccurrenceIdentityBody,
+        "to_projection",
+        replacement_projection,
+    )
+    monkeypatch.setattr(
+        OperationProducerIdentityProjection,
+        "identity_schema",
+        "replacement.identity.schema",
+    )
+
+    def replacement_jsonable_value(*_args: Any, **_kwargs: Any) -> JsonValue:
+        raise AssertionError("the replacement JSON projector must not be traversed")
+
+    monkeypatch.setattr(
+        frozen_values_module,
+        "_jsonable_value",
+        replacement_jsonable_value,
+    )
+
+    recomputed = project_operation_identity_population(
+        (payload_operation, range_operation)
+    )
+    assert tuple(
+        canonical_json_bytes(row.identity.to_projection())
+        for row in recomputed.rows
+    ) == tuple(
+        canonical_json_bytes(row.identity.to_projection())
+        for row in baseline.rows
+    )
+    assert tuple(
+        row.producer_identity.producer_occurrence_root
+        for row in recomputed.rows
+    ) == tuple(
+        row.producer_identity.producer_occurrence_root
+        for row in baseline.rows
+    )
 
 
 def test_unresolved_effect_preimage_commits_known_effect_body() -> None:

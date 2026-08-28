@@ -39,6 +39,7 @@ from lawvm.core.ir import (
     TextPatchSpec,
     TextSelector,
     TextSplitSpec,
+    require_exact_legal_address_projection,
 )
 from lawvm.core.range_migration import RangeMigrationSpec
 from lawvm.substrate.canonical_json import (
@@ -55,6 +56,9 @@ OPERATION_IDENTITY_CROSSWALK_SCHEMA = (
 )
 OPERATION_PRODUCER_OCCURRENCE_SCHEMA = (
     "timeline.operation_occurrence.internal.v2"
+)
+OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID = (
+    "core.operation_identity.projected_scalar_shape.v1"
 )
 
 _MAX_STATE_HEAD_NODE_CACHE_BYTES = 64 * 1024 * 1024
@@ -387,17 +391,36 @@ NoOpDeclaration = NoOpRecord
 def _address_projection(
     address: LegalAddress,
     _address_type: type[LegalAddress] = LegalAddress,
+    _validate_address: Callable[[LegalAddress], LegalAddress] = (
+        require_exact_legal_address_projection
+    ),
 ) -> dict[str, JsonValue]:
     """Project an exact legal address without using its rendered string."""
 
     if type(address) is not _address_type:
         raise TypeError("address must be exactly LegalAddress")
+    _validate_address(address)
     return {
         "path": [[kind, label] for kind, label in address.path],
         "special": address.special.value if address.special is not None else None,
         "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
         "root": address.root,
     }
+
+
+def _same_operation_identity_address(
+    left: LegalAddress,
+    right: LegalAddress,
+    _project_address: Callable[[LegalAddress], dict[str, JsonValue]] = (
+        _address_projection
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare addresses by the canonical projection operation identity uses."""
+
+    return _canonical_bytes(_project_address(left)) == _canonical_bytes(
+        _project_address(right)
+    )
 
 
 def _selector_projection(
@@ -460,10 +483,13 @@ def _text_split_projection(
 def _range_migration_projection(
     migration: RangeMigrationSpec,
     _migration_type: type[RangeMigrationSpec] = RangeMigrationSpec,
+    _project_migration: Callable[
+        [RangeMigrationSpec], dict[str, JsonValue]
+    ] = RangeMigrationSpec.as_dict,
 ) -> dict[str, JsonValue]:
     if type(migration) is not _migration_type:
         raise TypeError("range_migration must be exactly RangeMigrationSpec")
-    return migration.as_dict()
+    return _project_migration(migration)
 
 
 def _applicability_projection(
@@ -609,11 +635,17 @@ def _payload_digest(
     _residual_code: OperationIdentityResidualCode = (
         OperationIdentityResidualCode.EFFECT_PAYLOAD_UNAVAILABLE
     ),
+    _payload_type: type[IRNode] = IRNode,
+    _project_payload: Callable[[IRNode], dict[str, JsonValue]] = (
+        IRNode.to_jsonable_dict
+    ),
 ) -> tuple[str, tuple[OperationIdentityResidual, ...]]:
     if payload is None:
         return "", ()
     try:
-        body = payload.to_jsonable_dict()
+        if type(payload) is not _payload_type:
+            raise TypeError("payload must be exactly IRNode")
+        body = _project_payload(payload)
         return _semantic_hash(body), ()
     except _canonical_errors as exc:
         return "", (
@@ -652,6 +684,76 @@ class EffectIdentityBody:
     parameter_update_digest: str
 
     replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _address_type: type[LegalAddress] = LegalAddress,
+        _validate_address: Callable[[LegalAddress], LegalAddress] = (
+            require_exact_legal_address_projection
+        ),
+    ) -> None:
+        for name, value in (
+            ("action", self.action),
+            ("payload_digest", self.payload_digest),
+            ("insert_order", self.insert_order),
+            ("effective", self.effective),
+            ("enacted", self.enacted),
+            ("expires", self.expires),
+            ("expires_original", self.expires_original),
+            ("commencement_source", self.commencement_source),
+            ("authority_layer", self.authority_layer),
+            ("legal_status", self.legal_status),
+            ("branch_id", self.branch_id),
+            ("scenario_id", self.scenario_id),
+            ("text_patch_digest", self.text_patch_digest),
+            ("text_split_digest", self.text_split_digest),
+            ("range_migration_digest", self.range_migration_digest),
+            ("parameter_update_digest", self.parameter_update_digest),
+        ):
+            if type(value) is not str:
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    f"EffectIdentityBody.{name} must be an exact str"
+                )
+        for name, address in (
+            ("target", self.target),
+            ("anchor", self.anchor),
+            ("destination", self.destination),
+            ("move_destination", self.move_destination),
+        ):
+            if address is None and name != "target":
+                continue
+            if type(address) is not _address_type:
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    f"EffectIdentityBody.{name} must be exactly LegalAddress"
+                )
+            _validate_address(address)
+        if type(self.applicability) is not tuple:
+            raise TypeError(
+                f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                "EffectIdentityBody.applicability must be an exact tuple"
+            )
+        for index, row in enumerate(self.applicability):
+            if type(row) is not tuple or len(row) != 2:
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    "EffectIdentityBody.applicability rows must be exact pairs"
+                )
+            dimension, includes = row
+            if type(dimension) is not str:
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    "EffectIdentityBody.applicability dimension must be an exact str"
+                )
+            if type(includes) is not tuple or any(
+                type(value) is not str for value in includes
+            ):
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    "EffectIdentityBody.applicability includes must contain "
+                    f"exact strings at row {index}"
+                )
 
     def to_projection(
         self,
@@ -733,6 +835,29 @@ class OccurrenceIdentityBody:
             ProvedOperationOccurrenceDerivation
         ),
     ) -> None:
+        for name, value in (
+            ("effect_id", self.effect_id),
+            ("source_unit_id", self.source_unit_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("source_quote_hash", self.source_quote_hash),
+            ("effective", self.effective),
+            ("atomic_group_id", self.atomic_group_id),
+        ):
+            if type(value) is not str:
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    f"OccurrenceIdentityBody.{name} must be an exact str"
+                )
+        if type(self.source_span) is not tuple or len(self.source_span) != 2:
+            raise TypeError(
+                f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                "OccurrenceIdentityBody.source_span must be an exact integer pair"
+            )
+        if any(type(offset) is not int for offset in self.source_span):
+            raise TypeError(
+                f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                "OccurrenceIdentityBody.source_span must contain exact ints"
+            )
         # Named freeze owner for the optional predecessor map: copy then seal
         # via freeze_mapping so callers cannot alias-mutate nested JsonValue.
         if self.predecessor is None:
@@ -927,18 +1052,30 @@ class OperationIdentityProjection:
             raise TypeError("residuals must contain exact OperationIdentityResidual values")
         object.__setattr__(self, "residuals", residuals)
 
-    def to_projection(self) -> dict[str, JsonValue]:
+    def to_projection(
+        self,
+        _identity_schema: str = OPERATION_IDENTITY_SCHEMA,
+        _project_effect: Callable[
+            [EffectIdentityBody], dict[str, JsonValue]
+        ] = EffectIdentityBody.to_projection,
+        _project_occurrence: Callable[
+            [OccurrenceIdentityBody], dict[str, JsonValue]
+        ] = OccurrenceIdentityBody.to_projection,
+        _project_legacy: Callable[
+            [LegacyOperationIdentity], dict[str, JsonValue]
+        ] = LegacyOperationIdentity.to_projection,
+    ) -> dict[str, JsonValue]:
         return {
-            "schema": self.schema,
+            "schema": _identity_schema,
             "effect_id": self.effect_id,
             "occurrence_id": self.occurrence_id,
-            "effect_body": self.effect_body.to_projection(),
+            "effect_body": _project_effect(self.effect_body),
             "occurrence_body": (
-                self.occurrence_body.to_projection()
+                _project_occurrence(self.occurrence_body)
                 if self.occurrence_body is not None
                 else None
             ),
-            "legacy": self.legacy.to_projection(),
+            "legacy": _project_legacy(self.legacy),
             "residuals": [
                 {
                     "code": str(item.code),
@@ -993,6 +1130,12 @@ def _project_operation_identity(
         OperationIdentityResidualCode
     ),
     _hash_domain: Callable[[str, JsonValue], str] = _domain_hash,
+    _project_effect_body: Callable[
+        [EffectIdentityBody], dict[str, JsonValue]
+    ] = EffectIdentityBody.to_projection,
+    _project_occurrence_body: Callable[
+        [OccurrenceIdentityBody], dict[str, JsonValue]
+    ] = OccurrenceIdentityBody.to_projection,
 ) -> OperationIdentityProjection:
     """Build an identity using only a derivation already proved by Core."""
 
@@ -1072,7 +1215,7 @@ def _project_operation_identity(
     )
     effect_id = ""
     if not residuals:
-        effect_id = _hash_domain("effect", effect_body.to_projection())
+        effect_id = _hash_domain("effect", _project_effect_body(effect_body))
 
     occurrence_body: OccurrenceIdentityBody | None = None
     occurrence_id: str | None = None
@@ -1151,7 +1294,7 @@ def _project_operation_identity(
             )
             occurrence_id = _hash_domain(
                 "occurrence",
-                occurrence_body.to_projection(),
+                _project_occurrence_body(occurrence_body),
             )
 
     residuals.extend(occurrence_residuals)
@@ -1220,6 +1363,41 @@ class _OperationOccurrenceJoinFacts:
     branch_id: str
     scenario_id: str
 
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("source_unit_id", self.source_unit_id),
+            ("effective", self.effective),
+            ("atomic_group_id", self.atomic_group_id),
+            ("authority_layer", self.authority_layer),
+            ("legal_status", self.legal_status),
+            ("branch_id", self.branch_id),
+            ("scenario_id", self.scenario_id),
+        ):
+            if type(value) is not str:
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    f"_OperationOccurrenceJoinFacts.{name} must be an exact str"
+                )
+        for name, value in (
+            ("source_artifact_id", self.source_artifact_id),
+            ("source_quote_hash", self.source_quote_hash),
+        ):
+            if value is not None and type(value) is not str:
+                raise TypeError(
+                    f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                    f"_OperationOccurrenceJoinFacts.{name} must be an exact str or None"
+                )
+        if self.source_span is not None and (
+            type(self.source_span) is not tuple
+            or len(self.source_span) != 2
+            or any(type(offset) is not int for offset in self.source_span)
+        ):
+            raise TypeError(
+                f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
+                "_OperationOccurrenceJoinFacts.source_span must be an exact "
+                "integer pair or None"
+            )
+
 
 def _operation_occurrence_join_facts(
     operation: LegalOperation,
@@ -1252,6 +1430,47 @@ def _operation_occurrence_join_facts(
     )
 
 
+def _operation_occurrence_join_facts_projection(
+    facts: _OperationOccurrenceJoinFacts | None,
+    _facts_type: type[_OperationOccurrenceJoinFacts] = _OperationOccurrenceJoinFacts,
+) -> JsonValue:
+    if facts is None:
+        return None
+    if type(facts) is not _facts_type:
+        raise TypeError("operation occurrence join facts must be exact")
+    return {
+        "source_unit_id": facts.source_unit_id,
+        "effective": facts.effective,
+        "atomic_group_id": facts.atomic_group_id,
+        "source_artifact_id": facts.source_artifact_id,
+        "source_span": (
+            [facts.source_span[0], facts.source_span[1]]
+            if facts.source_span is not None
+            else None
+        ),
+        "source_quote_hash": facts.source_quote_hash,
+        "authority_layer": facts.authority_layer,
+        "legal_status": facts.legal_status,
+        "branch_id": facts.branch_id,
+        "scenario_id": facts.scenario_id,
+    }
+
+
+def _same_operation_occurrence_join_facts(
+    left: _OperationOccurrenceJoinFacts | None,
+    right: _OperationOccurrenceJoinFacts | None,
+    _project_facts: Callable[[_OperationOccurrenceJoinFacts | None], JsonValue] = (
+        _operation_occurrence_join_facts_projection
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare source cohorts by the canonical facts admitted into proof."""
+
+    return _canonical_bytes(_project_facts(left)) == _canonical_bytes(
+        _project_facts(right)
+    )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationOccurrenceDerivationProof:
     """Proof that one proposal names one admitted same-compile parent.
@@ -1275,7 +1494,25 @@ class OperationOccurrenceDerivationProof:
     )
     replay_authorized: ClassVar[bool] = False
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+            _same_operation_identity_address
+        ),
+        _project_identity: Callable[..., OperationIdentityProjection] = (
+            _project_operation_identity
+        ),
+        _join_facts: Callable[
+            [LegalOperation], _OperationOccurrenceJoinFacts | None
+        ] = _operation_occurrence_join_facts,
+        _same_join_facts: Callable[
+            [
+                _OperationOccurrenceJoinFacts | None,
+                _OperationOccurrenceJoinFacts | None,
+            ],
+            bool,
+        ] = _same_operation_occurrence_join_facts,
+    ) -> None:
         if type(self.proposal) is not OperationOccurrenceDerivation:
             raise TypeError("proposal must be exactly OperationOccurrenceDerivation")
         if type(self.child_operation) is not LegalOperation:
@@ -1294,9 +1531,12 @@ class OperationOccurrenceDerivationProof:
             raise ValueError("a derivation child cannot be its own parent occurrence")
         if self.parent_operation.action is not self.proposal.parent_action:
             raise ValueError("proved parent action does not match the proposal")
-        if self.parent_operation.target != self.proposal.parent_target:
+        if not _same_address(
+            self.parent_operation.target,
+            self.proposal.parent_target,
+        ):
             raise ValueError("proved parent target does not match the proposal")
-        parent_identity = _project_operation_identity(
+        parent_identity = _project_identity(
             self.parent_operation,
             proved_derivation=None,
             derivation_residuals=(),
@@ -1339,9 +1579,12 @@ class OperationOccurrenceDerivationProof:
             raise ValueError(
                 "parent_admitted_occurrence_root must be a lowercase sha256 root"
             )
-        child_facts = _operation_occurrence_join_facts(self.child_operation)
-        parent_facts = _operation_occurrence_join_facts(self.parent_operation)
-        if child_facts is None or child_facts != parent_facts:
+        child_facts = _join_facts(self.child_operation)
+        parent_facts = _join_facts(self.parent_operation)
+        if child_facts is None or not _same_join_facts(
+            child_facts,
+            parent_facts,
+        ):
             raise ValueError(
                 "derivation child is not joined to the parent source cohort"
             )
@@ -1379,6 +1622,22 @@ class OperationOccurrenceDerivationProof:
         )
 
 
+def _same_proved_operation_derivation(
+    left: ProvedOperationOccurrenceDerivation | None,
+    right: ProvedOperationOccurrenceDerivation | None,
+    _project_derivation: Callable[
+        [ProvedOperationOccurrenceDerivation | None],
+        dict[str, JsonValue] | None,
+    ] = _operation_occurrence_derivation_projection,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare derivations by the canonical projection identity commits."""
+
+    return _canonical_bytes(_project_derivation(left)) == _canonical_bytes(
+        _project_derivation(right)
+    )
+
+
 def _operation_producer_occurrence_preimage(
     operation: LegalOperation,
     identity: OperationIdentityProjection,
@@ -1395,6 +1654,19 @@ def _operation_producer_occurrence_preimage(
         [ProvedOperationOccurrenceDerivation | None],
         dict[str, JsonValue] | None,
     ] = _operation_occurrence_derivation_projection,
+    _same_derivation: Callable[
+        [
+            ProvedOperationOccurrenceDerivation | None,
+            ProvedOperationOccurrenceDerivation | None,
+        ],
+        bool,
+    ] = _same_proved_operation_derivation,
+    _project_occurrence_body: Callable[
+        [OccurrenceIdentityBody], dict[str, JsonValue]
+    ] = OccurrenceIdentityBody.to_projection,
+    _project_effect_body: Callable[
+        [EffectIdentityBody], dict[str, JsonValue]
+    ] = EffectIdentityBody.to_projection,
 ) -> dict[str, JsonValue]:
     """Project one producer occurrence without legacy enumeration facts."""
 
@@ -1411,11 +1683,14 @@ def _operation_producer_occurrence_preimage(
         )
     occurrence_body = identity.occurrence_body
     if occurrence_body is not None:
-        if occurrence_body.derivation != proved_derivation:
+        if not _same_derivation(
+            occurrence_body.derivation,
+            proved_derivation,
+        ):
             raise ValueError(
                 "resolved occurrence identity does not retain the proved derivation"
             )
-        return occurrence_body.to_projection()
+        return _project_occurrence_body(occurrence_body)
 
     source = operation.source
     source_anchor = source.source_anchor if source is not None else None
@@ -1450,7 +1725,7 @@ def _operation_producer_occurrence_preimage(
         # recomputable from the LegalOperation.  Retain those facts so two
         # known-distinct malformed effects cannot false-merge merely because
         # their diagnostic codes stay on the evidence account.
-        projection["effect_body"] = identity.effect_body.to_projection()
+        projection["effect_body"] = _project_effect_body(identity.effect_body)
     derivation_projection = _project_derivation(proved_derivation)
     if derivation_projection is not None:
         projection["derivation"] = derivation_projection
@@ -1481,6 +1756,7 @@ class OperationProducerIdentityProjection:
         ] = freeze_mapping,
         _semantic_hash: Callable[[JsonValue], str] = semantic_hash,
         _producer_schema: str = OPERATION_PRODUCER_OCCURRENCE_SCHEMA,
+        _identity_schema: str = OPERATION_IDENTITY_SCHEMA,
     ) -> None:
         if type(self.effect_id) is not str:
             raise TypeError("effect_id must be an exact str")
@@ -1508,14 +1784,23 @@ class OperationProducerIdentityProjection:
             _semantic_hash(
                 {
                     "schema": _producer_schema,
-                    "identity": self.to_projection(),
+                    "identity": {
+                        "identity_schema": _identity_schema,
+                        "effect_id": self.effect_id,
+                        "occurrence_id": self.occurrence_id,
+                        "occurrence_preimage": self.occurrence_preimage,
+                        "residual_codes": list(self.residual_codes),
+                    },
                 }
             ),
         )
 
-    def to_projection(self) -> dict[str, JsonValue]:
+    def to_projection(
+        self,
+        _identity_schema: str = OPERATION_IDENTITY_SCHEMA,
+    ) -> dict[str, JsonValue]:
         return {
-            "identity_schema": self.identity_schema,
+            "identity_schema": _identity_schema,
             "effect_id": self.effect_id,
             "occurrence_id": self.occurrence_id,
             "occurrence_preimage": self.occurrence_preimage,
@@ -1628,6 +1913,48 @@ def _operation_producer_identity_body(
     ).to_projection()
 
 
+def _same_operation_identity_projection(
+    left: OperationIdentityProjection,
+    right: OperationIdentityProjection,
+    _identity_type: type[OperationIdentityProjection] = (
+        OperationIdentityProjection
+    ),
+    _project_identity: Callable[
+        [OperationIdentityProjection], dict[str, JsonValue]
+    ] = OperationIdentityProjection.to_projection,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare complete operation identities by their canonical projection."""
+
+    if type(left) is not _identity_type or type(right) is not _identity_type:
+        raise TypeError("operation identity comparison requires exact carriers")
+    return _canonical_bytes(_project_identity(left)) == _canonical_bytes(
+        _project_identity(right)
+    )
+
+
+def _same_operation_producer_identity(
+    left: OperationProducerIdentityProjection,
+    right: OperationProducerIdentityProjection,
+    _producer_type: type[OperationProducerIdentityProjection] = (
+        OperationProducerIdentityProjection
+    ),
+    _project_producer: Callable[
+        [OperationProducerIdentityProjection], dict[str, JsonValue]
+    ] = OperationProducerIdentityProjection.to_projection,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare producer identity by committed projection and derived root."""
+
+    if type(left) is not _producer_type or type(right) is not _producer_type:
+        raise TypeError("producer identity comparison requires exact carriers")
+    return (
+        left.producer_occurrence_root == right.producer_occurrence_root
+        and _canonical_bytes(_project_producer(left))
+        == _canonical_bytes(_project_producer(right))
+    )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationIdentityPopulationRow:
     """One exact population member and its proof-bounded identity result."""
@@ -1671,6 +1998,16 @@ class OperationIdentityPopulationRow:
         _derived_relation_kind: OperationOccurrenceRelationKind = (
             OperationOccurrenceRelationKind.DERIVED_FROM_ADMITTED_PARENT
         ),
+        _same_identity: Callable[
+            [OperationIdentityProjection, OperationIdentityProjection], bool
+        ] = _same_operation_identity_projection,
+        _same_producer_identity: Callable[
+            [
+                OperationProducerIdentityProjection,
+                OperationProducerIdentityProjection,
+            ],
+            bool,
+        ] = _same_operation_producer_identity,
     ) -> None:
         if type(self.occurrence_coordinate) is not int or self.occurrence_coordinate < 0:
             raise TypeError("occurrence_coordinate must be a non-negative exact int")
@@ -1732,14 +2069,13 @@ class OperationIdentityPopulationRow:
             proved_derivation,
             self.derivation_residuals,
         )
-        if self.identity != expected_identity:
+        if not _same_identity(self.identity, expected_identity):
             raise ValueError(
                 "identity does not recompute from the exact operation row"
             )
-        if (
-            self.producer_identity != expected_producer_identity
-            or self.producer_identity.producer_occurrence_root
-            != expected_producer_identity.producer_occurrence_root
+        if not _same_producer_identity(
+            self.producer_identity,
+            expected_producer_identity,
         ):
             raise ValueError(
                 "producer_identity does not recompute from the admitted row"
@@ -1909,6 +2245,19 @@ def _resolve_derivation_parent_candidate(
     operations: tuple[LegalOperation, ...],
     base_identities: tuple[OperationIdentityProjection, ...],
     child_coordinate: int,
+    _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+        _same_operation_identity_address
+    ),
+    _join_facts: Callable[
+        [LegalOperation], _OperationOccurrenceJoinFacts | None
+    ] = _operation_occurrence_join_facts,
+    _same_join_facts: Callable[
+        [
+            _OperationOccurrenceJoinFacts | None,
+            _OperationOccurrenceJoinFacts | None,
+        ],
+        bool,
+    ] = _same_operation_occurrence_join_facts,
 ) -> _DerivationParentResolution:
     operation = operations[child_coordinate]
     proposal = operation.producer_occurrence_derivation
@@ -1919,7 +2268,7 @@ def _resolve_derivation_parent_candidate(
         for coordinate, parent in enumerate(operations)
         if coordinate != child_coordinate
         and parent.action is proposal.parent_action
-        and parent.target == proposal.parent_target
+        and _same_address(parent.target, proposal.parent_target)
     )
     if not structural_candidates:
         return _DerivationParentResolution(
@@ -1952,13 +2301,15 @@ def _resolve_derivation_parent_candidate(
                 ),
             ),
         )
-    child_join = _operation_occurrence_join_facts(operation)
+    child_join = _join_facts(operation)
     joined_candidates = tuple(
         coordinate
         for coordinate in effect_candidates
         if child_join is not None
-        and child_join
-        == _operation_occurrence_join_facts(operations[coordinate])
+        and _same_join_facts(
+            child_join,
+            _join_facts(operations[coordinate]),
+        )
     )
     if not joined_candidates:
         return _DerivationParentResolution(

@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 
 import lxml.etree as etree
 
-from lawvm.substrate.canonical_json import canonical_json_bytes
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
 _SECTION_LABEL_ORDER_RE = re.compile(r"(\d+)([a-z]?)", flags=re.I)
 _DIGITS_RE = re.compile(r"\d+")
@@ -120,8 +120,10 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
     TargetVersionDependency,
+    require_exact_legal_address_projection,
 )
 from lawvm.core.provenance import (
+    ExpiryOverride,
     SourceAnchor,
     compute_source_anchor,
     compute_source_anchor_after_unique_context,
@@ -8452,6 +8454,9 @@ FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_RULE_ID = (
 FI_TEMPORARY_EXPIRY_REPRESENTATIVE_UNRESOLVED_FINDING_KIND = (
     "TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED"
 )
+FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID = (
+    "fi.temporary_event.identity_projection_scalars.v1"
+)
 
 
 class TemporaryExpiryRepresentativePolicy(StrEnum):
@@ -8464,13 +8469,46 @@ class TemporaryExpiryRepresentativePolicy(StrEnum):
 
 def _temporary_address_finding_projection(
     address: LegalAddress,
-) -> dict[str, object]:
+    _validate_address: Callable[[LegalAddress], LegalAddress] = (
+        require_exact_legal_address_projection
+    ),
+) -> dict[str, JsonValue]:
+    address = _validate_address(address)
     return {
         "path": [[kind, label] for kind, label in address.path],
         "special": address.special.value if address.special is not None else None,
         "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
         "root": address.root,
     }
+
+
+def _same_temporary_address_population(
+    left: tuple[LegalAddress, ...],
+    right: tuple[LegalAddress, ...],
+    _project_address: Callable[[LegalAddress], dict[str, JsonValue]] = (
+        _temporary_address_finding_projection
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare address populations by the canonical scope projection."""
+
+    if type(left) is not tuple or type(right) is not tuple:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "address populations must be exact tuples"
+        )
+    return _canonical_bytes([_project_address(item) for item in left]) == (
+        _canonical_bytes([_project_address(item) for item in right])
+    )
+
+
+def _temporary_exact_text(value: str, *, field: str) -> str:
+    if type(value) is not str:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            f"{field} must be an exact str"
+        )
+    return value
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -8483,6 +8521,10 @@ class TemporaryEventSourceRow:
     def __post_init__(
         self,
         _operation_type: type[LegalOperation] = LegalOperation,
+        _project_address: Callable[[LegalAddress], dict[str, JsonValue]] = (
+            _temporary_address_finding_projection
+        ),
+        _require_text: Callable[..., str] = _temporary_exact_text,
     ) -> None:
         if self.operation is not None and type(self.operation) is not _operation_type:
             raise TypeError(
@@ -8505,6 +8547,24 @@ class TemporaryEventSourceRow:
                 "TemporaryEventSourceRow.compatibility_op_id must recompute "
                 "from its exact operation"
             )
+        else:
+            _require_text(
+                self.operation.op_id,
+                field="source_row.operation.op_id",
+            )
+            if type(self.operation.sequence) is not int:
+                raise TypeError(
+                    f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+                    "source_row.operation.sequence must be an exact int"
+                )
+            if self.operation.witness_rule_id is not None:
+                _require_text(
+                    self.operation.witness_rule_id,
+                    field="source_row.operation.witness_rule_id",
+                )
+            _project_address(self.operation.target)
+            if self.operation.destination is not None:
+                _project_address(self.operation.destination)
 
 
 def _temporary_operation_event_key(operation: LegalOperation) -> str:
@@ -8517,6 +8577,33 @@ def _temporary_operation_event_key(operation: LegalOperation) -> str:
         (section_label, *_other_section_labels) = section_labels
         return section_label
     return "op"
+
+
+def _same_temporary_activation_rule(
+    left: ActivationRule | None,
+    right: ActivationRule | None,
+    _rule_type: type[ActivationRule] = ActivationRule,
+    _require_text: Callable[..., str] = _temporary_exact_text,
+) -> bool:
+    """Compare activation rules by the exact fields event facts project."""
+
+    if left is None or right is None:
+        return left is right
+    if type(left) is not _rule_type or type(right) is not _rule_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "activation rules must be exact"
+        )
+    return all(
+        _require_text(left_value, field=f"activation_rule.{field}")
+        == _require_text(right_value, field=f"activation_rule.{field}")
+        for field, left_value, right_value in (
+            ("kind", left.kind, right.kind),
+            ("effective_date", left.effective_date, right.effective_date),
+            ("condition_ref", left.condition_ref, right.condition_ref),
+            ("raw_text", left.raw_text, right.raw_text),
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -8535,6 +8622,13 @@ class TemporaryEventEmission:
         ),
         _activation_type: type[ActivationRule] = ActivationRule,
         _event_key: Callable[[LegalOperation], str] = _temporary_operation_event_key,
+        _same_addresses: Callable[
+            [tuple[LegalAddress, ...], tuple[LegalAddress, ...]], bool
+        ] = _same_temporary_address_population,
+        _same_activation: Callable[
+            [ActivationRule | None, ActivationRule | None], bool
+        ] = _same_temporary_activation_rule,
+        _require_text: Callable[..., str] = _temporary_exact_text,
     ) -> None:
         if type(self.event) is not _event_type:
             raise TypeError(
@@ -8544,6 +8638,26 @@ class TemporaryEventEmission:
             raise TypeError(
                 "TemporaryEventEmission.source_row must be exactly "
                 "TemporaryEventSourceRow"
+            )
+        for field_name, value in (
+            ("event.event_id", self.event.event_id),
+            ("event.kind", self.event.kind),
+            ("event.effective", self.event.effective),
+            ("event.expires", self.event.expires),
+            ("event.scope.target_statute", self.event.scope.target_statute),
+        ):
+            _require_text(value, field=field_name)
+        if self.event.group_id is not None:
+            _require_text(self.event.group_id, field="event.group_id")
+        if self.event.derived_from_effect_intent is not None:
+            _require_text(
+                self.event.derived_from_effect_intent,
+                field="event.derived_from_effect_intent",
+            )
+        if type(self.event.scope.include_future_descendants) is not bool:
+            raise TypeError(
+                f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+                "event.scope.include_future_descendants must be an exact bool"
             )
         operation = self.source_row.operation
         source = operation.source if operation is not None else None
@@ -8555,7 +8669,7 @@ class TemporaryEventEmission:
         expected_addresses = (operation.target,) if operation is not None else ()
         scope = self.event.scope
         if (
-            scope.exact_addresses != expected_addresses
+            not _same_addresses(scope.exact_addresses, expected_addresses)
             or scope.address_prefixes
             or scope.predicates
             or scope.include_future_descendants
@@ -8603,7 +8717,10 @@ class TemporaryEventEmission:
             if (
                 self.event.effective != start_date
                 or self.event.expires
-                or self.event.activation_rule != expected_activation
+                or not _same_activation(
+                    self.event.activation_rule,
+                    expected_activation,
+                )
             ):
                 raise ValueError(
                     "TemporaryEventEmission commencement facts do not "
@@ -8652,10 +8769,328 @@ class TemporaryEventFact:
     binding_mode: TemporalEventBindingMode
 
 
+def _temporary_source_anchor_projection(
+    anchor: SourceAnchor | None,
+    _anchor_type: type[SourceAnchor] = SourceAnchor,
+) -> JsonValue:
+    if anchor is None:
+        return None
+    if type(anchor) is not _anchor_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "source anchor must be exact"
+        )
+    if type(anchor.byte_offset) is not int or type(anchor.byte_len) is not int:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "source anchor offsets must be exact ints"
+        )
+    return {
+        "source_artifact_id": _temporary_exact_text(
+            anchor.source_artifact_id,
+            field="source_anchor.source_artifact_id",
+        ),
+        "span_unit": "byte",
+        "byte_offset": anchor.byte_offset,
+        "byte_len": anchor.byte_len,
+        "quote_hash": _temporary_exact_text(
+            anchor.quote_hash,
+            field="source_anchor.quote_hash",
+        ),
+    }
+
+
+def _temporary_expiry_override_projection(
+    override: ExpiryOverride,
+    _override_type: type[ExpiryOverride] = ExpiryOverride,
+) -> JsonValue:
+    if type(override) is not _override_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "expiry override must be exact"
+        )
+    if type(override.section_labels) is not frozenset or any(
+        type(label) is not str for label in override.section_labels
+    ):
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "expiry override labels must be an exact frozenset of exact strings"
+        )
+    return {
+        "source_statute_id": _temporary_exact_text(
+            override.source_statute_id,
+            field="expiry_override.source_statute_id",
+        ),
+        "source_title": _temporary_exact_text(
+            override.source_title,
+            field="expiry_override.source_title",
+        ),
+        "enacted": _temporary_exact_text(
+            override.enacted,
+            field="expiry_override.enacted",
+        ),
+        "effective": _temporary_exact_text(
+            override.effective,
+            field="expiry_override.effective",
+        ),
+        "new_expires": _temporary_exact_text(
+            override.new_expires,
+            field="expiry_override.new_expires",
+        ),
+        "section_labels": sorted(override.section_labels),
+    }
+
+
+def _temporary_operation_source_projection(
+    source: OperationSource | None,
+    _source_type: type[OperationSource] = OperationSource,
+    _project_override: Callable[[ExpiryOverride], JsonValue] = (
+        _temporary_expiry_override_projection
+    ),
+    _project_anchor: Callable[[SourceAnchor | None], JsonValue] = (
+        _temporary_source_anchor_projection
+    ),
+) -> JsonValue:
+    if source is None:
+        return None
+    if type(source) is not _source_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "operation source must be exact"
+        )
+    if type(source.expiry_chain) is not tuple:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "operation source expiry_chain must be an exact tuple"
+        )
+    if type(source.expected_apply_count) is not int:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "operation source expected_apply_count must be an exact int"
+        )
+    return {
+        "statute_id": _temporary_exact_text(
+            source.statute_id,
+            field="source.statute_id",
+        ),
+        "title": _temporary_exact_text(source.title, field="source.title"),
+        "enacted": _temporary_exact_text(source.enacted, field="source.enacted"),
+        "effective": _temporary_exact_text(
+            source.effective,
+            field="source.effective",
+        ),
+        "expires": _temporary_exact_text(source.expires, field="source.expires"),
+        "expires_original": _temporary_exact_text(
+            source.expires_original,
+            field="source.expires_original",
+        ),
+        "expiry_chain": [
+            _project_override(override) for override in source.expiry_chain
+        ],
+        "raw_text": _temporary_exact_text(source.raw_text, field="source.raw_text"),
+        "source_anchor": _project_anchor(source.source_anchor),
+        "corrected_by": _temporary_exact_text(
+            source.corrected_by,
+            field="source.corrected_by",
+        ),
+        "commencement_source": _temporary_exact_text(
+            source.commencement_source,
+            field="source.commencement_source",
+        ),
+        "commencement_title": _temporary_exact_text(
+            source.commencement_title,
+            field="source.commencement_title",
+        ),
+        "authority_layer": _temporary_exact_text(
+            source.authority_layer,
+            field="source.authority_layer",
+        ),
+        "legal_status": _temporary_exact_text(
+            source.legal_status,
+            field="source.legal_status",
+        ),
+        "branch_id": _temporary_exact_text(
+            source.branch_id,
+            field="source.branch_id",
+        ),
+        "scenario_id": _temporary_exact_text(
+            source.scenario_id,
+            field="source.scenario_id",
+        ),
+        "expected_apply_count": source.expected_apply_count,
+    }
+
+
+def _temporary_scope_fact_projection(
+    scope: TemporalScope,
+    _scope_type: type[TemporalScope] = TemporalScope,
+    _project_address: Callable[[LegalAddress], dict[str, JsonValue]] = (
+        _temporary_address_finding_projection
+    ),
+) -> JsonValue:
+    if type(scope) is not _scope_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: scope must be exact"
+        )
+    if (
+        type(scope.exact_addresses) is not tuple
+        or type(scope.address_prefixes) is not tuple
+        or type(scope.predicates) is not tuple
+    ):
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "scope collections must be exact tuples"
+        )
+    if type(scope.include_future_descendants) is not bool:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "scope include_future_descendants must be an exact bool"
+        )
+    return {
+        "target_statute": _temporary_exact_text(
+            scope.target_statute,
+            field="scope.target_statute",
+        ),
+        "exact_addresses": [
+            _project_address(address) for address in scope.exact_addresses
+        ],
+        "address_prefixes": [
+            _project_address(address) for address in scope.address_prefixes
+        ],
+        "predicates": list(scope.predicates),
+        "include_future_descendants": scope.include_future_descendants,
+    }
+
+
+def _temporary_activation_rule_projection(
+    rule: ActivationRule | None,
+    _rule_type: type[ActivationRule] = ActivationRule,
+) -> JsonValue:
+    if rule is None:
+        return None
+    if type(rule) is not _rule_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "activation rule must be exact"
+        )
+    return {
+        "kind": _temporary_exact_text(rule.kind, field="activation_rule.kind"),
+        "effective_date": _temporary_exact_text(
+            rule.effective_date,
+            field="activation_rule.effective_date",
+        ),
+        "condition_ref": _temporary_exact_text(
+            rule.condition_ref,
+            field="activation_rule.condition_ref",
+        ),
+        "raw_text": _temporary_exact_text(
+            rule.raw_text,
+            field="activation_rule.raw_text",
+        ),
+    }
+
+
+def _temporary_operation_selector_projection(
+    selector: TemporalOperationSelector | None,
+    _selector_type: type[TemporalOperationSelector] = TemporalOperationSelector,
+) -> JsonValue:
+    if selector is None:
+        return None
+    if type(selector) is not _selector_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "operation selector must be exact"
+        )
+    return {
+        "source_statute": _temporary_exact_text(
+            selector.source_statute,
+            field="target_operation.source_statute",
+        ),
+        "operation_id": _temporary_exact_text(
+            selector.operation_id,
+            field="target_operation.operation_id",
+        ),
+        "supersedes_group_id": _temporary_exact_text(
+            selector.supersedes_group_id,
+            field="target_operation.supersedes_group_id",
+        ),
+    }
+
+
+def _temporary_event_fact_projection(
+    fact: TemporaryEventFact,
+    _fact_type: type[TemporaryEventFact] = TemporaryEventFact,
+    _binding_type: type[TemporalEventBindingMode] = TemporalEventBindingMode,
+    _project_scope: Callable[[TemporalScope], JsonValue] = (
+        _temporary_scope_fact_projection
+    ),
+    _project_source: Callable[[OperationSource | None], JsonValue] = (
+        _temporary_operation_source_projection
+    ),
+    _project_activation: Callable[[ActivationRule | None], JsonValue] = (
+        _temporary_activation_rule_projection
+    ),
+    _project_selector: Callable[
+        [TemporalOperationSelector | None], JsonValue
+    ] = _temporary_operation_selector_projection,
+) -> JsonValue:
+    if type(fact) is not _fact_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: fact must be exact"
+        )
+    if type(fact.binding_mode) is not _binding_type:
+        raise TypeError(
+            f"{FI_TEMPORARY_EVENT_IDENTITY_PROJECTION_RULE_ID}: "
+            "binding mode must be exact"
+        )
+    group_id = fact.group_id
+    if group_id is not None:
+        group_id = _temporary_exact_text(group_id, field="fact.group_id")
+    effect_intent = fact.derived_from_effect_intent
+    if effect_intent is not None:
+        effect_intent = _temporary_exact_text(
+            effect_intent,
+            field="fact.derived_from_effect_intent",
+        )
+    return {
+        "kind": _temporary_exact_text(fact.kind, field="fact.kind"),
+        "scope": _project_scope(fact.scope),
+        "effective": _temporary_exact_text(
+            fact.effective,
+            field="fact.effective",
+        ),
+        "expires": _temporary_exact_text(fact.expires, field="fact.expires"),
+        "source": _project_source(fact.source),
+        "activation_rule": _project_activation(fact.activation_rule),
+        "group_id": group_id,
+        "derived_from_effect_intent": effect_intent,
+        "target_operation": _project_selector(fact.target_operation),
+        "binding_mode": fact.binding_mode.value,
+    }
+
+
+def _same_temporary_event_fact(
+    left: TemporaryEventFact,
+    right: TemporaryEventFact,
+    _project_fact: Callable[[TemporaryEventFact], JsonValue] = (
+        _temporary_event_fact_projection
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare temporary-event facts by their canonical semantic projection."""
+
+    return _canonical_bytes(_project_fact(left)) == _canonical_bytes(
+        _project_fact(right)
+    )
+
+
 def _temporary_event_fact(
     event: TemporalEvent,
     _fact_type: type[TemporaryEventFact] = TemporaryEventFact,
+    _event_type: type[TemporalEvent] = TemporalEvent,
 ) -> TemporaryEventFact:
+    if type(event) is not _event_type:
+        raise TypeError("temporary event fact projection requires an exact event")
     binding_mode = event.binding_mode
     if binding_mode is None:
         raise TypeError(
@@ -8677,8 +9112,8 @@ def _temporary_event_fact(
 
 def _temporary_event_compatibility_representative_key(
     emission: TemporaryEventEmission,
-    _canonical_bytes: Callable[[object], bytes] = canonical_json_bytes,
-    _project_address: Callable[[LegalAddress], dict[str, object]] = (
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _project_address: Callable[[LegalAddress], dict[str, JsonValue]] = (
         _temporary_address_finding_projection
     ),
 ) -> bytes:
@@ -8733,6 +9168,9 @@ class TemporaryExpiryCoalescenceAccount:
         _representative_key: Callable[[TemporaryEventEmission], bytes] = (
             _temporary_event_compatibility_representative_key
         ),
+        _same_fact: Callable[
+            [TemporaryEventFact, TemporaryEventFact], bool
+        ] = _same_temporary_event_fact,
     ) -> None:
         if type(self.fact) is not TemporaryEventFact:
             raise TypeError(
@@ -8781,7 +9219,7 @@ class TemporaryExpiryCoalescenceAccount:
             *self.coalesced_emissions,
         )
         if any(
-            _project_fact(emission.event) != self.fact
+            not _same_fact(_project_fact(emission.event), self.fact)
             for emission in accounted_emissions
         ):
             raise ValueError(
@@ -8837,6 +9275,9 @@ class TemporaryExpiryRepresentativeResidual:
         _representative_key: Callable[[TemporaryEventEmission], bytes] = (
             _temporary_event_compatibility_representative_key
         ),
+        _same_fact: Callable[
+            [TemporaryEventFact, TemporaryEventFact], bool
+        ] = _same_temporary_event_fact,
     ) -> None:
         if type(self.fact) is not TemporaryEventFact:
             raise TypeError(
@@ -8867,7 +9308,7 @@ class TemporaryExpiryRepresentativeResidual:
                 "contain at least two exact emissions"
             )
         if any(
-            _project_fact(emission.event) != self.fact
+            not _same_fact(_project_fact(emission.event), self.fact)
             for emission in self.input_emissions
         ):
             raise ValueError(
@@ -8913,6 +9354,9 @@ class TemporaryEventCoalescenceResult:
         _representative_key: Callable[[TemporaryEventEmission], bytes] = (
             _temporary_event_compatibility_representative_key
         ),
+        _same_fact: Callable[
+            [TemporaryEventFact, TemporaryEventFact], bool
+        ] = _same_temporary_event_fact,
     ) -> None:
         for name, emissions in (
             ("input_emissions", self.input_emissions),
@@ -8993,7 +9437,9 @@ class TemporaryEventCoalescenceResult:
             ):
                 continue
             matching_groups = tuple(
-                group for group in duplicate_groups if group.fact == fact
+                group
+                for group in duplicate_groups
+                if _same_fact(group.fact, fact)
             )
             if not matching_groups:
                 duplicate_groups.append(
@@ -9105,6 +9551,9 @@ def coalesce_temporary_expiry_emissions(
     _representative_key: Callable[[TemporaryEventEmission], bytes] = (
         _temporary_event_compatibility_representative_key
     ),
+    _same_fact: Callable[
+        [TemporaryEventFact, TemporaryEventFact], bool
+    ] = _same_temporary_event_fact,
 ) -> TemporaryEventCoalescenceResult:
     """Merge only byte-for-semantics equal group expiry facts.
 
@@ -9131,7 +9580,7 @@ def coalesce_temporary_expiry_emissions(
                 for group in groups
                 if coalescible
                 and group.coalescible
-                and group.fact == fact
+                and _same_fact(group.fact, fact)
             ),
             None,
         )

@@ -7147,6 +7147,157 @@ class TestIntrinsicTimelineOutputSubjects:
         bundle = workspace.finish()
         assert bundle.produced_version_population.row_count == 0
 
+    def test_output_identity_refuses_bool_ordinal_address_witness(self) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineProducedVersionOutputRole,
+            TimelineProducedVersionRow,
+            _closed_output_subject_for_producer,
+            _compute_output_key,
+            _compute_row_identity,
+            _compute_row_root,
+            _validate_output_key_against_row_fields,
+        )
+
+        integer_address = LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 1),),
+        )
+        bool_address = LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, True),),
+        )
+        producer = self._base_producer(_ROOT_A)
+        version = self._version()
+        role = TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+        subject = _closed_output_subject_for_producer(
+            output_role=role,
+            address=integer_address,
+            producer=producer,
+        )
+        output_key = _compute_output_key(
+            producer=producer,
+            output_role=role,
+            output_subject=subject,
+            address=integer_address,
+            final_version=version,
+        )
+        row_identity = _compute_row_identity(output_key=output_key)
+
+        with pytest.raises(TypeError, match="ordinal must be an exact int"):
+            _validate_output_key_against_row_fields(
+                output_key=output_key,
+                producer=producer,
+                output_role=role,
+                output_subject=subject,
+                address=bool_address,
+                final_version=version,
+            )
+        with pytest.raises(TypeError, match="ordinal must be an exact int"):
+            _compute_row_root(
+                row_identity=row_identity,
+                output_key=output_key,
+                producer=producer,
+                output_role=role,
+                output_subject=subject,
+                address=bool_address,
+                final_version=version,
+                enrichment_chain_root=None,
+            )
+        with pytest.raises(TypeError, match="ordinal must be an exact int"):
+            TimelineProducedVersionRow(
+                producer=producer,
+                output_role=role,
+                output_subject=subject,
+                output_key=output_key,
+                address=bool_address,
+                final_version=version,
+                row_identity=row_identity,
+                row_root=_ROOT_A,
+                population_coordinate=0,
+            )
+
+    def test_output_identity_uses_captured_address_projector(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import lawvm.core.ir_helpers as ir_helpers_module
+        import lawvm.core.promotion_chain_carriers.execution_subject as subject_module
+        from lawvm.core.ir import IRNode
+        from lawvm.core.timeline_occurrence import (
+            TimelineProducedVersionOutputRole,
+            TimelineProducedVersionRow,
+            _closed_output_subject_for_producer,
+            _compute_output_key,
+            _compute_row_identity,
+            _compute_row_root,
+        )
+
+        producer = self._base_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        role = TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+
+        def build_row() -> TimelineProducedVersionRow:
+            subject = _closed_output_subject_for_producer(
+                output_role=role,
+                address=address,
+                producer=producer,
+            )
+            output_key = _compute_output_key(
+                producer=producer,
+                output_role=role,
+                output_subject=subject,
+                address=address,
+                final_version=version,
+            )
+            row_identity = _compute_row_identity(output_key=output_key)
+            return TimelineProducedVersionRow(
+                producer=producer,
+                output_role=role,
+                output_subject=subject,
+                output_key=output_key,
+                address=address,
+                final_version=version,
+                row_identity=row_identity,
+                row_root=_compute_row_root(
+                    row_identity=row_identity,
+                    output_key=output_key,
+                    producer=producer,
+                    output_role=role,
+                    output_subject=subject,
+                    address=address,
+                    final_version=version,
+                    enrichment_chain_root=None,
+                ),
+                population_coordinate=0,
+            )
+
+        baseline = build_row()
+
+        def replacement_address_projection(_address: LegalAddress | None) -> None:
+            raise AssertionError("the replacement projector must not be traversed")
+
+        def replacement_irnode_to_text(_node: IRNode) -> str:
+            raise AssertionError("the replacement text helper must not be traversed")
+
+        monkeypatch.setattr(
+            subject_module,
+            "closed_address_projection",
+            replacement_address_projection,
+        )
+        monkeypatch.setattr(
+            ir_helpers_module,
+            "irnode_to_text",
+            replacement_irnode_to_text,
+        )
+        recomputed = build_row()
+        assert recomputed.output_subject.identity_root == (
+            baseline.output_subject.identity_root
+        )
+        assert recomputed.output_key.key_root == baseline.output_key.key_root
+        assert recomputed.row_identity == baseline.row_identity
+        assert recomputed.row_root == baseline.row_root
+
     def test_foreign_root_output_key_wrapper_is_closed_and_cross_checked(
         self,
         monkeypatch: pytest.MonkeyPatch,

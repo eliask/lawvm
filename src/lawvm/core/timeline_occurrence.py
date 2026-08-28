@@ -26,7 +26,11 @@ if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
     from lawvm.core.timeline_results import TimelineIssue
 
-from lawvm.substrate.canonical_json import JsonValue, semantic_hash
+from lawvm.substrate.canonical_json import (
+    JsonValue,
+    canonical_json_bytes,
+    semantic_hash,
+)
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import branch_context_from_source
 from lawvm.core.ir import (
@@ -38,6 +42,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     ScopePredicate,
+    require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, kind_str
 from lawvm.core.provenance import OperationSource
@@ -52,6 +57,9 @@ from lawvm.core.timeline_plan import (
     TimelinePlanEvent,
     TimelinePlanOperation,
     TimelinePlanOperationIdentity,
+)
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_address_projection,
 )
 
 class TimelineInputPopulationKind(StrEnum):
@@ -3211,21 +3219,59 @@ def _history_receipt_population_root(
     )
 
 
+def _closed_address_projection_value(
+    address: LegalAddress,
+    _validate_address: Callable[[LegalAddress], LegalAddress] = (
+        require_exact_legal_address_projection
+    ),
+    _project_address: Callable[[LegalAddress | None], JsonValue] = (
+        closed_address_projection
+    ),
+) -> JsonValue:
+    """Project an exact-scalar address through the captured closed projector."""
+
+    return _project_address(_validate_address(address))
+
+
+def _same_identity_address(
+    left: LegalAddress,
+    right: LegalAddress,
+    _project_address: Callable[[LegalAddress], JsonValue] = (
+        _closed_address_projection_value
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare addresses by the canonical projection committed to identity."""
+
+    return _canonical_bytes(_project_address(left)) == _canonical_bytes(
+        _project_address(right)
+    )
+
+
 def _output_subject_identity_root(
     *,
     output_role: TimelineProducedVersionOutputRole,
     address: LegalAddress,
     intrinsic_facts: dict[str, JsonValue],
+    _role_type: type[TimelineProducedVersionOutputRole] = (
+        TimelineProducedVersionOutputRole
+    ),
+    _address_type: type[LegalAddress] = LegalAddress,
+    _semantic_hash: Callable[[JsonValue], str] = semantic_hash,
+    _identity_schema: str = _OUTPUT_SUBJECT_IDENTITY_SCHEMA,
+    _project_address: Callable[[LegalAddress], JsonValue] = (
+        _closed_address_projection_value
+    ),
 ) -> str:
-    if type(output_role) is not TimelineProducedVersionOutputRole:
+    if type(output_role) is not _role_type:
         raise TypeError("output_role must be TimelineProducedVersionOutputRole")
-    if type(address) is not LegalAddress:
+    if type(address) is not _address_type:
         raise TypeError("output subject address must be an exact LegalAddress")
-    return semantic_hash(
+    return _semantic_hash(
         {
-            "schema": _OUTPUT_SUBJECT_IDENTITY_SCHEMA,
+            "schema": _identity_schema,
             "output_role": output_role.value,
-            "address": _closed_address_projection_value(address),
+            "address": _project_address(address),
             "intrinsic_facts": intrinsic_facts,
         }
     )
@@ -3239,14 +3285,21 @@ class TimelineBaseStructuralSeedOutputSubject:
     terminal_receipt_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
-        _require_account_root(self.base_occurrence_root)
-        _require_account_root(self.terminal_receipt_root)
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue], str] = _require_account_root,
+        _compute_identity: Callable[..., str] = _output_subject_identity_root,
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+        ),
+    ) -> None:
+        _require_root(self.base_occurrence_root)
+        _require_root(self.terminal_receipt_root)
         object.__setattr__(
             self,
             "identity_root",
-            _output_subject_identity_root(
-                output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 intrinsic_facts={
                     "base_occurrence_root": self.base_occurrence_root,
@@ -3265,14 +3318,21 @@ class TimelineBaseTitleOrFacetSeedOutputSubject:
     terminal_receipt_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
-        _require_account_root(self.base_occurrence_root)
-        _require_account_root(self.terminal_receipt_root)
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue], str] = _require_account_root,
+        _compute_identity: Callable[..., str] = _output_subject_identity_root,
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED
+        ),
+    ) -> None:
+        _require_root(self.base_occurrence_root)
+        _require_root(self.terminal_receipt_root)
         object.__setattr__(
             self,
             "identity_root",
-            _output_subject_identity_root(
-                output_role=TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED,
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 intrinsic_facts={
                     "base_occurrence_root": self.base_occurrence_root,
@@ -3290,11 +3350,13 @@ def _operation_output_subject_identity_root(
     operation_occurrence_root: str,
     execution_terminal_receipt_root: str,
     candidate_occurrence_root: str,
+    _require_root: Callable[[JsonValue], str] = _require_account_root,
+    _compute_identity: Callable[..., str] = _output_subject_identity_root,
 ) -> str:
-    _require_account_root(operation_occurrence_root)
-    _require_account_root(execution_terminal_receipt_root)
-    _require_account_root(candidate_occurrence_root)
-    return _output_subject_identity_root(
+    _require_root(operation_occurrence_root)
+    _require_root(execution_terminal_receipt_root)
+    _require_root(candidate_occurrence_root)
+    return _compute_identity(
         output_role=output_role,
         address=address,
         intrinsic_facts={
@@ -3314,12 +3376,20 @@ class TimelineOperationPrimaryOutputSubject:
     candidate_occurrence_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _compute_identity: Callable[..., str] = (
+            _operation_output_subject_identity_root
+        ),
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.OPERATION_PRIMARY
+        ),
+    ) -> None:
         object.__setattr__(
             self,
             "identity_root",
-            _operation_output_subject_identity_root(
-                output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 operation_occurrence_root=self.operation_occurrence_root,
                 execution_terminal_receipt_root=self.execution_terminal_receipt_root,
@@ -3337,12 +3407,20 @@ class TimelinePayloadDescendantOutputSubject:
     candidate_occurrence_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _compute_identity: Callable[..., str] = (
+            _operation_output_subject_identity_root
+        ),
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT
+        ),
+    ) -> None:
         object.__setattr__(
             self,
             "identity_root",
-            _operation_output_subject_identity_root(
-                output_role=TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT,
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 operation_occurrence_root=self.operation_occurrence_root,
                 execution_terminal_receipt_root=self.execution_terminal_receipt_root,
@@ -3360,12 +3438,20 @@ class TimelineRenumberSourceOutputSubject:
     candidate_occurrence_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _compute_identity: Callable[..., str] = (
+            _operation_output_subject_identity_root
+        ),
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.RENUMBER_SOURCE
+        ),
+    ) -> None:
         object.__setattr__(
             self,
             "identity_root",
-            _operation_output_subject_identity_root(
-                output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 operation_occurrence_root=self.operation_occurrence_root,
                 execution_terminal_receipt_root=self.execution_terminal_receipt_root,
@@ -3383,12 +3469,20 @@ class TimelineRenumberDestinationOutputSubject:
     candidate_occurrence_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _compute_identity: Callable[..., str] = (
+            _operation_output_subject_identity_root
+        ),
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.RENUMBER_DESTINATION
+        ),
+    ) -> None:
         object.__setattr__(
             self,
             "identity_root",
-            _operation_output_subject_identity_root(
-                output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 operation_occurrence_root=self.operation_occurrence_root,
                 execution_terminal_receipt_root=self.execution_terminal_receipt_root,
@@ -3406,14 +3500,20 @@ class TimelineAncestorDerivedDescendantOutputSubject:
     candidate_occurrence_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _compute_identity: Callable[..., str] = (
+            _operation_output_subject_identity_root
+        ),
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT
+        ),
+    ) -> None:
         object.__setattr__(
             self,
             "identity_root",
-            _operation_output_subject_identity_root(
-                output_role=(
-                    TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT
-                ),
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 operation_occurrence_root=self.operation_occurrence_root,
                 execution_terminal_receipt_root=self.execution_terminal_receipt_root,
@@ -3429,13 +3529,20 @@ class TimelineTemporalEventOutputSubject:
     event_occurrence_root: str
     identity_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
-        _require_account_root(self.event_occurrence_root)
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue], str] = _require_account_root,
+        _compute_identity: Callable[..., str] = _output_subject_identity_root,
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT
+        ),
+    ) -> None:
+        _require_root(self.event_occurrence_root)
         object.__setattr__(
             self,
             "identity_root",
-            _output_subject_identity_root(
-                output_role=TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT,
+            _compute_identity(
+                output_role=_output_role,
                 address=self.address,
                 intrinsic_facts={
                     "event_occurrence_root": self.event_occurrence_root,
@@ -3541,6 +3648,15 @@ def _closed_output_subject_for_producer(
     raise ValueError("output_role is not a closed produced-version output role")
 
 
+def _same_output_subject_identity(
+    left: TimelineProducedVersionOutputSubject,
+    right: TimelineProducedVersionOutputSubject,
+) -> bool:
+    """Compare output subjects by exact variant and committed identity root."""
+
+    return type(left) is type(right) and left.identity_root == right.identity_root
+
+
 def _validate_output_subject_for_producer_with_types(
     *,
     output_role: TimelineProducedVersionOutputRole,
@@ -3573,39 +3689,58 @@ def _validate_output_subject_for_producer_with_types(
     _temporal_event_type: type[TimelineTemporalEventOutputSubject] = (
         TimelineTemporalEventOutputSubject
     ),
+    _role_type: type[TimelineProducedVersionOutputRole] = (
+        TimelineProducedVersionOutputRole
+    ),
+    _address_type: type[LegalAddress] = LegalAddress,
+    _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
+    _operation_producer_type: type[OperationVersionProducer] = (
+        OperationVersionProducer
+    ),
+    _event_producer_type: type[TemporalEventVersionProducer] = (
+        TemporalEventVersionProducer
+    ),
+    _mapping_proxy_type: type[MappingProxyType] = MappingProxyType,
+    _same_subject: Callable[
+        [
+            TimelineProducedVersionOutputSubject,
+            TimelineProducedVersionOutputSubject,
+        ],
+        bool,
+    ] = _same_output_subject_identity,
 ) -> None:
-    if type(output_role) is not TimelineProducedVersionOutputRole:
+    if type(output_role) is not _role_type:
         raise TypeError("output_role must be TimelineProducedVersionOutputRole")
-    if type(address) is not LegalAddress:
+    if type(address) is not _address_type:
         raise TypeError("output subject address must be an exact LegalAddress")
 
     # This contract is constructed locally and frozen at the validation site.
     # In particular, it does not ask the rebindable construction helper which
     # type it expected: construction and admission are independent decisions.
-    role_type_contract = MappingProxyType(
+    role_type_contract = _mapping_proxy_type(
         {
-            TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED: (
+            _role_type.BASE_STRUCTURAL_SEED: (
                 _base_structural_type
             ),
-            TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED: (
+            _role_type.BASE_TITLE_OR_FACET_SEED: (
                 _base_title_type
             ),
-            TimelineProducedVersionOutputRole.OPERATION_PRIMARY: (
+            _role_type.OPERATION_PRIMARY: (
                 _operation_primary_type
             ),
-            TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT: (
+            _role_type.PAYLOAD_DESCENDANT: (
                 _payload_descendant_type
             ),
-            TimelineProducedVersionOutputRole.RENUMBER_SOURCE: (
+            _role_type.RENUMBER_SOURCE: (
                 _renumber_source_type
             ),
-            TimelineProducedVersionOutputRole.RENUMBER_DESTINATION: (
+            _role_type.RENUMBER_DESTINATION: (
                 _renumber_destination_type
             ),
-            TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT: (
+            _role_type.ANCESTOR_DERIVED_DESCENDANT: (
                 _ancestor_descendant_type
             ),
-            TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT: (
+            _role_type.TEMPORAL_EVENT_OUTPUT: (
                 _temporal_event_type
             ),
         }
@@ -3617,8 +3752,8 @@ def _validate_output_subject_for_producer_with_types(
         )
 
     expected: TimelineProducedVersionOutputSubject
-    if output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
-        if type(producer) is not BaseVersionProducer:
+    if output_role is _role_type.BASE_STRUCTURAL_SEED:
+        if type(producer) is not _base_producer_type:
             raise TypeError("base structural output requires BaseVersionProducer")
         if producer.seed_kind != "structural":
             raise ValueError("base structural output requires structural seed_kind")
@@ -3627,8 +3762,8 @@ def _validate_output_subject_for_producer_with_types(
             base_occurrence_root=producer.base_occurrence_root,
             terminal_receipt_root=producer.terminal_receipt_root,
         )
-    elif output_role is TimelineProducedVersionOutputRole.BASE_TITLE_OR_FACET_SEED:
-        if type(producer) is not BaseVersionProducer:
+    elif output_role is _role_type.BASE_TITLE_OR_FACET_SEED:
+        if type(producer) is not _base_producer_type:
             raise TypeError("base title/facet output requires BaseVersionProducer")
         if producer.seed_kind != "title_or_facet":
             raise ValueError(
@@ -3639,8 +3774,8 @@ def _validate_output_subject_for_producer_with_types(
             base_occurrence_root=producer.base_occurrence_root,
             terminal_receipt_root=producer.terminal_receipt_root,
         )
-    elif output_role is TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT:
-        if type(producer) is not TemporalEventVersionProducer:
+    elif output_role is _role_type.TEMPORAL_EVENT_OUTPUT:
+        if type(producer) is not _event_producer_type:
             raise TypeError(
                 "temporal-event output requires TemporalEventVersionProducer"
             )
@@ -3649,9 +3784,9 @@ def _validate_output_subject_for_producer_with_types(
             event_occurrence_root=producer.event_occurrence_root,
         )
     else:
-        if type(producer) is not OperationVersionProducer:
+        if type(producer) is not _operation_producer_type:
             raise TypeError("operation output role requires OperationVersionProducer")
-        if output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY:
+        if output_role is _role_type.OPERATION_PRIMARY:
             expected = _operation_primary_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
@@ -3660,7 +3795,7 @@ def _validate_output_subject_for_producer_with_types(
                 ),
                 candidate_occurrence_root=producer.candidate_occurrence_root,
             )
-        elif output_role is TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT:
+        elif output_role is _role_type.PAYLOAD_DESCENDANT:
             expected = _payload_descendant_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
@@ -3669,7 +3804,7 @@ def _validate_output_subject_for_producer_with_types(
                 ),
                 candidate_occurrence_root=producer.candidate_occurrence_root,
             )
-        elif output_role is TimelineProducedVersionOutputRole.RENUMBER_SOURCE:
+        elif output_role is _role_type.RENUMBER_SOURCE:
             expected = _renumber_source_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
@@ -3678,7 +3813,7 @@ def _validate_output_subject_for_producer_with_types(
                 ),
                 candidate_occurrence_root=producer.candidate_occurrence_root,
             )
-        elif output_role is TimelineProducedVersionOutputRole.RENUMBER_DESTINATION:
+        elif output_role is _role_type.RENUMBER_DESTINATION:
             expected = _renumber_destination_type(
                 address=address,
                 operation_occurrence_root=producer.operation_occurrence_root,
@@ -3688,8 +3823,7 @@ def _validate_output_subject_for_producer_with_types(
                 candidate_occurrence_root=producer.candidate_occurrence_root,
             )
         elif (
-            output_role
-            is TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT
+            output_role is _role_type.ANCESTOR_DERIVED_DESCENDANT
         ):
             expected = _ancestor_descendant_type(
                 address=address,
@@ -3703,7 +3837,7 @@ def _validate_output_subject_for_producer_with_types(
             raise ValueError(
                 "output_role is not a closed produced-version output role"
             )
-    if output_subject != expected:
+    if not _same_subject(output_subject, expected):
         raise ValueError(
             "output_subject intrinsic facts do not match its exact producer"
         )
@@ -3840,14 +3974,6 @@ def _provision_version_root(
     return _semantic_hash(_project_version(version))
 
 
-def _closed_address_projection_value(address: LegalAddress) -> JsonValue:
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_address_projection,
-    )
-
-    return closed_address_projection(address)
-
-
 def _validate_final_version_carrier(
     version: ProvisionVersion,
     _version_type: type[ProvisionVersion] = ProvisionVersion,
@@ -3912,6 +4038,18 @@ class OutputKey:
         )
 
 
+def _same_output_key_identity(
+    left: OutputKey,
+    right: OutputKey,
+    _key_type: type[OutputKey] = OutputKey,
+) -> bool:
+    """Compare output keys by the canonical root carried by each key."""
+
+    if type(left) is not _key_type or type(right) is not _key_type:
+        raise TypeError("output key comparison requires exact OutputKey values")
+    return left.key_root == right.key_root
+
+
 def _compute_output_key(
     *,
     producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
@@ -3954,6 +4092,9 @@ def _validate_output_key_against_row_fields(
     final_version: ProvisionVersion,
     _key_type: type[OutputKey] = OutputKey,
     _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+    _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+        _same_identity_address
+    ),
 ) -> None:
     """Cross-check every key fact against its exact row primitive."""
 
@@ -3967,7 +4108,7 @@ def _validate_output_key_against_row_fields(
         raise ValueError(
             "output_key subject root does not match row output subject"
         )
-    if output_key.address != address:
+    if not _same_address(output_key.address, address):
         raise ValueError("output_key address does not match row address")
     if output_key.final_version_root != _version_root(final_version):
         raise ValueError("output_key version root does not match row final version")
@@ -3995,12 +4136,15 @@ class _MapVersionSlot:
 def _compute_row_identity(
     *,
     output_key: OutputKey,
+    _key_type: type[OutputKey] = OutputKey,
+    _semantic_hash: Callable[[JsonValue], str] = semantic_hash,
+    _row_identity_schema: str = _PRODUCED_VERSION_ROW_IDENTITY_SCHEMA,
 ) -> str:
-    if type(output_key) is not OutputKey:
+    if type(output_key) is not _key_type:
         raise TypeError("output_key must be an exact OutputKey")
-    return semantic_hash(
+    return _semantic_hash(
         {
-            "schema": _PRODUCED_VERSION_ROW_IDENTITY_SCHEMA,
+            "schema": _row_identity_schema,
             "output_key_root": output_key.key_root,
         }
     )
@@ -4008,22 +4152,29 @@ def _compute_row_identity(
 
 def _producer_canonical_body(
     producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+    _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
+    _operation_producer_type: type[OperationVersionProducer] = (
+        OperationVersionProducer
+    ),
+    _event_producer_type: type[TemporalEventVersionProducer] = (
+        TemporalEventVersionProducer
+    ),
 ) -> JsonValue:
-    if type(producer) is BaseVersionProducer:
+    if type(producer) is _base_producer_type:
         return {
             "kind": "base",
             "base_occurrence_root": producer.base_occurrence_root,
             "terminal_receipt_root": producer.terminal_receipt_root,
             "seed_kind": producer.seed_kind,
         }
-    if type(producer) is OperationVersionProducer:
+    if type(producer) is _operation_producer_type:
         return {
             "kind": "operation",
             "operation_occurrence_root": producer.operation_occurrence_root,
             "execution_terminal_receipt_root": producer.execution_terminal_receipt_root,
             "candidate_occurrence_root": producer.candidate_occurrence_root,
         }
-    if type(producer) is TemporalEventVersionProducer:
+    if type(producer) is _event_producer_type:
         return {
             "kind": "temporal_event",
             "event_occurrence_root": producer.event_occurrence_root,
@@ -4041,17 +4192,33 @@ def _compute_row_root(
     address: LegalAddress,
     final_version: ProvisionVersion,
     enrichment_chain_root: str | None,
+    _semantic_hash: Callable[[JsonValue], str] = semantic_hash,
+    _row_schema: str = _PRODUCED_VERSION_ROW_SCHEMA,
+    _project_producer: Callable[
+        [
+            BaseVersionProducer
+            | OperationVersionProducer
+            | TemporalEventVersionProducer
+        ],
+        JsonValue,
+    ] = _producer_canonical_body,
+    _project_address: Callable[[LegalAddress], JsonValue] = (
+        _closed_address_projection_value
+    ),
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _intrinsic_final_version_projection
+    ),
 ) -> str:
-    return semantic_hash(
+    return _semantic_hash(
         {
-            "schema": _PRODUCED_VERSION_ROW_SCHEMA,
+            "schema": _row_schema,
             "row_identity": row_identity,
             "output_key_root": output_key.key_root,
-            "producer": _producer_canonical_body(producer),
+            "producer": _project_producer(producer),
             "output_role": output_role.value,
             "output_subject_identity_root": output_subject.identity_root,
-            "address": _closed_address_projection_value(address),
-            "final_version": _intrinsic_final_version_projection(final_version),
+            "address": _project_address(address),
+            "final_version": _project_version(final_version),
             "enrichment_chain_root": enrichment_chain_root,
         }
     )
@@ -4091,14 +4258,31 @@ class TimelineProducedVersionRow:
         ),
         _recompute_row_identity: Callable[..., str] = _compute_row_identity,
         _recompute_row_root: Callable[..., str] = _compute_row_root,
+        _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
+        _operation_producer_type: type[OperationVersionProducer] = (
+            OperationVersionProducer
+        ),
+        _event_producer_type: type[TemporalEventVersionProducer] = (
+            TemporalEventVersionProducer
+        ),
+        _role_type: type[TimelineProducedVersionOutputRole] = (
+            TimelineProducedVersionOutputRole
+        ),
+        _key_type: type[OutputKey] = OutputKey,
+        _address_type: type[LegalAddress] = LegalAddress,
+        _version_type: type[ProvisionVersion] = ProvisionVersion,
+        _require_root: Callable[[JsonValue], str] = _require_account_root,
+        _same_output_key: Callable[[OutputKey, OutputKey], bool] = (
+            _same_output_key_identity
+        ),
     ) -> None:
         if type(self.producer) not in {
-            BaseVersionProducer,
-            OperationVersionProducer,
-            TemporalEventVersionProducer,
+            _base_producer_type,
+            _operation_producer_type,
+            _event_producer_type,
         }:
             raise TypeError("producer must be an exact writable producer variant")
-        if type(self.output_role) is not TimelineProducedVersionOutputRole:
+        if type(self.output_role) is not _role_type:
             raise TypeError("output_role must be TimelineProducedVersionOutputRole")
         _validate_output_subject(
             output_role=self.output_role,
@@ -4106,18 +4290,18 @@ class TimelineProducedVersionRow:
             address=self.address,
             producer=self.producer,
         )
-        if type(self.output_key) is not OutputKey:
+        if type(self.output_key) is not _key_type:
             raise TypeError("output_key must be an exact OutputKey")
-        if type(self.address) is not LegalAddress:
+        if type(self.address) is not _address_type:
             raise TypeError("address must be LegalAddress")
-        if type(self.final_version) is not ProvisionVersion:
+        if type(self.final_version) is not _version_type:
             raise TypeError("final_version must be ProvisionVersion")
-        _require_account_root(self.row_identity)
-        _require_account_root(self.row_root)
+        _require_root(self.row_identity)
+        _require_root(self.row_root)
         if type(self.population_coordinate) is not int or self.population_coordinate < 0:
             raise ValueError("population_coordinate must be a non-negative int")
         if self.enrichment_chain_root is not None:
-            _require_account_root(self.enrichment_chain_root)
+            _require_root(self.enrichment_chain_root)
         _validate_version(self.final_version)
         _cross_check_output_key(
             output_key=self.output_key,
@@ -4134,7 +4318,7 @@ class TimelineProducedVersionRow:
             address=self.address,
             final_version=self.final_version,
         )
-        if self.output_key != expected_output_key:
+        if not _same_output_key(self.output_key, expected_output_key):
             raise ValueError("output_key does not recompute from row fields")
         expected_identity = _recompute_row_identity(output_key=self.output_key)
         if self.row_identity != expected_identity:
@@ -4340,13 +4524,26 @@ class FinalOutputOccurrence:
     final_version_root: str
     occurrence_root: str = field(init=False, repr=False, compare=False, hash=False)
 
-    def __post_init__(self) -> None:
-        if type(self.address) is not LegalAddress:
+    def __post_init__(
+        self,
+        _address_type: type[LegalAddress] = LegalAddress,
+        _key_type: type[OutputKey] = OutputKey,
+        _require_root: Callable[[JsonValue], str] = _require_account_root,
+        _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+            _same_identity_address
+        ),
+        _semantic_hash: Callable[[JsonValue], str] = semantic_hash,
+        _occurrence_schema: str = _FINAL_MAP_OCCURRENCE_SCHEMA,
+        _project_address: Callable[[LegalAddress], JsonValue] = (
+            _closed_address_projection_value
+        ),
+    ) -> None:
+        if type(self.address) is not _address_type:
             raise TypeError("address must be LegalAddress")
-        if type(self.output_key) is not OutputKey:
+        if type(self.output_key) is not _key_type:
             raise TypeError("output_key must be an exact OutputKey")
-        _require_account_root(self.final_version_root)
-        if self.output_key.address != self.address:
+        _require_root(self.final_version_root)
+        if not _same_address(self.output_key.address, self.address):
             raise ValueError("final occurrence address does not match its output key")
         if self.output_key.final_version_root != self.final_version_root:
             raise ValueError(
@@ -4355,10 +4552,10 @@ class FinalOutputOccurrence:
         object.__setattr__(
             self,
             "occurrence_root",
-            semantic_hash(
+            _semantic_hash(
                 {
-                    "schema": _FINAL_MAP_OCCURRENCE_SCHEMA,
-                    "address": _closed_address_projection_value(self.address),
+                    "schema": _occurrence_schema,
+                    "address": _project_address(self.address),
                     "output_key_root": self.output_key.key_root,
                     "final_version_root": self.final_version_root,
                 }
@@ -4574,8 +4771,11 @@ def _prepare_map_version_landing(
     handle: int,
     prior_slots: tuple[_MapVersionSlot, ...],
     replace_prior_slots: bool,
+    _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+        _same_identity_address
+    ),
 ) -> _PreparedMapVersionLanding:
-    if output_key.address != address:
+    if not _same_address(output_key.address, address):
         raise ValueError("map slot address does not match its OutputKey")
     slot = _MapVersionSlot(
         handle=handle,
@@ -4950,8 +5150,11 @@ class TimelineMapWorkspace:
         handle: int,
         version: ProvisionVersion,
         output_key: OutputKey,
+        _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+            _same_identity_address
+        ),
     ) -> None:
-        if output_key.address != address:
+        if not _same_address(output_key.address, address):
             raise ValueError("map slot address does not match its OutputKey")
         slots = self._slots.get(address)
         if slots is None:
@@ -5385,6 +5588,12 @@ class TimelineMapWorkspace:
         after_version: ProvisionVersion,
         temporal_event_producer: TemporalEventVersionProducer,
         creator_producer_root: str,
+        _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+            _same_identity_address
+        ),
+        _same_output_key: Callable[[OutputKey, OutputKey], bool] = (
+            _same_output_key_identity
+        ),
     ) -> None:
         if type(temporal_event_producer) is not TemporalEventVersionProducer:
             raise TypeError(
@@ -5401,13 +5610,13 @@ class TimelineMapWorkspace:
         if len(matching_drafts) != 1:
             raise ValueError("enrichment requires an existing creator-owned draft")
         (draft,) = matching_drafts
-        if draft.address != address:
+        if not _same_address(draft.address, address):
             raise ValueError("enrichment address does not match its creator draft")
         _require_account_root(creator_producer_root)
         if draft.producer.producer_root != creator_producer_root:
             raise ValueError("enrichment creator root does not match its creator draft")
         current_slot = self._slot_for_handle(address, occurrence_handle)
-        if current_slot.output_key != draft.output_key:
+        if not _same_output_key(current_slot.output_key, draft.output_key):
             raise ValueError("enrichment current slot does not join its creator draft")
         _validate_final_version_carrier(before_version)
         _validate_final_version_carrier(after_version)
@@ -5727,6 +5936,12 @@ def _indexed_version_joins_enrichment_chain(
 def _build_reconciliation_receipts(
     slots: Mapping[LegalAddress, Sequence[_MapVersionSlot]],
     population: TimelineProducedVersionPopulation,
+    _same_output_key: Callable[[OutputKey, OutputKey], bool] = (
+        _same_output_key_identity
+    ),
+    _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+        _same_identity_address
+    ),
 ) -> tuple[TimelineVersionReconciliationReceipt, ...]:
     row_by_output_key = {row.output_key.key_root: row for row in population.rows}
     if len(row_by_output_key) != len(population.rows):
@@ -5750,7 +5965,10 @@ def _build_reconciliation_receipts(
                 raise ValueError(
                     "final-map occurrence does not biject to exactly one produced row"
                 )
-            if row.output_key != slot.output_key or row.address != address:
+            if not _same_output_key(
+                row.output_key,
+                slot.output_key,
+            ) or not _same_address(row.address, address):
                 raise ValueError(
                     "final-map occurrence does not biject to exactly one produced row"
                 )
@@ -5788,6 +6006,12 @@ def _validate_reconciliation_receipts_against_timelines(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     population: TimelineProducedVersionPopulation,
     reconciliation_receipts: Sequence[TimelineVersionReconciliationReceipt],
+    _same_output_key: Callable[[OutputKey, OutputKey], bool] = (
+        _same_output_key_identity
+    ),
+    _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+        _same_identity_address
+    ),
 ) -> None:
     row_by_identity = {row.row_identity: row for row in population.rows}
     if len(row_by_identity) != len(population.rows):
@@ -5819,11 +6043,11 @@ def _validate_reconciliation_receipts_against_timelines(
             raise ValueError(
                 "reconciliation receipts do not biject to produced-version rows"
             )
-        if row.output_key != occurrence.output_key:
+        if not _same_output_key(row.output_key, occurrence.output_key):
             raise ValueError(
                 "final-map occurrence does not biject to exactly one produced row"
             )
-        if row.address != occurrence.address:
+        if not _same_address(row.address, occurrence.address):
             raise ValueError(
                 "final-map occurrence does not biject to exactly one produced row"
             )

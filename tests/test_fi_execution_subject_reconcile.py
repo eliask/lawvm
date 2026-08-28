@@ -1100,7 +1100,7 @@ def test_str_raising_detail_key_blocks_typed():
 
 def test_ir_subclass_overriding_projector_blocks_typed():
     class _EvilIRNode(IRNode):
-        def to_jsonable_dict(self):  # type: ignore[override]
+        def to_jsonable_dict(self):  # type: ignore[override]  # ty: ignore[invalid-method-override]
             raise RuntimeError("evil projector")
 
     rop = _replace_rop()

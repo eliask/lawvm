@@ -1554,6 +1554,60 @@ def test_temporary_expiry_coalesces_one_fact_with_complete_source_account(
         )
 
 
+def test_temporary_expiry_refuses_bool_ordinal_scope_witness() -> None:
+    from lawvm.finland.frontend_compile import _temporary_events_for_op
+
+    source = OperationSource(
+        statute_id="2003/155",
+        effective="2003-08-01",
+        expires="2008-08-01",
+    )
+    integer_operation = LegalOperation(
+        op_id="op_integer_scope",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("section", "6"),),
+            ordinals=((0, 1),),
+        ),
+        source=source,
+        group_id="2003/155",
+    )
+    integer_emissions = _temporary_events_for_op(
+        AmendmentOp(
+            op_id=integer_operation.op_id,
+            op_type=OpType.INSERT,
+            lo=integer_operation,
+        ),
+        "2003/155",
+        target_statute="1982/710",
+    )
+    assert tuple(emission.event.kind for emission in integer_emissions) == (
+        "commence",
+        "expire",
+    )
+
+    bool_ordinal_operation = replace(
+        integer_operation,
+        op_id="op_bool_scope",
+        sequence=2,
+        target=LegalAddress(
+            path=(("section", "6"),),
+            ordinals=((0, True),),
+        ),
+    )
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        _temporary_events_for_op(
+            AmendmentOp(
+                op_id=bool_ordinal_operation.op_id,
+                op_type=OpType.INSERT,
+                lo=bool_ordinal_operation,
+            ),
+            "2003/155",
+            target_statute="1982/710",
+        )
+
+
 def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_temporary() -> None:
     from lawvm.finland.frontend_compile import TemporaryEventCoalescenceResult
 

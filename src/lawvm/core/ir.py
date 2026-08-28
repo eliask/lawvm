@@ -4,7 +4,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field
 from typing import Literal, override
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from typing import TYPE_CHECKING
 
@@ -31,6 +31,9 @@ PROVISION_VERSION_DATE_RULE_ID = "core.provision_version.date_shape_v1"
 PROVISION_TIMELINE_CARRIER_RULE_ID = "core.provision_timeline.carrier_shape_v1"
 PROVISION_TIMELINE_CHRONOLOGICAL_SUCCESSOR_RULE_ID = (
     "core.provision_timeline.chronological_successor_v1"
+)
+LEGAL_ADDRESS_IDENTITY_PROJECTION_RULE_ID = (
+    "core.legal_address.identity_projection_scalars_v1"
 )
 TIMELINE_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
     {
@@ -251,6 +254,67 @@ class LegalAddress:
         if self.root is not None:
             parts = f"@{self.root} {parts}"
         return parts
+
+
+def require_exact_legal_address_projection(
+    address: LegalAddress,
+) -> LegalAddress:
+    """Validate exact scalar species before an address enters identity bytes.
+
+    ``LegalAddress`` remains a repo-wide compatibility carrier.  Identity
+    projectors call this stricter boundary so equality-colliding values such as
+    ``True`` and ``1`` cannot describe different canonical JSON while comparing
+    equal as Python values.
+    """
+
+    rule_id = LEGAL_ADDRESS_IDENTITY_PROJECTION_RULE_ID
+    if type(address) is not LegalAddress:
+        raise TypeError(f"{rule_id}: address must be exactly LegalAddress")
+    if type(address.path) is not tuple:
+        raise TypeError(f"{rule_id}: LegalAddress.path must be an exact tuple")
+    for index, part in enumerate(address.path):
+        if type(part) is not tuple or len(part) != 2:
+            raise TypeError(
+                f"{rule_id}: LegalAddress.path[{index}] must be an exact pair"
+            )
+        kind, label = part
+        if type(kind) is not str:
+            raise TypeError(
+                f"{rule_id}: LegalAddress.path[{index}].kind must be an exact str"
+            )
+        if type(label) is not str:
+            raise TypeError(
+                f"{rule_id}: LegalAddress.path[{index}].label must be an exact str"
+            )
+    if address.special is not None and type(address.special) is not FacetKind:
+        raise TypeError(
+            f"{rule_id}: LegalAddress.special must be exactly FacetKind or None"
+        )
+    if type(address.ordinals) is not tuple:
+        raise TypeError(
+            f"{rule_id}: LegalAddress.ordinals must be an exact tuple"
+        )
+    for index, pair in enumerate(address.ordinals):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(
+                f"{rule_id}: LegalAddress.ordinals[{index}] must be an exact pair"
+            )
+        path_index, ordinal = pair
+        if type(path_index) is not int:
+            raise TypeError(
+                f"{rule_id}: LegalAddress.ordinals[{index}].path_index "
+                "must be an exact int"
+            )
+        if type(ordinal) is not int:
+            raise TypeError(
+                f"{rule_id}: LegalAddress.ordinals[{index}].ordinal "
+                "must be an exact int"
+            )
+    if address.root is not None and type(address.root) is not str:
+        raise TypeError(
+            f"{rule_id}: LegalAddress.root must be an exact str or None"
+        )
+    return address
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -1334,14 +1398,26 @@ class IRNode:
         )
         object.__setattr__(self, "children", tuple(self.children))
 
-    def to_jsonable_dict(self) -> dict[str, WireValue]:
-        return {
-            "kind": str(self.kind),
-            "label": self.label,
-            "text": self.text,
-            "attrs": _jsonable_value(self.attrs, path="IRNode.attrs"),
-            "children": [child.to_jsonable_dict() for child in self.children],
-        }
+    def to_jsonable_dict(
+        self,
+        _project_attrs: Callable[..., JsonValue] = _jsonable_value,
+    ) -> dict[str, WireValue]:
+        node_type = type(self)
+        if node_type.__bases__ != (object,):
+            raise TypeError("IRNode projection requires exact IRNode values")
+
+        def project(node: IRNode) -> dict[str, WireValue]:
+            if type(node) is not node_type:
+                raise TypeError("IRNode projection requires exact IRNode values")
+            return {
+                "kind": str(node.kind),
+                "label": node.label,
+                "text": node.text,
+                "attrs": _project_attrs(node.attrs, path="IRNode.attrs"),
+                "children": [project(child) for child in node.children],
+            }
+
+        return project(self)
 
 
 @dataclass(frozen=True, init=False, match_args=False)

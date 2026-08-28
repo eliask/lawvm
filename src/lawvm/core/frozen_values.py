@@ -14,7 +14,7 @@ from typing import (
     overload,
     override,
 )
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -92,7 +92,40 @@ class FrozenDict(Mapping[str, _FrozenValueT]):
                 raise TypeError(
                     "FrozenDict private _data must be an exact mapping proxy"
                 )
-            raw: Mapping[str, FrozenDiagnosticValue] = _data
+            closed_private: dict[str, FrozenDiagnosticValue] = {}
+
+            def require_closed(value: FrozenDiagnosticValue, *, path: str) -> None:
+                if value is None or type(value) in {str, int, float, bool}:
+                    return
+                if type(value) is FrozenDict:
+                    return
+                if type(value) is tuple:
+                    for index, item in enumerate(value):
+                        require_closed(item, path=f"{path}[{index}]")
+                    return
+                if type(value) is frozenset:
+                    for item in value:
+                        require_closed(item, path=f"{path}[]")
+                    return
+                if isinstance(value, (dict, list, set)):
+                    raise TypeError(
+                        "FrozenDict private _data contains a mutable container "
+                        f"at {path}"
+                    )
+
+            for key, value in _data.items():
+                if type(key) is not str:
+                    raise TypeError(
+                        "FrozenDict private _data contains a non-string key"
+                    )
+                require_closed(value, path=f"FrozenDict.{key}")
+                closed_private[key] = value
+            object.__setattr__(
+                self,
+                "_data",
+                MappingProxyType(closed_private),
+            )
+            return
         else:
             raw = dict(mapping, **kwargs)
         closed: dict[str, FrozenDiagnosticValue] = {}
@@ -305,7 +338,14 @@ def require_frozen_diagnostic_mapping(
     return result
 
 
-def _freeze_value(value: JsonValue, *, path: str = "<root>") -> FrozenDiagnosticValue:
+def _freeze_value(
+    value: JsonValue,
+    *,
+    path: str = "<root>",
+    _frozen_type: type[FrozenDict] = FrozenDict,
+    _require_key: Callable[..., str] = _require_exact_string_key,
+    _mapping_proxy_type: type[MappingProxyType] = MappingProxyType,
+) -> FrozenDiagnosticValue:
     """Recursively freeze known containers without erasing typed values.
 
     ``freeze_mapping`` is also the immutable carrier boundary for typed
@@ -314,73 +354,96 @@ def _freeze_value(value: JsonValue, *, path: str = "<root>") -> FrozenDiagnostic
     :func:`require_frozen_diagnostic_mapping` when they need the stricter
     JSON-like closure.
     """
-    if value is None:
-        return None
-    if type(value) is str:
-        return value
-    if type(value) is int:
-        return value
-    if type(value) is float:
-        return value
-    if type(value) is bool:
-        return value
-    if type(value) is FrozenDict:
-        return value
-    if isinstance(value, dict):
-        frozen: dict[str, FrozenDiagnosticValue] = {}
-        for key, inner in dict.items(value):
-            normalized_key = _require_exact_string_key(key, path=path)
-            frozen[normalized_key] = _freeze_value(
-                inner,
-                path=f"{path}.{normalized_key}",
+    def freeze(
+        inner_value: JsonValue,
+        *,
+        inner_path: str,
+    ) -> FrozenDiagnosticValue:
+        if inner_value is None:
+            return None
+        if type(inner_value) is str:
+            return inner_value
+        if type(inner_value) is int:
+            return inner_value
+        if type(inner_value) is float:
+            return inner_value
+        if type(inner_value) is bool:
+            return inner_value
+        if type(inner_value) is _frozen_type:
+            return inner_value
+        if isinstance(inner_value, dict):
+            frozen: dict[str, FrozenDiagnosticValue] = {}
+            for key, nested in dict.items(inner_value):
+                normalized_key = _require_key(key, path=inner_path)
+                frozen[normalized_key] = freeze(
+                    nested,
+                    inner_path=f"{inner_path}.{normalized_key}",
+                )
+            return _frozen_type(_data=_mapping_proxy_type(frozen))
+        if isinstance(inner_value, list):
+            return tuple(
+                freeze(nested, inner_path=f"{inner_path}[{index}]")
+                for index, nested in enumerate(list.__iter__(inner_value))
             )
-        return FrozenDict(frozen)
-    if isinstance(value, list):
-        return tuple(
-            _freeze_value(inner, path=f"{path}[{index}]")
-            for index, inner in enumerate(list.__iter__(value))
-        )
-    if isinstance(value, tuple):
-        return tuple(
-            _freeze_value(inner, path=f"{path}[{index}]")
-            for index, inner in enumerate(tuple.__iter__(value))
-        )
-    if isinstance(value, set):
-        return frozenset(
-            _freeze_value(inner, path=f"{path}[]")
-            for inner in set.__iter__(value)
-        )
-    if isinstance(value, frozenset):
-        return frozenset(
-            _freeze_value(inner, path=f"{path}[]")
-            for inner in frozenset.__iter__(value)
-        )
-    # This is deliberately not a diagnostic rejection.  Typed carrier maps
-    # use the same immutable boundary for values that are not JSON values;
-    # strict diagnostic owners reject them in ``_require_frozen_diagnostic_value``.
-    return value
+        if isinstance(inner_value, tuple):
+            return tuple(
+                freeze(nested, inner_path=f"{inner_path}[{index}]")
+                for index, nested in enumerate(tuple.__iter__(inner_value))
+            )
+        if isinstance(inner_value, set):
+            return frozenset(
+                freeze(nested, inner_path=f"{inner_path}[]")
+                for nested in set.__iter__(inner_value)
+            )
+        if isinstance(inner_value, frozenset):
+            return frozenset(
+                freeze(nested, inner_path=f"{inner_path}[]")
+                for nested in frozenset.__iter__(inner_value)
+            )
+        # This is deliberately not a diagnostic rejection.  Typed carrier maps
+        # use the same immutable boundary for values that are not JSON values;
+        # strict diagnostic owners reject them in
+        # ``_require_frozen_diagnostic_value``.
+        return inner_value
+
+    return freeze(value, inner_path=path)
 
 
 def freeze_mapping(
     values: Mapping[str, JsonValue],
     *,
     path: str = "freeze_mapping",
+    _mapping_type: type[Mapping[str, JsonValue]] = Mapping,
+    _require_key: Callable[..., str] = _require_exact_string_key,
+    _freeze: Callable[..., FrozenDiagnosticValue] = _freeze_value,
+    _frozen_type: type[FrozenDict] = FrozenDict,
+    _mapping_proxy_type: type[MappingProxyType] = MappingProxyType,
 ) -> FrozenDict:
     """Freeze a string-keyed mapping and all nested container values."""
 
-    if not isinstance(values, Mapping):
+    if not isinstance(values, _mapping_type):
         raise ValueError("values must be a mapping")
     frozen: dict[str, FrozenDiagnosticValue] = {}
     for key, value in values.items():
-        normalized_key = _require_exact_string_key(key, path=path)
-        frozen[normalized_key] = _freeze_value(
+        normalized_key = _require_key(key, path=path)
+        frozen[normalized_key] = _freeze(
             value,
             path=f"{path}.{normalized_key}",
         )
-    return FrozenDict(frozen)
+    return _frozen_type(_data=_mapping_proxy_type(frozen))
 
 
-def _jsonable_value(value: JsonValue, *, path: str) -> JsonValue:
+def _jsonable_value(
+    value: JsonValue,
+    *,
+    path: str,
+    _frozen_type: type[FrozenDict] = FrozenDict,
+    _str_enum_type: type[StrEnum] = StrEnum,
+    _enum_type: type[Enum] = Enum,
+    _is_finite: Callable[[float], bool] = isfinite,
+    _json_dumps: Callable[..., str] = json.dumps,
+    _rule_id: str = FROZEN_JSON_PROJECTION_RULE_ID,
+) -> JsonValue:
     """Validate and convert one IR value into a JSON-safe projection.
 
     The projection accepts built-in containers (including their benign
@@ -391,94 +454,103 @@ def _jsonable_value(value: JsonValue, *, path: str) -> JsonValue:
     membership is projected as an array, but its order is derived from the
     normalized JSON bytes rather than ambient iteration or ``repr``.
     """
-    value_type = type(value)
-    if value is None:
-        return None
-    if type(value) is str:
-        return value
-    if type(value) is int:
-        return value
-    if type(value) is float:
-        if not isfinite(value):
+    def project(inner_value: JsonValue, *, inner_path: str) -> JsonValue:
+        value_type = type(inner_value)
+        if inner_value is None:
+            return None
+        if type(inner_value) is str:
+            return inner_value
+        if type(inner_value) is int:
+            return inner_value
+        if type(inner_value) is float:
+            if not _is_finite(inner_value):
+                raise TypeError(
+                    f"Value at {inner_path} is not JSON-serializable: "
+                    f"non-finite float; rule_id={_rule_id}"
+                )
+            return inner_value
+        if type(inner_value) is bool:
+            return inner_value
+        if isinstance(inner_value, _str_enum_type):
+            enum_value = inner_value.value
+            if type(enum_value) is not str:
+                raise TypeError(
+                    f"Value at {inner_path} is not JSON-serializable: "
+                    f"non-string StrEnum; rule_id={_rule_id}"
+                )
+            return enum_value
+        if isinstance(inner_value, _enum_type):
             raise TypeError(
-                f"Value at {path} is not JSON-serializable: non-finite float; "
-                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+                f"Value at {inner_path} is not JSON-serializable: unsupported "
+                f"Enum type {type(inner_value).__name__}; rule_id={_rule_id}"
             )
-        return value
-    if type(value) is bool:
-        return value
-    if isinstance(value, StrEnum):
-        enum_value = value.value
-        if type(enum_value) is not str:
-            raise TypeError(
-                f"Value at {path} is not JSON-serializable: non-string StrEnum; "
-                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+        if type(inner_value) is _frozen_type:
+            out: dict[str, JsonValue] = {}
+            for key, nested in inner_value.items():
+                if type(key) is not str:
+                    raise TypeError(
+                        f"Non-string key at {inner_path}: type "
+                        f"{type(key).__name__}; rule_id={_rule_id}"
+                    )
+                out[key] = project(
+                    nested,
+                    inner_path=f"{inner_path}.{key}",
+                )
+            return out
+        if isinstance(inner_value, dict):
+            out = {}
+            # Call the built-in descriptor directly so a container subclass
+            # cannot add behavior through an overridden ``items`` method.
+            for key, nested in dict.items(inner_value):
+                if type(key) is not str:
+                    raise TypeError(
+                        f"Non-string key at {inner_path}: type "
+                        f"{type(key).__name__}; rule_id={_rule_id}"
+                    )
+                out[key] = project(
+                    nested,
+                    inner_path=f"{inner_path}.{key}",
+                )
+            return out
+        if isinstance(inner_value, list):
+            return [
+                project(nested, inner_path=f"{inner_path}[{index}]")
+                for index, nested in enumerate(list.__iter__(inner_value))
+            ]
+        if isinstance(inner_value, tuple):
+            return [
+                project(nested, inner_path=f"{inner_path}[{index}]")
+                for index, nested in enumerate(tuple.__iter__(inner_value))
+            ]
+        if isinstance(inner_value, (set, frozenset)):
+            member_iterator = (
+                set.__iter__(inner_value)
+                if isinstance(inner_value, set)
+                else frozenset.__iter__(inner_value)
             )
-        return enum_value
-    if isinstance(value, Enum):
+            normalized = [
+                project(nested, inner_path=f"{inner_path}[]")
+                for nested in member_iterator
+            ]
+            try:
+                return sorted(
+                    normalized,
+                    key=lambda item: _json_dumps(
+                        item,
+                        ensure_ascii=True,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                        allow_nan=False,
+                    ),
+                )
+            except (TypeError, ValueError) as exc:
+                raise TypeError(
+                    f"Value at {inner_path} is not JSON-serializable: set "
+                    f"member ordering failed; rule_id={_rule_id}"
+                ) from exc
         raise TypeError(
-            f"Value at {path} is not JSON-serializable: unsupported Enum type "
-            f"{type(value).__name__}; rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+            f"Value at {inner_path} is not JSON-serializable: "
+            f"{value_type.__name__}; rule_id={_rule_id}"
         )
-    if type(value) is FrozenDict:
-        out: dict[str, JsonValue] = {}
-        for key, inner in value.items():
-            if type(key) is not str:
-                raise TypeError(
-                    f"Non-string key at {path}: type {type(key).__name__}; "
-                    f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
-                )
-            out[key] = _jsonable_value(inner, path=f"{path}.{key}")
-        return out
-    if isinstance(value, dict):
-        out: dict[str, JsonValue] = {}
-        # Call the built-in descriptor directly so a container subclass cannot
-        # smuggle semantic behavior through an overridden ``items`` method.
-        for key, inner in dict.items(value):
-            if type(key) is not str:
-                raise TypeError(
-                    f"Non-string key at {path}: type {type(key).__name__}; "
-                    f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
-                )
-            out[key] = _jsonable_value(inner, path=f"{path}.{key}")
-        return out
-    if isinstance(value, list):
-        return [
-            _jsonable_value(inner, path=f"{path}[{idx}]")
-            for idx, inner in enumerate(list.__iter__(value))
-        ]
-    if isinstance(value, tuple):
-        return [
-            _jsonable_value(inner, path=f"{path}[{idx}]")
-            for idx, inner in enumerate(tuple.__iter__(value))
-        ]
-    if isinstance(value, (set, frozenset)):
-        member_iterator = (
-            set.__iter__(value)
-            if isinstance(value, set)
-            else frozenset.__iter__(value)
-        )
-        normalized = [
-            _jsonable_value(inner, path=f"{path}[]")
-            for inner in member_iterator
-        ]
-        try:
-            return sorted(
-                normalized,
-                key=lambda item: json.dumps(
-                    item,
-                    ensure_ascii=True,
-                    sort_keys=True,
-                    separators=(",", ":"),
-                    allow_nan=False,
-                ),
-            )
-        except (TypeError, ValueError) as exc:
-            raise TypeError(
-                f"Value at {path} is not JSON-serializable: set member ordering failed; "
-                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
-            ) from exc
-    raise TypeError(
-        f"Value at {path} is not JSON-serializable: {value_type.__name__}; "
-        f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
-    )
+
+    return project(value, inner_path=path)
