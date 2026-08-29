@@ -18,7 +18,7 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Never
 from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import (
@@ -32,6 +32,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     build_legal_operation_without_scope_confidence,
+    require_exact_legal_address_projection,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -48,12 +49,18 @@ from lawvm.core.ir_helpers import (
     structural_subtree_hash,
 )
 from lawvm.core.population_admission import require_unique_element
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provenance import ExpiryOverride, MigrationEvent, SourceAnchor
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_facets import is_statute_title_address, statute_title_address
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
-from lawvm.core.temporal import TemporalEvent
+from lawvm.core.temporal import (
+    ActivationRule,
+    TemporalEvent,
+    TemporalEventBindingMode,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
     _address_prefix_matches,
@@ -611,6 +618,56 @@ def select_active_version_ex(
 # enforces that invariant when each key is constructed.
 
 
+TIMELINE_IDENTITY_PROJECTION_RULE_ID = (
+    "core.timeline.identity_projection_scalar_shape.v1"
+)
+
+
+class TimelineIdentityProjectionError(TypeError):
+    """A timeline identity input has projection-incongruent scalar shape."""
+
+
+def _timeline_identity_projection_error(*, path: str, expected: str) -> Never:
+    raise TimelineIdentityProjectionError(
+        f"{TIMELINE_IDENTITY_PROJECTION_RULE_ID}: {path} must be {expected}"
+    )
+
+
+def _require_exact_timeline_identity_projection(
+    value: JsonValue,
+    *,
+    path: str,
+) -> JsonValue:
+    """Refuse dynamic scalar species before a timeline projection is hashed."""
+
+    value_type = type(value)
+    if value is None or value_type in {str, int, bool}:
+        return value
+    if value_type is list:
+        for index, nested in enumerate(value):
+            _require_exact_timeline_identity_projection(
+                nested,
+                path=f"{path}[{index}]",
+            )
+        return value
+    if value_type is dict:
+        for key, nested in dict.items(value):
+            if type(key) is not str:
+                _timeline_identity_projection_error(
+                    path=f"{path}.<key>",
+                    expected="an exact str",
+                )
+            _require_exact_timeline_identity_projection(
+                nested,
+                path=f"{path}.{key}",
+            )
+        return value
+    _timeline_identity_projection_error(
+        path=path,
+        expected="an exact JSON scalar, list, or mapping",
+    )
+
+
 def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValue:
     """Use the closed neutral address projection for the input account."""
 
@@ -618,12 +675,49 @@ def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValu
         closed_address_projection,
     )
 
-    return closed_address_projection(address)
+    if address is not None:
+        try:
+            require_exact_legal_address_projection(address)
+        except TypeError as exc:
+            raise TimelineIdentityProjectionError(
+                f"{TIMELINE_IDENTITY_PROJECTION_RULE_ID}: {exc}"
+            ) from exc
+    projection = closed_address_projection(address)
+    return _require_exact_timeline_identity_projection(
+        projection,
+        path="timeline.address",
+    )
 
 
 def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
     """Project an operation source without reinterpreting its legal meaning."""
 
+    if type(source) is not OperationSource:
+        _timeline_identity_projection_error(
+            path="OperationSource",
+            expected="exactly OperationSource",
+        )
+    if type(source.expiry_chain) is not tuple:
+        _timeline_identity_projection_error(
+            path="OperationSource.expiry_chain",
+            expected="an exact tuple",
+        )
+    for index, override in enumerate(source.expiry_chain):
+        if type(override) is not ExpiryOverride:
+            _timeline_identity_projection_error(
+                path=f"OperationSource.expiry_chain[{index}]",
+                expected="exactly ExpiryOverride",
+            )
+        if type(override.section_labels) is not frozenset:
+            _timeline_identity_projection_error(
+                path=f"OperationSource.expiry_chain[{index}].section_labels",
+                expected="an exact frozenset",
+            )
+        if any(type(label) is not str for label in override.section_labels):
+            _timeline_identity_projection_error(
+                path=f"OperationSource.expiry_chain[{index}].section_labels",
+                expected="exact strings",
+            )
     expiry_chain: list[JsonValue] = [
         {
             "source_statute_id": override.source_statute_id,
@@ -635,7 +729,13 @@ def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
         }
         for override in source.expiry_chain
     ]
-    return {
+    anchor = source.source_anchor
+    if anchor is not None and type(anchor) is not SourceAnchor:
+        _timeline_identity_projection_error(
+            path="OperationSource.source_anchor",
+            expected="exactly SourceAnchor or None",
+        )
+    projection: JsonValue = {
         "statute_id": source.statute_id,
         "title": source.title,
         "enacted": source.enacted,
@@ -645,8 +745,14 @@ def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
         "expiry_chain": expiry_chain,
         "raw_text": source.raw_text,
         "source_anchor": (
-            source.source_anchor.as_jsonable()
-            if source.source_anchor is not None
+            {
+                "source_artifact_id": anchor.source_artifact_id,
+                "span_unit": "byte",
+                "byte_offset": anchor.byte_offset,
+                "byte_len": anchor.byte_len,
+                "quote_hash": anchor.quote_hash,
+            }
+            if anchor is not None
             else None
         ),
         "corrected_by": source.corrected_by,
@@ -658,20 +764,71 @@ def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
         "scenario_id": source.scenario_id,
         "expected_apply_count": source.expected_apply_count,
     }
+    return _require_exact_timeline_identity_projection(
+        projection,
+        path="timeline.source",
+    )
 
 
 def _timeline_input_temporal_event_projection(event: TemporalEvent) -> JsonValue:
     """Project one temporal event's complete typed input shape."""
 
-    scope = event.scope
-    if event.binding_mode is None:
-        raise TypeError("TemporalEvent.binding_mode must be resolved before projection")
-    if any(type(predicate) is not ScopePredicate for predicate in scope.predicates):
-        raise TypeError(
-            "timeline temporal-event predicates must be exact ScopePredicate values"
+    if type(event) is not TemporalEvent:
+        _timeline_identity_projection_error(
+            path="TemporalEvent",
+            expected="exactly TemporalEvent",
         )
+    scope = event.scope
+    if type(scope) is not TemporalScope:
+        _timeline_identity_projection_error(
+            path="TemporalEvent.scope",
+            expected="exactly TemporalScope",
+        )
+    if type(scope.exact_addresses) is not tuple:
+        _timeline_identity_projection_error(
+            path="TemporalEvent.scope.exact_addresses",
+            expected="an exact tuple",
+        )
+    if type(scope.address_prefixes) is not tuple:
+        _timeline_identity_projection_error(
+            path="TemporalEvent.scope.address_prefixes",
+            expected="an exact tuple",
+        )
+    if type(scope.predicates) is not tuple:
+        _timeline_identity_projection_error(
+            path="TemporalEvent.scope.predicates",
+            expected="an exact tuple",
+        )
+    if type(event.binding_mode) is not TemporalEventBindingMode:
+        _timeline_identity_projection_error(
+            path="TemporalEvent.binding_mode",
+            expected="exactly TemporalEventBindingMode",
+        )
+    if any(type(predicate) is not ScopePredicate for predicate in scope.predicates):
+        _timeline_identity_projection_error(
+            path="TemporalEvent.scope.predicates",
+            expected="exact ScopePredicate values",
+        )
+    for index, predicate in enumerate(scope.predicates):
+        if type(predicate.dimension) is not str:
+            _timeline_identity_projection_error(
+                path=f"TemporalEvent.scope.predicates[{index}].dimension",
+                expected="an exact str",
+            )
+        if type(predicate.includes) is not frozenset or any(
+            type(value) is not str for value in predicate.includes
+        ):
+            _timeline_identity_projection_error(
+                path=f"TemporalEvent.scope.predicates[{index}].includes",
+                expected="an exact frozenset of exact strings",
+            )
     activation_rule: JsonValue = None
     if event.activation_rule is not None:
+        if type(event.activation_rule) is not ActivationRule:
+            _timeline_identity_projection_error(
+                path="TemporalEvent.activation_rule",
+                expected="exactly ActivationRule or None",
+            )
         activation_rule = {
             "kind": event.activation_rule.kind,
             "effective_date": event.activation_rule.effective_date,
@@ -680,12 +837,17 @@ def _timeline_input_temporal_event_projection(event: TemporalEvent) -> JsonValue
         }
     target_operation: JsonValue = None
     if event.target_operation is not None:
+        if type(event.target_operation) is not TemporalOperationSelector:
+            _timeline_identity_projection_error(
+                path="TemporalEvent.target_operation",
+                expected="exactly TemporalOperationSelector or None",
+            )
         target_operation = {
             "source_statute": event.target_operation.source_statute,
             "operation_id": event.target_operation.operation_id,
             "supersedes_group_id": event.target_operation.supersedes_group_id,
         }
-    return {
+    projection: JsonValue = {
         "event_id": event.event_id,
         "kind": event.kind,
         "effective": event.effective,
@@ -720,6 +882,10 @@ def _timeline_input_temporal_event_projection(event: TemporalEvent) -> JsonValue
             else None
         ),
     }
+    return _require_exact_timeline_identity_projection(
+        projection,
+        path="timeline.temporal_event",
+    )
 
 
 def _timeline_intrinsic_temporal_event_projection(
@@ -848,6 +1014,8 @@ def _build_timeline_compilation_input_account(
     for event in temporal_events:
         try:
             temporal_rows.append(_timeline_input_temporal_event_projection(event))
+        except TimelineIdentityProjectionError:
+            raise
         except (TypeError, ValueError) as exc:
             residuals.append(
                 TimelineCompilationInputResidual(
@@ -1102,6 +1270,9 @@ def _timeline_base_seed_identity_projection(
     *,
     content_root: str,
     facet: str | None = None,
+    _project_address: Callable[[LegalAddress | None], JsonValue] = (
+        _timeline_input_address_projection
+    ),
 ) -> JsonValue:
     """Project a base seed at its exact committed serving-map address.
 
@@ -1123,7 +1294,7 @@ def _timeline_base_seed_identity_projection(
     return {
         "schema": _TIMELINE_BASE_SEED_IDENTITY_SCHEMA,
         "address_role": "serving_map_committed_legal_address",
-        "address": _timeline_input_address_projection(address),
+        "address": _project_address(address),
         "content_root": content_root,
         "facet": facet,
     }

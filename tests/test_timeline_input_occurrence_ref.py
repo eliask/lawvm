@@ -6688,6 +6688,137 @@ class TestIntrinsicTimelineOutputSubjects:
         assert bundle.produced_version_population.row_count == 0
         assert bundle.join_populations.production_joins[0].output_count == 0
 
+    def test_base_producer_refuses_projection_incongruent_lane_string(self) -> None:
+        from lawvm.core.timeline_occurrence import BaseVersionProducer
+
+        class ComparisonEqualLane(str):
+            def __eq__(self, other: object) -> bool:
+                return other == "structural"
+
+            __hash__ = str.__hash__
+
+        lane = ComparisonEqualLane("alternate")
+        assert lane == "structural"
+        with pytest.raises(TypeError, match="seed_kind must be an exact str"):
+            BaseVersionProducer(
+                input_occurrence_ref=TimelineInputOccurrenceRef(
+                    input_account_root=_ROOT_A,
+                    population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                    occurrence_coordinate=0,
+                ),
+                base_occurrence_root=_ROOT_A,
+                terminal_receipt_root=_ROOT_A,
+                seed_kind=cast(Any, lane),
+            )
+
+    def test_enrichment_admission_compares_complete_canonical_content(self) -> None:
+        from dataclasses import replace as dc_replace
+
+        from lawvm.core.ir import IRNode, IRNodeKind, ProvisionVersion
+        from lawvm.core.ir_helpers import irnode_content_hash
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            _enrichment_changed_fields,
+        )
+
+        def version_with_flag(flag: bool | int) -> ProvisionVersion:
+            content = IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                text="same text",
+                attrs={"flag": flag},
+            )
+            return ProvisionVersion(
+                effective="1990-01-01",
+                enacted="1990-01-01",
+                content=content,
+                content_hash=irnode_content_hash(content),
+            )
+
+        stored = version_with_flag(True)
+        supplied_before = version_with_flag(1)
+        supplied_after = dc_replace(supplied_before, expires="2000-01-01")
+        assert stored == supplied_before
+
+        base = self._base_producer(_ROOT_A)
+        event = self._temporal_producer(_ROOT_B)
+        address = LegalAddress(path=(("section", "1"),))
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(base=(base,), temporal_event=(event,))
+        )
+        workspace.seed_base_structural_version(
+            address=address,
+            version=stored,
+            producer=base,
+        )
+        with pytest.raises(
+            ValueError,
+            match="exact current slot version under canonical projection",
+        ):
+            workspace.enrich_landed_version(
+                address=address,
+                occurrence_handle=0,
+                before_version=supplied_before,
+                after_version=supplied_after,
+                temporal_event_producer=event,
+                creator_producer_root=base.producer_root,
+            )
+        with pytest.raises(
+            ValueError,
+            match="outside expires/variant_kind",
+        ):
+            _enrichment_changed_fields(stored, supplied_after)
+
+        bundle = workspace.finish()
+        retained = bundle.timelines[address].versions[0]
+        assert retained.content is not None
+        assert retained.content.attrs["flag"] is True
+        assert bundle.join_populations.enrichment_joins == ()
+
+    def test_version_index_join_uses_derived_roots_without_generated_equality(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from dataclasses import replace as dc_replace
+
+        from lawvm.core.ir import IRNode, IRNodeKind, ProvisionVersion
+        from lawvm.core.ir_helpers import irnode_content_hash
+        from lawvm.core.timeline_occurrence import (
+            _indexed_version_joins_enrichment_chain,
+        )
+
+        indexed = self._version()
+        same_root = dc_replace(indexed)
+        different_content = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="different",
+        )
+        different_root = dc_replace(
+            indexed,
+            content=different_content,
+            content_hash=irnode_content_hash(different_content),
+        )
+
+        def replacement_equality(
+            _left: ProvisionVersion,
+            _right: object,
+        ) -> bool:
+            raise AssertionError("ProvisionVersion.__eq__ must not be traversed")
+
+        monkeypatch.setattr(ProvisionVersion, "__eq__", replacement_equality)
+        assert _indexed_version_joins_enrichment_chain(
+            indexed,
+            (same_root,),
+            (),
+        )
+        assert not _indexed_version_joins_enrichment_chain(
+            different_root,
+            (same_root,),
+            (),
+        )
+
     def test_enrichment_refuses_wrong_creator_and_stale_current_preimage(
         self,
     ) -> None:
@@ -7216,6 +7347,103 @@ class TestIntrinsicTimelineOutputSubjects:
                 population_coordinate=0,
             )
 
+    def test_final_version_identity_refuses_nested_scalar_species(self) -> None:
+        from lawvm.core.ir import (
+            OperationSource,
+            ProvisionWriteOrigin,
+            ScopePredicate,
+        )
+        from lawvm.core.semantic_types import StructuralAction
+        from lawvm.core.timeline_occurrence import _provision_version_root
+
+        class TextSubtype(str):
+            pass
+
+        bool_address = LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, True),),
+        )
+        bool_origin = ProvisionWriteOrigin(
+            op_id="origin:boolean-ordinal",
+            action=StructuralAction.REPLACE,
+            original_target=bool_address,
+            landed_target=bool_address,
+        )
+        with pytest.raises(TypeError, match="ordinal must be an exact int"):
+            _provision_version_root(
+                replace(self._version(), replay_origin=bool_origin)
+            )
+
+        with pytest.raises(TypeError, match="OperationSource.statute_id"):
+            _provision_version_root(
+                replace(
+                    self._version(),
+                    source=OperationSource(
+                        statute_id=TextSubtype("test/source-subtype")
+                    ),
+                )
+            )
+        with pytest.raises(TypeError, match="applicability dimension"):
+            _provision_version_root(
+                replace(
+                    self._version(),
+                    applicability=(
+                        ScopePredicate(
+                            dimension=TextSubtype("territory"),
+                            includes=frozenset({"FI"}),
+                        ),
+                    ),
+                )
+            )
+        with pytest.raises(TypeError, match="variant_kind must be an exact str"):
+            _provision_version_root(
+                replace(
+                    self._version(),
+                    variant_kind=cast(Any, TextSubtype("permanent")),
+                )
+            )
+        with pytest.raises(
+            TypeError,
+            match="snapshot_ownership must be an exact str",
+        ):
+            _provision_version_root(
+                replace(
+                    self._version(),
+                    snapshot_ownership=TextSubtype("unresolved"),
+                )
+            )
+
+    def test_final_version_identity_uses_captured_replay_address_projector(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import lawvm.core.timeline_occurrence as occurrence_module
+        from lawvm.core.ir import ProvisionWriteOrigin
+        from lawvm.core.semantic_types import StructuralAction
+        from lawvm.core.timeline_occurrence import _provision_version_root
+
+        address = LegalAddress(path=(("section", "1"),))
+        origin = ProvisionWriteOrigin(
+            op_id="origin:captured-address-projector",
+            action=StructuralAction.REPLACE,
+            original_target=address,
+            landed_target=address,
+        )
+        version = replace(self._version(), replay_origin=origin)
+        baseline = _provision_version_root(version)
+
+        def replacement_projection(_address: LegalAddress | None):
+            raise AssertionError(
+                "replacement address projection must not be traversed"
+            )
+
+        monkeypatch.setattr(
+            occurrence_module,
+            "_address_structural_identity",
+            replacement_projection,
+        )
+        assert _provision_version_root(version) == baseline
+
     def test_output_identity_uses_captured_address_projector(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -7461,9 +7689,13 @@ class TestIntrinsicTimelineOutputSubjects:
         from lawvm.core.timeline_occurrence import (
             FinalOutputOccurrence,
             TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA_V2,
+            TimelineFinalVersionIdentityResidualCode,
             TimelineVersionIndexFinalization,
             _compute_output_key,
+            _provision_version_root,
         )
+        from lawvm.core.ir import IRNode, IRNodeKind, ProvisionVersion
+        from lawvm.core.ir_helpers import irnode_content_hash
         from lawvm.substrate.canonical_json import semantic_hash
 
         *_, finalization = _timeline_carrier_samples()
@@ -7556,3 +7788,42 @@ class TestIntrinsicTimelineOutputSubjects:
             joins.reconciliation_receipt_population_root
         )
         assert account.complete_index_root == semantic_hash(account_body)
+        residual, = account.final_version_identity_residuals
+        assert (
+            residual.code
+            is TimelineFinalVersionIdentityResidualCode.TEXT_ONLY_CONTENT_ROOT
+        )
+        assert residual.program_owner == "legal_state_value_program.incumbent_roots"
+        assert residual.projection_field == "content_root"
+        assert residual.omitted_dimensions == ("attrs", "structure")
+        with pytest.raises(
+            ValueError,
+            match="must retain the incumbent final-version content-root residual",
+        ):
+            replace(account, final_version_identity_residuals=())
+
+        boolean_content = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="same text",
+            attrs={"flag": True},
+        )
+        integer_content = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="same text",
+            attrs={"flag": 1},
+        )
+        boolean_version = ProvisionVersion(
+            effective="1990-01-01",
+            content=boolean_content,
+            content_hash=irnode_content_hash(boolean_content),
+        )
+        integer_version = ProvisionVersion(
+            effective="1990-01-01",
+            content=integer_content,
+            content_hash=irnode_content_hash(integer_content),
+        )
+        assert _provision_version_root(boolean_version) == _provision_version_root(
+            integer_version
+        )

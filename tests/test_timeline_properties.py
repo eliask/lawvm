@@ -489,7 +489,9 @@ def base_statute(draw) -> IRStatute:
         supplement_specs = draw(
             st.lists(
                 st.tuples(
-                    st.sampled_from(("schedule", "appendix")),
+                    st.sampled_from(
+                        (IRNodeKind.SCHEDULE, IRNodeKind.APPENDIX)
+                    ),
                     st.text(alphabet=string.ascii_uppercase + string.digits, min_size=1, max_size=2),
                 ),
                 min_size=n_supplements,
@@ -498,7 +500,11 @@ def base_statute(draw) -> IRStatute:
             )
         )
         for kind, label in supplement_specs:
-            child_kind = IRNodeKind.PARAGRAPH if kind == "schedule" else IRNodeKind.SECTION
+            child_kind = (
+                IRNodeKind.PARAGRAPH
+                if kind is IRNodeKind.SCHEDULE
+                else IRNodeKind.SECTION
+            )
             supplement_nodes.append(
                 IRNode(
                     kind=kind,

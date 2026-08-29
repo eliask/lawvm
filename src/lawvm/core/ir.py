@@ -1401,6 +1401,7 @@ class IRNode:
     def to_jsonable_dict(
         self,
         _project_attrs: Callable[..., JsonValue] = _jsonable_value,
+        _kind_type: type[IRNodeKind] = IRNodeKind,
     ) -> dict[str, WireValue]:
         node_type = type(self)
         if node_type.__bases__ != (object,):
@@ -1409,8 +1410,14 @@ class IRNode:
         def project(node: IRNode) -> dict[str, WireValue]:
             if type(node) is not node_type:
                 raise TypeError("IRNode projection requires exact IRNode values")
+            if type(node.kind) is not _kind_type:
+                raise TypeError("IRNode.kind must be exactly IRNodeKind for projection")
+            if node.label is not None and type(node.label) is not str:
+                raise TypeError("IRNode.label must be an exact str or None for projection")
+            if type(node.text) is not str:
+                raise TypeError("IRNode.text must be an exact str for projection")
             return {
-                "kind": str(node.kind),
+                "kind": node.kind.value,
                 "label": node.label,
                 "text": node.text,
                 "attrs": _project_attrs(node.attrs, path="IRNode.attrs"),

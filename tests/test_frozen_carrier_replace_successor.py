@@ -593,6 +593,39 @@ def test_operation_identity_population_projection_is_replace_safe() -> None:
     )
 
 
+def test_operation_payload_projection_captures_frozen_mapping_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Replacing FrozenDict.items cannot redirect payload identity traversal."""
+
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.operation_calculus import project_operation_identity
+    from lawvm.core.semantic_types import StructuralAction
+
+    operation = LegalOperation(
+        op_id="captured-frozen-items",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="new",
+            attrs={"status": "retained"},
+        ),
+        source=OperationSource(statute_id="test/captured-frozen-items"),
+    )
+    baseline = project_operation_identity(operation)
+
+    def replacement_items(_mapping: FrozenDict):
+        raise AssertionError("replacement FrozenDict.items must not be traversed")
+
+    monkeypatch.setattr(FrozenDict, "items", replacement_items)
+    recomputed = project_operation_identity(operation)
+    assert recomputed.effect_id == baseline.effect_id
+    assert recomputed.effect_body == baseline.effect_body
+
+
 def test_replace_recomputes_init_false_occurrence_id_from_inputs() -> None:
     """Changing an init field reruns __post_init__ and derived identity."""
     first = TextSourceInstructionOccurrence(

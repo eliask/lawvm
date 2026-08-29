@@ -1638,6 +1638,195 @@ def test_operation_identity_carriers_refuse_nonexact_scalar_witnesses() -> None:
         )
 
 
+def test_operation_rider_and_payload_projection_refuse_nonexact_scalars() -> None:
+    from lawvm.core.ir import TextSplitChildSpec, TextSplitSpec
+    from lawvm.core.operation_calculus import (
+        OperationIdentityResidualCode,
+        _text_patch_projection,
+        project_operation_identity_population,
+    )
+    from lawvm.core.semantic_types import TextPatchKindEnum
+
+    source = OperationSource(
+        statute_id="2024/exact-rider-payload-scalars",
+        effective="2024-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:exact-rider-payload-scalars",
+            byte_offset=2,
+            byte_len=9,
+            quote_hash="sha256:" + ("5b" * 32),
+        ),
+    )
+    integer_selector = TextSelector(match_text="old", occurrence=1)
+    boolean_selector = TextSelector(match_text="old", occurrence=True)
+    assert integer_selector == boolean_selector
+    selector_operation = LegalOperation(
+        op_id="legacy:boolean-selector",
+        sequence=7,
+        action=StructuralAction.TEXT_PATCH,
+        target=_address(),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=boolean_selector,
+            replacement="new",
+        ),
+        source=source,
+    )
+    selector_row, = project_operation_identity_population(
+        (selector_operation,)
+    ).rows
+    assert selector_row.identity.effect_id == ""
+    assert OperationIdentityResidualCode.EFFECT_RIDER_UNAVAILABLE in {
+        residual.code for residual in selector_row.identity.residuals
+    }
+    assert "occurrence must be an exact int" in selector_row.identity.residuals[0].detail
+
+    class ComparisonEqualLabel(str):
+        def __eq__(self, other: object) -> bool:
+            return other == "1"
+
+        __hash__ = str.__hash__
+
+    canonical_payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="same text",
+    )
+    subtype_payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label=ComparisonEqualLabel("different projection"),
+        text="same text",
+    )
+    assert subtype_payload == canonical_payload
+    payload_operation = LegalOperation(
+        op_id="legacy:subtype-payload-label",
+        sequence=8,
+        action=StructuralAction.REPLACE,
+        target=_address(),
+        payload=subtype_payload,
+        source=source,
+    )
+    payload_row, = project_operation_identity_population((payload_operation,)).rows
+    assert payload_row.identity.effect_id == ""
+    assert OperationIdentityResidualCode.EFFECT_PAYLOAD_UNAVAILABLE in {
+        residual.code for residual in payload_row.identity.residuals
+    }
+    assert "IRNode.label must be an exact str" in payload_row.identity.residuals[0].detail
+
+    malformed_patch = TextPatchSpec(
+        kind=TextPatchKindEnum.REPLACE,
+        selector=TextSelector(match_text="old"),
+        replacement="new",
+    )
+    object.__setattr__(malformed_patch, "kind", "replace")
+    with pytest.raises(TypeError, match="exactly TextPatchKindEnum"):
+        _text_patch_projection(malformed_patch)
+
+    split_operation = LegalOperation(
+        op_id="legacy:subtype-split-label",
+        sequence=9,
+        action=StructuralAction.RENUMBER,
+        target=_address(),
+        text_split=TextSplitSpec(
+            prefix_selector=TextSelector(
+                match_text="intro",
+                occurrence=True,
+            ),
+            children=(
+                TextSplitChildSpec(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                ),
+            ),
+            source_rule_id="test.exact_split_projection",
+        ),
+        source=source,
+    )
+    split_row, = project_operation_identity_population((split_operation,)).rows
+    assert split_row.identity.effect_id == ""
+    assert OperationIdentityResidualCode.EFFECT_RIDER_UNAVAILABLE in {
+        residual.code for residual in split_row.identity.residuals
+    }
+    assert "occurrence must be an exact int" in (
+        split_row.identity.residuals[0].detail
+    )
+
+
+def test_timeline_identity_routes_refuse_boolean_ordinal_scope() -> None:
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.timeline import (
+        _timeline_base_seed_identity_projection,
+        _timeline_input_temporal_event_projection,
+        _timeline_intrinsic_temporal_event_projection,
+    )
+    from lawvm.core.timeline_results import _ordered_temporal_event_population_root
+    from lawvm.core.timeline_temporal_events import matches_scope_addresses
+
+    integer_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    boolean_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, True),),
+    )
+    assert integer_address == boolean_address
+    event = TemporalEvent(
+        event_id="event:boolean-ordinal-expiry",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="test/boolean-ordinal-expiry",
+            exact_addresses=(boolean_address,),
+        ),
+        effective="2000-01-01",
+    )
+
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        _timeline_base_seed_identity_projection(
+            boolean_address,
+            content_root="sha256:" + ("6c" * 32),
+        )
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        _ordered_temporal_event_population_root((event,))
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        matches_scope_addresses(event.scope, (integer_address,))
+
+    class TextSubtype(str):
+        pass
+
+    source_subtype_event = TemporalEvent(
+        event_id="event:source-subtype",
+        kind="expire",
+        scope=TemporalScope(target_statute="test/boolean-ordinal-expiry"),
+        effective="2000-01-01",
+        source=OperationSource(
+            statute_id=TextSubtype("2024/source-subtype"),
+        ),
+    )
+    for projector in (
+        _timeline_input_temporal_event_projection,
+        _timeline_intrinsic_temporal_event_projection,
+    ):
+        with pytest.raises(TypeError, match="timeline.source.statute_id"):
+            projector(source_subtype_event)
+    with pytest.raises(TypeError, match="timeline.source.statute_id"):
+        _ordered_temporal_event_population_root((source_subtype_event,))
+
+    first = IRNode(kind=IRNodeKind.SECTION, label="1", text="first")
+    second = IRNode(kind=IRNodeKind.SECTION, label="1", text="second")
+    base = IRStatute(
+        statute_id="test/boolean-ordinal-expiry",
+        title="Boolean ordinal expiry",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(first, second),
+        ),
+    )
+    assert irnode_content_hash(first) != irnode_content_hash(second)
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        compile_timelines_ex(base, [], temporal_events=(event,))
+
+
 def test_operation_derivation_refuses_projection_distinct_parent_target() -> None:
     from lawvm.core.operation_calculus import (
         project_operation_identity,

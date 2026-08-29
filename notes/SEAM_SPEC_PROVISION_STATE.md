@@ -540,6 +540,15 @@ Per §3.3, `content_hash` does not distinguish structurally distinct states with
 identical flattened text. Consumers that key decisions on text-state identity
 MUST use the full `derived_state_hash`, never `content_hash` alone.
 
+The serving timeline final-version root retains this text-only fingerprint.
+Its internal complete-version-index account emits a typed
+`text_only_content_root` residual naming attrs and structure as omitted
+dimensions. That residual does not enter the existing complete-index or
+product-digest preimages; it records the limitation without redefining an
+incumbent root. Timeline enrichment admission separately compares full
+canonical IR projections so an attrs/structure change cannot disappear from
+the enrichment decision or changed-field account.
+
 ## 7. Change policy
 
 This spec is versioned by `spec_version`. A change is **breaking** — and MUST

@@ -45,7 +45,7 @@ from lawvm.core.ir import (
     require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, kind_str
-from lawvm.core.provenance import OperationSource
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patch_replace
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import TemporalEvent
@@ -1883,6 +1883,58 @@ _PRODUCED_VERSION_POPULATION_SCHEMA = (
 )
 _PRODUCTION_JOIN_SCHEMA = "timeline.version_production_join.internal.v3"
 _ENRICHMENT_JOIN_SCHEMA = "timeline.version_enrichment_join.internal.v3"
+
+
+class TimelineFinalVersionIdentityResidualCode(StrEnum):
+    """Closed nonclaims retained beside the incumbent final-version root."""
+
+    TEXT_ONLY_CONTENT_ROOT = "text_only_content_root"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineFinalVersionIdentityResidual:
+    """Typed account of dimensions omitted by the incumbent content root."""
+
+    code: TimelineFinalVersionIdentityResidualCode
+    program_owner: str
+    projection_field: str
+    omitted_dimensions: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not TimelineFinalVersionIdentityResidualCode:
+            raise TypeError(
+                "TimelineFinalVersionIdentityResidual.code must be exact"
+            )
+        if self.code is not TimelineFinalVersionIdentityResidualCode.TEXT_ONLY_CONTENT_ROOT:
+            raise ValueError("unsupported final-version identity residual code")
+        if self.program_owner != "legal_state_value_program.incumbent_roots":
+            raise ValueError("final-version residual must name its program owner")
+        if self.projection_field != "content_root":
+            raise ValueError("final-version residual must name content_root")
+        if self.omitted_dimensions != ("attrs", "structure"):
+            raise ValueError(
+                "final-version residual must retain attrs and structure nonclaims"
+            )
+        if any(
+            type(value) is not str
+            for value in (
+                self.program_owner,
+                self.projection_field,
+                *self.omitted_dimensions,
+            )
+        ):
+            raise TypeError("final-version residual fields must be exact strings")
+
+
+_FINAL_VERSION_IDENTITY_RESIDUALS = (
+    TimelineFinalVersionIdentityResidual(
+        code=TimelineFinalVersionIdentityResidualCode.TEXT_ONLY_CONTENT_ROOT,
+        program_owner="legal_state_value_program.incumbent_roots",
+        projection_field="content_root",
+        omitted_dimensions=("attrs", "structure"),
+    ),
+)
 _RECONCILIATION_RECEIPT_SCHEMA = (
     "timeline.version_reconciliation_receipt.internal.v3"
 )
@@ -2087,6 +2139,13 @@ type _StructuralAddressProjection = dict[str, _StructuralAddressProjectionValue]
 
 def _address_structural_identity(
     address: LegalAddress | None,
+    _validate_address: Callable[[LegalAddress], LegalAddress] = (
+        require_exact_legal_address_projection
+    ),
+    _kind_string: Callable[[IRNodeKind | str], str] = kind_str,
+    _identity_token: Callable[[LegalAddress], str] = (
+        legal_address_identity_token
+    ),
 ) -> _StructuralAddressProjection | None:
     """Return a lossless structural address projection retaining ordinals.
 
@@ -2096,12 +2155,13 @@ def _address_structural_identity(
 
     if address is None:
         return None
+    _validate_address(address)
     return {
-        "path": [[kind_str(kind), label] for kind, label in address.path],
+        "path": [[_kind_string(kind), label] for kind, label in address.path],
         "special": address.special.value if address.special is not None else None,
         "ordinals": [list(pair) for pair in address.ordinals],
         "root": address.root,
-        "identity_token": legal_address_identity_token(address),
+        "identity_token": _identity_token(address),
     }
 
 
@@ -2126,12 +2186,29 @@ def _applicability_projection(
                 "timeline applicability predicates must be exact "
                 f"ScopePredicate values (index={index})"
             )
+        if type(predicate.dimension) is not str:
+            raise TypeError(
+                "timeline applicability dimension must be an exact str "
+                f"(index={index})"
+            )
+        if type(predicate.includes) is not frozenset or any(
+            type(value) is not str for value in predicate.includes
+        ):
+            raise TypeError(
+                "timeline applicability includes must be an exact frozenset "
+                f"of exact strings (index={index})"
+            )
         rows.append((predicate.dimension, tuple(sorted(predicate.includes))))
     return tuple(rows)
 
 
 def _replay_origin_projection(
     replay_origin: ProvisionWriteOrigin | None,
+    _project_address: Callable[
+        [LegalAddress | None], _StructuralAddressProjection | None
+    ] = _address_structural_identity,
+    _origin_type: type[ProvisionWriteOrigin] = ProvisionWriteOrigin,
+    _action_type: type[StructuralAction] = StructuralAction,
 ) -> _ReplayOriginProjection:
     if replay_origin is None:
         return _ReplayOriginProjection(
@@ -2142,12 +2219,22 @@ def _replay_origin_projection(
             declared_destination=None,
             resolved_effective=None,
         )
+    if type(replay_origin) is not _origin_type:
+        raise TypeError("replay_origin must be exactly ProvisionWriteOrigin or None")
+    if type(replay_origin.op_id) is not str:
+        raise TypeError("ProvisionWriteOrigin.op_id must be an exact str")
+    if type(replay_origin.action) is not _action_type:
+        raise TypeError("ProvisionWriteOrigin.action must be exactly StructuralAction")
+    if type(replay_origin.resolved_effective) is not str:
+        raise TypeError(
+            "ProvisionWriteOrigin.resolved_effective must be an exact str"
+        )
     return _ReplayOriginProjection(
         op_id=replay_origin.op_id,
         action=replay_origin.action.value,
-        original_target=_address_structural_identity(replay_origin.original_target),
-        landed_target=_address_structural_identity(replay_origin.landed_target),
-        declared_destination=_address_structural_identity(replay_origin.declared_destination),
+        original_target=_project_address(replay_origin.original_target),
+        landed_target=_project_address(replay_origin.landed_target),
+        declared_destination=_project_address(replay_origin.declared_destination),
         resolved_effective=replay_origin.resolved_effective or None,
     )
 
@@ -2349,7 +2436,9 @@ class TimelineCompleteVersionIndexAccount:
     root. The current policy declares migration-produced and committed-
     contribution populations but constructs both empty. The account is
     internal: it has no public schema id, no ``to_wire()``, and no
-    permission or capability surface.
+    permission or capability surface. Its fixed final-version identity
+    residual records the incumbent text-only content-root limitation without
+    entering the complete-index digest preimage.
     """
 
     legacy_index_account: TimelineVersionIndexAccount
@@ -2370,6 +2459,9 @@ class TimelineCompleteVersionIndexAccount:
     event_receipt_population_root: str = ""
     migration_receipt_population_root: str = ""
     contribution_receipt_population_root: str = ""
+    final_version_identity_residuals: tuple[
+        TimelineFinalVersionIdentityResidual, ...
+    ] = _FINAL_VERSION_IDENTITY_RESIDUALS
     schema: str = TIMELINE_COMPLETE_VERSION_INDEX_SCHEMA
 
     def __post_init__(self) -> None:
@@ -2384,6 +2476,19 @@ class TimelineCompleteVersionIndexAccount:
             raise TypeError(
                 "TimelineCompleteVersionIndexAccount.legacy_index_account must "
                 "be an exact TimelineVersionIndexAccount"
+            )
+        if type(self.final_version_identity_residuals) is not tuple or any(
+            type(item) is not TimelineFinalVersionIdentityResidual
+            for item in self.final_version_identity_residuals
+        ):
+            raise TypeError(
+                "TimelineCompleteVersionIndexAccount."
+                "final_version_identity_residuals must contain exact residuals"
+            )
+        if self.final_version_identity_residuals != _FINAL_VERSION_IDENTITY_RESIDUALS:
+            raise ValueError(
+                "TimelineCompleteVersionIndexAccount must retain the incumbent "
+                "final-version content-root residual"
             )
         _require_account_root(self.complete_history_input_root)
         _require_account_root(self.finalized_map_root)
@@ -2535,7 +2640,8 @@ class TimelineCompleteVersionIndexAccount:
         also binds ``finalized_map_root`` so a map carrying an unreceipted
         extra address or version cannot retain a prior complete index root
         even before ``TimelineVersionIndexFinalization`` performs its
-        reverse-coverage check.
+        reverse-coverage check. Evidence-only final-version identity residuals
+        are deliberately outside this incumbent digest.
         """
 
         body: dict[str, JsonValue] = {
@@ -2921,6 +3027,8 @@ class BaseVersionProducer:
             raise TypeError("input_occurrence_ref must be TimelineInputOccurrenceRef")
         _require_account_root(self.base_occurrence_root)
         _require_account_root(self.terminal_receipt_root)
+        if type(self.seed_kind) is not str:
+            raise TypeError("seed_kind must be an exact str")
         if self.seed_kind not in {"structural", "title_or_facet"}:
             raise ValueError("seed_kind must be structural or title_or_facet")
         object.__setattr__(
@@ -3889,12 +3997,40 @@ _validate_output_subject_for_producer = _build_output_subject_validator()
 def _intrinsic_version_source_occurrence_projection(
     source: OperationSource,
     _source_type: type[OperationSource] = OperationSource,
+    _anchor_type: type[SourceAnchor] = SourceAnchor,
 ) -> JsonValue:
     """Project source facts that identify a final-version occurrence."""
 
     if type(source) is not _source_type:
         raise TypeError("source must be an exact OperationSource")
     anchor = source.source_anchor
+    for field_name, value in (
+        ("statute_id", source.statute_id),
+        ("effective", source.effective),
+        ("authority_layer", source.authority_layer),
+        ("legal_status", source.legal_status),
+        ("branch_id", source.branch_id),
+        ("scenario_id", source.scenario_id),
+    ):
+        if type(value) is not str:
+            raise TypeError(
+                f"OperationSource.{field_name} must be an exact str for identity"
+            )
+    if anchor is not None:
+        if type(anchor) is not _anchor_type:
+            raise TypeError("OperationSource.source_anchor must be exact or None")
+        for field_name, value in (
+            ("source_artifact_id", anchor.source_artifact_id),
+            ("quote_hash", anchor.quote_hash),
+        ):
+            if type(value) is not str:
+                raise TypeError(
+                    f"SourceAnchor.{field_name} must be an exact str for identity"
+                )
+        if type(anchor.byte_offset) is not int or type(anchor.byte_len) is not int:
+            raise TypeError(
+                "SourceAnchor byte_offset and byte_len must be exact ints for identity"
+            )
     return {
         "statute_id": source.statute_id,
         "effective": source.effective,
@@ -3926,6 +4062,9 @@ def _intrinsic_final_version_projection(
         [Sequence[ScopePredicate]], tuple[tuple[str, tuple[str, ...]], ...]
     ] = _applicability_projection,
     _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
+    _project_content: Callable[[IRNode], dict[str, WireValue]] = (
+        IRNode.to_jsonable_dict
+    ),
     _project_source: Callable[[OperationSource], JsonValue] = (
         _intrinsic_version_source_occurrence_projection
     ),
@@ -3935,6 +4074,21 @@ def _intrinsic_final_version_projection(
 
     if type(version) is not _version_type:
         raise TypeError("version must be an exact ProvisionVersion")
+    for field_name, value in (
+        ("effective", version.effective),
+        ("enacted", version.enacted),
+        ("expires", version.expires),
+        ("variant_kind", version.variant_kind),
+        ("snapshot_ownership", version.snapshot_ownership),
+    ):
+        if type(value) is not str:
+            raise TypeError(
+                f"ProvisionVersion.{field_name} must be an exact str for identity"
+            )
+    if type(version.applicability) is not tuple:
+        raise TypeError("ProvisionVersion.applicability must be an exact tuple")
+    if version.content is not None:
+        _project_content(version.content)
     source = version.source
     (
         _legacy_origin_op_id,
@@ -5620,12 +5774,16 @@ class TimelineMapWorkspace:
             raise ValueError("enrichment current slot does not join its creator draft")
         _validate_final_version_carrier(before_version)
         _validate_final_version_carrier(after_version)
-        if (
-            current_slot.version != before_version
-            or draft.final_version != before_version
+        if not _same_enrichment_version_projection(
+            current_slot.version,
+            before_version,
+        ) or not _same_enrichment_version_projection(
+            draft.final_version,
+            before_version,
         ):
             raise ValueError(
-                "enrichment before_version does not equal the exact current slot version"
+                "enrichment before_version does not match the exact current slot "
+                "version under canonical projection"
             )
         changed_fields = _enrichment_changed_fields(before_version, after_version)
         before_root = _provision_version_root(before_version)
@@ -5845,15 +6003,33 @@ class TimelineMapWorkspace:
 
 
 def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
-    """Exact carrier projection used only to guard enrichment field changes.
+    """Incumbent complete serving-history carrier projection.
 
-    This projection deliberately retains legacy enumeration fields so an
-    enrichment cannot alter them unnoticed. It is not an output-identity or
-    finalized-map root preimage.
+    This compatibility projection deliberately retains legacy enumeration
+    fields and the text-only content hash. It is not an output-identity or
+    finalized-map root preimage. Enrichment comparison adds canonical IR
+    content through :func:`_enrichment_provision_version_projection`.
     """
 
     if type(version) is not ProvisionVersion:
         raise TypeError("version must be an exact ProvisionVersion")
+    for field_name, value in (
+        ("effective", version.effective),
+        ("enacted", version.enacted),
+        ("expires", version.expires),
+        ("variant_kind", version.variant_kind),
+        ("snapshot_ownership", version.snapshot_ownership),
+    ):
+        if type(value) is not str:
+            raise TypeError(
+                f"ProvisionVersion.{field_name} must be an exact str for projection"
+            )
+    if type(version.operation_sequence) is not int:
+        raise TypeError(
+            "ProvisionVersion.operation_sequence must be an exact int for projection"
+        )
+    if type(version.applicability) is not tuple:
+        raise TypeError("ProvisionVersion.applicability must be an exact tuple")
     from lawvm.core.timeline import _timeline_input_source_projection
 
     source = version.source
@@ -5888,34 +6064,73 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
     }
 
 
+def _enrichment_provision_version_projection(
+    version: ProvisionVersion,
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _full_provision_version_projection
+    ),
+    _project_content: Callable[[IRNode], dict[str, WireValue]] = (
+        IRNode.to_jsonable_dict
+    ),
+) -> JsonValue:
+    """Add canonical IR content for enrichment-only comparison."""
+
+    projection = _project_version(version)
+    projection["content"] = (
+        _project_content(version.content)
+        if version.content is not None
+        else None
+    )
+    return projection
+
+
 def _enrichment_changed_fields(
     before_version: ProvisionVersion,
     after_version: ProvisionVersion,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
 ) -> tuple[str, ...]:
-    before_projection = _full_provision_version_projection(before_version)
-    after_projection = _full_provision_version_projection(after_version)
+    before_projection = _enrichment_provision_version_projection(before_version)
+    after_projection = _enrichment_provision_version_projection(after_version)
     permitted = frozenset({"expires", "variant_kind"})
-    if (
-        {
-            key: value
-            for key, value in before_projection.items()
-            if key not in permitted
-        }
-        != {
-            key: value
-            for key, value in after_projection.items()
-            if key not in permitted
-        }
-    ):
+    before_fixed = {
+        key: value
+        for key, value in before_projection.items()
+        if key not in permitted
+    }
+    after_fixed = {
+        key: value
+        for key, value in after_projection.items()
+        if key not in permitted
+    }
+    if _canonical_bytes(before_fixed) != _canonical_bytes(after_fixed):
         raise ValueError("enrichment changed a field outside expires/variant_kind")
     changed: list[str] = []
-    if before_version.expires != after_version.expires:
+    if _canonical_bytes(before_projection["expires"]) != _canonical_bytes(
+        after_projection["expires"]
+    ):
         changed.append("expires")
-    if before_version.variant_kind != after_version.variant_kind:
+    if _canonical_bytes(before_projection["variant_kind"]) != _canonical_bytes(
+        after_projection["variant_kind"]
+    ):
         changed.append("variant_kind")
     if not changed:
         raise ValueError("enrichment requires a nonempty changed-field subset")
     return tuple(changed)
+
+
+def _same_enrichment_version_projection(
+    left: ProvisionVersion,
+    right: ProvisionVersion,
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _enrichment_provision_version_projection
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bool:
+    """Compare complete version carriers by their canonical projection."""
+
+    return _canonical_bytes(_project_version(left)) == _canonical_bytes(
+        _project_version(right)
+    )
 
 
 def _indexed_version_joins_enrichment_chain(
@@ -5923,12 +6138,15 @@ def _indexed_version_joins_enrichment_chain(
     timeline_versions: Sequence[ProvisionVersion],
     enrichment_joins: Sequence[TimelineVersionEnrichmentJoin],
 ) -> bool:
-    if indexed_version in timeline_versions:
-        return True
     indexed_root = _provision_version_root(indexed_version)
-    after_roots = {_provision_version_root(version) for version in timeline_versions}
+    timeline_roots = {
+        _provision_version_root(version) for version in timeline_versions
+    }
+    if indexed_root in timeline_roots:
+        return True
     return any(
-        join.before_version_root == indexed_root and join.after_version_root in after_roots
+        join.before_version_root == indexed_root
+        and join.after_version_root in timeline_roots
         for join in enrichment_joins
     )
 

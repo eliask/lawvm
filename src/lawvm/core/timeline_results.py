@@ -481,12 +481,17 @@ def _ordered_temporal_event_population_root(
     diagnostic is owned once, by the paired legacy-account call.
     """
 
-    from lawvm.core.timeline import _timeline_input_temporal_event_projection
+    from lawvm.core.timeline import (
+        TimelineIdentityProjectionError,
+        _timeline_input_temporal_event_projection,
+    )
 
     rows: list[JsonValue] = []
     for event in events:
         try:
             rows.append(_timeline_input_temporal_event_projection(event))
+        except TimelineIdentityProjectionError:
+            raise
         except (TypeError, ValueError):
             if type(event) is TemporalEvent:
                 rows.append(

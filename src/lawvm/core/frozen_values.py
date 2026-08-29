@@ -438,6 +438,9 @@ def _jsonable_value(
     *,
     path: str,
     _frozen_type: type[FrozenDict] = FrozenDict,
+    _frozen_items: Callable[[FrozenDict], Iterable[tuple[str, JsonValue]]] = (
+        FrozenDict.items
+    ),
     _str_enum_type: type[StrEnum] = StrEnum,
     _enum_type: type[Enum] = Enum,
     _is_finite: Callable[[float], bool] = isfinite,
@@ -486,7 +489,7 @@ def _jsonable_value(
             )
         if type(inner_value) is _frozen_type:
             out: dict[str, JsonValue] = {}
-            for key, nested in inner_value.items():
+            for key, nested in _frozen_items(inner_value):
                 if type(key) is not str:
                     raise TypeError(
                         f"Non-string key at {inner_path}: type "

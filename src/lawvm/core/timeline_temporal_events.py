@@ -18,6 +18,7 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
     ScopePredicate,
+    require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
@@ -35,6 +36,10 @@ from lawvm.core.temporal import (
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_results import TimelineIssue
 from lawvm.core.timeline_selection import VersionSelectionResult
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_address_projection,
+)
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class TemporalOpOverrides:
@@ -592,9 +597,25 @@ def matches_prefix(address: LegalAddress, prefix: LegalAddress) -> bool:
 def matches_scope_addresses(
     scope: TemporalScope,
     addresses: tuple[LegalAddress, ...],
+    _validate_address: Callable[[LegalAddress], LegalAddress] = (
+        require_exact_legal_address_projection
+    ),
+    _project_address: Callable[[LegalAddress | None], JsonValue] = (
+        closed_address_projection
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
 ) -> bool:
+    scope_addresses = scope.exact_addresses + scope.address_prefixes
+    for address in scope_addresses + addresses:
+        _validate_address(address)
+    address_roots = {
+        _canonical_bytes(_project_address(address)) for address in addresses
+    }
     if scope.exact_addresses:
-        if any(address in addresses for address in scope.exact_addresses):
+        if any(
+            _canonical_bytes(_project_address(address)) in address_roots
+            for address in scope.exact_addresses
+        ):
             pass
         elif scope.include_future_descendants and any(
             matches_prefix(address, exact)

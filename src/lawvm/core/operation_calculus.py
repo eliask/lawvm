@@ -23,7 +23,7 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Literal, Protocol, TypeAlias
+from typing import ClassVar, Literal, Protocol, TypeAlias, TypeVar
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.char_span_metric import CharSpanState
@@ -38,10 +38,12 @@ from lawvm.core.ir import (
     TargetVersionDependency,
     TextPatchSpec,
     TextSelector,
+    TextSplitChildSpec,
     TextSplitSpec,
     require_exact_legal_address_projection,
 )
 from lawvm.core.range_migration import RangeMigrationSpec
+from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
     canonical_json_bytes,
@@ -429,6 +431,16 @@ def _selector_projection(
 ) -> dict[str, JsonValue]:
     if type(selector) is not _selector_type:
         raise TypeError("selector must be exactly TextSelector")
+    if type(selector.match_text) is not str:
+        raise TypeError("TextSelector.match_text must be an exact str")
+    if type(selector.occurrence) is not int:
+        raise TypeError("TextSelector.occurrence must be an exact int")
+    if type(selector.end_occurrence) is not int:
+        raise TypeError("TextSelector.end_occurrence must be an exact int")
+    if selector.end_match_text is not None and type(selector.end_match_text) is not str:
+        raise TypeError("TextSelector.end_match_text must be an exact str or None")
+    if type(selector.occurrence_mode) is not str:
+        raise TypeError("TextSelector.occurrence_mode must be an exact str")
     return {
         "match_text": selector.match_text,
         "occurrence": selector.occurrence,
@@ -441,12 +453,17 @@ def _selector_projection(
 def _text_patch_projection(
     patch: TextPatchSpec,
     _patch_type: type[TextPatchSpec] = TextPatchSpec,
+    _patch_kind_type: type[TextPatchKindEnum] = TextPatchKindEnum,
     _project_selector: Callable[[TextSelector], dict[str, JsonValue]] = (
         _selector_projection
     ),
 ) -> dict[str, JsonValue]:
     if type(patch) is not _patch_type:
         raise TypeError("patch must be exactly TextPatchSpec")
+    if type(patch.kind) is not _patch_kind_type:
+        raise TypeError("TextPatchSpec.kind must be exactly TextPatchKindEnum")
+    if patch.replacement is not None and type(patch.replacement) is not str:
+        raise TypeError("TextPatchSpec.replacement must be an exact str or None")
     return {
         "kind": patch.kind.value,
         "selector": _project_selector(patch.selector),
@@ -457,12 +474,31 @@ def _text_patch_projection(
 def _text_split_projection(
     split: TextSplitSpec,
     _split_type: type[TextSplitSpec] = TextSplitSpec,
+    _child_type: type[TextSplitChildSpec] = TextSplitChildSpec,
+    _node_kind_type: type[IRNodeKind] = IRNodeKind,
     _project_selector: Callable[[TextSelector], dict[str, JsonValue]] = (
         _selector_projection
     ),
 ) -> dict[str, JsonValue]:
     if type(split) is not _split_type:
         raise TypeError("split must be exactly TextSplitSpec")
+    if type(split.children) is not tuple:
+        raise TypeError("TextSplitSpec.children must be an exact tuple")
+    if type(split.source_rule_id) is not str:
+        raise TypeError("TextSplitSpec.source_rule_id must be an exact str")
+    for index, child in enumerate(split.children):
+        if type(child) is not _child_type:
+            raise TypeError(
+                f"TextSplitSpec.children[{index}] must be exactly TextSplitChildSpec"
+            )
+        if type(child.kind) is not _node_kind_type:
+            raise TypeError(
+                f"TextSplitSpec.children[{index}].kind must be exactly IRNodeKind"
+            )
+        if type(child.label) is not str:
+            raise TypeError(
+                f"TextSplitSpec.children[{index}].label must be an exact str"
+            )
     return {
         "prefix_selector": _project_selector(split.prefix_selector),
         "children": [
@@ -622,6 +658,39 @@ def _typed_digest(
                 detail=f"{domain} identity cannot be canonicalized: {exc}",
             ),
         )
+
+
+_ProjectedRiderT = TypeVar("_ProjectedRiderT")
+
+
+def _projected_typed_digest(
+    domain: str,
+    value: _ProjectedRiderT,
+    *,
+    field: str,
+    project: Callable[[_ProjectedRiderT], JsonValue],
+    _digest: Callable[..., tuple[str, tuple[OperationIdentityResidual, ...]]] = (
+        _typed_digest
+    ),
+    _projection_errors: tuple[type[BaseException], ...] = (TypeError,),
+    _residual_type: type[OperationIdentityResidual] = OperationIdentityResidual,
+    _residual_code: OperationIdentityResidualCode = (
+        OperationIdentityResidualCode.EFFECT_RIDER_UNAVAILABLE
+    ),
+) -> tuple[str, tuple[OperationIdentityResidual, ...]]:
+    """Project one typed rider before hashing or retain its named refusal."""
+
+    try:
+        projection = project(value)
+    except _projection_errors as exc:
+        return "", (
+            _residual_type(
+                code=_residual_code,
+                field=field,
+                detail=f"{domain} identity projection refused: {exc}",
+            ),
+        )
+    return _digest(domain, projection, field=field)
 
 
 def _payload_digest(
@@ -1106,6 +1175,9 @@ def _project_operation_identity(
     _digest_typed: Callable[..., tuple[str, tuple[OperationIdentityResidual, ...]]] = (
         _typed_digest
     ),
+    _digest_projected_typed: Callable[
+        ..., tuple[str, tuple[OperationIdentityResidual, ...]]
+    ] = _projected_typed_digest,
     _project_text_patch: Callable[[TextPatchSpec], dict[str, JsonValue]] = (
         _text_patch_projection
     ),
@@ -1148,19 +1220,23 @@ def _project_operation_identity(
 
     text_patch_digest = ""
     if operation.text_patch is not None:
-        text_patch_digest, patch_residuals = _digest_typed(
+        text_patch_digest, patch_residuals = _digest_projected_typed(
             "text_patch",
-            _project_text_patch(operation.text_patch),
+            operation.text_patch,
             field="text_patch",
+            project=_project_text_patch,
+            _digest=_digest_typed,
         )
         residuals.extend(patch_residuals)
 
     text_split_digest = ""
     if operation.text_split is not None:
-        text_split_digest, split_residuals = _digest_typed(
+        text_split_digest, split_residuals = _digest_projected_typed(
             "text_split",
-            _project_text_split(operation.text_split),
+            operation.text_split,
             field="text_split",
+            project=_project_text_split,
+            _digest=_digest_typed,
         )
         residuals.extend(split_residuals)
 
