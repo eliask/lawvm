@@ -2841,6 +2841,51 @@ def _require_exact_history_candidate_field_species(
         )
 
 
+def _timeline_history_candidate_occurrence_root(
+    occurrence: TimelineHistoryCandidateOccurrence,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _producer_identity_wire: Callable[
+        [TimelinePlanOperationIdentity], dict[str, WireValue]
+    ] = TimelinePlanOperationIdentity.to_wire,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": _TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA,
+            "population_kind": occurrence.population_kind.value,
+            "subject": occurrence.subject,
+            "source_instrument_id": occurrence.source_instrument_id,
+            "source_anchor": occurrence.source_anchor,
+            "effective": occurrence.effective,
+            "enacted": occurrence.enacted,
+            "expires": occurrence.expires,
+            "variant_kind": occurrence.variant_kind,
+            "applicability": [
+                [dimension, list(includes)]
+                for dimension, includes in occurrence.applicability
+            ],
+            "content_hash": occurrence.content_hash,
+            "snapshot_ownership": occurrence.snapshot_ownership,
+            "producer_identity": (
+                None
+                if occurrence.producer_identity is None
+                else _producer_identity_wire(occurrence.producer_identity)
+            ),
+            "replay_origin": {
+                "op_id": occurrence.replay_origin_op_id,
+                "action": occurrence.replay_origin_action,
+                "original_target": occurrence.replay_origin_original_target,
+                "landed_target": occurrence.replay_origin_landed_target,
+                "declared_destination": (
+                    occurrence.replay_origin_declared_destination
+                ),
+                "resolved_effective": occurrence.replay_origin_resolved_effective,
+            },
+            "event_id": occurrence.event_id,
+            "event_kind": occurrence.event_kind,
+        }
+    )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineHistoryCandidateOccurrence:
     """Typed identity projection for one candidate occurrence.
@@ -2932,46 +2977,13 @@ class TimelineHistoryCandidateOccurrence:
 
     def occurrence_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelineHistoryCandidateOccurrence], str] = (
+            _timeline_history_candidate_occurrence_root
+        ),
     ) -> str:
         """Return the domain-separated occurrence identity root."""
 
-        return _identity_hash(
-            {
-                "schema": _TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA,
-                "population_kind": self.population_kind.value,
-                "subject": self.subject,
-                "source_instrument_id": self.source_instrument_id,
-                "source_anchor": self.source_anchor,
-                "effective": self.effective,
-                "enacted": self.enacted,
-                "expires": self.expires,
-                "variant_kind": self.variant_kind,
-                "applicability": [
-                    [dimension, list(includes)]
-                    for dimension, includes in self.applicability
-                ],
-                "content_hash": self.content_hash,
-                "snapshot_ownership": self.snapshot_ownership,
-                "producer_identity": (
-                    None
-                    if self.producer_identity is None
-                    else self.producer_identity.to_wire()
-                ),
-                "replay_origin": {
-                    "op_id": self.replay_origin_op_id,
-                    "action": self.replay_origin_action,
-                    "original_target": self.replay_origin_original_target,
-                    "landed_target": self.replay_origin_landed_target,
-                    "declared_destination": (
-                        self.replay_origin_declared_destination
-                    ),
-                    "resolved_effective": self.replay_origin_resolved_effective,
-                },
-                "event_id": self.event_id,
-                "event_kind": self.event_kind,
-            }
-        )
+        return _resolve_root(self)
 
 
 type _StructuralAddressProjectionValue = (
@@ -8008,7 +8020,9 @@ def _validate_retained_enrichment_transition_claims(
 # timeline_results at this point.  The staged module-level import lets both
 # modules capture the exact complete-history carrier without a per-call import.
 from lawvm.core.timeline_results import (  # noqa: E402
+    TimelineCompilationInputAccount,
     TimelineCompleteHistoryInputAccount,
+    _timeline_complete_history_input_account_from_legacy,
 )
 
 
@@ -8515,7 +8529,13 @@ def finalize_timeline_version_index(
     ),
     _rebuild_complete_history: Callable[
         ..., TimelineCompleteHistoryInputAccount
-    ] = TimelineCompleteHistoryInputAccount.from_legacy,
+    ] = _timeline_complete_history_input_account_from_legacy,
+    _legacy_input_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
+    _complete_history_input_root: Callable[
+        [TimelineCompleteHistoryInputAccount], str
+    ] = TimelineCompleteHistoryInputAccount.account_root.fget,
     _joined_base_roots: Callable[..., tuple[str, ...]] = (
         _joined_base_occurrence_roots_from_base_timelines
     ),
@@ -8534,6 +8554,9 @@ def finalize_timeline_version_index(
     _project_candidate: Callable[..., TimelineHistoryCandidateOccurrence] = (
         project_timeline_history_candidate_occurrence
     ),
+    _candidate_occurrence_root: Callable[
+        [TimelineHistoryCandidateOccurrence], str
+    ] = TimelineHistoryCandidateOccurrence.occurrence_root,
     _join_producer_identity: Callable[..., TimelinePlanOperationIdentity] = (
         join_timeline_history_producer_identity
     ),
@@ -8622,7 +8645,7 @@ def finalize_timeline_version_index(
             "finalize_timeline_version_index requires exact join_populations"
         )
     legacy_input_account = complete_history_input_account.legacy_input_account
-    legacy_input_root = legacy_input_account.account_root
+    legacy_input_root = _legacy_input_root(legacy_input_account)
     if legacy_input_root != execution_account.input_account_root:
         raise ValueError(
             "complete-history-input account legacy root does not join "
@@ -8638,14 +8661,16 @@ def finalize_timeline_version_index(
         ordered_temporal_event_root=complete_history_input_account.ordered_temporal_event_root,
     )
     if (
-        complete_history_input_account.account_root
-        != expected_complete.account_root
+        _complete_history_input_root(complete_history_input_account)
+        != _complete_history_input_root(expected_complete)
     ):
         raise ValueError(
             "complete-history-input account root does not match its typed "
             "legacy join"
         )
-    complete_history_input_root = complete_history_input_account.account_root
+    complete_history_input_root = _complete_history_input_root(
+        complete_history_input_account
+    )
     if (
         base_population.complete_history_input_root != complete_history_input_root
         or base_population.input_account_root != legacy_input_root
@@ -8744,20 +8769,22 @@ def finalize_timeline_version_index(
             population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
             disposition=item.disposition,
             sequence=sequence,
-            occurrence_root=_project_candidate(
-                item,
-                population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
-                plan_operation=plan_operations.get(
-                    item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
-                ),
-                producer_identity=_join_producer_identity(
-                    occurrence_coordinate=(
+            occurrence_root=_candidate_occurrence_root(
+                _project_candidate(
+                    item,
+                    population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
+                    plan_operation=plan_operations.get(
                         item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
                     ),
-                    plan=plan,
-                    plan_operations=plan_operations,
+                    producer_identity=_join_producer_identity(
+                        occurrence_coordinate=(
+                            item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
+                        ),
+                        plan=plan,
+                        plan_operations=plan_operations,
+                    ),
                 ),
-            ).occurrence_root(),
+            ),
         )
         for sequence, item in enumerate(legacy_index_account.operation_items)
     )
@@ -8766,18 +8793,20 @@ def finalize_timeline_version_index(
             population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
             disposition=item.disposition,
             sequence=sequence,
-            occurrence_root=_project_candidate(
-                item,
-                population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
-                plan_event=_event_by_coordinate(
-                    plan,
-                    occurrence_coordinate=(
-                        item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
+            occurrence_root=_candidate_occurrence_root(
+                _project_candidate(
+                    item,
+                    population_kind=TimelineHistoryOriginKind.TEMPORAL_EVENT,
+                    plan_event=_event_by_coordinate(
+                        plan,
+                        occurrence_coordinate=(
+                            item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
+                        ),
+                        event_population=event_population,
+                        work_item=item.execution.seed.binding.work_item,
                     ),
-                    event_population=event_population,
-                    work_item=item.execution.seed.binding.work_item,
                 ),
-            ).occurrence_root(),
+            ),
         )
         for sequence, item in enumerate(legacy_index_account.event_items)
     )

@@ -165,6 +165,7 @@ from lawvm.core.timeline_results import (
     Timelines,
     TombstoneRecord,
     _absence_operation_population_root,
+    _timeline_complete_history_input_account_from_legacy,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
     require_materialized_statute,
@@ -982,6 +983,9 @@ def _build_timeline_base_seed_account(
         _timeline_input_rows_root
     ),
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
 ) -> TimelineBaseSeedAccount:
     """Account for the exact base population seeded by the incumbent owner."""
 
@@ -1003,7 +1007,7 @@ def _build_timeline_base_seed_account(
         }
     )
     return TimelineBaseSeedAccount(
-        input_account_root=input_account.account_root,
+        input_account_root=_input_account_root(input_account),
         base_statute_id=base.statute_id,
         effective_seed_date=effective_seed_date,
         enacted_seed_date=enacted_seed_date,
@@ -1144,7 +1148,16 @@ def compile_timelines(
     ),
     _complete_history_builder: Callable[
         ..., TimelineCompleteHistoryInputAccount
-    ] = TimelineCompleteHistoryInputAccount.from_legacy,
+    ] = _timeline_complete_history_input_account_from_legacy,
+    _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
+        TimelineCompleteHistoryInputAccount
+    ),
+    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
+    _complete_history_account_root: Callable[
+        [TimelineCompleteHistoryInputAccount], str
+    ] = TimelineCompleteHistoryInputAccount.account_root.fget,
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
     _project_intrinsic_temporal_event: Callable[[TemporalEvent], JsonValue] = (
         _timeline_intrinsic_temporal_event_projection
@@ -2388,7 +2401,7 @@ def compile_timelines(
         )
     )
     if complete_history_input_account is not None:
-        if type(complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
+        if type(complete_history_input_account) is not _complete_history_type:
             raise TypeError(
                 "complete_history_input_account must be an exact "
                 "TimelineCompleteHistoryInputAccount"
@@ -2399,7 +2412,8 @@ def compile_timelines(
                 "account for this compile_timelines invocation"
             )
     if plan_input_account_root.startswith("sha256:") and (
-        plan_input_account_root != legacy_input_account_for_roots.account_root
+        plan_input_account_root
+        != _input_account_root(legacy_input_account_for_roots)
     ):
         raise RuntimeError(
             "plan_input_account_root must match the rebuilt legacy "
@@ -2407,7 +2421,7 @@ def compile_timelines(
         )
     if complete_history_input_root.startswith("sha256:") and (
         complete_history_input_root
-        != rebuilt_complete_history_input_account.account_root
+        != _complete_history_account_root(rebuilt_complete_history_input_account)
     ):
         raise ValueError(
             "complete-history-input root does not match the typed "
@@ -2415,12 +2429,16 @@ def compile_timelines(
         )
     bound_complete_history_input_account = rebuilt_complete_history_input_account
     map_workspace._legacy_input_account_root = (
-        bound_complete_history_input_account.legacy_input_account.account_root
+        _input_account_root(
+            bound_complete_history_input_account.legacy_input_account
+        )
     )
     if plan_input_account_root.startswith("sha256:"):
         occurrence_account_root = plan_input_account_root
     else:
-        occurrence_account_root = legacy_input_account_for_roots.account_root
+        occurrence_account_root = _input_account_root(
+            legacy_input_account_for_roots
+        )
     account_operation_rows = temporal_selection_account.operation_rows
     ops_occurrence_indexes = tuple(executable_operation_occurrence_indexes)
 
@@ -4781,19 +4799,27 @@ def compile_timelines(
                 base, label_norm=label_norm
             ),
             complete_history_input_root=(
-                bound_complete_history_input_account.account_root
+                _complete_history_account_root(
+                    bound_complete_history_input_account
+                )
             ),
             input_account_root=(
-                bound_complete_history_input_account.legacy_input_account.account_root
+                _input_account_root(
+                    bound_complete_history_input_account.legacy_input_account
+                )
             ),
         ),
         event_population=TimelineHistoryEventOccurrencePopulation.build(
             events=tuple(temporal_events),
             complete_history_input_root=(
-                bound_complete_history_input_account.account_root
+                _complete_history_account_root(
+                    bound_complete_history_input_account
+                )
             ),
             input_account_root=(
-                bound_complete_history_input_account.legacy_input_account.account_root
+                _input_account_root(
+                    bound_complete_history_input_account.legacy_input_account
+                )
             ),
         ),
         migration_population=TimelineHistoryEmptyDeclaredPopulation(
@@ -4944,7 +4970,16 @@ def compile_timelines_ex(
     ),
     _complete_history_builder: Callable[
         ..., TimelineCompleteHistoryInputAccount
-    ] = TimelineCompleteHistoryInputAccount.from_legacy,
+    ] = _timeline_complete_history_input_account_from_legacy,
+    _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
+        TimelineCompleteHistoryInputAccount
+    ),
+    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
+    _complete_history_account_root: Callable[
+        [TimelineCompleteHistoryInputAccount], str
+    ] = TimelineCompleteHistoryInputAccount.account_root.fget,
     _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
         _ordered_temporal_event_population_root
     ),
@@ -5029,7 +5064,7 @@ def compile_timelines_ex(
         authorizations=authorizations,
         migration_events=migration_events,
         plan_out=plan_out,
-        plan_input_account_root=input_account.account_root,
+        plan_input_account_root=_input_account_root(input_account),
         binding_seed_input_out=binding_seed_input_out,
         binding_work_account_out=binding_work_account_out,
         target_binding_account_out=target_binding_account_out,
@@ -5041,7 +5076,9 @@ def compile_timelines_ex(
         complete_version_index_account_out=complete_version_index_account_out,
         produced_version_ledger_out=produced_version_ledger_out,
         join_populations_out=join_populations_out,
-        complete_history_input_root=complete_history_input_account.account_root,
+        complete_history_input_root=_complete_history_account_root(
+            complete_history_input_account
+        ),
         complete_history_input_account=complete_history_input_account,
         label_normalization_policy_id=label_normalization_policy_id,
     )

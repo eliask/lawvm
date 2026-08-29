@@ -9539,3 +9539,112 @@ def test_history_candidate_identity_hash_replacement_is_not_traversed(
         == baseline.complete_version_index_account.complete_index_root
     )
     assert compiled.timelines == baseline.timelines
+
+
+def _ordinary_member_capture_subject():
+    from lawvm.core.ir import IRNode, IRStatute, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/ordinary-member-capture",
+        title="Ordinary member capture",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="ordinary-member-capture-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/ordinary-member-capture",
+            effective="2024-01-01",
+        ),
+    )
+    return base, operation
+
+
+def test_history_candidate_occurrence_root_descriptor_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.timeline import compile_timelines_ex
+
+    base, operation = _ordinary_member_capture_subject()
+    baseline = compile_timelines_ex(base, [operation])
+    assert baseline.complete_version_index_account is not None
+    original = TimelineHistoryCandidateOccurrence.occurrence_root
+    replacement_calls = 0
+
+    def changed_root(candidate: TimelineHistoryCandidateOccurrence) -> str:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        root = original(candidate)
+        return root[:-1] + ("0" if root[-1] != "0" else "1")
+
+    monkeypatch.setattr(
+        TimelineHistoryCandidateOccurrence,
+        "occurrence_root",
+        changed_root,
+    )
+    compiled = compile_timelines_ex(base, [operation])
+    assert compiled.complete_version_index_account is not None
+    assert replacement_calls == 0
+    assert (
+        compiled.complete_version_index_account.operation_receipts
+        == baseline.complete_version_index_account.operation_receipts
+    )
+    assert (
+        compiled.complete_version_index_account
+        == baseline.complete_version_index_account
+    )
+    assert compiled.timelines == baseline.timelines
+
+
+def test_compilation_input_account_root_descriptor_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_results import TimelineCompilationInputAccount
+
+    base, operation = _ordinary_member_capture_subject()
+    baseline = compile_timelines_ex(base, [operation])
+    assert baseline.input_account is not None
+    assert baseline.complete_history_input_account is not None
+    assert baseline.complete_version_index_account is not None
+    descriptor = TimelineCompilationInputAccount.__dict__["account_root"]
+    assert isinstance(descriptor, property)
+    original = descriptor.fget
+    assert original is not None
+    replacement_calls = 0
+
+    def changed_root(account: TimelineCompilationInputAccount) -> str:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        root = original(account)
+        return root[:-1] + ("0" if root[-1] != "0" else "1")
+
+    monkeypatch.setattr(
+        TimelineCompilationInputAccount,
+        "account_root",
+        property(changed_root),
+    )
+    compiled = compile_timelines_ex(base, [operation])
+    assert compiled.input_account is not None
+    assert compiled.complete_history_input_account is not None
+    assert compiled.complete_version_index_account is not None
+    assert replacement_calls == 0
+    assert compiled.input_account == baseline.input_account
+    assert (
+        compiled.complete_history_input_account
+        == baseline.complete_history_input_account
+    )
+    assert (
+        compiled.complete_version_index_account
+        == baseline.complete_version_index_account
+    )
+    assert compiled.timelines == baseline.timelines

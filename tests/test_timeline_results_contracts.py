@@ -1947,12 +1947,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "TimelineVersionIndexAccount",
             "TimelineVersionIndexItem",
             "_absence_operation_population_root",
+            "_address_wire",
             "_address_structural_identity",
             "_applicability_projection",
             "_build_output_subject_validator",
             "_build_reconciliation_receipts",
             "_build_timeline_base_seed_account",
             "_build_timeline_compilation_input_account",
+            "_branch_context_wire",
             "_canonical_address_projection_key",
             "_canonical_enrichment_version_projection_key",
             "_closed_address_projection_value",
@@ -1996,6 +1998,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_require_exact_optional_candidate_text_fields",
             "_require_exact_timeline_identity_projection",
             "_require_finalized_map_produced_row_coverage",
+            "_require_text",
             "_require_sha256_root",
             "_require_timeline_map_key_address_join",
             "_require_version_execution_issue_kind",
@@ -2005,6 +2008,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_same_output_subject_identity",
             "_temporal_event_root_from_ordered_events",
             "_timeline_base_seed_identity_projection",
+            "_timeline_base_seed_account_root",
             "_timeline_base_seed_occurrence_roots",
             "_timeline_base_seed_rows",
             "_timeline_identity_projection_error",
@@ -2014,6 +2018,15 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_input_source_projection",
             "_timeline_input_temporal_event_projection",
             "_timeline_intrinsic_temporal_event_projection",
+            "_timeline_compilation_input_account_root",
+            "_timeline_compilation_plan_identity_wire",
+            "_timeline_compilation_plan_observation_root",
+            "_timeline_complete_history_input_account_from_legacy",
+            "_timeline_complete_history_input_account_root",
+            "_timeline_contribution_policy_root",
+            "_timeline_history_candidate_occurrence_root",
+            "_timeline_history_order_policy_root",
+            "_timeline_preexecution_observation_root",
             "_timeline_versions_at",
             "timeline_snapshot_ownership_key",
             "_validate_final_version_carrier",
@@ -2035,9 +2048,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     # their owners are outside the step-3 identity/enrichment/validation graph.
     # Keeping the rationale per name makes a future reclassification explicit.
     non_step3_semantic_helper_exclusions = {
+        "_absence_address_wire": (
+            "materialization absence-state address projection after timeline output"
+        ),
         "_absence_write_bindings_root": (
             "materialization absence-admission integrity, after timeline output"
         ),
+        "_address_wire_full": "materialization artifact address projection",
+        "_address_wire_path": "materialization artifact address-path projection",
         "_build_active_child_overrides": "PIT materialization tree assembly",
         "_expiry_override_projection": (
             "projection used only by the materialization absence-state root"
@@ -2051,8 +2069,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "_require_choice": (
             "generic transport and materialization carrier scalar validation"
         ),
-        "_require_text": (
-            "generic plan, transport, and materialization carrier scalar validation"
+        "_materialization_residual_wire": (
+            "materialization result residual projection after timeline output"
         ),
         "_scope_predicate_projection": (
             "projection used only by the materialization absence-state root"
@@ -2063,6 +2081,13 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "_same_source_descendant_shadow_violations": (
             "timeline-invariant diagnostics after timeline output"
         ),
+        "_temporary_expiry_account_wire_full": (
+            "materialization artifact temporary-expiry projection"
+        ),
+        "_timeline_issue_wire_full": (
+            "materialization artifact timeline-issue projection"
+        ),
+        "_tombstone_wire_full": "materialization artifact tombstone projection",
         "_validate_bool_field": "timeline-lineage wire decoding",
         "_validate_coverage_date": "PIT selection query validation",
         "_validate_coverage_query": "PIT selection query validation",
@@ -2077,6 +2102,69 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "materialization absence-state integrity after timeline output"
         ),
     }
+
+    closed_semantic_members = frozenset(
+        {
+            "TimelineBaseSeedAccount.account_root",
+            "TimelineBaseSeedAccount.to_wire",
+            "TimelineCompilationInputAccount.account_root",
+            "TimelineCompilationInputAccount.to_wire",
+            "TimelineCompilationInputResidual.to_wire",
+            "TimelineCompilationPlan._identity_wire",
+            "TimelineCompilationPlan.observation_root",
+            "TimelineCompilationPlan.to_wire",
+            "TimelineCompleteHistoryInputAccount.account_root",
+            "TimelineCompleteHistoryInputAccount.from_legacy",
+            "TimelineCompleteVersionIndexAccount.complete_index_root",
+            "TimelineContributionPolicy.policy_root",
+            "TimelineHistoryCandidateOccurrence.occurrence_root",
+            "TimelineHistoryOrderPolicy.policy_root",
+            "TimelineInputOccurrenceRef.to_wire",
+            "TimelinePlanApplicability.to_wire",
+            "TimelinePlanDependency.to_wire",
+            "TimelinePlanEvent.to_wire",
+            "TimelinePlanInputResidual.to_wire",
+            "TimelinePlanIssue.to_wire",
+            "TimelinePlanMigration.to_wire",
+            "TimelinePlanOperation.to_wire",
+            "TimelinePlanOperationIdentity.to_wire",
+            "TimelinePlanOperationRef.to_wire",
+            "TimelinePreExecutionObservation.observation_root",
+            "TimelinePreExecutionObservation.to_wire",
+        }
+    )
+    non_step3_semantic_member_exclusions = {
+        "MaterializationResult.to_wire_artifact": (
+            "materialization artifact projection after timeline output"
+        ),
+        "TimelineAbsenceAdmissionContext.write_bindings_root": (
+            "materialization absence-admission integrity after timeline output"
+        ),
+        "TimelineAbsenceWriteBinding.to_wire": (
+            "materialization absence-admission row projection after timeline output"
+        ),
+        "TimelineCompilationResult.to_wire_artifact": (
+            "non-reliance result transport projection after timeline output"
+        ),
+        "TimelineDiagnosticExplanation.to_wire": (
+            "diagnose-phase presentation projection after timeline compilation"
+        ),
+    }
+    semantic_member_leaf_names = frozenset(
+        member_name.rsplit(".", maxsplit=1)[1]
+        for member_name in (
+            closed_semantic_members | non_step3_semantic_member_exclusions.keys()
+        )
+    )
+    callable_semantic_member_leaf_names = frozenset(
+        {
+            "_identity_wire",
+            "from_legacy",
+            "occurrence_root",
+            "to_wire",
+            "to_wire_artifact",
+        }
+    )
 
     type CallableNode = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
 
@@ -2121,18 +2209,82 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             return node.attr
         return None
 
+    def _declared_member_reference(
+        node: ast.AST,
+        *,
+        parents: dict[ast.AST, ast.AST] | None = None,
+    ) -> str | None:
+        if not isinstance(node, ast.Attribute) or not isinstance(node.ctx, ast.Load):
+            return None
+        if node.attr in {"fget", "__func__"}:
+            return _declared_member_reference(node.value, parents=parents)
+        if isinstance(node.value, ast.Name):
+            member_name = f"{node.value.id}.{node.attr}"
+            if member_name in closed_semantic_members:
+                return member_name
+        if node.attr in (
+            semantic_member_leaf_names - callable_semantic_member_leaf_names
+        ):
+            return f"*.{node.attr}"
+        if (
+            parents is not None
+            and node.attr in callable_semantic_member_leaf_names
+            and isinstance(parent := parents.get(node), ast.Call)
+            and parent.func is node
+        ):
+            return f"*.{node.attr}"
+        return None
+
+    def _nearest_class(
+        node: ast.AST,
+        parents: dict[ast.AST, ast.AST],
+    ) -> ast.ClassDef | None:
+        current = node
+        while current in parents:
+            current = parents[current]
+            if isinstance(current, ast.ClassDef):
+                return current
+        return None
+
+    def _declared_semantic_reference(
+        node: ast.AST,
+        *,
+        parents: dict[ast.AST, ast.AST] | None = None,
+    ) -> str | None:
+        helper_name = _declared_helper_reference(node)
+        if helper_name is not None:
+            return helper_name
+        member_name = _declared_member_reference(node, parents=parents)
+        if member_name is not None:
+            return member_name
+        if (
+            parents is not None
+            and isinstance(node, ast.Attribute)
+            and isinstance(node.ctx, ast.Load)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in {"self", "cls"}
+            and (class_owner := _nearest_class(node, parents)) is not None
+        ):
+            member_name = f"{class_owner.name}.{node.attr}"
+            if member_name in closed_semantic_members:
+                return member_name
+        return None
+
     def _definition_time_captured_parameters(
         node: CallableNode,
     ) -> frozenset[str]:
         return frozenset(
             argument.arg
             for argument, default in _parameter_defaults(node)
-            if _declared_helper_reference(default) is not None
+            if _declared_semantic_reference(default) is not None
         )
 
     def _semantic_surface_name(name: str) -> bool:
         return (
             name.endswith(("_root", "_projection", "_projection_key"))
+            or "_wire" in name
+            or name == "from_legacy"
+            or name.endswith("_from_legacy")
             or name.startswith(
                 (
                     "_build_",
@@ -2167,12 +2319,29 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             names.update(name for name in candidates if _semantic_surface_name(name))
         return frozenset(names)
 
+    def _class_member_semantic_surface(tree: ast.Module) -> frozenset[str]:
+        return frozenset(
+            f"{class_node.name}.{member.name}"
+            for class_node in tree.body
+            if isinstance(class_node, ast.ClassDef)
+            for member in class_node.body
+            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and _semantic_surface_name(member.name)
+        )
+
     def _unclassified_semantic_surface(tree: ast.Module) -> tuple[str, ...]:
         classified = (
             closed_semantic_helpers
             | non_step3_semantic_helper_exclusions.keys()
         )
         return tuple(sorted(_module_level_semantic_surface(tree) - classified))
+
+    def _unclassified_semantic_members(tree: ast.Module) -> tuple[str, ...]:
+        classified = (
+            closed_semantic_members
+            | non_step3_semantic_member_exclusions.keys()
+        )
+        return tuple(sorted(_class_member_semantic_surface(tree) - classified))
 
     def _nearest_callable(
         node: ast.AST,
@@ -2250,7 +2419,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
                 for child in ast.iter_child_nodes(parent)
             }
             for reference in ast.walk(value):
-                helper_name = _declared_helper_reference(reference)
+                helper_name = _declared_semantic_reference(reference)
                 if helper_name is None:
                     continue
                 parent = parents.get(reference)
@@ -2280,14 +2449,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
                         helper_name
                         for candidate in ast.walk(default)
                         if (
-                            helper_name := _declared_helper_reference(candidate)
+                            helper_name := _declared_semantic_reference(candidate)
                         )
                         is not None
                     }
                 )
                 if not helper_names:
                     continue
-                if _declared_helper_reference(default) is not None:
+                if _declared_semantic_reference(default) is not None:
                     continue
                 diagnostics.append(
                     f"{source_name}:{getattr(default, 'lineno', 0)}: "
@@ -2301,6 +2470,10 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         *,
         source_name: str,
     ) -> list[str]:
+        semantic_lookup_names = closed_semantic_helpers | {
+            member_name.rsplit(".", maxsplit=1)[1]
+            for member_name in closed_semantic_members
+        }
         parents = {
             child: node
             for node in ast.walk(tree)
@@ -2322,14 +2495,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
                 and len(node.args) >= 2
                 and isinstance(node.args[1], ast.Constant)
                 and type(node.args[1].value) is str
-                and node.args[1].value in closed_semantic_helpers
+                and node.args[1].value in semantic_lookup_names
             ):
                 helper_name = node.args[1].value
             elif (
                 isinstance(node, ast.Subscript)
                 and isinstance(node.slice, ast.Constant)
                 and type(node.slice.value) is str
-                and node.slice.value in closed_semantic_helpers
+                and node.slice.value in semantic_lookup_names
                 and (
                     (
                         isinstance(node.value, ast.Call)
@@ -2358,40 +2531,44 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             )
         return diagnostics
 
-    semantic_surface: set[str] = set()
-    completeness_bypasses: list[str] = []
-    alias_bypasses: list[str] = []
-    indirect_default_bypasses: list[str] = []
-    dynamic_lookup_bypasses: list[str] = []
-    closure_bypasses: list[str] = []
-    for path in identity_modules:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        semantic_surface.update(_module_level_semantic_surface(tree))
-        completeness_bypasses.extend(
-            f"{path.name}: unclassified semantic helper {name}"
-            for name in _unclassified_semantic_surface(tree)
-        )
-        alias_bypasses.extend(
-            _module_alias_diagnostics(tree, source_name=path.name)
-        )
-        indirect_default_bypasses.extend(
-            _indirect_default_diagnostics(tree, source_name=path.name)
-        )
-        dynamic_lookup_bypasses.extend(
-            _dynamic_lookup_diagnostics(tree, source_name=path.name)
-        )
+    def _callable_owner_name(
+        owner: CallableNode,
+        parents: dict[ast.AST, ast.AST],
+    ) -> str:
+        class_owner = _nearest_class(owner, parents)
+        if class_owner is not None and isinstance(
+            owner,
+            (ast.FunctionDef, ast.AsyncFunctionDef),
+        ):
+            return f"{class_owner.name}.{owner.name}"
+        if isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return owner.name
+        return "<lambda>"
+
+    def _closure_diagnostics(
+        tree: ast.Module,
+        *,
+        source_name: str,
+    ) -> list[str]:
         parents = {
             child: node
             for node in ast.walk(tree)
             for child in ast.iter_child_nodes(node)
         }
+        diagnostics: list[str] = []
         for node in ast.walk(tree):
-            helper_name = _declared_helper_reference(node)
+            helper_name = _declared_semantic_reference(node, parents=parents)
             if helper_name is not None:
                 if _is_annotation_reference(node, parents):
                     continue
                 callable_owner = _nearest_callable(node, parents)
                 if callable_owner is None:
+                    continue
+                owner_name = _callable_owner_name(callable_owner, parents)
+                if helper_name.startswith("*.") and (
+                    owner_name in non_step3_semantic_helper_exclusions
+                    or owner_name in non_step3_semantic_member_exclusions
+                ):
                     continue
                 if _is_callable_body_reference(node, callable_owner, parents):
                     if not (
@@ -2399,14 +2576,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
                         and helper_name
                         in _definition_time_captured_parameters(callable_owner)
                     ):
-                        closure_bypasses.append(
-                            f"{path.name}:{getattr(node, 'lineno', 0)}: "
+                        diagnostics.append(
+                            f"{source_name}:{getattr(node, 'lineno', 0)}: "
                             f"call-time {helper_name}"
                         )
                     continue
                 if _nearest_callable(callable_owner, parents) is not None:
-                    closure_bypasses.append(
-                        f"{path.name}:{getattr(node, 'lineno', 0)}: "
+                    diagnostics.append(
+                        f"{source_name}:{getattr(node, 'lineno', 0)}: "
                         f"nested-time {helper_name}"
                     )
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -2422,15 +2599,54 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
                 imported_names = {alias.name, alias.asname}
                 imported_names.discard(None)
                 closed_imports = imported_names & closed_semantic_helpers
-                closure_bypasses.extend(
-                    f"{path.name}:{node.lineno}: call-time import {name}"
+                diagnostics.extend(
+                    f"{source_name}:{node.lineno}: call-time import {name}"
                     for name in sorted(closed_imports)
                 )
+        return diagnostics
+
+    semantic_surface: set[str] = set()
+    semantic_member_surface: set[str] = set()
+    completeness_bypasses: list[str] = []
+    member_completeness_bypasses: list[str] = []
+    alias_bypasses: list[str] = []
+    indirect_default_bypasses: list[str] = []
+    dynamic_lookup_bypasses: list[str] = []
+    closure_bypasses: list[str] = []
+    for path in identity_modules:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        semantic_surface.update(_module_level_semantic_surface(tree))
+        semantic_member_surface.update(_class_member_semantic_surface(tree))
+        completeness_bypasses.extend(
+            f"{path.name}: unclassified semantic helper {name}"
+            for name in _unclassified_semantic_surface(tree)
+        )
+        member_completeness_bypasses.extend(
+            f"{path.name}: unclassified semantic member {name}"
+            for name in _unclassified_semantic_members(tree)
+        )
+        alias_bypasses.extend(
+            _module_alias_diagnostics(tree, source_name=path.name)
+        )
+        indirect_default_bypasses.extend(
+            _indirect_default_diagnostics(tree, source_name=path.name)
+        )
+        dynamic_lookup_bypasses.extend(
+            _dynamic_lookup_diagnostics(tree, source_name=path.name)
+        )
+        closure_bypasses.extend(
+            _closure_diagnostics(tree, source_name=path.name)
+        )
     stale_exclusions = sorted(
         non_step3_semantic_helper_exclusions.keys() - semantic_surface
     )
+    stale_member_exclusions = sorted(
+        non_step3_semantic_member_exclusions.keys() - semantic_member_surface
+    )
     assert completeness_bypasses == []
+    assert member_completeness_bypasses == []
     assert stale_exclusions == []
+    assert stale_member_exclusions == []
     assert alias_bypasses == []
     assert indirect_default_bypasses == []
     assert dynamic_lookup_bypasses == []
@@ -2441,6 +2657,41 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     )
     assert _unclassified_semantic_surface(completeness_probe) == (
         "_unclassified_step3_root",
+    )
+
+    member_completeness_probe = ast.parse(
+        "class UnclassifiedCarrier:\n"
+        "    @property\n"
+        "    def projection_root(self):\n"
+        "        return 'unclassified'\n"
+    )
+    assert _unclassified_semantic_members(member_completeness_probe) == (
+        "UnclassifiedCarrier.projection_root",
+    )
+
+    member_resolver_probe = ast.parse(
+        "def resolve(candidate):\n"
+        "    return candidate.occurrence_root()\n"
+    )
+    member_resolver_diagnostics = _closure_diagnostics(
+        member_resolver_probe,
+        source_name="member_resolver_probe.py",
+    )
+    assert len(member_resolver_diagnostics) == 1
+    assert "call-time *.occurrence_root" in member_resolver_diagnostics[0]
+
+    wire_completeness_probe = ast.parse(
+        "def _unclassified_step3_wire(value):\n"
+        "    return {'value': value}\n\n"
+        "class UnclassifiedWireCarrier:\n"
+        "    def to_wire(self):\n"
+        "        return {}\n"
+    )
+    assert _unclassified_semantic_surface(wire_completeness_probe) == (
+        "_unclassified_step3_wire",
+    )
+    assert _unclassified_semantic_members(wire_completeness_probe) == (
+        "UnclassifiedWireCarrier.to_wire",
     )
 
     alias_probe = ast.parse("_helper_alias = _finalized_map_root\n")
@@ -2498,6 +2749,115 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     assert "dynamic call-time lookup of _finalized_map_root" in (
         dynamic_lookup_diagnostics[0]
     )
+
+
+def _ordinary_plan_projection_subject() -> tuple[IRStatute, LegalOperation]:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/ordinary-plan-projection",
+        title="Ordinary plan projection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="ordinary-plan-projection-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/ordinary-plan-projection",
+            effective="2024-01-01",
+        ),
+    )
+    return base, operation
+
+
+def test_plan_address_wire_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_plan as plan_module
+
+    base, operation = _ordinary_plan_projection_subject()
+    baseline = compile_timelines_ex(base, [operation], include_plan=True)
+    assert baseline.timeline_plan is not None
+    assert baseline.preexecution_observation is not None
+    assert baseline.complete_version_index_account is not None
+    original = plan_module._address_wire
+    replacement_calls = 0
+
+    def changed_wire(address: LegalAddress | None) -> Any:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        return {"replacement_path": original(address)}
+
+    monkeypatch.setattr(plan_module, "_address_wire", changed_wire)
+    compiled = compile_timelines_ex(base, [operation], include_plan=True)
+    assert compiled.timeline_plan is not None
+    assert compiled.preexecution_observation is not None
+    assert compiled.complete_version_index_account is not None
+    assert replacement_calls == 0
+    assert compiled.timeline_plan == baseline.timeline_plan
+    assert compiled.preexecution_observation == baseline.preexecution_observation
+    assert (
+        compiled.complete_version_index_account
+        == baseline.complete_version_index_account
+    )
+    assert compiled.timelines == baseline.timelines
+
+
+def test_identity_carrier_text_validator_replacements_are_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_plan as plan_module
+    import lawvm.core.timeline_results as results_module
+    from lawvm.core.timeline_plan import TimelinePlanApplicability
+
+    base, operation = _ordinary_plan_projection_subject()
+    baseline = compile_timelines_ex(base, [operation])
+    assert baseline.input_account is not None
+    assert baseline.complete_history_input_account is not None
+    original_results = results_module._require_text
+    original_plan = plan_module._require_text
+    results_replacement_calls = 0
+    plan_replacement_calls = 0
+
+    def permissive_results_text(
+        value: JsonValue,
+        name: str,
+        *,
+        allow_empty: bool = False,
+    ) -> str:
+        nonlocal results_replacement_calls
+        results_replacement_calls += 1
+        if type(value) is str:
+            return value
+        return original_results(value, name, allow_empty=allow_empty)
+
+    def permissive_plan_text(
+        value: JsonValue,
+        name: str,
+        *,
+        allow_empty: bool = False,
+    ) -> str:
+        nonlocal plan_replacement_calls
+        plan_replacement_calls += 1
+        if type(value) is str:
+            return value
+        return original_plan(value, name, allow_empty=allow_empty)
+
+    monkeypatch.setattr(results_module, "_require_text", permissive_results_text)
+    monkeypatch.setattr(plan_module, "_require_text", permissive_plan_text)
+    with pytest.raises(ValueError, match="base_statute_id.*non-empty"):
+        dc_replace(baseline.input_account, base_statute_id="   ")
+    with pytest.raises(ValueError, match="schema.*non-empty"):
+        dc_replace(baseline.complete_history_input_account, schema="   ")
+    with pytest.raises(ValueError, match="dimension.*non-empty"):
+        TimelinePlanApplicability(dimension="   ", includes=())
+    assert results_replacement_calls == 0
+    assert plan_replacement_calls == 0
 
 
 def test_timeline_identity_routes_refuse_boolean_ordinal_scope() -> None:

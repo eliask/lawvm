@@ -106,7 +106,12 @@ def _require_text(value: JsonValue, name: str, *, allow_empty: bool = False) -> 
     return value
 
 
-def _require_choice(value: JsonValue, allowed: frozenset[str], name: str) -> str:
+def _require_choice(
+    value: JsonValue,
+    allowed: frozenset[str],
+    name: str,
+    _require_text: Callable[..., str] = _require_text,
+) -> str:
     typed_value = _require_text(value, name)
     if typed_value not in allowed:
         raise ValueError(f"unsupported {name}: {typed_value!r}")
@@ -271,7 +276,10 @@ class TimelineCompilationInputResidual:
     subject: str = ""
     blocking: bool = True
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(
             self.code,
             "TimelineCompilationInputResidual.code",
@@ -293,6 +301,38 @@ class TimelineCompilationInputResidual:
             "subject": self.subject,
             "blocking": self.blocking,
         }
+
+
+def _timeline_compilation_input_account_root(
+    account: TimelineCompilationInputAccount,
+    _residual_wire: Callable[
+        [TimelineCompilationInputResidual], dict[str, WireValue]
+    ] = TimelineCompilationInputResidual.to_wire,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    body: dict[str, WireValue] = {
+        "schema": account.schema,
+        "base_statute_id": account.base_statute_id,
+        "base_date": account.base_date,
+        "base_enacted_date": account.base_enacted_date,
+        "base_root": account.base_root,
+        "operation_root": account.operation_root,
+        "temporal_event_root": account.temporal_event_root,
+        "migration_event_root": account.migration_event_root,
+        "authorization_root": account.authorization_root,
+        "authority_context_root": account.authority_context_root,
+        "label_normalization_root": account.label_normalization_root,
+        "label_normalization_policy_id": account.label_normalization_policy_id,
+        "operation_count": account.operation_count,
+        "temporal_event_count": account.temporal_event_count,
+        "migration_event_count": account.migration_event_count,
+        "authorization_count": account.authorization_count,
+        "residuals": [
+            _residual_wire(residual) for residual in account.residuals
+        ],
+        "replay_authorized": account.replay_authorized,
+    }
+    return _identity_hash(body)
 
 
 @final
@@ -328,6 +368,7 @@ class TimelineCompilationInputAccount:
     def __post_init__(
         self,
         _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
     ) -> None:
         _require_text(self.schema, "TimelineCompilationInputAccount.schema")
         if self.schema != TIMELINE_INPUT_ACCOUNT_SCHEMA:
@@ -410,33 +451,23 @@ class TimelineCompilationInputAccount:
     @property
     def account_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelineCompilationInputAccount], str] = (
+            _timeline_compilation_input_account_root
+        ),
     ) -> str:
         """Return the deterministic root over all input-plane subroots."""
 
-        body: dict[str, WireValue] = {
-            "schema": self.schema,
-            "base_statute_id": self.base_statute_id,
-            "base_date": self.base_date,
-            "base_enacted_date": self.base_enacted_date,
-            "base_root": self.base_root,
-            "operation_root": self.operation_root,
-            "temporal_event_root": self.temporal_event_root,
-            "migration_event_root": self.migration_event_root,
-            "authorization_root": self.authorization_root,
-            "authority_context_root": self.authority_context_root,
-            "label_normalization_root": self.label_normalization_root,
-            "label_normalization_policy_id": self.label_normalization_policy_id,
-            "operation_count": self.operation_count,
-            "temporal_event_count": self.temporal_event_count,
-            "migration_event_count": self.migration_event_count,
-            "authorization_count": self.authorization_count,
-            "residuals": [residual.to_wire() for residual in self.residuals],
-            "replay_authorized": self.replay_authorized,
-        }
-        return _identity_hash(body)
+        return _resolve_root(self)
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _resolve_root: Callable[[TimelineCompilationInputAccount], str] = (
+            _timeline_compilation_input_account_root
+        ),
+        _residual_wire: Callable[
+            [TimelineCompilationInputResidual], dict[str, WireValue]
+        ] = TimelineCompilationInputResidual.to_wire,
+    ) -> dict[str, WireValue]:
         return {
             "schema": self.schema,
             "rule_id": TIMELINE_INPUT_ACCOUNT_RULE_ID,
@@ -455,8 +486,10 @@ class TimelineCompilationInputAccount:
             "temporal_event_count": self.temporal_event_count,
             "migration_event_count": self.migration_event_count,
             "authorization_count": self.authorization_count,
-            "account_root": self.account_root,
-            "residuals": [residual.to_wire() for residual in self.residuals],
+            "account_root": _resolve_root(self),
+            "residuals": [
+                _residual_wire(residual) for residual in self.residuals
+            ],
             "replay_authorized": self.replay_authorized,
         }
 
@@ -464,6 +497,14 @@ class TimelineCompilationInputAccount:
 _EMPTY_CONTRIBUTION_POPULATION_ROOT = timeline_identity_hash(
     {"schema": "timeline.input.contributions.internal.v1", "rows": []}
 )
+
+
+def _timeline_contribution_policy_root(
+    policy: TimelineContributionPolicy,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash({"schema": policy.schema, "policy_id": policy.policy_id})
+
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -488,7 +529,10 @@ class TimelineContributionPolicy:
     policy_id: str = "timeline.contribution_policy.internal.v0_empty"
     schema: str = TIMELINE_CONTRIBUTION_POLICY_SCHEMA
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.schema, "TimelineContributionPolicy.schema")
         _require_text(self.policy_id, "TimelineContributionPolicy.policy_id")
         if self.schema != TIMELINE_CONTRIBUTION_POLICY_SCHEMA:
@@ -502,9 +546,34 @@ class TimelineContributionPolicy:
     @property
     def policy_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelineContributionPolicy], str] = (
+            _timeline_contribution_policy_root
+        ),
     ) -> str:
-        return _identity_hash({"schema": self.schema, "policy_id": self.policy_id})
+        return _resolve_root(self)
+
+
+def _timeline_complete_history_input_account_root(
+    account: TimelineCompleteHistoryInputAccount,
+    _legacy_account_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
+    _policy_root: Callable[[TimelineContributionPolicy], str] = (
+        TimelineContributionPolicy.policy_root.fget
+    ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    body: dict[str, WireValue] = {
+        "schema": account.schema,
+        "legacy_input_account_root": _legacy_account_root(
+            account.legacy_input_account
+        ),
+        "ordered_temporal_event_root": account.ordered_temporal_event_root,
+        "contribution_population_root": account.contribution_population_root,
+        "contribution_count": account.contribution_count,
+        "contribution_policy_root": _policy_root(account.contribution_policy),
+    }
+    return _identity_hash(body)
 
 
 @final
@@ -542,6 +611,13 @@ class TimelineCompleteHistoryInputAccount:
     def __post_init__(
         self,
         _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _legacy_input_type: type[TimelineCompilationInputAccount] = (
+            TimelineCompilationInputAccount
+        ),
+        _contribution_policy_type: type[TimelineContributionPolicy] = (
+            TimelineContributionPolicy
+        ),
     ) -> None:
         _require_text(
             self.schema,
@@ -551,12 +627,12 @@ class TimelineCompleteHistoryInputAccount:
             raise ValueError(
                 "TimelineCompleteHistoryInputAccount.schema is not supported"
             )
-        if type(self.legacy_input_account) is not TimelineCompilationInputAccount:
+        if type(self.legacy_input_account) is not _legacy_input_type:
             raise TypeError(
                 "TimelineCompleteHistoryInputAccount.legacy_input_account must "
                 "be an exact TimelineCompilationInputAccount"
             )
-        if type(self.contribution_policy) is not TimelineContributionPolicy:
+        if type(self.contribution_policy) is not _contribution_policy_type:
             raise TypeError(
                 "TimelineCompleteHistoryInputAccount.contribution_policy must "
                 "be an exact TimelineContributionPolicy"
@@ -594,6 +670,9 @@ class TimelineCompleteHistoryInputAccount:
         *,
         ordered_temporal_event_root: str,
         _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _contribution_policy_type: type[TimelineContributionPolicy] = (
+            TimelineContributionPolicy
+        ),
     ) -> TimelineCompleteHistoryInputAccount:
         """Compose the canonical complete account from the exact legacy account.
 
@@ -616,7 +695,7 @@ class TimelineCompleteHistoryInputAccount:
         )
         return cls(
             legacy_input_account=legacy_input_account,
-            contribution_policy=TimelineContributionPolicy(),
+            contribution_policy=_contribution_policy_type(),
             ordered_temporal_event_root=ordered_temporal_event_root,
         )
 
@@ -633,7 +712,9 @@ class TimelineCompleteHistoryInputAccount:
     @property
     def account_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelineCompleteHistoryInputAccount], str] = (
+            _timeline_complete_history_input_account_root
+        ),
     ) -> str:
         """Return the domain-separated root for this complete account.
 
@@ -644,15 +725,25 @@ class TimelineCompleteHistoryInputAccount:
         does not carry.
         """
 
-        body: dict[str, WireValue] = {
-            "schema": self.schema,
-            "legacy_input_account_root": self.legacy_input_account.account_root,
-            "ordered_temporal_event_root": self.ordered_temporal_event_root,
-            "contribution_population_root": self.contribution_population_root,
-            "contribution_count": self.contribution_count,
-            "contribution_policy_root": self.contribution_policy.policy_root,
-        }
-        return _identity_hash(body)
+        return _resolve_root(self)
+
+
+def _timeline_complete_history_input_account_from_legacy(
+    legacy_input_account: TimelineCompilationInputAccount,
+    *,
+    ordered_temporal_event_root: str,
+    _account_type: type[TimelineCompleteHistoryInputAccount] = (
+        TimelineCompleteHistoryInputAccount
+    ),
+    _from_legacy: Callable[..., TimelineCompleteHistoryInputAccount] = (
+        TimelineCompleteHistoryInputAccount.from_legacy.__func__
+    ),
+) -> TimelineCompleteHistoryInputAccount:
+    return _from_legacy(
+        _account_type,
+        legacy_input_account,
+        ordered_temporal_event_root=ordered_temporal_event_root,
+    )
 
 
 from lawvm.core.timeline_occurrence import (  # noqa: E402
@@ -948,6 +1039,7 @@ class TimelineAbsenceAdmissionContext:
         _operation_population_root: Callable[
             [tuple[LegalOperation, ...]], str
         ] = _absence_operation_population_root,
+        _require_text: Callable[..., str] = _require_text,
     ) -> None:
         if type(self.input_account) is not TimelineCompilationInputAccount:
             raise TypeError(
@@ -1048,6 +1140,35 @@ class TimelineAbsenceAdmissionContext:
         return _absence_write_bindings_root(self.write_bindings)
 
 
+def _timeline_base_seed_account_root(
+    account: TimelineBaseSeedAccount,
+    _residual_wire: Callable[
+        [TimelineCompilationInputResidual], dict[str, WireValue]
+    ] = TimelineCompilationInputResidual.to_wire,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": account.schema,
+            "input_account_root": account.input_account_root,
+            "base_statute_id": account.base_statute_id,
+            "effective_seed_date": account.effective_seed_date,
+            "enacted_seed_date": account.enacted_seed_date,
+            "base_root": account.base_root,
+            "seeded_address_root": account.seeded_address_root,
+            "seeded_address_count": account.seeded_address_count,
+            "title_root": account.title_root,
+            "supplements_root": account.supplements_root,
+            "label_normalization_root": account.label_normalization_root,
+            "seed_status": account.seed_status,
+            "residuals": [
+                _residual_wire(residual) for residual in account.residuals
+            ],
+            "replay_authorized": account.replay_authorized,
+        }
+    )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineBaseSeedAccount:
@@ -1084,6 +1205,7 @@ class TimelineBaseSeedAccount:
     def __post_init__(
         self,
         _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
     ) -> None:
         _require_root(
             self.input_account_root,
@@ -1177,28 +1299,21 @@ class TimelineBaseSeedAccount:
     @property
     def account_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelineBaseSeedAccount], str] = (
+            _timeline_base_seed_account_root
+        ),
     ) -> str:
-        return _identity_hash(
-            {
-                "schema": self.schema,
-                "input_account_root": self.input_account_root,
-                "base_statute_id": self.base_statute_id,
-                "effective_seed_date": self.effective_seed_date,
-                "enacted_seed_date": self.enacted_seed_date,
-                "base_root": self.base_root,
-                "seeded_address_root": self.seeded_address_root,
-                "seeded_address_count": self.seeded_address_count,
-                "title_root": self.title_root,
-                "supplements_root": self.supplements_root,
-                "label_normalization_root": self.label_normalization_root,
-                "seed_status": self.seed_status,
-                "residuals": [residual.to_wire() for residual in self.residuals],
-                "replay_authorized": self.replay_authorized,
-            }
-        )
+        return _resolve_root(self)
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _resolve_root: Callable[[TimelineBaseSeedAccount], str] = (
+            _timeline_base_seed_account_root
+        ),
+        _residual_wire: Callable[
+            [TimelineCompilationInputResidual], dict[str, WireValue]
+        ] = TimelineCompilationInputResidual.to_wire,
+    ) -> dict[str, WireValue]:
         return {
             "schema": self.schema,
             "rule_id": TIMELINE_BASE_SEED_ACCOUNT_RULE_ID,
@@ -1213,10 +1328,49 @@ class TimelineBaseSeedAccount:
             "supplements_root": self.supplements_root,
             "label_normalization_root": self.label_normalization_root,
             "seed_status": self.seed_status,
-            "account_root": self.account_root,
-            "residuals": [residual.to_wire() for residual in self.residuals],
+            "account_root": _resolve_root(self),
+            "residuals": [
+                _residual_wire(residual) for residual in self.residuals
+            ],
             "replay_authorized": self.replay_authorized,
         }
+
+
+def _timeline_preexecution_observation_root(
+    observation: TimelinePreExecutionObservation,
+    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
+    _base_seed_account_root: Callable[[TimelineBaseSeedAccount], str] = (
+        TimelineBaseSeedAccount.account_root.fget
+    ),
+    _plan_root: Callable[[TimelineCompilationPlan], str] = (
+        TimelineCompilationPlan.observation_root.fget
+    ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": observation.schema,
+            "input_account_root": _input_account_root(observation.input_account),
+            "base_seed_account_root": _base_seed_account_root(
+                observation.base_seed_account
+            ),
+            "plan_root": _plan_root(observation.plan),
+            "capture_status": observation.capture_status,
+            "population_disposition_status": (
+                observation.population_disposition_status
+            ),
+            "identity_status": observation.identity_status,
+            "dependency_account_status": observation.dependency_account_status,
+            "footprint_status": observation.footprint_status,
+            "planning_issue_status": observation.planning_issue_status,
+            "execution_observation_status": (
+                observation.execution_observation_status
+            ),
+            "replay_authorized": observation.replay_authorized,
+        }
+    )
 
 
 @final
@@ -1243,20 +1397,26 @@ class TimelinePreExecutionObservation:
     schema: str = TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA
     replay_authorized: bool = False
 
-    def __post_init__(self) -> None:
-        from lawvm.core.timeline_plan import TimelineCompilationPlan
-
-        if type(self.input_account) is not TimelineCompilationInputAccount:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _input_account_type: type[TimelineCompilationInputAccount] = (
+            TimelineCompilationInputAccount
+        ),
+        _base_seed_type: type[TimelineBaseSeedAccount] = TimelineBaseSeedAccount,
+        _plan_type: type[TimelineCompilationPlan] = TimelineCompilationPlan,
+    ) -> None:
+        if type(self.input_account) is not _input_account_type:
             raise TypeError(
                 "TimelinePreExecutionObservation.input_account must be an exact "
                 "TimelineCompilationInputAccount"
             )
-        if type(self.base_seed_account) is not TimelineBaseSeedAccount:
+        if type(self.base_seed_account) is not _base_seed_type:
             raise TypeError(
                 "TimelinePreExecutionObservation.base_seed_account must be an exact "
                 "TimelineBaseSeedAccount"
             )
-        if type(self.plan) is not TimelineCompilationPlan:
+        if type(self.plan) is not _plan_type:
             raise TypeError(
                 "TimelinePreExecutionObservation.plan must be an exact "
                 "TimelineCompilationPlan"
@@ -1321,32 +1481,33 @@ class TimelinePreExecutionObservation:
     @property
     def observation_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelinePreExecutionObservation], str] = (
+            _timeline_preexecution_observation_root
+        ),
     ) -> str:
-        return _identity_hash(
-            {
-                "schema": self.schema,
-                "input_account_root": self.input_account.account_root,
-                "base_seed_account_root": self.base_seed_account.account_root,
-                "plan_root": self.plan.observation_root,
-                "capture_status": self.capture_status,
-                "population_disposition_status": self.population_disposition_status,
-                "identity_status": self.identity_status,
-                "dependency_account_status": self.dependency_account_status,
-                "footprint_status": self.footprint_status,
-                "planning_issue_status": self.planning_issue_status,
-                "execution_observation_status": self.execution_observation_status,
-                "replay_authorized": self.replay_authorized,
-            }
-        )
+        return _resolve_root(self)
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _input_account_wire: Callable[
+            [TimelineCompilationInputAccount], dict[str, WireValue]
+        ] = TimelineCompilationInputAccount.to_wire,
+        _base_seed_wire: Callable[
+            [TimelineBaseSeedAccount], dict[str, WireValue]
+        ] = TimelineBaseSeedAccount.to_wire,
+        _plan_wire: Callable[
+            [TimelineCompilationPlan], dict[str, WireValue]
+        ] = TimelineCompilationPlan.to_wire,
+        _resolve_root: Callable[[TimelinePreExecutionObservation], str] = (
+            _timeline_preexecution_observation_root
+        ),
+    ) -> dict[str, WireValue]:
         return {
             "schema": self.schema,
             "rule_id": TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID,
-            "input_account": self.input_account.to_wire(),
-            "base_seed_account": self.base_seed_account.to_wire(),
-            "plan": self.plan.to_wire(),
+            "input_account": _input_account_wire(self.input_account),
+            "base_seed_account": _base_seed_wire(self.base_seed_account),
+            "plan": _plan_wire(self.plan),
             "capture_status": self.capture_status,
             "population_disposition_status": self.population_disposition_status,
             "identity_status": self.identity_status,
@@ -1354,7 +1515,7 @@ class TimelinePreExecutionObservation:
             "footprint_status": self.footprint_status,
             "planning_issue_status": self.planning_issue_status,
             "execution_observation_status": self.execution_observation_status,
-            "observation_root": self.observation_root,
+            "observation_root": _resolve_root(self),
             "replay_authorized": self.replay_authorized,
         }
 
@@ -1400,7 +1561,10 @@ class MaterializationLineagePlan:
     mode: Literal["raw_with_migrations", "rekeyed_with_migrations", "rekeyed_only"]
     migration_events: tuple[MigrationEvent, ...] = ()
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         if self.mode not in _LINEAGE_PLAN_MODES:
             raise ValueError("MaterializationLineagePlan.mode is not supported")
         object.__setattr__(self, "migration_events", tuple(self.migration_events))
@@ -2020,7 +2184,10 @@ class TombstoneRecord:
     op_id: str = ""
     disposition: Literal["repeal", "temporary_expiry"] = "repeal"
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         if not isinstance(self.address, LegalAddress):
             raise TypeError("TombstoneRecord.address must be a LegalAddress")
         if not self.address.path:
@@ -3011,6 +3178,9 @@ class TimelineCompilationResult:
         _join_populations_type: type[TimelineProducedVersionJoinPopulations] = (
             TimelineProducedVersionJoinPopulations
         ),
+        _complete_history_root: Callable[
+            [TimelineCompleteHistoryInputAccount], str
+        ] = TimelineCompleteHistoryInputAccount.account_root.fget,
     ) -> None:
         object.__setattr__(self, "timelines", _normalize(self.timelines))
         object.__setattr__(self, "issues", tuple(self.issues))
@@ -3127,7 +3297,7 @@ class TimelineCompilationResult:
                 )
             if self.complete_history_input_account is not None and (
                 self.complete_version_index_account.complete_history_input_root
-                != self.complete_history_input_account.account_root
+                != _complete_history_root(self.complete_history_input_account)
             ):
                 raise ValueError(
                     "TimelineCompilationResult.complete_version_index_account "
@@ -3156,6 +3326,9 @@ class TimelineCompilationResult:
         *,
         producer: str = "lawvm.core.timeline",
         version: str = "1",
+        _input_account_wire: Callable[
+            [TimelineCompilationInputAccount], dict[str, WireValue]
+        ] = TimelineCompilationInputAccount.to_wire,
     ) -> TransportEnvelope[dict[str, JsonValue]]:
         """Wrap timeline compilation metadata in a non-reliance transport envelope."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
@@ -3168,7 +3341,7 @@ class TimelineCompilationResult:
                 "timelines_count": len(self.timelines),
                 "issues": tuple(issue.to_jsonable_dict() for issue in self.issues),
                 "input_account": (
-                    self.input_account.to_wire()
+                    _input_account_wire(self.input_account)
                     if self.input_account is not None
                     else None
                 ),

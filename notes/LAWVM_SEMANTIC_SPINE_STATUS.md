@@ -396,28 +396,63 @@ compare the full canonical version projection; indexed-version membership
 joins only by the derived final-version root.
 
 The enforced step-3 boundary is the classified timeline identity, enrichment,
-and validation graph. Every helper in its declared closed set of semantic
-projections, roots, builders, comparisons, validators, and candidate/result
-carriers is resolved by a module-definition expression or a bare
-definition-time default before the owning body can run. Root construction in
+and validation graph. Every module helper in its declared closed set of
+semantic projections, roots, builders, comparisons, validators, wire
+projectors, and candidate/result carriers is resolved by a module-definition
+expression or a bare definition-time default before the owning body can run.
+When another owner resolves a classified class method or property, it captures
+the underlying function directly: a method function, a property's `fget`, or a
+classmethod's `__func__`. The member descriptor is not traversed at call time.
+The candidate, input-account, complete-input, policy, plan, base-seed, and
+pre-execution member wrappers that have module-function counterparts delegate
+to those captured functions; the complete-index root remains computed by its
+own captured member function and has no serving resolver. Root construction in
 that graph reaches the checked `timeline_identity_hash` owner, which captures
 its exact-projection guard, canonical serializer, and SHA-256 constructor; the
-guard captures its mapping iterator and typed refusal constructor. A mechanical
-source ratchet parses every Core `timeline*.py` module and derives the
-module-level root, projection, builder, comparison, validator, and identity-hash
-naming surface. Every derived name must be either in the closed set or in an
-explicit per-name exclusion with a non-step-3 rationale. The same ratchet
-refuses call-time loads and imports of closed helpers, nested-time resolution,
-renamed imports, module-scope helper aliases, wrapped or container-valued
-helper defaults, and dynamic `getattr`/namespace lookups. A same-name import
-re-export and a bare name or attribute as the complete default value remain
-permitted definition-time bindings.
+guard captures its mapping iterator and typed refusal constructor.
 
-This property does not classify arbitrary helper names outside that naming
-surface. The explicit exclusions cover PIT/materialization, absence-state,
-lineage, invariant-diagnostic, and generic transport-scalar helpers; the later
-writer, workspace-aliasing, mutation-resistance, and independent-checker
-contracts also remain outside it.
+A mechanical source ratchet parses every Core `timeline*.py` module. It derives
+the module-level root, projection, builder, comparison, validator,
+identity-hash, `*_wire`/`_wire`, and `from_legacy` naming surface and derives
+matching methods and properties from every module-level class. Every derived
+module name and qualified member name must be either in the corresponding
+closed set or in an explicit per-name exclusion with a non-step-3 rationale;
+stale exclusions fail the ratchet. The same ratchet refuses call-time loads and
+imports of closed helpers, call-time instance-member resolution, nested-time
+resolution, renamed imports, module-scope helper aliases, wrapped or
+container-valued helper defaults, and dynamic `getattr`/namespace lookups. A
+same-name import re-export and a bare name, method function, property `fget`,
+or classmethod `__func__` as the complete default value remain permitted
+definition-time bindings.
+
+The corrected exclusion ledger retains eighteen module names limited to
+PIT/materialization, absence-state integrity, lineage decoding, post-output
+invariant diagnostics, generic choice validation, or selection-query
+validation. `_require_text` is not among them: the results and plan carrier
+validators capture it as a closed step-3 helper. Seven additional wire-named
+module exclusions cover only post-output materialization or absence
+projections, and five qualified-member exclusions cover only materialization,
+absence, result-transport, or diagnostic presentation members. This property
+does not classify arbitrary names outside the derived naming surface.
+
+Construction-mechanism replacement remains an explicit nonclaim. Generated
+dataclass `__init__` functions resolve `self.__post_init__` through the class,
+and generated equality is still used by selected joined-account and plan-event
+validation checks. Replacement of those special methods, of a whole
+carrier-class binding on routes not already stopped by a captured exact-type
+check, or of a generated field member descriptor belongs to the later
+independent checker: that checker must reconstruct the carrier constraints and
+every semantic/account root without invoking the incumbent constructors,
+planner, or carrier field descriptors. Post-construction field replacement
+through `object.__setattr__` belongs to the later frozen-roots step. Changing
+the `__slots__` metadata after class creation, mutating a captured function
+object's code/default/closure storage, or replacing interpreter
+type/descriptor machinery is below the repository reliance gate: the slots
+metadata does not reconfigure the already-created layout, while the other
+operations modify runtime mechanisms on which both producer and in-process
+checker execute rather than a semantic helper binding selected by LawVM. The
+later writer, workspace-aliasing, frozen-roots, and independent-checker
+contracts remain outside this step-3 cut.
 
 Operation producer roots are derived once for the complete declared operation
 population by the canonical effect/occurrence owner. Each population row

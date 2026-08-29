@@ -37,6 +37,23 @@ TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE = (
 )
 
 
+def _require_text(value: JsonValue, name: str, *, allow_empty: bool = False) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{name} must be a string")
+    if not allow_empty and not value.strip():
+        raise ValueError(f"{name} must be non-empty")
+    if allow_empty and value and not value.strip():
+        raise ValueError(f"{name} must be empty or non-blank")
+    return value
+
+
+def _timeline_history_order_policy_root(
+    policy: TimelineHistoryOrderPolicy,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash({"schema": policy.schema, "policy_id": policy.policy_id})
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineHistoryOrderPolicy:
     """Shared order/conflict policy identity.
@@ -56,7 +73,10 @@ class TimelineHistoryOrderPolicy:
     policy_id: str = TIMELINE_HISTORY_ORDER_POLICY_ID
     schema: str = TIMELINE_HISTORY_ORDER_POLICY_SCHEMA
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.schema, "TimelineHistoryOrderPolicy.schema")
         _require_text(self.policy_id, "TimelineHistoryOrderPolicy.policy_id")
         if self.schema != TIMELINE_HISTORY_ORDER_POLICY_SCHEMA:
@@ -70,9 +90,13 @@ class TimelineHistoryOrderPolicy:
     @property
     def policy_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelineHistoryOrderPolicy], str] = (
+            _timeline_history_order_policy_root
+        ),
     ) -> str:
-        return _identity_hash({"schema": self.schema, "policy_id": self.policy_id})
+        return _resolve_root(self)
+
+
 TIMELINE_PLAN_DEPENDENCY_DISPOSITIONS = frozenset(
     {"none", "admitted", "withheld", "independent_new_insert"}
 )
@@ -80,17 +104,6 @@ TIMELINE_DIAGNOSTIC_CAPTURE_STATUSES = frozenset({"available", "unavailable"})
 TIMELINE_DIAGNOSTIC_MATERIALIZATION_STATUSES = frozenset(
     {"materialized", "degraded_missing_scope", "degraded_timeline_issues", "unavailable"}
 )
-
-
-def _require_text(value: JsonValue, name: str, *, allow_empty: bool = False) -> str:
-    if type(value) is not str:
-        raise TypeError(f"{name} must be a string")
-    if not allow_empty and not value.strip():
-        raise ValueError(f"{name} must be non-empty")
-    if allow_empty and value and not value.strip():
-        raise ValueError(f"{name} must be empty or non-blank")
-    return value
-
 
 def _address_wire(address: LegalAddress | None) -> WireValue:
     if address is None:
@@ -136,7 +149,10 @@ class TimelinePlanOperationIdentity:
     residual_codes: tuple[str, ...] = ()
     identity_schema: str = TIMELINE_PLAN_OPERATION_IDENTITY_SCHEMA
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.effect_id, "TimelinePlanOperationIdentity.effect_id", allow_empty=True)
         if self.occurrence_id is not None:
             _require_text(
@@ -209,7 +225,10 @@ class TimelinePlanApplicability:
     dimension: str
     includes: tuple[str, ...]
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.dimension, "TimelinePlanApplicability.dimension")
         if type(self.includes) is not tuple or any(
             type(value) is not str or not value.strip() for value in self.includes
@@ -244,7 +263,10 @@ class TimelinePlanInputResidual:
     subject: str = ""
     blocking: bool = True
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.code, "TimelinePlanInputResidual.code")
         _require_text(self.detail, "TimelinePlanInputResidual.detail")
         _require_text(self.subject, "TimelinePlanInputResidual.subject", allow_empty=True)
@@ -274,7 +296,10 @@ class TimelinePlanIssue:
     witness_execution_dates: tuple[str, ...] = ()
     blocking: bool = True
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.kind, "TimelinePlanIssue.kind")
         _require_text(self.rule_id, "TimelinePlanIssue.rule_id")
         _require_text(self.message, "TimelinePlanIssue.message")
@@ -302,7 +327,10 @@ class TimelinePlanIssue:
         if type(self.blocking) is not bool:
             raise TypeError("TimelinePlanIssue.blocking must be bool")
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _address_wire: Callable[[LegalAddress | None], WireValue] = _address_wire,
+    ) -> dict[str, WireValue]:
         return {
             "kind": self.kind,
             "rule_id": self.rule_id,
@@ -342,6 +370,7 @@ class TimelinePlanOperationRef:
         _identity_type: type[TimelinePlanOperationIdentity] = (
             TimelinePlanOperationIdentity
         ),
+        _require_text: Callable[..., str] = _require_text,
     ) -> None:
         _require_text(self.source_statute, "TimelinePlanOperationRef.source_statute", allow_empty=True)
         _require_text(
@@ -372,14 +401,20 @@ class TimelinePlanOperationRef:
                 "the explicit unavailable residual"
             )
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _address_wire: Callable[[LegalAddress | None], WireValue] = _address_wire,
+        _identity_wire: Callable[
+            [TimelinePlanOperationIdentity], dict[str, WireValue]
+        ] = TimelinePlanOperationIdentity.to_wire,
+    ) -> dict[str, WireValue]:
         return {
             "source_statute": self.source_statute,
             "operation_id": self.operation_id,
             "sequence": self.sequence,
             "target": _address_wire(self.target),
             "occurrence_index": self.occurrence_index,
-            "identity": self.identity.to_wire(),
+            "identity": _identity_wire(self.identity),
         }
 
 
@@ -398,7 +433,10 @@ class TimelinePlanOperation:
     unsupported_applicability_dimensions: tuple[str, ...] = ()
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         if type(self.reference) is not TimelinePlanOperationRef:
             raise TypeError("TimelinePlanOperation.reference must be TimelinePlanOperationRef")
         _require_text(self.action, "TimelinePlanOperation.action")
@@ -441,16 +479,33 @@ class TimelinePlanOperation:
         if type(self.authority_context) is not BranchContext:
             raise TypeError("TimelinePlanOperation.authority_context must be BranchContext")
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _reference_wire: Callable[..., dict[str, WireValue]] = (
+            TimelinePlanOperationRef.to_wire
+        ),
+        _address_wire: Callable[[LegalAddress | None], WireValue] = _address_wire,
+        _applicability_wire: Callable[
+            [TimelinePlanApplicability], dict[str, WireValue]
+        ] = TimelinePlanApplicability.to_wire,
+        _branch_context_wire: Callable[
+            [BranchContext], dict[str, WireValue]
+        ] = _branch_context_wire,
+    ) -> dict[str, WireValue]:
         return {
-            "reference": self.reference.to_wire(),
+            "reference": _reference_wire(
+                self.reference,
+                _address_wire=_address_wire,
+            ),
             "action": self.action,
             "effective": self.effective,
             "disposition": self.disposition,
             "selected_event_ids": list(self.selected_event_ids),
             "claimed_event_ids": list(self.claimed_event_ids),
             "invalid_event_ids": list(self.invalid_event_ids),
-            "applicability": [value.to_wire() for value in self.applicability],
+            "applicability": [
+                _applicability_wire(value) for value in self.applicability
+            ],
             "unsupported_applicability_dimensions": list(
                 self.unsupported_applicability_dimensions
             ),
@@ -483,7 +538,10 @@ class TimelinePlanEvent:
     occurrence_coordinate: int
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.event_id, "TimelinePlanEvent.event_id")
         _require_text(self.kind, "TimelinePlanEvent.kind")
         _require_text(self.effective, "TimelinePlanEvent.effective", allow_empty=True)
@@ -508,7 +566,12 @@ class TimelinePlanEvent:
         if type(self.authority_context) is not BranchContext:
             raise TypeError("TimelinePlanEvent.authority_context must be BranchContext")
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _branch_context_wire: Callable[
+            [BranchContext], dict[str, WireValue]
+        ] = _branch_context_wire,
+    ) -> dict[str, WireValue]:
         return {
             "event_id": self.event_id,
             "kind": self.kind,
@@ -535,7 +598,10 @@ class TimelinePlanMigration:
     effective: str
     source_statute: str
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(self.event_id, "TimelinePlanMigration.event_id")
         _require_text(self.kind, "TimelinePlanMigration.kind")
         if type(self.from_address) is not LegalAddress or type(self.to_address) is not LegalAddress:
@@ -543,7 +609,10 @@ class TimelinePlanMigration:
         _require_text(self.effective, "TimelinePlanMigration.effective", allow_empty=True)
         _require_text(self.source_statute, "TimelinePlanMigration.source_statute", allow_empty=True)
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _address_wire: Callable[[LegalAddress | None], WireValue] = _address_wire,
+    ) -> dict[str, WireValue]:
         return {
             "event_id": self.event_id,
             "kind": self.kind,
@@ -566,7 +635,10 @@ class TimelinePlanDependency:
     effective: str = ""
     rule_id: str = ""
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         if type(self.dependent) is not TimelinePlanOperationRef:
             raise TypeError("TimelinePlanDependency.dependent must be TimelinePlanOperationRef")
         _require_text(self.disposition, "TimelinePlanDependency.disposition")
@@ -590,16 +662,103 @@ class TimelinePlanDependency:
         _require_text(self.effective, "TimelinePlanDependency.effective", allow_empty=True)
         _require_text(self.rule_id, "TimelinePlanDependency.rule_id", allow_empty=True)
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _reference_wire: Callable[..., dict[str, WireValue]] = (
+            TimelinePlanOperationRef.to_wire
+        ),
+        _address_wire: Callable[[LegalAddress | None], WireValue] = _address_wire,
+    ) -> dict[str, WireValue]:
         return {
-            "dependent": self.dependent.to_wire(),
+            "dependent": _reference_wire(
+                self.dependent,
+                _address_wire=_address_wire,
+            ),
             "disposition": self.disposition,
-            "cited": [reference.to_wire() for reference in self.cited],
+            "cited": [
+                _reference_wire(reference, _address_wire=_address_wire)
+                for reference in self.cited
+            ],
             "source_statute": self.source_statute,
             "target": _address_wire(self.target),
             "effective": self.effective,
             "rule_id": self.rule_id,
         }
+
+
+def _timeline_compilation_plan_identity_wire(
+    plan: TimelineCompilationPlan,
+    _address_wire: Callable[[LegalAddress | None], WireValue] = _address_wire,
+    _operation_wire: Callable[..., dict[str, WireValue]] = (
+        TimelinePlanOperation.to_wire
+    ),
+    _event_wire: Callable[[TimelinePlanEvent], dict[str, WireValue]] = (
+        TimelinePlanEvent.to_wire
+    ),
+    _migration_wire: Callable[..., dict[str, WireValue]] = (
+        TimelinePlanMigration.to_wire
+    ),
+    _operation_ref_wire: Callable[..., dict[str, WireValue]] = (
+        TimelinePlanOperationRef.to_wire
+    ),
+    _dependency_wire: Callable[..., dict[str, WireValue]] = (
+        TimelinePlanDependency.to_wire
+    ),
+    _input_residual_wire: Callable[
+        [TimelinePlanInputResidual], dict[str, WireValue]
+    ] = TimelinePlanInputResidual.to_wire,
+    _issue_wire: Callable[..., dict[str, WireValue]] = TimelinePlanIssue.to_wire,
+) -> dict[str, WireValue]:
+    return {
+        "schema": plan.schema,
+        "input_account_root": plan.input_account_root,
+        "observation_status": plan.observation_status,
+        "declared_population_status": plan.declared_population_status,
+        "identity_capture_status": plan.identity_capture_status,
+        "execution_observation_status": plan.execution_observation_status,
+        "operations": [
+            _operation_wire(operation, _address_wire=_address_wire)
+            for operation in plan.operations
+        ],
+        "events": [_event_wire(event) for event in plan.events],
+        "migrations": [
+            _migration_wire(migration, _address_wire=_address_wire)
+            for migration in plan.migrations
+        ],
+        "selected_operation_order": [
+            _operation_ref_wire(reference, _address_wire=_address_wire)
+            for reference in plan.selected_operation_order
+        ],
+        "standalone_event_ids": list(plan.standalone_event_ids),
+        "dependencies": [
+            _dependency_wire(
+                dependency,
+                _operation_ref_wire,
+                _address_wire,
+            )
+            for dependency in plan.dependencies
+        ],
+        "issue_kinds": list(plan.issue_kinds),
+        "issue_count": plan.issue_count,
+        "input_residuals": [
+            _input_residual_wire(residual) for residual in plan.input_residuals
+        ],
+        "issues": [
+            _issue_wire(issue, _address_wire=_address_wire)
+            for issue in plan.issues
+        ],
+        "replay_authorized": plan.replay_authorized,
+    }
+
+
+def _timeline_compilation_plan_observation_root(
+    plan: TimelineCompilationPlan,
+    _identity_wire: Callable[[TimelineCompilationPlan], dict[str, WireValue]] = (
+        _timeline_compilation_plan_identity_wire
+    ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash(_identity_wire(plan))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -634,7 +793,10 @@ class TimelineCompilationPlan:
     schema: str = TIMELINE_PLAN_SCHEMA
     replay_authorized: bool = False
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         _require_text(
             self.input_account_root,
             "TimelineCompilationPlan.input_account_root",
@@ -763,40 +925,35 @@ class TimelineCompilationPlan:
         if type(self.replay_authorized) is not bool or self.replay_authorized:
             raise ValueError("TimelineCompilationPlan.replay_authorized is fixed false")
 
-    def _identity_wire(self) -> dict[str, WireValue]:
-        return {
-            "schema": self.schema,
-            "input_account_root": self.input_account_root,
-            "observation_status": self.observation_status,
-            "declared_population_status": self.declared_population_status,
-            "identity_capture_status": self.identity_capture_status,
-            "execution_observation_status": self.execution_observation_status,
-            "operations": [operation.to_wire() for operation in self.operations],
-            "events": [event.to_wire() for event in self.events],
-            "migrations": [migration.to_wire() for migration in self.migrations],
-            "selected_operation_order": [
-                reference.to_wire() for reference in self.selected_operation_order
-            ],
-            "standalone_event_ids": list(self.standalone_event_ids),
-            "dependencies": [dependency.to_wire() for dependency in self.dependencies],
-            "issue_kinds": list(self.issue_kinds),
-            "issue_count": self.issue_count,
-            "input_residuals": [residual.to_wire() for residual in self.input_residuals],
-            "issues": [issue.to_wire() for issue in self.issues],
-            "replay_authorized": self.replay_authorized,
-        }
+    def _identity_wire(
+        self,
+        _project_identity: Callable[
+            [TimelineCompilationPlan], dict[str, WireValue]
+        ] = _timeline_compilation_plan_identity_wire,
+    ) -> dict[str, WireValue]:
+        return _project_identity(self)
 
     @property
     def observation_root(
         self,
-        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _resolve_root: Callable[[TimelineCompilationPlan], str] = (
+            _timeline_compilation_plan_observation_root
+        ),
     ) -> str:
-        return _identity_hash(self._identity_wire())
+        return _resolve_root(self)
 
-    def to_wire(self) -> dict[str, WireValue]:
-        body = self._identity_wire()
+    def to_wire(
+        self,
+        _project_identity: Callable[
+            [TimelineCompilationPlan], dict[str, WireValue]
+        ] = _timeline_compilation_plan_identity_wire,
+        _resolve_root: Callable[[TimelineCompilationPlan], str] = (
+            _timeline_compilation_plan_observation_root
+        ),
+    ) -> dict[str, WireValue]:
+        body = _project_identity(self)
         body["rule_id"] = TIMELINE_PLAN_RULE_ID
-        body["observation_root"] = self.observation_root
+        body["observation_root"] = _resolve_root(self)
         return body
 
 
@@ -828,7 +985,10 @@ class TimelineDiagnosticExplanation:
     production_equivalence: Literal["exact", "not_claimed", "unavailable"] = "not_claimed"
     replay_authorized: bool = False
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+    ) -> None:
         if self.diagnostic_status not in TIMELINE_PLAN_STATUSES:
             raise ValueError("TimelineDiagnosticExplanation.diagnostic_status is not supported")
         if self.capture_status not in TIMELINE_DIAGNOSTIC_CAPTURE_STATUSES:
@@ -875,7 +1035,12 @@ class TimelineDiagnosticExplanation:
         if type(self.replay_authorized) is not bool or self.replay_authorized:
             raise ValueError("TimelineDiagnosticExplanation.replay_authorized is fixed false")
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _plan_wire: Callable[
+            [TimelineCompilationPlan], dict[str, WireValue]
+        ] = TimelineCompilationPlan.to_wire,
+    ) -> dict[str, WireValue]:
         return {
             "rule_id": "timeline.diagnose_phase_explanation.v1",
             "diagnostic_status": self.diagnostic_status,
@@ -883,7 +1048,7 @@ class TimelineDiagnosticExplanation:
             "capture_code": self.capture_code,
             "input_account_root": self.input_account_root,
             "input_account_complete": self.input_account_complete,
-            "plan": self.plan.to_wire() if self.plan is not None else None,
+            "plan": _plan_wire(self.plan) if self.plan is not None else None,
             "compilation_issue_rule_ids": list(self.compilation_issue_rule_ids),
             "materialization_status": self.materialization_status,
             "materialization_issue_rule_ids": list(self.materialization_issue_rule_ids),
