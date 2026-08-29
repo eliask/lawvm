@@ -49,7 +49,7 @@ from lawvm.core.ir_helpers import (
     structural_subtree_hash,
 )
 from lawvm.core.population_admission import require_unique_element
-from lawvm.core.provenance import ExpiryOverride, MigrationEvent, SourceAnchor
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_facets import is_statute_title_address, statute_title_address
@@ -131,6 +131,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineMapWorkspace,
     TimelineProducedVersionJoinPopulations,
     TimelineProducedVersionLedger,
+    _timeline_input_source_projection,
     finalize_timeline_version_index,
     assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
@@ -643,87 +644,6 @@ def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValu
     return _require_exact_timeline_identity_projection(
         projection,
         path="timeline.address",
-    )
-
-
-def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
-    """Project an operation source without reinterpreting its legal meaning."""
-
-    if type(source) is not OperationSource:
-        _timeline_identity_projection_error(
-            path="OperationSource",
-            expected="exactly OperationSource",
-        )
-    if type(source.expiry_chain) is not tuple:
-        _timeline_identity_projection_error(
-            path="OperationSource.expiry_chain",
-            expected="an exact tuple",
-        )
-    for index, override in enumerate(source.expiry_chain):
-        if type(override) is not ExpiryOverride:
-            _timeline_identity_projection_error(
-                path=f"OperationSource.expiry_chain[{index}]",
-                expected="exactly ExpiryOverride",
-            )
-        if type(override.section_labels) is not frozenset:
-            _timeline_identity_projection_error(
-                path=f"OperationSource.expiry_chain[{index}].section_labels",
-                expected="an exact frozenset",
-            )
-        if any(type(label) is not str for label in override.section_labels):
-            _timeline_identity_projection_error(
-                path=f"OperationSource.expiry_chain[{index}].section_labels",
-                expected="exact strings",
-            )
-    expiry_chain: list[JsonValue] = [
-        {
-            "source_statute_id": override.source_statute_id,
-            "source_title": override.source_title,
-            "enacted": override.enacted,
-            "effective": override.effective,
-            "new_expires": override.new_expires,
-            "section_labels": sorted(override.section_labels),
-        }
-        for override in source.expiry_chain
-    ]
-    anchor = source.source_anchor
-    if anchor is not None and type(anchor) is not SourceAnchor:
-        _timeline_identity_projection_error(
-            path="OperationSource.source_anchor",
-            expected="exactly SourceAnchor or None",
-        )
-    projection: JsonValue = {
-        "statute_id": source.statute_id,
-        "title": source.title,
-        "enacted": source.enacted,
-        "effective": source.effective,
-        "expires": source.expires,
-        "expires_original": source.expires_original,
-        "expiry_chain": expiry_chain,
-        "raw_text": source.raw_text,
-        "source_anchor": (
-            {
-                "source_artifact_id": anchor.source_artifact_id,
-                "span_unit": "byte",
-                "byte_offset": anchor.byte_offset,
-                "byte_len": anchor.byte_len,
-                "quote_hash": anchor.quote_hash,
-            }
-            if anchor is not None
-            else None
-        ),
-        "corrected_by": source.corrected_by,
-        "commencement_source": source.commencement_source,
-        "commencement_title": source.commencement_title,
-        "authority_layer": source.authority_layer,
-        "legal_status": source.legal_status,
-        "branch_id": source.branch_id,
-        "scenario_id": source.scenario_id,
-        "expected_apply_count": source.expected_apply_count,
-    }
-    return _require_exact_timeline_identity_projection(
-        projection,
-        path="timeline.source",
     )
 
 

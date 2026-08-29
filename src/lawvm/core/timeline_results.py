@@ -1,6 +1,6 @@
 """Shared timeline/materialization result carriers."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, final, get_args
@@ -45,6 +45,7 @@ from lawvm.core.timeline_plan import TimelineCompilationPlan
 from lawvm.core.timeline_occurrence import (
     TimelineCompleteVersionIndexAccount,
     TimelineVersionIndexAccount,
+    _require_timeline_map_key_address_join,
 )
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
@@ -1380,17 +1381,21 @@ def _normalize_string_tuple(field_name: str, value: JsonValue, *, dedupe: bool =
     return tuple(sorted(values))
 
 
-def _normalize_timelines(timelines: Mapping[LegalAddress, ProvisionTimeline]) -> Mapping[LegalAddress, ProvisionTimeline]:
+def _normalize_timelines(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _validate_timeline_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
+) -> Mapping[LegalAddress, ProvisionTimeline]:
     if not isinstance(timelines, Mapping):
         raise TypeError("timelines must be a mapping")
+    _validate_timeline_map(timelines)
     normalized: dict[LegalAddress, ProvisionTimeline] = {}
     for address, timeline in timelines.items():
         if not isinstance(address, LegalAddress):
             raise TypeError("timeline keys must be LegalAddress")
         if not isinstance(timeline, ProvisionTimeline):
             raise TypeError("timeline values must be ProvisionTimeline")
-        if timeline.address != address:
-            raise ValueError("timeline address must match mapping key")
         normalized[address] = timeline
     return MappingProxyType(normalized)
 

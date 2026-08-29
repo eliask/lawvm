@@ -1316,6 +1316,42 @@ def test_retained_enrichment_refuses_display_token_address_collision() -> None:
         )
 
 
+def test_finalization_refuses_mapping_key_timeline_address_split() -> None:
+    from lawvm.core.timeline_occurrence import (
+        _finalized_map_root,
+        _validate_reconciliation_receipts_against_timelines,
+    )
+
+    finalization = _retained_enrichment_finalization()
+    mapping_key = LegalAddress(path=(("section", "1"),))
+    retained = finalization.timelines[mapping_key]
+    mismatched_timelines = dict(finalization.timelines)
+    mismatched_timelines[mapping_key] = ProvisionTimeline(
+        address=LegalAddress(path=(("section", "999"),)),
+        versions=retained.versions,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="mapping key must equal ProvisionTimeline.address.*canonical",
+    ):
+        _finalized_map_root(mismatched_timelines)
+    with pytest.raises(
+        ValueError,
+        match="mapping key must equal ProvisionTimeline.address.*canonical",
+    ):
+        _validate_reconciliation_receipts_against_timelines(
+            mismatched_timelines,
+            finalization.produced_version_ledger,
+            finalization.join_populations.reconciliation_receipts,
+        )
+    with pytest.raises(
+        ValueError,
+        match="mapping key must equal ProvisionTimeline.address.*canonical",
+    ):
+        replace(finalization, timelines=mismatched_timelines)
+
+
 def test_finalization_refuses_projection_incongruent_retained_copies() -> None:
     from lawvm.core.timeline_occurrence import (
         _enrichment_provision_version_projection,
@@ -6367,6 +6403,49 @@ def _source_identity_projection_fixture():
     return source, version
 
 
+def test_full_version_projection_captures_complete_derivation_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+
+    from lawvm.core.ir import ProvisionWriteOrigin, ScopePredicate
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.timeline_occurrence import _full_provision_version_projection
+
+    _source, version = _source_identity_projection_fixture()
+    address = LegalAddress(path=(("section", "1"),))
+    projected_version = replace(
+        version,
+        applicability=(
+            ScopePredicate(
+                dimension="territory",
+                includes=frozenset({"FI"}),
+            ),
+        ),
+        replay_origin=ProvisionWriteOrigin(
+            op_id="captured-full-projection",
+            action=StructuralAction.REPLACE,
+            original_target=address,
+            landed_target=address,
+            resolved_effective="2024-01-01",
+        ),
+    )
+    baseline = _full_provision_version_projection(projected_version)
+
+    def replacement(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("replacement helper must not be traversed")
+
+    for helper_name in (
+        "_applicability_projection",
+        "_replay_origin_projection",
+        "irnode_content_hash",
+        "_timeline_input_source_projection",
+    ):
+        monkeypatch.setattr(occurrence_module, helper_name, replacement)
+
+    assert _full_provision_version_projection(projected_version) == baseline
+
+
 @pytest.mark.parametrize(
     "field_name",
     (
@@ -7200,6 +7279,42 @@ class TestDeclaredProducerPopulation:
         assert len(bundle.join_populations.production_joins) == 1
         assert bundle.join_populations.production_joins[0].output_count == 1
 
+        mismatched_timelines = dict(bundle.timelines)
+        mismatched_timelines[first_address] = ProvisionTimeline(
+            address=LegalAddress(path=(("section", "999"),)),
+            versions=bundle.timelines[first_address].versions,
+        )
+        with pytest.raises(
+            ValueError,
+            match="mapping key must equal ProvisionTimeline.address.*canonical",
+        ):
+            replace(bundle, timelines=mismatched_timelines)
+
+    def test_workspace_finish_refuses_mapping_key_timeline_address_split(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(self._population(base=(producer,)))
+        workspace.seed_base_structural_version(
+            address=address,
+            version=self._version(),
+            producer=producer,
+        )
+        cast(Any, workspace)._timelines[address] = ProvisionTimeline(
+            address=LegalAddress(path=(("section", "999"),)),
+            versions=workspace.read_timelines()[address].versions,
+        )
+
+        with pytest.raises(
+            ValueError,
+            match="mapping key must equal ProvisionTimeline.address.*canonical",
+        ):
+            workspace.finish()
+
     def test_operation_producer_root_mismatch_is_refused_before_write(
         self,
     ) -> None:
@@ -7317,6 +7432,67 @@ class TestDeclaredProducerPopulation:
                     strict=True,
                 )
             ) == actual_rows
+
+    def test_enrichment_refuses_applicability_change_after_projector_replacement(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import lawvm.core.timeline_occurrence as occurrence_module
+
+        from lawvm.core.ir import ScopePredicate
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        base_producer = self._base_producer(_ROOT_A)
+        temporal_producer = self._temporal_producer(_ROOT_B)
+        address = LegalAddress(path=(("section", "1"),))
+        base_version = self._version()
+        after_version = replace(
+            base_version,
+            expires="2000-01-01",
+            variant_kind="temporary",
+            applicability=(
+                ScopePredicate(
+                    dimension="territory",
+                    includes=frozenset({"FI"}),
+                ),
+            ),
+        )
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                temporal_event=(temporal_producer,),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=address,
+            version=base_version,
+            producer=base_producer,
+        )
+        before_refusal = workspace.read_timelines()
+        monkeypatch.setattr(
+            occurrence_module,
+            "_applicability_projection",
+            lambda _predicates: (),
+        )
+
+        with pytest.raises(
+            ValueError,
+            match="outside expires/variant_kind",
+        ):
+            workspace.enrich_landed_version(
+                address=address,
+                occurrence_handle=0,
+                before_version=base_version,
+                after_version=after_version,
+                temporal_event_producer=temporal_producer,
+                creator_producer_root=base_producer.producer_root,
+            )
+
+        assert workspace.read_timelines() == before_refusal
+        bundle = workspace.finish()
+        assert bundle.join_populations.enrichment_joins == ()
+        assert bundle.timelines[address].versions == (base_version,)
 
     def test_standalone_ref_root_mismatch_is_refused_before_map_mutation(
         self,

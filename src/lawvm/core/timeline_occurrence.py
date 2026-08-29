@@ -44,14 +44,16 @@ from lawvm.core.ir import (
     require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, kind_str
-from lawvm.core.provenance import OperationSource, SourceAnchor
+from lawvm.core.provenance import ExpiryOverride, OperationSource, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patch_replace
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_selection import VersionSelectionResult, content_is_repeal_placeholder
 from lawvm.core.timeline_identity import (
     TimelineIdentityProjectionError,
+    require_exact_timeline_identity_projection,
     timeline_identity_hash,
+    timeline_identity_projection_error,
 )
 
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -3208,6 +3210,7 @@ def _expected_base_seed_versions(
     the base seed at this address".
     """
 
+    _require_timeline_map_key_address_join(timelines)
     pairs: list[tuple[LegalAddress, ProvisionVersion]] = []
     for address, timeline in timelines.items():
         if type(address) is not LegalAddress:
@@ -3640,6 +3643,28 @@ def _same_identity_address(
     """Compare addresses by the canonical projection committed to identity."""
 
     return _address_key(left) == _address_key(right)
+
+
+def _require_timeline_map_key_address_join(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
+) -> None:
+    """Require each map key to name its timeline's canonical address."""
+
+    if not isinstance(timelines, Mapping):
+        raise TypeError("timelines must be a mapping")
+    for address, timeline in timelines.items():
+        if type(address) is not LegalAddress:
+            raise TypeError("timeline map keys must be LegalAddress")
+        if type(timeline) is not ProvisionTimeline:
+            raise TypeError("timeline map values must be ProvisionTimeline")
+        if _address_key(address) != _address_key(timeline.address):
+            raise ValueError(
+                "timeline mapping key must equal ProvisionTimeline.address "
+                "by canonical projection bytes"
+            )
 
 
 def _output_subject_identity_root(
@@ -4335,6 +4360,96 @@ def _intrinsic_version_source_occurrence_projection(
         "branch_id": source.branch_id,
         "scenario_id": source.scenario_id,
     }
+
+
+def _timeline_input_source_projection(
+    source: OperationSource,
+    _source_type: type[OperationSource] = OperationSource,
+    _expiry_override_type: type[ExpiryOverride] = ExpiryOverride,
+    _anchor_type: type[SourceAnchor] = SourceAnchor,
+    _projection_error: Callable[..., Never] = timeline_identity_projection_error,
+    _validate_projection: Callable[..., JsonValue] = (
+        require_exact_timeline_identity_projection
+    ),
+) -> JsonValue:
+    """Project an operation source without reinterpreting its legal meaning."""
+
+    if type(source) is not _source_type:
+        _projection_error(
+            path="OperationSource",
+            expected="exactly OperationSource",
+        )
+    if type(source.expiry_chain) is not tuple:
+        _projection_error(
+            path="OperationSource.expiry_chain",
+            expected="an exact tuple",
+        )
+    for index, override in enumerate(source.expiry_chain):
+        if type(override) is not _expiry_override_type:
+            _projection_error(
+                path=f"OperationSource.expiry_chain[{index}]",
+                expected="exactly ExpiryOverride",
+            )
+        if type(override.section_labels) is not frozenset:
+            _projection_error(
+                path=f"OperationSource.expiry_chain[{index}].section_labels",
+                expected="an exact frozenset",
+            )
+        if any(type(label) is not str for label in override.section_labels):
+            _projection_error(
+                path=f"OperationSource.expiry_chain[{index}].section_labels",
+                expected="exact strings",
+            )
+    expiry_chain: list[JsonValue] = [
+        {
+            "source_statute_id": override.source_statute_id,
+            "source_title": override.source_title,
+            "enacted": override.enacted,
+            "effective": override.effective,
+            "new_expires": override.new_expires,
+            "section_labels": sorted(override.section_labels),
+        }
+        for override in source.expiry_chain
+    ]
+    anchor = source.source_anchor
+    if anchor is not None and type(anchor) is not _anchor_type:
+        _projection_error(
+            path="OperationSource.source_anchor",
+            expected="exactly SourceAnchor or None",
+        )
+    projection: JsonValue = {
+        "statute_id": source.statute_id,
+        "title": source.title,
+        "enacted": source.enacted,
+        "effective": source.effective,
+        "expires": source.expires,
+        "expires_original": source.expires_original,
+        "expiry_chain": expiry_chain,
+        "raw_text": source.raw_text,
+        "source_anchor": (
+            {
+                "source_artifact_id": anchor.source_artifact_id,
+                "span_unit": "byte",
+                "byte_offset": anchor.byte_offset,
+                "byte_len": anchor.byte_len,
+                "quote_hash": anchor.quote_hash,
+            }
+            if anchor is not None
+            else None
+        ),
+        "corrected_by": source.corrected_by,
+        "commencement_source": source.commencement_source,
+        "commencement_title": source.commencement_title,
+        "authority_layer": source.authority_layer,
+        "legal_status": source.legal_status,
+        "branch_id": source.branch_id,
+        "scenario_id": source.scenario_id,
+        "expected_apply_count": source.expected_apply_count,
+    }
+    return _validate_projection(
+        projection,
+        path="timeline.source",
+    )
 
 
 def _intrinsic_final_version_projection(
@@ -5245,6 +5360,14 @@ class TimelineMapWorkspaceFinishBundle:
     produced_version_population: TimelineProducedVersionPopulation
     join_populations: TimelineProducedVersionJoinPopulations
 
+    def __post_init__(
+        self,
+        _validate_timeline_map: Callable[
+            [Mapping[LegalAddress, ProvisionTimeline]], None
+        ] = _require_timeline_map_key_address_join,
+    ) -> None:
+        _validate_timeline_map(self.timelines)
+
 
 class _TimelineProducedRowDraft:
     __slots__ = (
@@ -5495,7 +5618,20 @@ def _production_join_with_enrichment(
     )
 
 
-def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
+def _full_provision_version_projection(
+    version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+    _project_applicability: Callable[
+        [Sequence[ScopePredicate]], tuple[tuple[str, tuple[str, ...]], ...]
+    ] = _applicability_projection,
+    _project_origin: Callable[
+        [ProvisionWriteOrigin | None], _ReplayOriginProjection
+    ] = _replay_origin_projection,
+    _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
+    _project_source: Callable[[OperationSource], JsonValue] = (
+        _timeline_input_source_projection
+    ),
+) -> JsonValue:
     """Incumbent complete serving-history carrier projection.
 
     This compatibility projection deliberately retains legacy enumeration
@@ -5504,7 +5640,7 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
     content through :func:`_enrichment_provision_version_projection`.
     """
 
-    if type(version) is not ProvisionVersion:
+    if type(version) is not _version_type:
         raise TypeError("version must be an exact ProvisionVersion")
     for field_name, value in (
         ("effective", version.effective),
@@ -5523,7 +5659,6 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
         )
     if type(version.applicability) is not tuple:
         raise TypeError("ProvisionVersion.applicability must be an exact tuple")
-    from lawvm.core.timeline import _timeline_input_source_projection
 
     source = version.source
     (
@@ -5533,7 +5668,7 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
         origin_landed,
         origin_destination,
         origin_effective,
-    ) = _replay_origin_projection(version.replay_origin)
+    ) = _project_origin(version.replay_origin)
     return {
         "effective": version.effective,
         "enacted": version.enacted,
@@ -5542,13 +5677,13 @@ def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
         "operation_sequence": version.operation_sequence,
         "applicability": [
             [dimension, list(includes)]
-            for dimension, includes in _applicability_projection(
+            for dimension, includes in _project_applicability(
                 version.applicability
             )
         ],
-        "content_hash": irnode_content_hash(version.content),
+        "content_hash": _content_hash(version.content),
         "source": (
-            _timeline_input_source_projection(source) if source is not None else None
+            _project_source(source) if source is not None else None
         ),
         "snapshot_ownership": version.snapshot_ownership or None,
         "replay_origin": {
@@ -6517,13 +6652,19 @@ class TimelineMapWorkspace:
         for address in list(self._timelines):
             self.reseal_chronological_order(address)
 
-    def finish(self) -> TimelineMapWorkspaceFinishBundle:
+    def finish(
+        self,
+        _validate_timeline_map: Callable[
+            [Mapping[LegalAddress, ProvisionTimeline]], None
+        ] = _require_timeline_map_key_address_join,
+    ) -> TimelineMapWorkspaceFinishBundle:
         if self._finished:
             raise RuntimeError("TimelineMapWorkspace.finish is one-shot")
         if self._declared_producers is None:
             raise ValueError(
                 "TimelineMapWorkspace.finish requires a declared producer population"
             )
+        _validate_timeline_map(self._timelines)
         self._finished = True
         canonical_drafts = tuple(
             sorted(
@@ -6750,7 +6891,11 @@ def _validate_reconciliation_receipts_against_timelines(
     _version_key: Callable[[ProvisionVersion], bytes] = (
         _canonical_enrichment_version_projection_key
     ),
+    _validate_timeline_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
 ) -> None:
+    _validate_timeline_map(timelines)
     row_by_identity = {row.row_identity: row for row in population.rows}
     if len(row_by_identity) != len(population.rows):
         raise ValueError("duplicate produced-version row identities in population")
@@ -6819,21 +6964,20 @@ def _require_finalized_map_produced_row_coverage(
 
 def _finalized_map_root(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _validate_timeline_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
+    _project_address: Callable[[LegalAddress], JsonValue] = (
+        _closed_address_projection_value
+    ),
 ) -> str:
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_address_projection,
-    )
-
+    _validate_timeline_map(timelines)
     rows: list[JsonValue] = []
     for address, timeline in timelines.items():
-        if type(address) is not LegalAddress:
-            raise TypeError("timeline map keys must be LegalAddress")
-        if type(timeline) is not ProvisionTimeline:
-            raise TypeError("timeline map values must be ProvisionTimeline")
         for version in timeline.versions:
             rows.append(
                 {
-                    "address": closed_address_projection(address),
+                    "address": _project_address(address),
                     "final_version": _intrinsic_final_version_projection(version),
                 }
             )
@@ -7131,6 +7275,9 @@ class TimelineVersionIndexFinalization:
         _validate_enrichment_claims: Callable[..., None] = (
             _validate_retained_enrichment_transition_claims
         ),
+        _validate_timeline_map: Callable[
+            [Mapping[LegalAddress, ProvisionTimeline]], None
+        ] = _require_timeline_map_key_address_join,
     ) -> None:
         if type(self.produced_version_ledger) is not TimelineProducedVersionLedger:
             raise TypeError(
@@ -7174,6 +7321,7 @@ class TimelineVersionIndexFinalization:
                     "TimelineVersionIndexFinalization.timelines values must be "
                     "ProvisionTimeline"
                 )
+        _validate_timeline_map(self.timelines)
         if (
             self.base_population.complete_history_input_root
             != self.complete_index_account.complete_history_input_root
