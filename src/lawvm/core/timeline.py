@@ -18,8 +18,8 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple
-from collections.abc import Callable, Mapping
+from typing import Literal, NamedTuple, Never
+from collections.abc import Callable
 
 from lawvm.core.ir import (
     IRNode,
@@ -32,7 +32,6 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     build_legal_operation_without_scope_confidence,
-    require_exact_legal_address_projection,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -43,7 +42,6 @@ from lawvm.core.branch_authority import (
     source_matches_overlay_context,
 )
 from lawvm.core.ir_helpers import (
-    _kind_str,
     irnode_content_hash,
     irnode_to_text,
     structural_subtree_hash,
@@ -54,13 +52,7 @@ from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_facets import is_statute_title_address, statute_title_address
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
-from lawvm.core.temporal import (
-    ActivationRule,
-    TemporalEvent,
-    TemporalEventBindingMode,
-    TemporalOperationSelector,
-    TemporalScope,
-)
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
     _address_prefix_matches,
@@ -100,6 +92,9 @@ from lawvm.core.timeline_materialization import (
     top_level_supplement_active as _top_level_supplement_active,
 )
 from lawvm.core.stage_result import StageResult
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
+)
 from lawvm.core.timeline_occurrence import (
     BaseVersionProducer,
     OperationVersionProducer,
@@ -122,6 +117,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionExecutionDisposition,
     TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
+    TimelineVersionIndexFinalization,
     selected_timeline_snapshot_ownership,
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
@@ -131,7 +127,15 @@ from lawvm.core.timeline_occurrence import (
     TimelineMapWorkspace,
     TimelineProducedVersionJoinPopulations,
     TimelineProducedVersionLedger,
-    _timeline_input_source_projection,
+    _iter_timeline_base_seed_nodes,
+    _ordered_temporal_event_population_root,
+    _timeline_base_seed_identity_projection,
+    _timeline_base_seed_occurrence_roots,
+    _timeline_base_seed_rows,
+    _timeline_input_address_projection,
+    _timeline_input_rows_root,
+    _timeline_input_source_projection as _timeline_input_source_projection,
+    _timeline_input_temporal_event_projection,
     finalize_timeline_version_index,
     assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
@@ -161,7 +165,6 @@ from lawvm.core.timeline_results import (
     Timelines,
     TombstoneRecord,
     _absence_operation_population_root,
-    _ordered_temporal_event_population_root,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
     require_materialized_statute,
@@ -183,7 +186,6 @@ from lawvm.core.timeline_plan import (
 import lawvm.core.timeline_plan as _timeline_plan_module
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.timeline_identity import (
-    TIMELINE_IDENTITY_PROJECTION_RULE_ID,
     TimelineIdentityProjectionError,
     require_exact_timeline_identity_projection as _require_exact_timeline_identity_projection,
     timeline_identity_hash,
@@ -626,147 +628,11 @@ def select_active_version_ex(
 # enforces that invariant when each key is constructed.
 
 
-def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValue:
-    """Use the closed neutral address projection for the input account."""
-
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_address_projection,
-    )
-
-    if address is not None:
-        try:
-            require_exact_legal_address_projection(address)
-        except TypeError as exc:
-            raise TimelineIdentityProjectionError(
-                f"{TIMELINE_IDENTITY_PROJECTION_RULE_ID}: {exc}"
-            ) from exc
-    projection = closed_address_projection(address)
-    return _require_exact_timeline_identity_projection(
-        projection,
-        path="timeline.address",
-    )
-
-
-def _timeline_input_temporal_event_projection(event: TemporalEvent) -> JsonValue:
-    """Project one temporal event's complete typed input shape."""
-
-    if type(event) is not TemporalEvent:
-        _timeline_identity_projection_error(
-            path="TemporalEvent",
-            expected="exactly TemporalEvent",
-        )
-    scope = event.scope
-    if type(scope) is not TemporalScope:
-        _timeline_identity_projection_error(
-            path="TemporalEvent.scope",
-            expected="exactly TemporalScope",
-        )
-    if type(scope.exact_addresses) is not tuple:
-        _timeline_identity_projection_error(
-            path="TemporalEvent.scope.exact_addresses",
-            expected="an exact tuple",
-        )
-    if type(scope.address_prefixes) is not tuple:
-        _timeline_identity_projection_error(
-            path="TemporalEvent.scope.address_prefixes",
-            expected="an exact tuple",
-        )
-    if type(scope.predicates) is not tuple:
-        _timeline_identity_projection_error(
-            path="TemporalEvent.scope.predicates",
-            expected="an exact tuple",
-        )
-    if type(event.binding_mode) is not TemporalEventBindingMode:
-        _timeline_identity_projection_error(
-            path="TemporalEvent.binding_mode",
-            expected="exactly TemporalEventBindingMode",
-        )
-    if any(type(predicate) is not ScopePredicate for predicate in scope.predicates):
-        _timeline_identity_projection_error(
-            path="TemporalEvent.scope.predicates",
-            expected="exact ScopePredicate values",
-        )
-    for index, predicate in enumerate(scope.predicates):
-        if type(predicate.dimension) is not str:
-            _timeline_identity_projection_error(
-                path=f"TemporalEvent.scope.predicates[{index}].dimension",
-                expected="an exact str",
-            )
-        if type(predicate.includes) is not frozenset or any(
-            type(value) is not str for value in predicate.includes
-        ):
-            _timeline_identity_projection_error(
-                path=f"TemporalEvent.scope.predicates[{index}].includes",
-                expected="an exact frozenset of exact strings",
-            )
-    activation_rule: JsonValue = None
-    if event.activation_rule is not None:
-        if type(event.activation_rule) is not ActivationRule:
-            _timeline_identity_projection_error(
-                path="TemporalEvent.activation_rule",
-                expected="exactly ActivationRule or None",
-            )
-        activation_rule = {
-            "kind": event.activation_rule.kind,
-            "effective_date": event.activation_rule.effective_date,
-            "condition_ref": event.activation_rule.condition_ref,
-            "raw_text": event.activation_rule.raw_text,
-        }
-    target_operation: JsonValue = None
-    if event.target_operation is not None:
-        if type(event.target_operation) is not TemporalOperationSelector:
-            _timeline_identity_projection_error(
-                path="TemporalEvent.target_operation",
-                expected="exactly TemporalOperationSelector or None",
-            )
-        target_operation = {
-            "source_statute": event.target_operation.source_statute,
-            "operation_id": event.target_operation.operation_id,
-            "supersedes_group_id": event.target_operation.supersedes_group_id,
-        }
-    projection: JsonValue = {
-        "event_id": event.event_id,
-        "kind": event.kind,
-        "effective": event.effective,
-        "expires": event.expires,
-        "group_id": event.group_id,
-        "derived_from_effect_intent": event.derived_from_effect_intent,
-        "binding_mode": event.binding_mode.value,
-        "activation_rule": activation_rule,
-        "target_operation": target_operation,
-        "scope": {
-            "target_statute": scope.target_statute,
-            "exact_addresses": [
-                _timeline_input_address_projection(address)
-                for address in scope.exact_addresses
-            ],
-            "address_prefixes": [
-                _timeline_input_address_projection(address)
-                for address in scope.address_prefixes
-            ],
-            "predicates": [
-                {
-                    "dimension": predicate.dimension,
-                    "includes": sorted(predicate.includes),
-                }
-                for predicate in scope.predicates
-            ],
-            "include_future_descendants": scope.include_future_descendants,
-        },
-        "source": (
-            _timeline_input_source_projection(event.source)
-            if event.source is not None
-            else None
-        ),
-    }
-    return _require_exact_timeline_identity_projection(
-        projection,
-        path="timeline.temporal_event",
-    )
-
-
 def _timeline_intrinsic_temporal_event_projection(
     event: TemporalEvent,
+    _project_event: Callable[[TemporalEvent], JsonValue] = (
+        _timeline_input_temporal_event_projection
+    ),
 ) -> JsonValue:
     """Project an event occurrence without its compatibility enumeration id.
 
@@ -777,7 +643,7 @@ def _timeline_intrinsic_temporal_event_projection(
     must not create a second intrinsic producer.
     """
 
-    projection = _timeline_input_temporal_event_projection(event)
+    projection = _project_event(event)
     if "event_id" not in projection:
         raise ValueError("temporal-event projection lost its legacy event id")
     return {
@@ -787,37 +653,38 @@ def _timeline_intrinsic_temporal_event_projection(
     }
 
 
-def _timeline_input_migration_projection(event: MigrationEvent) -> JsonValue:
+def _timeline_input_migration_projection(
+    event: MigrationEvent,
+    _event_type: type[MigrationEvent] = MigrationEvent,
+    _projection_error: Callable[..., Never] = (
+        _timeline_identity_projection_error
+    ),
+    _project_address: Callable[[LegalAddress | None], JsonValue] = (
+        _timeline_input_address_projection
+    ),
+    _validate_projection: Callable[..., JsonValue] = (
+        _require_exact_timeline_identity_projection
+    ),
+) -> JsonValue:
     """Project one migration event and retain opaque witnesses as residuals."""
 
-    if type(event) is not MigrationEvent:
-        _timeline_identity_projection_error(
+    if type(event) is not _event_type:
+        _projection_error(
             path="MigrationEvent",
             expected="exactly MigrationEvent",
         )
     projection: JsonValue = {
         "event_id": event.event_id,
         "kind": event.kind,
-        "from_address": _timeline_input_address_projection(event.from_address),
-        "to_address": _timeline_input_address_projection(event.to_address),
+        "from_address": _project_address(event.from_address),
+        "to_address": _project_address(event.to_address),
         "effective": event.effective,
         "source_statute": event.source_statute,
         "witness_type": type(event.witness).__name__ if event.witness is not None else None,
     }
-    return _require_exact_timeline_identity_projection(
+    return _validate_projection(
         projection,
         path="timeline.migration_event",
-    )
-
-
-def _timeline_input_rows_root(schema: str, rows: list[JsonValue]) -> str:
-    """Commit an order-independent, complete row population root."""
-
-    return timeline_identity_hash(
-        {
-            "schema": schema,
-            "rows": sorted(rows, key=timeline_identity_hash),
-        }
     )
 
 
@@ -833,6 +700,21 @@ def _build_timeline_compilation_input_account(
     authority_context: BranchContext,
     authorizations: tuple[ExecutionAuthorization, ...],
     migration_events: tuple[MigrationEvent, ...],
+    _project_operation: Callable[[LegalOperation], JsonValue] = (
+        closed_legal_operation_projection
+    ),
+    _project_address: Callable[[LegalAddress | None], JsonValue] = (
+        _timeline_input_address_projection
+    ),
+    _project_temporal_event: Callable[[TemporalEvent], JsonValue] = (
+        _timeline_input_temporal_event_projection
+    ),
+    _project_migration_event: Callable[[MigrationEvent], JsonValue] = (
+        _timeline_input_migration_projection
+    ),
+    _rows_root: Callable[[str, list[JsonValue]], str] = (
+        _timeline_input_rows_root
+    ),
 ) -> TimelineCompilationInputAccount:
     """Build the complete-history input account before filtering/planning."""
 
@@ -860,11 +742,7 @@ def _build_timeline_compilation_input_account(
     operation_rows: list[JsonValue] = []
     for index, operation in enumerate(ops):
         try:
-            from lawvm.core.promotion_chain_carriers.execution_subject import (
-                closed_legal_operation_projection,
-            )
-
-            projection = closed_legal_operation_projection(operation)
+            projection = _project_operation(operation)
         except (TypeError, ValueError) as exc:
             residuals.append(
                 TimelineCompilationInputResidual(
@@ -885,7 +763,7 @@ def _build_timeline_compilation_input_account(
                     "op_id": operation.op_id,
                     "sequence": operation.sequence,
                     "action": operation.action.value,
-                    "target": _timeline_input_address_projection(operation.target),
+                    "target": _project_address(operation.target),
                     "payload_root": structural_subtree_hash(operation.payload),
                     "projection_status": "unavailable",
                 }
@@ -899,7 +777,7 @@ def _build_timeline_compilation_input_account(
     temporal_rows: list[JsonValue] = []
     for event in temporal_events:
         try:
-            temporal_rows.append(_timeline_input_temporal_event_projection(event))
+            temporal_rows.append(_project_temporal_event(event))
         except TimelineIdentityProjectionError:
             raise
         except (TypeError, ValueError) as exc:
@@ -923,9 +801,7 @@ def _build_timeline_compilation_input_account(
                     }
                 )
 
-    migration_rows = [
-        _timeline_input_migration_projection(event) for event in migration_events
-    ]
+    migration_rows = [_project_migration_event(event) for event in migration_events]
     for event in migration_events:
         if event.witness is not None:
             residuals.append(
@@ -1034,16 +910,16 @@ def _build_timeline_compilation_input_account(
         base_date=base_date,
         base_enacted_date=base_enacted_date,
         base_root=timeline_identity_hash(base_projection),
-        operation_root=_timeline_input_rows_root(
+        operation_root=_rows_root(
             "lawvm.timeline_input.operations.v1", operation_rows
         ),
-        temporal_event_root=_timeline_input_rows_root(
+        temporal_event_root=_rows_root(
             "lawvm.timeline_input.temporal_events.v1", temporal_rows
         ),
-        migration_event_root=_timeline_input_rows_root(
+        migration_event_root=_rows_root(
             "lawvm.timeline_input.migration_events.v1", migration_rows
         ),
-        authorization_root=_timeline_input_rows_root(
+        authorization_root=_rows_root(
             "lawvm.timeline_input.authorizations.v1", authorization_rows
         ),
         authority_context_root=timeline_identity_hash(authority_projection),
@@ -1093,219 +969,6 @@ def _temporal_event_authority_source(
     return None
 
 
-def _iter_timeline_base_seed_nodes(
-    base: IRStatute,
-) -> tuple[tuple[LegalAddress, IRNode], ...]:
-    """Return base-seed nodes with duplicate supplement ordinals at depth zero.
-
-    Top-level supplements are walked in isolation by
-    ``_iter_statute_nodes_with_address``, so duplicate ``(kind, label)`` families
-    need explicit depth-zero ordinals before base population joins the finalized
-    map.
-    """
-
-    seeded_nodes = list(_iter_nodes_with_address(base.body))
-    supplement_keys = tuple(
-        (_kind_str(supplement.kind), supplement.label or "")
-        for supplement in base.supplements
-    )
-    supplement_key_counts = {
-        key: supplement_keys.count(key) for key in set(supplement_keys)
-    }
-    seen_supplement_keys: dict[tuple[str, str], int] = {}
-    for supplement in base.supplements:
-        supplement_key = (_kind_str(supplement.kind), supplement.label or "")
-        if supplement_key in seen_supplement_keys:
-            seen_supplement_keys[supplement_key] += 1
-        else:
-            seen_supplement_keys[supplement_key] = 1
-        top_ordinal = (
-            seen_supplement_keys[supplement_key]
-            if supplement_key_counts[supplement_key] > 1
-            else None
-        )
-        supplement_ordinals = (
-            ((0, top_ordinal),) if top_ordinal is not None else ()
-        )
-        for address, node in _iter_nodes_with_address(supplement, root=None):
-            if supplement_ordinals:
-                existing_depths = {position for position, _ in address.ordinals}
-                merged_ordinals = supplement_ordinals + tuple(
-                    ordinal
-                    for ordinal in address.ordinals
-                    if ordinal[0] not in existing_depths
-                )
-                if merged_ordinals != address.ordinals:
-                    address = LegalAddress(
-                        path=address.path,
-                        special=address.special,
-                        ordinals=merged_ordinals,
-                        root=address.root,
-                    )
-            seeded_nodes.append((address, node))
-    return tuple(seeded_nodes)
-
-
-_TIMELINE_BASE_SEED_IDENTITY_SCHEMA = (
-    "timeline.base_seed_occurrence.internal.v2"
-)
-
-
-def _timeline_base_seed_identity_projection(
-    address: LegalAddress,
-    *,
-    content_root: str,
-    facet: str | None = None,
-    _project_address: Callable[[LegalAddress | None], JsonValue] = (
-        _timeline_input_address_projection
-    ),
-) -> JsonValue:
-    """Project a base seed at its exact committed serving-map address.
-
-    The canonical base walk supplies the same ``LegalAddress`` later installed
-    as the serving-map key and rejoined by
-    :func:`_joined_base_occurrence_roots_from_base_timelines`. Its sparse
-    ordinal can therefore bind two surface occurrences whose flattened
-    kind/label/content facts coincide but whose omitted parent context differs.
-    This is a bounded location-key exception, not a claim that traversal
-    position is intrinsic provision identity; no free row ordinal is admitted.
-    """
-
-    if type(address) is not LegalAddress:
-        raise TypeError("base seed address must be an exact LegalAddress")
-    if type(content_root) is not str or not content_root:
-        raise TypeError("base seed content_root must be non-empty text")
-    if facet is not None and (type(facet) is not str or not facet):
-        raise TypeError("base seed facet must be non-empty text or None")
-    return {
-        "schema": _TIMELINE_BASE_SEED_IDENTITY_SCHEMA,
-        "address_role": "serving_map_committed_legal_address",
-        "address": _project_address(address),
-        "content_root": content_root,
-        "facet": facet,
-    }
-
-
-def _timeline_base_seed_rows(
-    base: IRStatute,
-    *,
-    label_norm: Callable[[str], str] | None,
-) -> list[JsonValue]:
-    """Exact per-address base-seed row population in canonical traversal order.
-
-    Shared by :func:`_build_timeline_base_seed_account` (the optional
-    ``include_plan`` account) and :func:`_timeline_base_seed_occurrence_roots`
-    (the always-live complete version-index owner), so both compute the
-    identical population from one walk shape.
-    """
-
-    seeded_rows: list[JsonValue] = []
-    for address, node in _iter_timeline_base_seed_nodes(base):
-        if label_norm is not None:
-            normalized_path = tuple(
-                (kind, label_norm(label)) for kind, label in address.path
-            )
-            address = LegalAddress(
-                path=normalized_path,
-                special=address.special,
-                ordinals=address.ordinals,
-                root=address.root,
-            )
-        seeded_rows.append(
-            _timeline_base_seed_identity_projection(
-                address,
-                content_root=irnode_content_hash(node),
-            )
-        )
-    return seeded_rows
-
-
-def _timeline_base_seed_occurrence_roots(
-    base: IRStatute,
-    *,
-    label_norm: Callable[[str], str] | None,
-) -> tuple[str, ...]:
-    """Base-seed identity root population, independent of ``include_plan``.
-
-    The complete version-index owner runs for every compilation, independent
-    of whether the caller also requests the full optional
-    :class:`TimelineBaseSeedAccount`
-    observation.  This computes only the roots that owner needs, from the
-    same row shape :func:`_build_timeline_base_seed_account` uses.
-    """
-
-    return tuple(
-        timeline_identity_hash(row)
-        for row in _timeline_base_seed_rows(base, label_norm=label_norm)
-    )
-
-
-def _joined_base_occurrence_roots_from_base_timelines(
-    base: IRStatute,
-    timelines: Mapping[LegalAddress, ProvisionTimeline],
-    *,
-    label_norm: Callable[[str], str] | None,
-) -> tuple[str, ...]:
-    """Rebuild base-seed occurrence roots in base-walk order and join timelines.
-
-    The canonical population is the statute traversal, not every timeline map
-    entry whose first version happens to carry ``operation_sequence == 0``.
-    Orphan base-shaped rows introduced only by replay/migration therefore do
-    not expand the expected population; each walked address must still name a
-    matching base-seed version in the finalized map.
-    """
-
-    roots: list[str] = []
-    for address, node in _iter_timeline_base_seed_nodes(base):
-        if address.special is not None:
-            continue
-        if label_norm is not None:
-            normalized_path = tuple(
-                (kind, label_norm(label)) for kind, label in address.path
-            )
-            address = LegalAddress(
-                path=normalized_path,
-                special=address.special,
-                ordinals=address.ordinals,
-                root=address.root,
-            )
-        row_root = timeline_identity_hash(
-            _timeline_base_seed_identity_projection(
-                address,
-                content_root=irnode_content_hash(node),
-            )
-        )
-        timeline = timelines.get(address)
-        if timeline is None:
-            raise ValueError(
-                "base population address does not join the finalized timelines "
-                f"map: {address!r}"
-            )
-        base_version = None
-        for version in timeline.versions:
-            if version.operation_sequence == 0 and version.replay_origin is None:
-                base_version = version
-                break
-        if base_version is None:
-            raise ValueError(
-                "base population address does not name a base-seed version in "
-                f"the finalized timelines map: {address!r}"
-            )
-        timeline_root = timeline_identity_hash(
-            _timeline_base_seed_identity_projection(
-                address,
-                content_root=base_version.content_hash,
-            )
-        )
-        if row_root != timeline_root:
-            raise ValueError(
-                "base population occurrence root does not join the timeline "
-                f"map base-seed version at {address!r}"
-            )
-        roots.append(row_root)
-    return tuple(roots)
-
-
 def _build_timeline_base_seed_account(
     base: IRStatute,
     *,
@@ -1313,10 +976,14 @@ def _build_timeline_base_seed_account(
     effective_seed_date: str,
     enacted_seed_date: str,
     label_norm: Callable[[str], str] | None,
+    _seed_rows: Callable[..., list[JsonValue]] = _timeline_base_seed_rows,
+    _rows_root: Callable[[str, list[JsonValue]], str] = (
+        _timeline_input_rows_root
+    ),
 ) -> TimelineBaseSeedAccount:
     """Account for the exact base population seeded by the incumbent owner."""
 
-    seeded_rows = _timeline_base_seed_rows(base, label_norm=label_norm)
+    seeded_rows = _seed_rows(base, label_norm=label_norm)
     title_root = timeline_identity_hash({"title": base.title})
     supplements_root = timeline_identity_hash(
         {
@@ -1339,7 +1006,7 @@ def _build_timeline_base_seed_account(
         effective_seed_date=effective_seed_date,
         enacted_seed_date=enacted_seed_date,
         base_root=input_account.base_root,
-        seeded_address_root=_timeline_input_rows_root(
+        seeded_address_root=_rows_root(
             "lawvm.timeline_base_seed.addresses.v1", seeded_rows
         ),
         seeded_address_count=len(seeded_rows),
@@ -1442,6 +1109,40 @@ def compile_timelines(
     complete_history_input_root: str = "",
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
     label_normalization_policy_id: str | None = None,
+    *,
+    _iter_seed_nodes: Callable[
+        [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
+    ] = _iter_timeline_base_seed_nodes,
+    _project_base_seed: Callable[..., JsonValue] = (
+        _timeline_base_seed_identity_projection
+    ),
+    _project_operation: Callable[[LegalOperation], JsonValue] = (
+        closed_legal_operation_projection
+    ),
+    _plan_identity_type: type[TimelinePlanOperationIdentity] = (
+        TimelinePlanOperationIdentity
+    ),
+    _project_temporal_event: Callable[[TemporalEvent], JsonValue] = (
+        _timeline_input_temporal_event_projection
+    ),
+    _project_migration_event: Callable[[MigrationEvent], JsonValue] = (
+        _timeline_input_migration_projection
+    ),
+    _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
+        _ordered_temporal_event_population_root
+    ),
+    _finalize_index: Callable[..., TimelineVersionIndexFinalization] = (
+        finalize_timeline_version_index
+    ),
+    _base_occurrence_roots: Callable[..., tuple[str, ...]] = (
+        _timeline_base_seed_occurrence_roots
+    ),
+    _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
+        _build_timeline_compilation_input_account
+    ),
+    _complete_history_builder: Callable[
+        ..., TimelineCompleteHistoryInputAccount
+    ] = TimelineCompleteHistoryInputAccount.from_legacy,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1757,7 +1458,7 @@ def compile_timelines(
     # root as input account root: the workspace-level legacy input account
     # root is not yet bound when the base partition is fixed.
     base_seed_plan: list[tuple[LegalAddress, ProvisionVersion, BaseVersionProducer]] = []
-    for address, node in _iter_timeline_base_seed_nodes(base):
+    for address, node in _iter_seed_nodes(base):
         address = _norm_addr(address)
         initial_version = ProvisionVersion(
             effective=effective_base,
@@ -1766,7 +1467,7 @@ def compile_timelines(
             content_hash=irnode_content_hash(node),
         )
         base_root = timeline_identity_hash(
-            _timeline_base_seed_identity_projection(
+            _project_base_seed(
                 address,
                 content_root=initial_version.content_hash,
             )
@@ -1905,7 +1606,7 @@ def compile_timelines(
         content_hash=irnode_content_hash(title_node),
     )
     title_root = timeline_identity_hash(
-        _timeline_base_seed_identity_projection(
+        _project_base_seed(
             title_address,
             content_root=title_version.content_hash,
             facet="statute_title",
@@ -2506,7 +2207,7 @@ def compile_timelines(
             identity_status = "partial"
         else:
             identity_status = "unresolved"
-        identity = TimelinePlanOperationIdentity(
+        identity = _plan_identity_type(
             effect_id=projection.effect_id,
             occurrence_id=projection.occurrence_id,
             identity_status=identity_status,
@@ -2606,17 +2307,13 @@ def compile_timelines(
     # It is computed from the accepted temporal population before the first
     # write and stamped into every replay origin.  The final absence context
     # independently checks the emitted write rows against this same root.
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_legal_operation_projection,
-    )
-
     compile_operation_rows: list[JsonValue] = []
     for row in temporal_selection_account.operation_rows:
         operation = row.operation
         core_operation = build_legal_operation_without_scope_confidence(operation)
         compile_operation_rows.append(
             {
-                "operation": closed_legal_operation_projection(core_operation),
+                "operation": _project_operation(core_operation),
                 "effective": row.resolution.effective,
                 "selected_event_ids": list(row.selected_event_ids),
             }
@@ -2638,11 +2335,11 @@ def compile_timelines(
             },
             "operations": compile_operation_rows,
             "temporal_events": [
-                _timeline_input_temporal_event_projection(event)
+                _project_temporal_event(event)
                 for event in executable_temporal_events
             ],
             "migration_events": [
-                _timeline_input_migration_projection(event)
+                _project_migration_event(event)
                 for event in migration_events
             ],
         }
@@ -2655,7 +2352,7 @@ def compile_timelines(
     # base, operations, events, migrations, and policies for this invocation.
     # A caller-supplied typed account must equal that rebuilt account even
     # when no raw root is supplied; foreign-invocation accounts are rejected.
-    legacy_input_account_for_roots = _build_timeline_compilation_input_account(
+    legacy_input_account_for_roots = _build_input_account(
         base,
         tuple(ops),
         base_date=base_date,
@@ -2668,9 +2365,9 @@ def compile_timelines(
         migration_events=tuple(migration_events),
     )
     rebuilt_complete_history_input_account = (
-        TimelineCompleteHistoryInputAccount.from_legacy(
+        _complete_history_builder(
             legacy_input_account_for_roots,
-            ordered_temporal_event_root=_ordered_temporal_event_population_root(
+            ordered_temporal_event_root=_ordered_event_root(
                 tuple(temporal_events)
             ),
         )
@@ -5058,14 +4755,14 @@ def compile_timelines(
     # caller-visible raw ``dataclasses.replace``.
     map_workspace.reseal_all_chronological_orders()
     finish_bundle = map_workspace.finish()
-    version_index_finalization = finalize_timeline_version_index(
+    version_index_finalization = _finalize_index(
         timelines=dict(finish_bundle.timelines),
         execution_account=version_execution_account,
         complete_history_input_account=bound_complete_history_input_account,
         base=base,
         label_norm=label_norm,
         base_population=TimelineHistoryBaseOccurrencePopulation.build(
-            occurrence_roots=_timeline_base_seed_occurrence_roots(
+            occurrence_roots=_base_occurrence_roots(
                 base, label_norm=label_norm
             ),
             complete_history_input_root=(
@@ -5226,6 +4923,18 @@ def compile_timelines_ex(
     complete_version_index_account_out: (
         list[TimelineCompleteVersionIndexAccount] | None
     ) = None,
+    *,
+    _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
+        _build_timeline_compilation_input_account
+    ),
+    _complete_history_builder: Callable[
+        ..., TimelineCompleteHistoryInputAccount
+    ] = TimelineCompleteHistoryInputAccount.from_legacy,
+    _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
+        _ordered_temporal_event_population_root
+    ),
+    _compile: Callable[..., Timelines] = compile_timelines,
+    _result_type: type[TimelineCompilationResult] = TimelineCompilationResult,
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues.
 
@@ -5253,7 +4962,7 @@ def compile_timelines_ex(
     does not decide whether either owner exists, and callers that do not
     request them see byte-identical legacy timelines/issues/roots/wires.
     """
-    input_account = _build_timeline_compilation_input_account(
+    input_account = _build_input_account(
         base,
         tuple(ops),
         base_date=base_date,
@@ -5265,11 +4974,9 @@ def compile_timelines_ex(
         authorizations=tuple(authorizations),
         migration_events=tuple(migration_events),
     )
-    complete_history_input_account = TimelineCompleteHistoryInputAccount.from_legacy(
+    complete_history_input_account = _complete_history_builder(
         input_account,
-        ordered_temporal_event_root=_ordered_temporal_event_population_root(
-            tuple(temporal_events)
-        ),
+        ordered_temporal_event_root=_ordered_event_root(tuple(temporal_events)),
     )
     if complete_history_input_account_out is not None:
         complete_history_input_account_out.append(complete_history_input_account)
@@ -5289,7 +4996,7 @@ def compile_timelines_ex(
         complete_version_index_account_out = compiled_complete_version_index_accounts
     produced_version_ledger_out = compiled_produced_version_ledgers
     join_populations_out = compiled_join_populations
-    timelines = compile_timelines(
+    timelines = _compile(
         base,
         ops,
         base_date=base_date,
@@ -5446,7 +5153,7 @@ def compile_timelines_ex(
         if compiled_join_populations
         else None
     )
-    return TimelineCompilationResult(
+    return _result_type(
         timelines=timelines,
         issues=tuple(issues),
         input_account=input_account,
@@ -5550,6 +5257,10 @@ def materialize_pit_ex(
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     version_index_account: TimelineVersionIndexAccount | None = None,
+    *,
+    _iter_seed_nodes: Callable[
+        [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
+    ] = _iter_timeline_base_seed_nodes,
 ) -> MaterializationResult:
     """Reconstruct an IRStatute at a specific point in time.
 
@@ -5618,7 +5329,7 @@ def materialize_pit_ex(
     base_addresses: set[LegalAddress] = set()
     if base is not None:
         base_addresses = {
-            address for address, _node in _iter_timeline_base_seed_nodes(base)
+            address for address, _node in _iter_seed_nodes(base)
         }
 
     def _base_contains_path(path: tuple[tuple[str, str], ...]) -> bool:

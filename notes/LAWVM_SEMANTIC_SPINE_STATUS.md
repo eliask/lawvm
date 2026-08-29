@@ -395,6 +395,24 @@ performing a root cutover. Enrichment admission and changed-field accounting
 compare the full canonical version projection; indexed-version membership
 joins only by the derived final-version root.
 
+The step-3 identity kernel property holds on the declared timeline identity,
+enrichment, and validation graph. Every helper in its declared closed set of
+semantic projections, roots, validators, and candidate/result carriers is
+resolved either by a module-definition expression or by a captured callable
+parameter before the owning body can run; root construction otherwise reaches
+the one checked `timeline_identity_hash` owner. That owner captures its
+exact-projection guard, canonical serializer, and SHA-256 constructor; the
+guard in turn captures its mapping iterator and typed refusal constructor. A
+mechanical source ratchet parses every Core `timeline*.py` module and refuses a
+load of any declared closed helper from a callable body unless that helper is
+a definition-time-defaulted parameter of that callable. It also refuses
+per-call imports of those helpers and references resolved while defining a
+nested callable.
+Definition-time expressions outside callable bodies and defaults on the
+callable being defined remain permitted. This claim is limited to that
+declared graph and does not absorb the later writer, workspace-aliasing,
+mutation-resistance, or independent-checker contracts listed below.
+
 Operation producer roots are derived once for the complete declared operation
 population by the canonical effect/occurrence owner. Each population row
 receives the production builder's frozen candidate identity, producer

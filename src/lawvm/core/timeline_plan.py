@@ -333,7 +333,12 @@ class TimelinePlanOperationRef:
         default_factory=TimelinePlanOperationIdentity
     )
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _identity_type: type[TimelinePlanOperationIdentity] = (
+            TimelinePlanOperationIdentity
+        ),
+    ) -> None:
         _require_text(self.source_statute, "TimelinePlanOperationRef.source_statute", allow_empty=True)
         _require_text(
             self.operation_id,
@@ -348,7 +353,7 @@ class TimelinePlanOperationRef:
             raise ValueError(
                 "TimelinePlanOperationRef.occurrence_index must be a non-negative int"
             )
-        if type(self.identity) is not TimelinePlanOperationIdentity:
+        if type(self.identity) is not _identity_type:
             raise TypeError(
                 "TimelinePlanOperationRef.identity must be TimelinePlanOperationIdentity"
             )

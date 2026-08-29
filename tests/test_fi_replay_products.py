@@ -5150,7 +5150,10 @@ def test_fold_timeline_audit_reuses_preview_when_no_residuals(monkeypatch) -> No
     )
 
     assert compile_ex_calls == 1
-    assert compile_calls == 1
+    # ``compile_timelines_ex`` reaches its inner compile through a
+    # definition-time-captured callable, so the module binding observes only
+    # a separate direct compile — of which there must be none.
+    assert compile_calls == 0
     assert products.fold_timeline_authority_residuals == ()
     assert products.materialized_state.find_section("1") is not None
 

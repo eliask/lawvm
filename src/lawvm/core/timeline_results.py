@@ -25,7 +25,6 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.provenance import ExpiryOverride, MigrationEvent, OperationSource
-from lawvm.core.temporal import TemporalEvent
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.timeline_selection import validate_selection_query
 from lawvm.core.stage_result import (
@@ -36,17 +35,9 @@ from lawvm.core.stage_result import (
     StageResult,
 )
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.core.timeline_identity import (
-    TimelineIdentityProjectionError,
-    timeline_identity_hash,
-)
+from lawvm.core.timeline_identity import timeline_identity_hash
 
 from lawvm.core.timeline_plan import TimelineCompilationPlan
-from lawvm.core.timeline_occurrence import (
-    TimelineCompleteVersionIndexAccount,
-    TimelineVersionIndexAccount,
-    _require_timeline_map_key_address_join,
-)
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
 _LINEAGE_PLAN_MODES = frozenset(
@@ -462,61 +453,6 @@ _EMPTY_CONTRIBUTION_POPULATION_ROOT = timeline_identity_hash(
     {"schema": "timeline.input.contributions.internal.v1", "rows": []}
 )
 
-TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA = (
-    "lawvm.timeline_input.temporal_events.ordered.v1"
-)
-
-
-def _ordered_temporal_event_population_root(
-    events: tuple[TemporalEvent, ...],
-) -> str:
-    """Compute the domain-separated, order-sensitive event-population root.
-
-    The legacy ``TimelineCompilationInputAccount.temporal_event_root`` is a
-    deliberately order-independent sorted-row commitment, retained solely as
-    a byte-stable compatibility projection. Reordering two distinct events
-    therefore leaves that legacy root unchanged. This root instead hashes the
-    exact projection of each event in the caller's tuple order, so reversing
-    two distinct events changes it even when the set of rows is identical.
-
-    Both call sites invoke this with the identical ``temporal_events`` tuple
-    they also pass to ``_build_timeline_compilation_input_account``, which
-    independently projects each event and emits a
-    ``TIMELINE_INPUT_TEMPORAL_EVENT_PROJECTION_UNAVAILABLE`` residual for any
-    event that fails typed projection. This function does not duplicate that
-    residual; it degrades to the identical byte-stable fallback row so the
-    two roots stay mutually consistent for the same failure, and the
-    diagnostic is owned once, by the paired legacy-account call.
-    """
-
-    from lawvm.core.timeline import _timeline_input_temporal_event_projection
-
-    rows: list[JsonValue] = []
-    for event in events:
-        try:
-            rows.append(_timeline_input_temporal_event_projection(event))
-        except TimelineIdentityProjectionError:
-            raise
-        except (TypeError, ValueError):
-            if type(event) is TemporalEvent:
-                rows.append(
-                    {
-                        "event_id": event.event_id,
-                        "kind": event.kind,
-                        "effective": event.effective,
-                        "projection_status": "unavailable",
-                    }
-                )
-            else:
-                raise
-    return timeline_identity_hash(
-        {
-            "schema": TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA,
-            "rows": rows,
-        }
-    )
-
-
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineContributionPolicy:
@@ -695,6 +631,17 @@ class TimelineCompleteHistoryInputAccount:
             "contribution_policy_root": self.contribution_policy.policy_root,
         }
         return timeline_identity_hash(body)
+
+
+from lawvm.core.timeline_occurrence import (  # noqa: E402
+    TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA as TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA,
+    TimelineCompleteVersionIndexAccount,
+    TimelineProducedVersionJoinPopulations,
+    TimelineProducedVersionLedger,
+    TimelineVersionIndexAccount,
+    _ordered_temporal_event_population_root as _ordered_temporal_event_population_root,
+    _require_timeline_map_key_address_join,
+)
 
 
 def _absence_operation_population_root(
@@ -1535,11 +1482,19 @@ class MaterializationLineageDecision:
     lineage_plan: MaterializationLineagePlan
     reason: str = ""
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
-        if self.timeline_source not in _LINEAGE_TIMELINE_SOURCES:
+    def __post_init__(
+        self,
+        _normalize: Callable[
+            [Mapping[LegalAddress, ProvisionTimeline]],
+            Mapping[LegalAddress, ProvisionTimeline],
+        ] = _normalize_timelines,
+        _plan_type: type[MaterializationLineagePlan] = MaterializationLineagePlan,
+        _timeline_sources: frozenset[str] = _LINEAGE_TIMELINE_SOURCES,
+    ) -> None:
+        object.__setattr__(self, "timelines", _normalize(self.timelines))
+        if self.timeline_source not in _timeline_sources:
             raise ValueError("MaterializationLineageDecision.timeline_source is not supported")
-        if not isinstance(self.lineage_plan, MaterializationLineagePlan):
+        if not isinstance(self.lineage_plan, _plan_type):
             raise TypeError(
                 "MaterializationLineageDecision.lineage_plan must be MaterializationLineagePlan"
             )
@@ -2978,19 +2933,52 @@ class TimelineCompilationResult:
     produced_version_ledger: "TimelineProducedVersionLedger | None" = None  # pep649-forward-ref: import cycle with timeline_occurrence
     join_populations: "TimelineProducedVersionJoinPopulations | None" = None  # pep649-forward-ref: import cycle with timeline_occurrence
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
+    def __post_init__(
+        self,
+        _normalize: Callable[
+            [Mapping[LegalAddress, ProvisionTimeline]],
+            Mapping[LegalAddress, ProvisionTimeline],
+        ] = _normalize_timelines,
+        _issue_type: type[TimelineIssue] = TimelineIssue,
+        _input_account_type: type[TimelineCompilationInputAccount] = (
+            TimelineCompilationInputAccount
+        ),
+        _absence_context_type: type[TimelineAbsenceAdmissionContext] = (
+            TimelineAbsenceAdmissionContext
+        ),
+        _base_seed_type: type[TimelineBaseSeedAccount] = TimelineBaseSeedAccount,
+        _preexecution_type: type[TimelinePreExecutionObservation] = (
+            TimelinePreExecutionObservation
+        ),
+        _plan_type: type[TimelineCompilationPlan] = TimelineCompilationPlan,
+        _version_index_type: type[TimelineVersionIndexAccount] = (
+            TimelineVersionIndexAccount
+        ),
+        _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
+            TimelineCompleteHistoryInputAccount
+        ),
+        _complete_index_type: type[TimelineCompleteVersionIndexAccount] = (
+            TimelineCompleteVersionIndexAccount
+        ),
+        _ledger_type: type[TimelineProducedVersionLedger] = (
+            TimelineProducedVersionLedger
+        ),
+        _join_populations_type: type[TimelineProducedVersionJoinPopulations] = (
+            TimelineProducedVersionJoinPopulations
+        ),
+    ) -> None:
+        object.__setattr__(self, "timelines", _normalize(self.timelines))
         object.__setattr__(self, "issues", tuple(self.issues))
-        if any(not isinstance(issue, TimelineIssue) for issue in self.issues):
+        if any(not isinstance(issue, _issue_type) for issue in self.issues):
             raise TypeError("TimelineCompilationResult.issues must contain TimelineIssue")
-        if self.input_account is not None and type(self.input_account) is not TimelineCompilationInputAccount:
+        if self.input_account is not None and type(self.input_account) is not _input_account_type:
             raise TypeError(
                 "TimelineCompilationResult.input_account must contain an exact "
                 "TimelineCompilationInputAccount or None"
             )
         if self.absence_admission_context is not None and type(
             self.absence_admission_context
-        ) is not TimelineAbsenceAdmissionContext:
+        ) is not _absence_context_type:
             raise TypeError(
                 "TimelineCompilationResult.absence_admission_context must contain "
                 "an exact TimelineAbsenceAdmissionContext or None"
@@ -3006,14 +2994,14 @@ class TimelineCompilationResult:
                     "TimelineCompilationResult.absence_admission_context must join "
                     "the exact result-owned input account"
                 )
-        if self.base_seed_account is not None and type(self.base_seed_account) is not TimelineBaseSeedAccount:
+        if self.base_seed_account is not None and type(self.base_seed_account) is not _base_seed_type:
             raise TypeError(
                 "TimelineCompilationResult.base_seed_account must contain an exact "
                 "TimelineBaseSeedAccount or None"
             )
         if (
             self.preexecution_observation is not None
-            and type(self.preexecution_observation) is not TimelinePreExecutionObservation
+            and type(self.preexecution_observation) is not _preexecution_type
         ):
             raise TypeError(
                 "TimelineCompilationResult.preexecution_observation must contain an "
@@ -3035,17 +3023,13 @@ class TimelineCompilationResult:
                     "the exact result-owned carriers"
                 )
         if self.timeline_plan is not None:
-            from lawvm.core.timeline_plan import TimelineCompilationPlan
-
-            if type(self.timeline_plan) is not TimelineCompilationPlan:
+            if type(self.timeline_plan) is not _plan_type:
                 raise TypeError(
                     "TimelineCompilationResult.timeline_plan must contain an exact "
                     "TimelineCompilationPlan or None"
                 )
         if self.version_index_account is not None:
-            from lawvm.core.timeline_occurrence import TimelineVersionIndexAccount
-
-            if type(self.version_index_account) is not TimelineVersionIndexAccount:
+            if type(self.version_index_account) is not _version_index_type:
                 raise TypeError(
                     "TimelineCompilationResult.version_index_account must contain "
                     "an exact TimelineVersionIndexAccount or None"
@@ -3053,7 +3037,7 @@ class TimelineCompilationResult:
         if (
             self.complete_history_input_account is not None
             and type(self.complete_history_input_account)
-            is not TimelineCompleteHistoryInputAccount
+            is not _complete_history_type
         ):
             raise TypeError(
                 "TimelineCompilationResult.complete_history_input_account must "
@@ -3076,7 +3060,7 @@ class TimelineCompilationResult:
         if (
             self.complete_version_index_account is not None
             and type(self.complete_version_index_account)
-            is not TimelineCompleteVersionIndexAccount
+            is not _complete_index_type
         ):
             raise TypeError(
                 "TimelineCompilationResult.complete_version_index_account must "
@@ -3105,17 +3089,13 @@ class TimelineCompilationResult:
                     "must bind the exact complete-history-input account root"
                 )
         if self.produced_version_ledger is not None:
-            from lawvm.core.timeline_occurrence import TimelineProducedVersionLedger
-
-            if type(self.produced_version_ledger) is not TimelineProducedVersionLedger:
+            if type(self.produced_version_ledger) is not _ledger_type:
                 raise TypeError(
                     "TimelineCompilationResult.produced_version_ledger must "
                     "contain an exact TimelineProducedVersionLedger or None"
                 )
         if self.join_populations is not None:
-            from lawvm.core.timeline_occurrence import TimelineProducedVersionJoinPopulations
-
-            if type(self.join_populations) is not TimelineProducedVersionJoinPopulations:
+            if type(self.join_populations) is not _join_populations_type:
                 raise TypeError(
                     "TimelineCompilationResult.join_populations must contain "
                     "an exact TimelineProducedVersionJoinPopulations or None"

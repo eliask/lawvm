@@ -2,7 +2,7 @@
 
 import copy
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Literal, Any, cast
 
@@ -9124,3 +9124,299 @@ class TestIntrinsicTimelineOutputSubjects:
         assert _provision_version_root(boolean_version) == _provision_version_root(
             integer_version
         )
+
+
+def test_base_seed_projection_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline as timeline_module
+    import lawvm.core.timeline_occurrence as occurrence_module
+    from lawvm.core.ir import IRNode, IRStatute
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.substrate.canonical_json import JsonValue
+
+    base = IRStatute(
+        statute_id="test/captured-base-seed-projection",
+        title="Captured base seed projection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="retained"),
+            ),
+        ),
+    )
+    baseline = compile_timelines_ex(base, [])
+    assert baseline.complete_version_index_account is not None
+    original = occurrence_module._timeline_base_seed_identity_projection
+    replacement_calls = 0
+
+    def changed_address_role(
+        address: LegalAddress,
+        *,
+        content_root: str,
+        facet: str | None = None,
+    ) -> JsonValue:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        projection = original(
+            address,
+            content_root=content_root,
+            facet=facet,
+        )
+        assert isinstance(projection, dict)
+        return {**projection, "address_role": "replacement-address-role"}
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_timeline_base_seed_identity_projection",
+        changed_address_role,
+    )
+    monkeypatch.setattr(
+        timeline_module,
+        "_timeline_base_seed_identity_projection",
+        changed_address_role,
+    )
+    compiled = compile_timelines_ex(base, [])
+    assert compiled.complete_version_index_account is not None
+    assert replacement_calls == 0
+    assert (
+        compiled.complete_version_index_account.base_receipts
+        == baseline.complete_version_index_account.base_receipts
+    )
+    assert compiled.timelines == baseline.timelines
+
+
+def test_temporal_event_projection_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline as timeline_module
+    import lawvm.core.timeline_occurrence as occurrence_module
+    from lawvm.core.ir import IRNode, IRStatute
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.substrate.canonical_json import JsonValue
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/captured-temporal-event-projection",
+        title="Captured temporal event projection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="retained"),
+            ),
+        ),
+    )
+    event = TemporalEvent(
+        event_id="captured-temporal-event",
+        kind="expire",
+        expires="2000-01-01",
+        source=OperationSource(
+            statute_id="test/captured-temporal-event-source",
+            expires="2000-01-01",
+        ),
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(address,),
+        ),
+    )
+    baseline = compile_timelines_ex(
+        base,
+        [],
+        base_date="1990-01-01",
+        temporal_events=(event,),
+    )
+    assert baseline.input_account is not None
+    assert baseline.complete_history_input_account is not None
+    original = occurrence_module._timeline_input_temporal_event_projection
+    replacement_calls = 0
+
+    def changed_kind(value: TemporalEvent) -> JsonValue:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        projection = original(value)
+        assert isinstance(projection, dict)
+        return {**projection, "kind": "replacement-kind"}
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_timeline_input_temporal_event_projection",
+        changed_kind,
+    )
+    monkeypatch.setattr(
+        timeline_module,
+        "_timeline_input_temporal_event_projection",
+        changed_kind,
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        base_date="1990-01-01",
+        temporal_events=(event,),
+    )
+    assert compiled.input_account is not None
+    assert compiled.complete_history_input_account is not None
+    assert replacement_calls == 0
+    assert (
+        compiled.input_account.temporal_event_root
+        == baseline.input_account.temporal_event_root
+    )
+    assert (
+        compiled.complete_history_input_account.ordered_temporal_event_root
+        == baseline.complete_history_input_account.ordered_temporal_event_root
+    )
+    assert compiled.timelines == baseline.timelines
+
+
+def test_candidate_address_projection_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+    from lawvm.core.ir import IRNode, IRStatute, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.timeline import compile_timelines_ex
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/captured-candidate-address",
+        title="Captured candidate address",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="captured-candidate-address-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/captured-candidate-address",
+            effective="2024-01-01",
+        ),
+    )
+    baseline = compile_timelines_ex(base, [operation])
+    assert baseline.complete_version_index_account is not None
+    original = occurrence_module._address_structural_identity
+    replacement_calls = 0
+
+    def section_999_projection(value: LegalAddress | None):
+        nonlocal replacement_calls
+        replacement_calls += 1
+        projection = original(value)
+        if projection is None:
+            return None
+        return {
+            **projection,
+            "path": [["section", "999"]],
+            "identity_token": "section:999",
+        }
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_address_structural_identity",
+        section_999_projection,
+    )
+    compiled = compile_timelines_ex(base, [operation])
+    assert compiled.complete_version_index_account is not None
+    assert replacement_calls == 0
+    assert (
+        compiled.complete_version_index_account.operation_receipts
+        == baseline.complete_version_index_account.operation_receipts
+    )
+    assert compiled.timelines == baseline.timelines
+
+
+def test_finalized_map_projection_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+    from lawvm.substrate.canonical_json import JsonValue
+
+    baseline = _retained_enrichment_finalization()
+    original = occurrence_module._intrinsic_final_version_projection
+    replacement_calls = 0
+
+    def changed_effective(version: ProvisionVersion) -> JsonValue:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        projection = original(version)
+        assert isinstance(projection, dict)
+        return {**projection, "effective": "9999-12-31"}
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_intrinsic_final_version_projection",
+        changed_effective,
+    )
+    finalization = _retained_enrichment_finalization()
+    assert replacement_calls == 0
+    assert (
+        finalization.complete_index_account.finalized_map_root
+        == baseline.complete_index_account.finalized_map_root
+    )
+    assert finalization.timelines == baseline.timelines
+
+
+def test_enrichment_version_root_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+
+    baseline = _retained_enrichment_finalization()
+    original = occurrence_module._provision_version_root
+    replacement_calls = 0
+
+    def changed_root(version: ProvisionVersion) -> str:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        root = original(version)
+        return root[:-1] + ("0" if root[-1] != "0" else "1")
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_provision_version_root",
+        changed_root,
+    )
+    finalization = _retained_enrichment_finalization()
+    assert replacement_calls == 0
+    assert finalization.join_populations == baseline.join_populations
+    assert finalization.produced_version_ledger == baseline.produced_version_ledger
+    assert finalization.timelines == baseline.timelines
+
+
+def test_receipt_population_root_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+
+    baseline = _retained_enrichment_finalization()
+    original = cast(
+        Callable[..., str],
+        occurrence_module._history_receipt_population_root,
+    )
+    replacement_calls = 0
+
+    def changed_root(*args: object, **kwargs: object) -> str:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        root = original(*args, **kwargs)
+        return root[:-1] + ("0" if root[-1] != "0" else "1")
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_history_receipt_population_root",
+        changed_root,
+    )
+    finalization = _retained_enrichment_finalization()
+    assert replacement_calls == 0
+    assert (
+        finalization.complete_index_account.complete_index_root
+        == baseline.complete_index_account.complete_index_root
+    )
+    assert finalization.timelines == baseline.timelines

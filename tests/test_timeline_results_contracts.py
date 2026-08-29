@@ -1938,6 +1938,197 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         assert "from lawvm.core.timeline_identity import" in source
         assert "timeline_identity_hash(" in source
 
+    closed_semantic_helpers = frozenset(
+        {
+            "TimelineHistoryCandidateOccurrence",
+            "TimelineHistoryOccurrenceReceipt",
+            "TimelinePlanOperationIdentity",
+            "TimelineCompleteVersionIndexAccount",
+            "TimelineVersionIndexAccount",
+            "TimelineVersionIndexItem",
+            "_address_structural_identity",
+            "_applicability_projection",
+            "_build_timeline_compilation_input_account",
+            "_canonical_address_projection_key",
+            "_canonical_enrichment_version_projection_key",
+            "_closed_address_projection_value",
+            "_enrichment_changed_fields",
+            "_enrichment_provision_version_projection",
+            "_expected_base_occurrence_roots_from_timelines",
+            "_expected_base_seed_versions",
+            "_finalized_map_root",
+            "_full_provision_version_projection",
+            "_history_receipt_population_root",
+            "_indexed_version_joins_enrichment_chain",
+            "_intrinsic_final_version_projection",
+            "_iter_timeline_base_seed_nodes",
+            "_joined_base_occurrence_roots_from_base_timelines",
+            "_normalize_timelines",
+            "_ordered_temporal_event_population_root",
+            "_ordered_temporal_event_root_from_tuple",
+            "_provision_version_root",
+            "_replay_origin_projection",
+            "_require_exact_timeline_identity_projection",
+            "_require_finalized_map_produced_row_coverage",
+            "_require_timeline_map_key_address_join",
+            "_same_enrichment_version_projection",
+            "_same_identity_address",
+            "_temporal_event_root_from_ordered_events",
+            "_timeline_base_seed_identity_projection",
+            "_timeline_base_seed_occurrence_roots",
+            "_timeline_base_seed_rows",
+            "_timeline_identity_projection_error",
+            "_timeline_input_address_projection",
+            "_timeline_input_migration_projection",
+            "_timeline_input_rows_root",
+            "_timeline_input_source_projection",
+            "_timeline_input_temporal_event_projection",
+            "_timeline_versions_at",
+            "timeline_snapshot_ownership_key",
+            "_validate_final_version_carrier",
+            "_validate_reconciliation_receipts_against_timelines",
+            "_validate_retained_enrichment_transition_claims",
+            "assemble_timeline_version_index",
+            "classify_timeline_snapshot_ownership",
+            "finalize_timeline_version_index",
+            "require_exact_timeline_identity_projection",
+            "timeline_identity_projection_error",
+        }
+    )
+
+    type CallableNode = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+
+    def _definition_time_captured_parameters(
+        node: CallableNode,
+    ) -> frozenset[str]:
+        positional = (*node.args.posonlyargs, *node.args.args)
+        names = {
+            argument.arg
+            for argument in (
+                positional[-len(node.args.defaults) :]
+                if node.args.defaults
+                else ()
+            )
+        }
+        names.update(
+            argument.arg
+            for argument, default in zip(
+                node.args.kwonlyargs,
+                node.args.kw_defaults,
+                strict=True,
+            )
+            if default is not None
+        )
+        return frozenset(names)
+
+    def _nearest_callable(
+        node: ast.AST,
+        parents: dict[ast.AST, ast.AST],
+    ) -> CallableNode | None:
+        current = node
+        while current in parents:
+            current = parents[current]
+            if isinstance(
+                current,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+            ):
+                return current
+        return None
+
+    def _is_callable_body_reference(
+        node: ast.AST,
+        owner: CallableNode,
+        parents: dict[ast.AST, ast.AST],
+    ) -> bool:
+        current = node
+        while parents[current] is not owner:
+            current = parents[current]
+        if isinstance(owner, ast.Lambda):
+            return current is owner.body
+        return current in owner.body
+
+    def _is_annotation_reference(
+        node: ast.AST,
+        parents: dict[ast.AST, ast.AST],
+    ) -> bool:
+        current = node
+        while current in parents:
+            parent = parents[current]
+            if isinstance(parent, ast.arg) and current is parent.annotation:
+                return True
+            if isinstance(parent, ast.AnnAssign) and current is parent.annotation:
+                return True
+            if (
+                isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and current is parent.returns
+            ):
+                return True
+            current = parent
+        return False
+
+    closure_bypasses: list[str] = []
+    for path in identity_modules:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        parents = {
+            child: node
+            for node in ast.walk(tree)
+            for child in ast.iter_child_nodes(node)
+        }
+        for node in ast.walk(tree):
+            helper_name: str | None = None
+            if (
+                isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Load)
+                and node.id in closed_semantic_helpers
+            ):
+                helper_name = node.id
+            elif (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.ctx, ast.Load)
+                and node.attr in closed_semantic_helpers
+            ):
+                helper_name = node.attr
+            if helper_name is not None:
+                if _is_annotation_reference(node, parents):
+                    continue
+                callable_owner = _nearest_callable(node, parents)
+                if callable_owner is None:
+                    continue
+                if _is_callable_body_reference(node, callable_owner, parents):
+                    if not (
+                        isinstance(node, ast.Name)
+                        and helper_name
+                        in _definition_time_captured_parameters(callable_owner)
+                    ):
+                        closure_bypasses.append(
+                            f"{path.name}:{getattr(node, 'lineno', 0)}: "
+                            f"call-time {helper_name}"
+                        )
+                    continue
+                if _nearest_callable(callable_owner, parents) is not None:
+                    closure_bypasses.append(
+                        f"{path.name}:{getattr(node, 'lineno', 0)}: "
+                        f"nested-time {helper_name}"
+                    )
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            callable_owner = _nearest_callable(node, parents)
+            if callable_owner is None or not _is_callable_body_reference(
+                node,
+                callable_owner,
+                parents,
+            ):
+                continue
+            for alias in node.names:
+                imported_names = {alias.name, alias.asname}
+                imported_names.discard(None)
+                closed_imports = imported_names & closed_semantic_helpers
+                closure_bypasses.extend(
+                    f"{path.name}:{node.lineno}: call-time import {name}"
+                    for name in sorted(closed_imports)
+                )
+    assert closure_bypasses == []
+
 
 def test_timeline_identity_routes_refuse_boolean_ordinal_scope() -> None:
     from lawvm.core.ir_helpers import irnode_content_hash
@@ -3543,3 +3734,71 @@ def test_materialization_lineage_decision_rejects_invalid_source() -> None:
             timeline_source=cast(Any, "python_order"),
             lineage_plan=MaterializationLineagePlan(mode="raw_with_migrations"),
         )
+
+
+def test_result_carriers_capture_timeline_normalizer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import MappingProxyType
+
+    import lawvm.core.timeline_results as results_module
+
+    mapping_key = _address()
+    mismatched = {
+        mapping_key: ProvisionTimeline(
+            address=LegalAddress(path=(("section", "999"),)),
+        )
+    }
+    replacement_calls = 0
+
+    def plain_mapping_freezer(values: Any) -> object:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        return MappingProxyType(dict(values))
+
+    monkeypatch.setattr(
+        results_module,
+        "_normalize_timelines",
+        plain_mapping_freezer,
+    )
+    with pytest.raises(ValueError, match="mapping key"):
+        TimelineCompilationResult(timelines=mismatched)
+    with pytest.raises(ValueError, match="mapping key"):
+        MaterializationLineageDecision(
+            timelines=mismatched,
+            timeline_source="raw",
+            lineage_plan=MaterializationLineagePlan(
+                mode="raw_with_migrations",
+            ),
+        )
+    assert replacement_calls == 0
+
+
+def test_timeline_identity_hash_captures_recursive_projection_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_identity as identity_module
+
+    class TextSubtype(str):
+        pass
+
+    projection = {"value": TextSubtype("projection-subtype")}
+    replacement_calls = 0
+
+    def pass_through(value: JsonValue, *, path: str) -> JsonValue:
+        del path
+        nonlocal replacement_calls
+        replacement_calls += 1
+        return value
+
+    monkeypatch.setattr(
+        identity_module,
+        "require_exact_timeline_identity_projection",
+        pass_through,
+    )
+    with pytest.raises(
+        identity_module.TimelineIdentityProjectionError,
+        match="exact JSON scalar",
+    ):
+        identity_module.timeline_identity_hash(projection)
+    assert replacement_calls == 0

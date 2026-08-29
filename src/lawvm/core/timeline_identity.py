@@ -9,7 +9,8 @@ inputs.
 """
 
 from hashlib import sha256 as _substrate_sha256
-from typing import Never
+from collections.abc import Callable, ItemsView
+from typing import Never, Protocol
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
@@ -22,60 +23,86 @@ _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES = canonical_json_bytes
 _CAPTURED_SUBSTRATE_SHA256 = _substrate_sha256
 
 
+class _HexDigest(Protocol):
+    def hexdigest(self) -> str: ...
+
+
 class TimelineIdentityProjectionError(TypeError):
     """A timeline identity input has projection-incongruent scalar shape."""
 
 
-def timeline_identity_projection_error(*, path: str, expected: str) -> Never:
+def timeline_identity_projection_error(
+    *,
+    path: str,
+    expected: str,
+    _error_type: type[TimelineIdentityProjectionError] = (
+        TimelineIdentityProjectionError
+    ),
+    _rule_id: str = TIMELINE_IDENTITY_PROJECTION_RULE_ID,
+) -> Never:
     """Raise the nominal refusal used by the timeline identity boundary."""
 
-    raise TimelineIdentityProjectionError(
-        f"{TIMELINE_IDENTITY_PROJECTION_RULE_ID}: {path} must be {expected}"
-    )
+    raise _error_type(f"{_rule_id}: {path} must be {expected}")
 
 
 def require_exact_timeline_identity_projection(
     value: JsonValue,
     *,
     path: str,
+    _dict_items: Callable[
+        [dict[str, JsonValue]], ItemsView[str, JsonValue]
+    ] = _DICT_ITEMS,
+    _projection_error: Callable[..., Never] = timeline_identity_projection_error,
 ) -> JsonValue:
     """Refuse non-exact JSON scalar and container species recursively."""
 
-    value_type = type(value)
-    if value is None or value_type in {str, int, bool}:
-        return value
-    if value_type is list:
-        for index, nested in enumerate(value):
-            require_exact_timeline_identity_projection(
-                nested,
-                path=f"{path}[{index}]",
-            )
-        return value
-    if value_type is dict:
-        for key, nested in _DICT_ITEMS(value):
-            if type(key) is not str:
-                timeline_identity_projection_error(
-                    path=f"{path}.<key>",
+    pending: list[tuple[JsonValue, str, bool]] = [(value, path, False)]
+    while pending:
+        candidate, candidate_path, is_mapping_key = pending.pop()
+        if is_mapping_key:
+            if type(candidate) is not str:
+                _projection_error(
+                    path=candidate_path,
                     expected="an exact str",
                 )
-            require_exact_timeline_identity_projection(
-                nested,
-                path=f"{path}.{key}",
+            continue
+        candidate_type = type(candidate)
+        if candidate is None or candidate_type in {str, int, bool}:
+            continue
+        if candidate_type is list:
+            pending.extend(
+                (nested, f"{candidate_path}[{index}]", False)
+                for index, nested in reversed(tuple(enumerate(candidate)))
             )
-        return value
-    timeline_identity_projection_error(
-        path=path,
-        expected="an exact JSON scalar, list, or mapping",
-    )
+            continue
+        if candidate_type is dict:
+            candidate_mapping = candidate
+            for key, nested in reversed(tuple(_dict_items(candidate_mapping))):
+                pending.append((nested, f"{candidate_path}.{key}", False))
+                pending.append((key, f"{candidate_path}.<key>", True))
+            continue
+        _projection_error(
+            path=candidate_path,
+            expected="an exact JSON scalar, list, or mapping",
+        )
+    return value
 
 
 def timeline_identity_hash(
     body: JsonValue,
     *,
     path: str = "timeline.identity",
+    _validate_projection: Callable[..., JsonValue] = (
+        require_exact_timeline_identity_projection
+    ),
+    _canonical_json_bytes: Callable[[JsonValue], bytes] = (
+        _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES
+    ),
+    _sha256: Callable[[bytes], _HexDigest] = _CAPTURED_SUBSTRATE_SHA256,
 ) -> str:
     """Validate a complete timeline projection, then hash unchanged bytes."""
 
-    projection = require_exact_timeline_identity_projection(body, path=path)
-    canonical_bytes = _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES(projection)
-    return "sha256:" + _CAPTURED_SUBSTRATE_SHA256(canonical_bytes).hexdigest()
+    projection = _validate_projection(body, path=path)
+    canonical_bytes = _canonical_json_bytes(projection)
+    digest = _sha256(canonical_bytes)
+    return "sha256:" + digest.hexdigest()
