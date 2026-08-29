@@ -274,6 +274,10 @@ class TimelineCompilationInputResidual:
     blocking: bool = True
 
     def __post_init__(self) -> None:
+        _require_text(
+            self.code,
+            "TimelineCompilationInputResidual.code",
+        )
         if self.code not in _TIMELINE_INPUT_RESIDUAL_CODES:
             raise ValueError(
                 "TimelineCompilationInputResidual.code is not a registered input residual"

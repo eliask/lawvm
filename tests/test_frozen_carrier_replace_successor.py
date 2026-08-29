@@ -483,6 +483,7 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
         output_subject=subject,
         output_key=output_key,
         address=address,
+        initial_version=version,
         final_version=version,
         row_identity=row_identity,
         row_root=_compute_row_root(
@@ -515,6 +516,7 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
     successor_identity = _compute_row_identity(output_key=successor_output_key)
     row_successor = replace(
         row,
+        initial_version=version_successor,
         final_version=version_successor,
         output_key=successor_output_key,
         row_identity=successor_identity,

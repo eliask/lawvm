@@ -2022,6 +2022,248 @@ class TimelineHistoryOccurrenceReceipt:
         }
 
 
+_CANDIDATE_ADDRESS_PROJECTION_FIELDS = frozenset(
+    {"path", "special", "ordinals", "root", "identity_token"}
+)
+_CANDIDATE_SOURCE_ANCHOR_PROJECTION_FIELDS = frozenset(
+    {
+        "source_artifact_id",
+        "span_unit",
+        "byte_offset",
+        "byte_len",
+        "quote_hash",
+    }
+)
+
+
+def _require_exact_optional_candidate_text_fields(
+    fields: tuple[tuple[str, str | None], ...],
+) -> None:
+    """Validate optional text fields before generated equality can compare them."""
+
+    for field_name, value in fields:
+        if value is not None and type(value) is not str:
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence."
+                f"{field_name} must be an exact str or None"
+            )
+
+
+def _require_exact_candidate_address_projection(
+    value: JsonValue | None,
+    *,
+    field_name: str,
+    _expected_fields: frozenset[str] = _CANDIDATE_ADDRESS_PROJECTION_FIELDS,
+) -> None:
+    """Validate the closed structural-address JSON species used by a candidate."""
+
+    if value is None:
+        return
+    if type(value) is not dict:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence."
+            f"{field_name} must be an exact address projection or None"
+        )
+    if any(type(key) is not str for key in value) or frozenset(value) != _expected_fields:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence."
+            f"{field_name} must have the exact address projection fields"
+        )
+    path = value["path"]
+    if type(path) is not list:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence."
+            f"{field_name}.path must be an exact list"
+        )
+    for index, pair in enumerate(path):
+        if (
+            type(pair) is not list
+            or len(pair) != 2
+            or any(type(component) is not str for component in pair)
+        ):
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence."
+                f"{field_name}.path[{index}] must contain two exact strings"
+            )
+    ordinals = value["ordinals"]
+    if type(ordinals) is not list:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence."
+            f"{field_name}.ordinals must be an exact list"
+        )
+    for index, pair in enumerate(ordinals):
+        if (
+            type(pair) is not list
+            or len(pair) != 2
+            or any(type(component) is not int for component in pair)
+        ):
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence."
+                f"{field_name}.ordinals[{index}] must contain two exact ints"
+            )
+    for component_name in ("special", "root"):
+        component = value[component_name]
+        if component is not None and type(component) is not str:
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence."
+                f"{field_name}.{component_name} must be an exact str or None"
+            )
+    if type(value["identity_token"]) is not str:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence."
+            f"{field_name}.identity_token must be an exact str"
+        )
+
+
+def _require_exact_candidate_source_anchor_projection(
+    value: JsonValue | None,
+    *,
+    _expected_fields: frozenset[str] = (
+        _CANDIDATE_SOURCE_ANCHOR_PROJECTION_FIELDS
+    ),
+) -> None:
+    """Validate the closed source-anchor JSON species used by a candidate."""
+
+    if value is None:
+        return
+    if type(value) is not dict:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence.source_anchor must be an "
+            "exact source-anchor projection or None"
+        )
+    if any(type(key) is not str for key in value) or frozenset(value) != _expected_fields:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence.source_anchor must have the "
+            "exact source-anchor projection fields"
+        )
+    for field_name in ("source_artifact_id", "span_unit", "quote_hash"):
+        if type(value[field_name]) is not str:
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence.source_anchor."
+                f"{field_name} must be an exact str"
+            )
+    for field_name in ("byte_offset", "byte_len"):
+        if type(value[field_name]) is not int:
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence.source_anchor."
+                f"{field_name} must be an exact int"
+            )
+    if value["span_unit"] != "byte":
+        raise ValueError(
+            "TimelineHistoryCandidateOccurrence.source_anchor.span_unit must "
+            "be byte"
+        )
+
+
+def _require_exact_history_candidate_field_species(
+    *,
+    population_kind: TimelineHistoryOriginKind,
+    subject: JsonValue | None,
+    source_instrument_id: str | None,
+    source_anchor: JsonValue | None,
+    effective: str | None,
+    enacted: str | None,
+    expires: str | None,
+    variant_kind: str | None,
+    applicability: tuple[tuple[str, tuple[str, ...]], ...],
+    content_hash: str | None,
+    snapshot_ownership: str | None,
+    replay_origin_op_id: str | None,
+    replay_origin_action: str | None,
+    replay_origin_original_target: JsonValue | None,
+    replay_origin_landed_target: JsonValue | None,
+    replay_origin_declared_destination: JsonValue | None,
+    replay_origin_resolved_effective: str | None,
+    producer_identity: TimelinePlanOperationIdentity | None,
+    event_id: str | None,
+    event_kind: str | None,
+    _population_kind_type: type[TimelineHistoryOriginKind] = (
+        TimelineHistoryOriginKind
+    ),
+    _producer_identity_type: type[TimelinePlanOperationIdentity] = (
+        TimelinePlanOperationIdentity
+    ),
+    _require_optional_texts: Callable[
+        [tuple[tuple[str, str | None], ...]], None
+    ] = _require_exact_optional_candidate_text_fields,
+    _require_address: Callable[..., None] = (
+        _require_exact_candidate_address_projection
+    ),
+    _require_source_anchor: Callable[..., None] = (
+        _require_exact_candidate_source_anchor_projection
+    ),
+) -> None:
+    """Validate each candidate field against its declared scalar species."""
+
+    if type(population_kind) is not _population_kind_type:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence.population_kind must be "
+            "TimelineHistoryOriginKind"
+        )
+    _require_optional_texts(
+        (
+            ("source_instrument_id", source_instrument_id),
+            ("effective", effective),
+            ("enacted", enacted),
+            ("expires", expires),
+            ("variant_kind", variant_kind),
+            ("content_hash", content_hash),
+            ("snapshot_ownership", snapshot_ownership),
+            ("replay_origin_op_id", replay_origin_op_id),
+            ("replay_origin_action", replay_origin_action),
+            (
+                "replay_origin_resolved_effective",
+                replay_origin_resolved_effective,
+            ),
+            ("event_id", event_id),
+            ("event_kind", event_kind),
+        )
+    )
+    _require_address(subject, field_name="subject")
+    _require_source_anchor(source_anchor)
+    for field_name, target in (
+        ("replay_origin_original_target", replay_origin_original_target),
+        ("replay_origin_landed_target", replay_origin_landed_target),
+        (
+            "replay_origin_declared_destination",
+            replay_origin_declared_destination,
+        ),
+    ):
+        _require_address(target, field_name=field_name)
+    if type(applicability) is not tuple:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence.applicability must be an "
+            "exact tuple"
+        )
+    for index, predicate in enumerate(applicability):
+        if type(predicate) is not tuple or len(predicate) != 2:
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence.applicability items must "
+                "be exact pairs"
+            )
+        dimension = predicate[0]
+        includes = predicate[1]
+        if type(dimension) is not str:
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence.applicability dimension "
+                f"must be an exact str (index={index})"
+            )
+        if type(includes) is not tuple or any(
+            type(include) is not str for include in includes
+        ):
+            raise TypeError(
+                "TimelineHistoryCandidateOccurrence.applicability includes "
+                f"must be an exact tuple of exact strings (index={index})"
+            )
+    if producer_identity is not None and type(
+        producer_identity
+    ) is not _producer_identity_type:
+        raise TypeError(
+            "TimelineHistoryCandidateOccurrence.producer_identity must be "
+            "TimelinePlanOperationIdentity or None"
+        )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineHistoryCandidateOccurrence:
     """Typed identity projection for one candidate occurrence.
@@ -2061,23 +2303,38 @@ class TimelineHistoryCandidateOccurrence:
         hash=False,
     )
 
-    def __post_init__(self) -> None:
-        if type(self.population_kind) is not TimelineHistoryOriginKind:
-            raise TypeError(
-                "TimelineHistoryCandidateOccurrence.population_kind must be "
-                "TimelineHistoryOriginKind"
-            )
-        if type(self.applicability) is not tuple:
-            raise TypeError(
-                "TimelineHistoryCandidateOccurrence.applicability must be a tuple"
-            )
-        if self.producer_identity is not None and type(
-            self.producer_identity
-        ) is not TimelinePlanOperationIdentity:
-            raise TypeError(
-                "TimelineHistoryCandidateOccurrence.producer_identity must be "
-                "TimelinePlanOperationIdentity or None"
-            )
+    def __post_init__(
+        self,
+        _require_field_species: Callable[..., None] = (
+            _require_exact_history_candidate_field_species
+        ),
+    ) -> None:
+        _require_field_species(
+            population_kind=self.population_kind,
+            subject=self.subject,
+            source_instrument_id=self.source_instrument_id,
+            source_anchor=self.source_anchor,
+            effective=self.effective,
+            enacted=self.enacted,
+            expires=self.expires,
+            variant_kind=self.variant_kind,
+            applicability=self.applicability,
+            content_hash=self.content_hash,
+            snapshot_ownership=self.snapshot_ownership,
+            replay_origin_op_id=self.replay_origin_op_id,
+            replay_origin_action=self.replay_origin_action,
+            replay_origin_original_target=self.replay_origin_original_target,
+            replay_origin_landed_target=self.replay_origin_landed_target,
+            replay_origin_declared_destination=(
+                self.replay_origin_declared_destination
+            ),
+            replay_origin_resolved_effective=(
+                self.replay_origin_resolved_effective
+            ),
+            producer_identity=self.producer_identity,
+            event_id=self.event_id,
+            event_kind=self.event_kind,
+        )
         if (
             self.population_kind is TimelineHistoryOriginKind.EXECUTED_OPERATION
             and self.producer_identity is None
@@ -2921,6 +3178,11 @@ class TimelineHistoryEmptyDeclaredPopulation:
     kind: TimelineHistoryOriginKind
 
     def __post_init__(self) -> None:
+        if type(self.kind) is not TimelineHistoryOriginKind:
+            raise TypeError(
+                "TimelineHistoryEmptyDeclaredPopulation.kind must be an exact "
+                "TimelineHistoryOriginKind"
+            )
         if self.kind not in {
             TimelineHistoryOriginKind.MIGRATION_PRODUCED,
             TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION,
@@ -4403,6 +4665,7 @@ class TimelineProducedVersionRow:
     output_subject: TimelineProducedVersionOutputSubject
     output_key: OutputKey
     address: LegalAddress
+    initial_version: ProvisionVersion
     final_version: ProvisionVersion
     row_identity: str
     row_root: str
@@ -4446,6 +4709,9 @@ class TimelineProducedVersionRow:
         _same_output_key: Callable[[OutputKey, OutputKey], bool] = (
             _same_output_key_identity
         ),
+        _version_root: Callable[[ProvisionVersion], str] = (
+            _provision_version_root
+        ),
     ) -> None:
         if type(self.producer) not in {
             _base_producer_type,
@@ -4465,6 +4731,8 @@ class TimelineProducedVersionRow:
             raise TypeError("output_key must be an exact OutputKey")
         if type(self.address) is not _address_type:
             raise TypeError("address must be LegalAddress")
+        if type(self.initial_version) is not _version_type:
+            raise TypeError("initial_version must be ProvisionVersion")
         if type(self.final_version) is not _version_type:
             raise TypeError("final_version must be ProvisionVersion")
         _require_root(self.row_identity)
@@ -4473,7 +4741,16 @@ class TimelineProducedVersionRow:
             raise ValueError("population_coordinate must be a non-negative int")
         if self.enrichment_chain_root is not None:
             _require_root(self.enrichment_chain_root)
+        _validate_version(self.initial_version)
         _validate_version(self.final_version)
+        if (
+            self.enrichment_chain_root is None
+            and _version_root(self.initial_version)
+            != _version_root(self.final_version)
+        ):
+            raise ValueError(
+                "an unenriched produced row must retain its initial version"
+            )
         _cross_check_output_key(
             output_key=self.output_key,
             producer=self.producer,
@@ -4561,16 +4838,28 @@ class TimelineVersionEnrichmentJoin:
     temporal_event_producer_root: str
     creator_producer_root: str
     address: LegalAddress
+    before_version: ProvisionVersion
+    after_version: ProvisionVersion
     before_version_root: str
     after_version_root: str
     changed_fields: tuple[str, ...]
     enrichment_join_root: str
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _validate_version: Callable[[ProvisionVersion], None] = (
+            _validate_final_version_carrier
+        ),
+        _version_root: Callable[[ProvisionVersion], str] = (
+            _provision_version_root
+        ),
+    ) -> None:
         _require_account_root(self.temporal_event_producer_root)
         _require_account_root(self.creator_producer_root)
         if type(self.address) is not LegalAddress:
             raise TypeError("address must be LegalAddress")
+        _validate_version(self.before_version)
+        _validate_version(self.after_version)
         _require_account_root(self.before_version_root)
         _require_account_root(self.after_version_root)
         if type(self.changed_fields) is not tuple or any(
@@ -4587,6 +4876,16 @@ class TimelineVersionEnrichmentJoin:
             )
         if len(self.changed_fields) != len(set(self.changed_fields)):
             raise ValueError("changed_fields must not repeat fields")
+        if self.before_version_root != _version_root(self.before_version):
+            raise ValueError(
+                "before_version_root does not recompute from before_version"
+            )
+        if self.after_version_root != _version_root(self.after_version):
+            raise ValueError(
+                "after_version_root does not recompute from after_version"
+            )
+        if self.before_version_root == self.after_version_root:
+            raise ValueError("enrichment must change the version root")
         _require_account_root(self.enrichment_join_root)
         expected = timeline_identity_hash(
             {
@@ -4703,6 +5002,52 @@ class TimelineVersionProductionJoin:
         )
         if self.join_root != expected_root:
             raise ValueError("production join root does not recompute")
+
+
+def _production_join_input_root_from_producer(
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer,
+    _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
+    _operation_producer_type: type[OperationVersionProducer] = (
+        OperationVersionProducer
+    ),
+    _event_producer_type: type[TemporalEventVersionProducer] = (
+        TemporalEventVersionProducer
+    ),
+) -> str:
+    """Derive a production join's input claim from its retained producer."""
+
+    if type(producer) is _base_producer_type:
+        return producer.base_occurrence_root
+    if type(producer) is _operation_producer_type:
+        return producer.operation_occurrence_root
+    if type(producer) is _event_producer_type:
+        return producer.event_occurrence_root
+    raise TypeError("production join producer must be an exact writable variant")
+
+
+def _production_join_terminal_root_from_producer(
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer,
+    _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
+    _operation_producer_type: type[OperationVersionProducer] = (
+        OperationVersionProducer
+    ),
+    _event_producer_type: type[TemporalEventVersionProducer] = (
+        TemporalEventVersionProducer
+    ),
+) -> str:
+    """Derive a production join's terminal claim from its retained producer."""
+
+    if type(producer) is _base_producer_type:
+        return producer.terminal_receipt_root
+    if type(producer) is _operation_producer_type:
+        return producer.execution_terminal_receipt_root
+    if type(producer) is _event_producer_type:
+        return producer.event_occurrence_root
+    raise TypeError("production join producer must be an exact writable variant")
 
 
 @final
@@ -4892,6 +5237,7 @@ class _TimelineProducedRowDraft:
         "output_subject",
         "output_key",
         "address",
+        "initial_version",
         "final_version",
         "enrichment_chain_root",
         "row_identity",
@@ -4907,6 +5253,7 @@ class _TimelineProducedRowDraft:
         output_role: TimelineProducedVersionOutputRole,
         output_subject: TimelineProducedVersionOutputSubject,
         address: LegalAddress,
+        initial_version: ProvisionVersion,
         final_version: ProvisionVersion,
         occurrence_handle: int,
         enrichment_chain_root: str | None = None,
@@ -4919,11 +5266,13 @@ class _TimelineProducedRowDraft:
         ),
         _compute_identity: Callable[..., str] = _compute_row_identity,
     ) -> None:
+        _validate_version(initial_version)
         _validate_version(final_version)
         self.producer = producer
         self.output_role = output_role
         self.output_subject = output_subject
         self.address = address
+        self.initial_version = initial_version
         self.final_version = final_version
         self.enrichment_chain_root = enrichment_chain_root
         self.occurrence_handle = occurrence_handle
@@ -5201,15 +5550,10 @@ class TimelineMapWorkspace:
             )
         self._declared_producers = population
         for producer in population.writable_members():
-            if type(producer) is BaseVersionProducer:
-                input_root = producer.base_occurrence_root
-                terminal_root = producer.terminal_receipt_root
-            elif type(producer) is OperationVersionProducer:
-                input_root = producer.operation_occurrence_root
-                terminal_root = producer.execution_terminal_receipt_root
-            else:
-                input_root = producer.event_occurrence_root
-                terminal_root = producer.event_occurrence_root
+            input_root = _production_join_input_root_from_producer(producer)
+            terminal_root = _production_join_terminal_root_from_producer(
+                producer
+            )
             join = TimelineVersionProductionJoin(
                 producer=producer,
                 input_occurrence_root=input_root,
@@ -5486,6 +5830,7 @@ class TimelineMapWorkspace:
             output_role=output_role,
             output_subject=subject,
             address=address,
+            initial_version=version,
             final_version=version,
             occurrence_handle=self._next_handle,
         )
@@ -5608,6 +5953,7 @@ class TimelineMapWorkspace:
             output_role=output_role,
             output_subject=subject,
             address=address,
+            initial_version=version,
             final_version=version,
             occurrence_handle=self._next_handle,
         )
@@ -5775,6 +6121,7 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT,
             output_subject=subject,
             address=address,
+            initial_version=version,
             final_version=version,
             occurrence_handle=self._next_handle,
         )
@@ -5875,6 +6222,8 @@ class TimelineMapWorkspace:
             temporal_event_producer_root=temporal_event_producer.producer_root,
             creator_producer_root=creator_producer_root,
             address=address,
+            before_version=before_version,
+            after_version=after_version,
             before_version_root=before_root,
             after_version_root=_provision_version_root(after_version),
             changed_fields=changed_fields,
@@ -5900,6 +6249,7 @@ class TimelineMapWorkspace:
             output_role=draft.output_role,
             output_subject=subject,
             address=address,
+            initial_version=draft.initial_version,
             final_version=after_version,
             occurrence_handle=occurrence_handle,
             enrichment_chain_root=enrichment.enrichment_join_root,
@@ -6050,6 +6400,7 @@ class TimelineMapWorkspace:
                 output_subject=draft.output_subject,
                 output_key=draft.output_key,
                 address=draft.address,
+                initial_version=draft.initial_version,
                 final_version=draft.final_version,
                 row_identity=draft.row_identity,
                 row_root=_compute_row_root(
@@ -6450,6 +6801,252 @@ def _finalized_map_root(
     )
 
 
+def _validate_retained_enrichment_transition_claims(
+    *,
+    produced_version_ledger: TimelineProducedVersionLedger,
+    join_populations: TimelineProducedVersionJoinPopulations,
+    production_joins_by_producer_root: Mapping[
+        str, TimelineVersionProductionJoin
+    ],
+    _address_token: Callable[[LegalAddress], str] = (
+        legal_address_identity_token
+    ),
+    _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+    _same_version: Callable[[ProvisionVersion, ProvisionVersion], bool] = (
+        _same_enrichment_version_projection
+    ),
+    _changed_fields: Callable[
+        [ProvisionVersion, ProvisionVersion], tuple[str, ...]
+    ] = _enrichment_changed_fields,
+    _event_producer_type: type[TemporalEventVersionProducer] = (
+        TemporalEventVersionProducer
+    ),
+) -> None:
+    """Rejoin every retained enrichment edge to rows and event charges.
+
+    A produced row retains its exact initial version and the terminal
+    enrichment-join root. Joins must form one unambiguous before/after chain
+    from that initial version to the row's exact final version. Every chain is
+    owned by the row's exact creator, and every edge is charged exactly once
+    to its retained temporal-event production join.
+    """
+
+    rows_by_creator: dict[
+        str, dict[str, list[TimelineProducedVersionRow]]
+    ] = {}
+    terminal_enrichment_roots: set[str] = set()
+    for row in produced_version_ledger.rows:
+        creator_root = row.producer.producer_root
+        address_token = _address_token(row.address)
+        if creator_root not in rows_by_creator:
+            rows_by_creator[creator_root] = {}
+        rows_by_address = rows_by_creator[creator_root]
+        if address_token not in rows_by_address:
+            rows_by_address[address_token] = []
+        rows_by_address[address_token].append(row)
+        terminal_root = row.enrichment_chain_root
+        if terminal_root is None:
+            continue
+        if terminal_root in terminal_enrichment_roots:
+            raise ValueError(
+                "produced rows must not share a terminal enrichment claim"
+            )
+        terminal_enrichment_roots.add(terminal_root)
+
+    enrichments_by_root: dict[str, TimelineVersionEnrichmentJoin] = {}
+    enrichments_by_creator: dict[
+        str, dict[str, list[TimelineVersionEnrichmentJoin]]
+    ] = {}
+    charged_roots_by_event_producer: dict[str, list[str]] = {}
+    for enrichment in join_populations.enrichment_joins:
+        enrichment_root = enrichment.enrichment_join_root
+        if enrichment_root in enrichments_by_root:
+            raise ValueError(
+                "enrichment joins must not repeat an enrichment_join_root"
+            )
+        enrichments_by_root[enrichment_root] = enrichment
+        creator_root = enrichment.creator_producer_root
+        if creator_root not in production_joins_by_producer_root:
+            raise ValueError(
+                "enrichment creator must belong to a retained production join"
+            )
+        event_root = enrichment.temporal_event_producer_root
+        if event_root not in production_joins_by_producer_root:
+            raise ValueError(
+                "enrichment event must belong to a retained production join"
+            )
+        event_production_join = production_joins_by_producer_root[event_root]
+        if type(event_production_join.producer) is not _event_producer_type:
+            raise ValueError(
+                "enrichment event root must identify a temporal-event producer"
+            )
+        if enrichment.before_version_root != _version_root(
+            enrichment.before_version
+        ):
+            raise ValueError(
+                "enrichment before root must rejoin its retained version"
+            )
+        if enrichment.after_version_root != _version_root(
+            enrichment.after_version
+        ):
+            raise ValueError(
+                "enrichment after root must rejoin its retained version"
+            )
+        if enrichment.changed_fields != _changed_fields(
+            enrichment.before_version,
+            enrichment.after_version,
+        ):
+            raise ValueError(
+                "enrichment changed fields must rejoin its retained version "
+                "transition"
+            )
+        address_token = _address_token(enrichment.address)
+        if (
+            creator_root not in rows_by_creator
+            or address_token not in rows_by_creator[creator_root]
+        ):
+            raise ValueError(
+                "enrichment transition must join a produced row owned by its "
+                "creator at the claimed address"
+            )
+        if enrichment.before_version_root == enrichment.after_version_root:
+            raise ValueError(
+                "enrichment transition before and after roots must differ"
+            )
+        if creator_root not in enrichments_by_creator:
+            enrichments_by_creator[creator_root] = {}
+        creator_addresses = enrichments_by_creator[creator_root]
+        if address_token not in creator_addresses:
+            creator_addresses[address_token] = []
+        creator_addresses[address_token].append(enrichment)
+        if event_root not in charged_roots_by_event_producer:
+            charged_roots_by_event_producer[event_root] = []
+        charged_roots_by_event_producer[event_root].append(enrichment_root)
+
+    for producer_root, production_join in (
+        production_joins_by_producer_root.items()
+    ):
+        expected_charges = tuple(
+            sorted(
+                charged_roots_by_event_producer[producer_root]
+                if producer_root in charged_roots_by_event_producer
+                else ()
+            )
+        )
+        if production_join.enrichment_join_roots != expected_charges:
+            raise ValueError(
+                "each enrichment claim must be charged to its exact "
+                "temporal-event production join"
+            )
+        if production_join.enrichment_count != len(expected_charges):
+            raise ValueError(
+                "production join enrichment_count does not rejoin its exact "
+                "temporal-event enrichment claims"
+            )
+
+    consumed_enrichment_roots: set[str] = set()
+    for row in produced_version_ledger.rows:
+        current_root = row.enrichment_chain_root
+        if current_root is None:
+            if not _same_version(row.initial_version, row.final_version):
+                raise ValueError(
+                    "an unenriched produced row must retain its exact initial "
+                    "version"
+                )
+            continue
+        expected_after_root = _version_root(row.final_version)
+        expected_after_version = row.final_version
+        creator_root = row.producer.producer_root
+        address_token = _address_token(row.address)
+        while True:
+            if current_root in consumed_enrichment_roots:
+                raise ValueError(
+                    "enrichment transition chains must biject to produced rows"
+                )
+            if current_root not in enrichments_by_root:
+                raise ValueError(
+                    "produced row terminal enrichment root must join a "
+                    "retained enrichment claim"
+                )
+            enrichment = enrichments_by_root[current_root]
+            if (
+                enrichment.creator_producer_root != creator_root
+                or _address_token(enrichment.address) != address_token
+            ):
+                raise ValueError(
+                    "enrichment transition chain must retain one creator and "
+                    "address"
+                )
+            if enrichment.after_version_root != expected_after_root:
+                raise ValueError(
+                    "enrichment transition after root must join the next "
+                    "transition or produced row"
+                )
+            if not _same_version(
+                enrichment.after_version,
+                expected_after_version,
+            ):
+                raise ValueError(
+                    "enrichment transition after version must join the next "
+                    "transition or produced row"
+                )
+            consumed_enrichment_roots.add(current_root)
+            owner_enrichments = enrichments_by_creator[creator_root][
+                address_token
+            ]
+            predecessors = tuple(
+                candidate
+                for candidate in owner_enrichments
+                if (
+                    candidate.enrichment_join_root
+                    not in consumed_enrichment_roots
+                    and candidate.enrichment_join_root
+                    not in terminal_enrichment_roots
+                    and candidate.after_version_root
+                    == enrichment.before_version_root
+                )
+            )
+            if any(
+                not _same_version(
+                    candidate.after_version,
+                    enrichment.before_version,
+                )
+                for candidate in predecessors
+            ):
+                raise ValueError(
+                    "enrichment predecessor root must rejoin the exact retained "
+                    "before version"
+                )
+            if len(predecessors) > 1:
+                raise ValueError(
+                    "enrichment transition before root has ambiguous "
+                    "predecessor claims"
+                )
+            if not predecessors:
+                if (
+                    enrichment.before_version_root
+                    != _version_root(row.initial_version)
+                    or not _same_version(
+                        enrichment.before_version,
+                        row.initial_version,
+                    )
+                ):
+                    raise ValueError(
+                        "the first enrichment before version must join the "
+                        "produced row's retained initial version"
+                    )
+                break
+            current_root = predecessors[0].enrichment_join_root
+            expected_after_root = enrichment.before_version_root
+            expected_after_version = enrichment.before_version
+
+    if len(consumed_enrichment_roots) != len(enrichments_by_root):
+        raise ValueError(
+            "every retained enrichment claim must join exactly one produced "
+            "row transition chain"
+        )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionIndexFinalization:
     """One finalization owner for the map, receipts, and both projections.
@@ -6469,7 +7066,28 @@ class TimelineVersionIndexFinalization:
     join_populations: TimelineProducedVersionJoinPopulations
     base_population: TimelineHistoryBaseOccurrencePopulation
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _production_input_root: Callable[
+            [
+                BaseVersionProducer
+                | OperationVersionProducer
+                | TemporalEventVersionProducer
+            ],
+            str,
+        ] = _production_join_input_root_from_producer,
+        _production_terminal_root: Callable[
+            [
+                BaseVersionProducer
+                | OperationVersionProducer
+                | TemporalEventVersionProducer
+            ],
+            str,
+        ] = _production_join_terminal_root_from_producer,
+        _validate_enrichment_claims: Callable[..., None] = (
+            _validate_retained_enrichment_transition_claims
+        ),
+    ) -> None:
         if type(self.produced_version_ledger) is not TimelineProducedVersionLedger:
             raise TypeError(
                 "TimelineVersionIndexFinalization.produced_version_ledger must "
@@ -6566,15 +7184,45 @@ class TimelineVersionIndexFinalization:
                 raise ValueError(
                     "production joins must contain at most one join per producer"
                 )
+            expected_input_root = _production_input_root(
+                production_join.producer
+            )
+            expected_terminal_root = _production_terminal_root(
+                production_join.producer
+            )
+            if production_join.input_occurrence_root != expected_input_root:
+                raise ValueError(
+                    "production join input_occurrence_root does not derive "
+                    "from its retained producer"
+                )
+            if production_join.terminal_receipt_root != expected_terminal_root:
+                raise ValueError(
+                    "production join terminal_receipt_root does not derive "
+                    "from its retained producer"
+                )
             production_joins_by_producer_root[producer_root] = production_join
         produced_rows_by_producer_root: dict[
             str, list[tuple[str, str]]
         ] = {}
         for row in self.produced_version_ledger.rows:
-            produced_rows_by_producer_root.setdefault(
-                row.producer.producer_root,
-                [],
-            ).append((row.row_identity, row.row_root))
+            producer_root = row.producer.producer_root
+            if producer_root in production_joins_by_producer_root:
+                retained_producer = production_joins_by_producer_root[
+                    producer_root
+                ].producer
+                if (
+                    type(row.producer) is not type(retained_producer)
+                    or row.producer != retained_producer
+                ):
+                    raise ValueError(
+                        "produced-version row producer does not match its "
+                        "retained production join producer"
+                    )
+            if producer_root not in produced_rows_by_producer_root:
+                produced_rows_by_producer_root[producer_root] = []
+            produced_rows_by_producer_root[producer_root].append(
+                (row.row_identity, row.row_root)
+            )
         missing_production_joins = (
             produced_rows_by_producer_root.keys()
             - production_joins_by_producer_root.keys()
@@ -6754,6 +7402,13 @@ class TimelineVersionIndexFinalization:
             raise ValueError(
                 "reconciliation receipts do not biject to produced-version rows"
             )
+        _validate_enrichment_claims(
+            produced_version_ledger=self.produced_version_ledger,
+            join_populations=self.join_populations,
+            production_joins_by_producer_root=(
+                production_joins_by_producer_root
+            ),
+        )
 
 
 def _plan_event_by_coordinate(

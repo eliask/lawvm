@@ -142,6 +142,7 @@ def _synthetic_produced_ledger_for_map(
                     output_subject=subject,
                     output_key=output_key,
                     address=address,
+                    initial_version=version,
                     final_version=version,
                     row_identity=row_identity,
                     row_root=_compute_row_root(
@@ -393,7 +394,11 @@ def _timeline_carrier_samples() -> tuple[object, ...]:
 
 
 def test_identity_carriers_refuse_account_and_enrichment_text_subtypes() -> None:
-    from lawvm.core.timeline_occurrence import TimelineVersionEnrichmentJoin
+    from lawvm.core.timeline_occurrence import (
+        TimelineVersionEnrichmentJoin,
+        _enrichment_changed_fields,
+        _provision_version_root,
+    )
 
     class ComparisonEqualText(str):
         def __new__(cls, value: str, registered: str):
@@ -409,6 +414,13 @@ def test_identity_carriers_refuse_account_and_enrichment_text_subtypes() -> None
 
     samples = _timeline_carrier_samples()
     complete_account = cast(TimelineCompleteVersionIndexAccount, samples[-2])
+    finalization = cast(TimelineVersionIndexFinalization, samples[-1])
+    before_version = finalization.produced_version_ledger.rows[0].final_version
+    after_version = replace(
+        before_version,
+        expires="2099-12-31",
+        variant_kind="temporary",
+    )
     with pytest.raises(TypeError, match="schema must be an exact str"):
         replace(
             complete_account,
@@ -423,6 +435,8 @@ def test_identity_carriers_refuse_account_and_enrichment_text_subtypes() -> None
             temporal_event_producer_root=_ROOT_A,
             creator_producer_root=_ROOT_B,
             address=LegalAddress(path=(("section", "1"),)),
+            before_version=before_version,
+            after_version=after_version,
             before_version_root=_ROOT_A,
             after_version_root=_ROOT_B,
             changed_fields=(
@@ -431,13 +445,121 @@ def test_identity_carriers_refuse_account_and_enrichment_text_subtypes() -> None
             enrichment_join_root=_ROOT_A,
         )
 
+    after_root = _provision_version_root(after_version)
+    assert _provision_version_root(before_version) != _ROOT_A
+    with pytest.raises(
+        ValueError,
+        match="before_version_root does not recompute",
+    ):
+        TimelineVersionEnrichmentJoin(
+            temporal_event_producer_root=_ROOT_A,
+            creator_producer_root=_ROOT_B,
+            address=LegalAddress(path=(("section", "1"),)),
+            before_version=before_version,
+            after_version=after_version,
+            before_version_root=_ROOT_A,
+            after_version_root=after_root,
+            changed_fields=_enrichment_changed_fields(
+                before_version,
+                after_version,
+            ),
+            enrichment_join_root=_ROOT_A,
+        )
+
+
+def test_history_candidate_refuses_bool_and_int_text_species(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+
+    candidate = cast(
+        TimelineHistoryCandidateOccurrence,
+        _timeline_carrier_samples()[5],
+    )
+    for invalid in (1, True):
+        with pytest.raises(TypeError, match="source_instrument_id.*exact str"):
+            replace(
+                candidate,
+                source_instrument_id=cast(Any, invalid),
+            )
+
+    with pytest.raises(TypeError, match="subject.ordinals.*exact ints"):
+        replace(
+            candidate,
+            subject={
+                "path": [["section", "1"]],
+                "ordinals": [[0, True]],
+                "root": None,
+                "special": None,
+                "identity_token": "section:1[ordinals:0=1]",
+            },
+        )
+    with pytest.raises(TypeError, match="source_anchor.byte_offset.*exact int"):
+        replace(
+            candidate,
+            source_anchor={
+                "source_artifact_id": "artifact",
+                "span_unit": "byte",
+                "byte_offset": True,
+                "byte_len": 1,
+                "quote_hash": _ROOT_A,
+            },
+        )
+    with pytest.raises(TypeError, match="applicability includes.*exact strings"):
+        replace(
+            candidate,
+            applicability=cast(Any, (("territory", (True,)),)),
+        )
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_require_exact_history_candidate_field_species",
+        lambda **_fields: None,
+    )
+    with pytest.raises(TypeError, match="source_instrument_id.*exact str"):
+        replace(
+            candidate,
+            source_instrument_id=cast(Any, True),
+        )
+
+
+def test_identity_peer_carriers_require_exact_scalar_species() -> None:
+    from lawvm.core.timeline_occurrence import (
+        OperationVersionProducer,
+        TimelineHistoryEmptyDeclaredPopulation,
+    )
+
+    occurrence_ref = TimelineInputOccurrenceRef(
+        input_account_root=_ROOT_A,
+        population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+        occurrence_coordinate=0,
+    )
+    with pytest.raises(TypeError, match="exact sha256"):
+        OperationVersionProducer(
+            input_occurrence_ref=occurrence_ref,
+            operation_occurrence_root=_ROOT_A,
+            execution_terminal_receipt_root=_ROOT_A,
+            candidate_occurrence_root=cast(Any, True),
+        )
+    with pytest.raises(TypeError, match="exact TimelineHistoryOriginKind"):
+        TimelineHistoryEmptyDeclaredPopulation(
+            kind=cast(Any, "migration_produced"),
+        )
+
 
 def test_finalization_rejoins_base_receipts_and_production_rows() -> None:
     from lawvm.core.timeline_identity import timeline_identity_hash
     from lawvm.core.timeline_occurrence import (
+        BaseVersionProducer,
+        TemporalEventVersionProducer,
+        TimelineVersionEnrichmentJoin,
         TimelineVersionProductionJoin,
+        _ENRICHMENT_JOIN_SCHEMA,
+        _closed_address_projection_value,
+        _enrichment_changed_fields,
         _history_receipt_population_root,
         _production_join_root,
+        _provision_version_root,
     )
 
     finalization = cast(
@@ -486,6 +608,58 @@ def test_finalization_rejoins_base_receipts_and_production_rows() -> None:
         )
     with pytest.raises(TypeError, match="output_count.*exact int"):
         replace(production_join, output_count=True)
+
+    foreign_metadata_join = TimelineVersionProductionJoin(
+        producer=production_join.producer,
+        input_occurrence_root=_ROOT_A,
+        terminal_receipt_root=_ROOT_B,
+        produced_row_identities=production_join.produced_row_identities,
+        produced_row_roots=production_join.produced_row_roots,
+        enrichment_join_roots=production_join.enrichment_join_roots,
+        output_count=production_join.output_count,
+        enrichment_count=production_join.enrichment_count,
+        join_root=_production_join_root(
+            producer_root=production_join.producer.producer_root,
+            input_occurrence_root=_ROOT_A,
+            terminal_receipt_root=_ROOT_B,
+            produced_row_identities=production_join.produced_row_identities,
+            produced_row_roots=production_join.produced_row_roots,
+            enrichment_join_roots=production_join.enrichment_join_roots,
+        ),
+    )
+    foreign_metadata_joins = tuple(
+        sorted(
+            (
+                foreign_metadata_join if join is production_join else join
+                for join in finalization.join_populations.production_joins
+            ),
+            key=lambda join: join.join_root,
+        )
+    )
+    foreign_metadata_population_root = timeline_identity_hash(
+        {
+            "schema": "timeline.version_production_join.internal.v3.population",
+            "join_roots": [join.join_root for join in foreign_metadata_joins],
+        }
+    )
+    foreign_metadata_populations = replace(
+        finalization.join_populations,
+        production_joins=foreign_metadata_joins,
+        production_join_population_root=foreign_metadata_population_root,
+    )
+    foreign_metadata_account = replace(
+        complete_account,
+        production_join_population_root=foreign_metadata_population_root,
+    )
+    with pytest.raises(
+        ValueError,
+        match="(input_occurrence_root|terminal_receipt_root).*retained producer",
+    ):
+        replace(
+            finalization,
+            complete_index_account=foreign_metadata_account,
+            join_populations=foreign_metadata_populations,
+        )
 
     forged_join = TimelineVersionProductionJoin(
         producer=production_join.producer,
@@ -537,6 +711,328 @@ def test_finalization_rejoins_base_receipts_and_production_rows() -> None:
             finalization,
             complete_index_account=forged_join_account,
             join_populations=forged_join_populations,
+        )
+
+    base_join = next(
+        join
+        for join in finalization.join_populations.production_joins
+        if type(join.producer) is BaseVersionProducer
+    )
+    event_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=(
+                complete_account.legacy_index_account.input_account_root
+            ),
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=_ROOT_A,
+    )
+    unrelated_address = LegalAddress(path=(("section", "999"),))
+    unrelated_before_version = (
+        finalization.produced_version_ledger.rows[0].final_version
+    )
+    unrelated_after_version = replace(
+        unrelated_before_version,
+        expires="2099-12-31",
+        variant_kind="temporary",
+    )
+    unrelated_changed_fields = _enrichment_changed_fields(
+        unrelated_before_version,
+        unrelated_after_version,
+    )
+    unrelated_before_root = _provision_version_root(
+        unrelated_before_version
+    )
+    unrelated_after_root = _provision_version_root(unrelated_after_version)
+    unrelated_enrichment_root = timeline_identity_hash(
+        {
+            "schema": _ENRICHMENT_JOIN_SCHEMA,
+            "temporal_event_producer_root": event_producer.producer_root,
+            "creator_producer_root": base_join.producer.producer_root,
+            "address": _closed_address_projection_value(unrelated_address),
+            "before_version_root": unrelated_before_root,
+            "after_version_root": unrelated_after_root,
+            "changed_fields": list(unrelated_changed_fields),
+        }
+    )
+    unrelated_enrichment = TimelineVersionEnrichmentJoin(
+        temporal_event_producer_root=event_producer.producer_root,
+        creator_producer_root=base_join.producer.producer_root,
+        address=unrelated_address,
+        before_version=unrelated_before_version,
+        after_version=unrelated_after_version,
+        before_version_root=unrelated_before_root,
+        after_version_root=unrelated_after_root,
+        changed_fields=unrelated_changed_fields,
+        enrichment_join_root=unrelated_enrichment_root,
+    )
+    event_join = TimelineVersionProductionJoin(
+        producer=event_producer,
+        input_occurrence_root=event_producer.event_occurrence_root,
+        terminal_receipt_root=event_producer.event_occurrence_root,
+        produced_row_identities=(),
+        produced_row_roots=(),
+        enrichment_join_roots=(unrelated_enrichment_root,),
+        output_count=0,
+        enrichment_count=1,
+        join_root=_production_join_root(
+            producer_root=event_producer.producer_root,
+            input_occurrence_root=event_producer.event_occurrence_root,
+            terminal_receipt_root=event_producer.event_occurrence_root,
+            produced_row_identities=(),
+            produced_row_roots=(),
+            enrichment_join_roots=(unrelated_enrichment_root,),
+        ),
+    )
+    unrelated_production_joins = tuple(
+        sorted(
+            (*finalization.join_populations.production_joins, event_join),
+            key=lambda join: join.join_root,
+        )
+    )
+    unrelated_production_root = timeline_identity_hash(
+        {
+            "schema": "timeline.version_production_join.internal.v3.population",
+            "join_roots": [join.join_root for join in unrelated_production_joins],
+        }
+    )
+    unrelated_enrichment_population_root = timeline_identity_hash(
+        {
+            "schema": _ENRICHMENT_JOIN_SCHEMA + ".population",
+            "join_roots": [unrelated_enrichment_root],
+        }
+    )
+    unrelated_join_populations = replace(
+        finalization.join_populations,
+        production_joins=unrelated_production_joins,
+        production_join_population_root=unrelated_production_root,
+        enrichment_joins=(unrelated_enrichment,),
+        enrichment_join_population_root=(
+            unrelated_enrichment_population_root
+        ),
+    )
+    unrelated_complete_account = replace(
+        complete_account,
+        production_join_population_root=unrelated_production_root,
+        enrichment_join_population_root=unrelated_enrichment_population_root,
+    )
+    with pytest.raises(
+        ValueError,
+        match="enrichment transition must join a produced row",
+    ):
+        replace(
+            finalization,
+            complete_index_account=unrelated_complete_account,
+            join_populations=unrelated_join_populations,
+        )
+
+    base_row = next(
+        row
+        for row in finalization.produced_version_ledger.rows
+        if row.producer.producer_root == base_join.producer.producer_root
+    )
+    misallocated_before = base_row.final_version
+    misallocated_after = replace(
+        misallocated_before,
+        expires="2098-12-31",
+        variant_kind="temporary",
+    )
+    misallocated_changed_fields = _enrichment_changed_fields(
+        misallocated_before,
+        misallocated_after,
+    )
+    misallocated_before_root = _provision_version_root(
+        misallocated_before
+    )
+    misallocated_after_root = _provision_version_root(misallocated_after)
+    misallocated_enrichment_root = timeline_identity_hash(
+        {
+            "schema": _ENRICHMENT_JOIN_SCHEMA,
+            "temporal_event_producer_root": event_producer.producer_root,
+            "creator_producer_root": base_join.producer.producer_root,
+            "address": _closed_address_projection_value(base_row.address),
+            "before_version_root": misallocated_before_root,
+            "after_version_root": misallocated_after_root,
+            "changed_fields": list(misallocated_changed_fields),
+        }
+    )
+    misallocated_enrichment = TimelineVersionEnrichmentJoin(
+        temporal_event_producer_root=event_producer.producer_root,
+        creator_producer_root=base_join.producer.producer_root,
+        address=base_row.address,
+        before_version=misallocated_before,
+        after_version=misallocated_after,
+        before_version_root=misallocated_before_root,
+        after_version_root=misallocated_after_root,
+        changed_fields=misallocated_changed_fields,
+        enrichment_join_root=misallocated_enrichment_root,
+    )
+    charged_base_join = TimelineVersionProductionJoin(
+        producer=base_join.producer,
+        input_occurrence_root=base_join.input_occurrence_root,
+        terminal_receipt_root=base_join.terminal_receipt_root,
+        produced_row_identities=base_join.produced_row_identities,
+        produced_row_roots=base_join.produced_row_roots,
+        enrichment_join_roots=(misallocated_enrichment_root,),
+        output_count=base_join.output_count,
+        enrichment_count=1,
+        join_root=_production_join_root(
+            producer_root=base_join.producer.producer_root,
+            input_occurrence_root=base_join.input_occurrence_root,
+            terminal_receipt_root=base_join.terminal_receipt_root,
+            produced_row_identities=base_join.produced_row_identities,
+            produced_row_roots=base_join.produced_row_roots,
+            enrichment_join_roots=(misallocated_enrichment_root,),
+        ),
+    )
+    uncharged_event_join = TimelineVersionProductionJoin(
+        producer=event_producer,
+        input_occurrence_root=event_producer.event_occurrence_root,
+        terminal_receipt_root=event_producer.event_occurrence_root,
+        produced_row_identities=(),
+        produced_row_roots=(),
+        enrichment_join_roots=(),
+        output_count=0,
+        enrichment_count=0,
+        join_root=_production_join_root(
+            producer_root=event_producer.producer_root,
+            input_occurrence_root=event_producer.event_occurrence_root,
+            terminal_receipt_root=event_producer.event_occurrence_root,
+            produced_row_identities=(),
+            produced_row_roots=(),
+            enrichment_join_roots=(),
+        ),
+    )
+    misallocated_production_joins = tuple(
+        sorted(
+            (
+                *(
+                    charged_base_join if join is base_join else join
+                    for join in finalization.join_populations.production_joins
+                ),
+                uncharged_event_join,
+            ),
+            key=lambda join: join.join_root,
+        )
+    )
+    misallocated_production_root = timeline_identity_hash(
+        {
+            "schema": "timeline.version_production_join.internal.v3.population",
+            "join_roots": [
+                join.join_root for join in misallocated_production_joins
+            ],
+        }
+    )
+    misallocated_enrichment_population_root = timeline_identity_hash(
+        {
+            "schema": _ENRICHMENT_JOIN_SCHEMA + ".population",
+            "join_roots": [misallocated_enrichment_root],
+        }
+    )
+    misallocated_populations = replace(
+        finalization.join_populations,
+        production_joins=misallocated_production_joins,
+        production_join_population_root=misallocated_production_root,
+        enrichment_joins=(misallocated_enrichment,),
+        enrichment_join_population_root=(
+            misallocated_enrichment_population_root
+        ),
+    )
+    misallocated_account = replace(
+        complete_account,
+        production_join_population_root=misallocated_production_root,
+        enrichment_join_population_root=(
+            misallocated_enrichment_population_root
+        ),
+    )
+    with pytest.raises(
+        ValueError,
+        match="charged to its exact temporal-event production join",
+    ):
+        replace(
+            finalization,
+            complete_index_account=misallocated_account,
+            join_populations=misallocated_populations,
+        )
+
+
+def test_finalization_rejoins_enrichment_to_retained_version_transition() -> None:
+    from lawvm.core.ir import IRNode, IRStatute
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionLedger
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/finalization-enrichment-transition",
+        title="Finalization enrichment transition",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="retained"),
+            ),
+        ),
+    )
+    event = TemporalEvent(
+        event_id="finalization-enrichment-expiry",
+        kind="expire",
+        expires="2000-01-01",
+        source=OperationSource(
+            statute_id="test/finalization-enrichment-source",
+            expires="2000-01-01",
+        ),
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(address,),
+        ),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        base_date="1990-01-01",
+        temporal_events=(event,),
+        include_plan=True,
+    )
+    assert compiled.complete_version_index_account is not None
+    assert compiled.version_index_account is not None
+    ledger = _require_produced_version_ledger(compiled)
+    join_populations = _require_join_populations(compiled)
+    enriched_row = next(
+        row for row in ledger.rows if row.enrichment_chain_root is not None
+    )
+    altered_initial = replace(
+        enriched_row.initial_version,
+        effective="1900-01-01",
+    )
+    altered_row = replace(
+        enriched_row,
+        initial_version=altered_initial,
+    )
+    altered_ledger = TimelineProducedVersionLedger(
+        rows=tuple(
+            altered_row if row is enriched_row else row
+            for row in ledger.rows
+        ),
+        row_count=ledger.row_count,
+        population_root=ledger.population_root,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="first enrichment before version.*retained initial version",
+    ):
+        TimelineVersionIndexFinalization(
+            timelines=compiled.timelines,
+            legacy_index_account=compiled.version_index_account,
+            complete_index_account=compiled.complete_version_index_account,
+            produced_version_ledger=altered_ledger,
+            join_populations=join_populations,
+            base_population=_base_population_for_finalization(
+                compiled.complete_version_index_account
+            ),
         )
 
 
@@ -7584,6 +8080,7 @@ class TestIntrinsicTimelineOutputSubjects:
                 output_subject=subject,
                 output_key=output_key,
                 address=bool_address,
+                initial_version=version,
                 final_version=version,
                 row_identity=row_identity,
                 row_root=_ROOT_A,
@@ -7741,6 +8238,7 @@ class TestIntrinsicTimelineOutputSubjects:
                 output_subject=subject,
                 output_key=output_key,
                 address=address,
+                initial_version=version,
                 final_version=version,
                 row_identity=row_identity,
                 row_root=_compute_row_root(

@@ -79,6 +79,24 @@ def _statute() -> IRStatute:
     )
 
 
+def test_timeline_input_residual_code_requires_an_exact_string() -> None:
+    from lawvm.core.timeline_results import TimelineCompilationInputResidual
+
+    class ResidualCodeSubtype(str):
+        pass
+
+    with pytest.raises(TypeError, match="code must be an exact string"):
+        TimelineCompilationInputResidual(
+            code=cast(
+                Any,
+                ResidualCodeSubtype(
+                    "TIMELINE_INPUT_BASE_PROJECTION_UNAVAILABLE"
+                ),
+            ),
+            detail="exact field-species witness",
+        )
+
+
 def _expiry_account() -> TemporaryExpiryPresenceAccount:
     return TemporaryExpiryPresenceAccount(
         work_id="test/results",
