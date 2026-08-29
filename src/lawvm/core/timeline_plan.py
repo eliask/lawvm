@@ -8,6 +8,7 @@ diagnostic surface only.  They expose observation and residual accounting;
 they do not introduce a second planner or execution authority.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -67,8 +68,11 @@ class TimelineHistoryOrderPolicy:
             )
 
     @property
-    def policy_root(self) -> str:
-        return timeline_identity_hash({"schema": self.schema, "policy_id": self.policy_id})
+    def policy_root(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> str:
+        return _identity_hash({"schema": self.schema, "policy_id": self.policy_id})
 TIMELINE_PLAN_DEPENDENCY_DISPOSITIONS = frozenset(
     {"none", "admitted", "withheld", "independent_new_insert"}
 )
@@ -783,8 +787,11 @@ class TimelineCompilationPlan:
         }
 
     @property
-    def observation_root(self) -> str:
-        return timeline_identity_hash(self._identity_wire())
+    def observation_root(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> str:
+        return _identity_hash(self._identity_wire())
 
     def to_wire(self) -> dict[str, WireValue]:
         body = self._identity_wire()

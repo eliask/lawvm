@@ -24,6 +24,9 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
+)
 from lawvm.core.provenance import ExpiryOverride, MigrationEvent, OperationSource
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.timeline_selection import validate_selection_query
@@ -209,7 +212,10 @@ def _origin_projection(version: ProvisionVersion) -> WireValue:
     }
 
 
-def timeline_version_state_root(version: ProvisionVersion) -> str:
+def timeline_version_state_root(
+    version: ProvisionVersion,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
     """Hash every selection-relevant field of one immutable version.
 
     The absence ledger must detect edits to applicability, temporal/enacted
@@ -227,7 +233,7 @@ def timeline_version_state_root(version: ProvisionVersion) -> str:
     content: WireValue = (
         version.content.to_jsonable_dict() if version.content is not None else None
     )
-    return timeline_identity_hash(
+    return _identity_hash(
         {
             "schema": "lawvm.timeline_version_state.v1",
             "effective": version.effective,
@@ -319,7 +325,10 @@ class TimelineCompilationInputAccount:
     schema: str = TIMELINE_INPUT_ACCOUNT_SCHEMA
     replay_authorized: bool = False
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
         _require_text(self.schema, "TimelineCompilationInputAccount.schema")
         if self.schema != TIMELINE_INPUT_ACCOUNT_SCHEMA:
             raise ValueError(
@@ -348,7 +357,7 @@ class TimelineCompilationInputAccount:
             ("authority_context_root", self.authority_context_root),
             ("label_normalization_root", self.label_normalization_root),
         ):
-            _require_sha256_root(
+            _require_root(
                 value,
                 f"TimelineCompilationInputAccount.{field_name}",
             )
@@ -399,7 +408,10 @@ class TimelineCompilationInputAccount:
         return not self.residuals
 
     @property
-    def account_root(self) -> str:
+    def account_root(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> str:
         """Return the deterministic root over all input-plane subroots."""
 
         body: dict[str, WireValue] = {
@@ -422,7 +434,7 @@ class TimelineCompilationInputAccount:
             "residuals": [residual.to_wire() for residual in self.residuals],
             "replay_authorized": self.replay_authorized,
         }
-        return timeline_identity_hash(body)
+        return _identity_hash(body)
 
     def to_wire(self) -> dict[str, WireValue]:
         return {
@@ -488,8 +500,11 @@ class TimelineContributionPolicy:
             )
 
     @property
-    def policy_root(self) -> str:
-        return timeline_identity_hash({"schema": self.schema, "policy_id": self.policy_id})
+    def policy_root(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> str:
+        return _identity_hash({"schema": self.schema, "policy_id": self.policy_id})
 
 
 @final
@@ -524,7 +539,10 @@ class TimelineCompleteHistoryInputAccount:
     contribution_count: int = 0
     schema: str = TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
         _require_text(
             self.schema,
             "TimelineCompleteHistoryInputAccount.schema",
@@ -543,11 +561,11 @@ class TimelineCompleteHistoryInputAccount:
                 "TimelineCompleteHistoryInputAccount.contribution_policy must "
                 "be an exact TimelineContributionPolicy"
             )
-        _require_sha256_root(
+        _require_root(
             self.ordered_temporal_event_root,
             "TimelineCompleteHistoryInputAccount.ordered_temporal_event_root",
         )
-        _require_sha256_root(
+        _require_root(
             self.contribution_population_root,
             "TimelineCompleteHistoryInputAccount.contribution_population_root",
         )
@@ -575,6 +593,7 @@ class TimelineCompleteHistoryInputAccount:
         legacy_input_account: TimelineCompilationInputAccount,
         *,
         ordered_temporal_event_root: str,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
     ) -> TimelineCompleteHistoryInputAccount:
         """Compose the canonical complete account from the exact legacy account.
 
@@ -591,7 +610,7 @@ class TimelineCompleteHistoryInputAccount:
         and cannot recover the caller's true tuple order.
         """
 
-        _require_sha256_root(
+        _require_root(
             ordered_temporal_event_root,
             "TimelineCompleteHistoryInputAccount.from_legacy ordered_temporal_event_root",
         )
@@ -612,7 +631,10 @@ class TimelineCompleteHistoryInputAccount:
         return self.legacy_input_account.complete
 
     @property
-    def account_root(self) -> str:
+    def account_root(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> str:
         """Return the domain-separated root for this complete account.
 
         This root is never substituted for
@@ -630,7 +652,7 @@ class TimelineCompleteHistoryInputAccount:
             "contribution_count": self.contribution_count,
             "contribution_policy_root": self.contribution_policy.policy_root,
         }
-        return timeline_identity_hash(body)
+        return _identity_hash(body)
 
 
 from lawvm.core.timeline_occurrence import (  # noqa: E402
@@ -646,6 +668,14 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
 
 def _absence_operation_population_root(
     operations: tuple[LegalOperation, ...],
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _without_scope_confidence: Callable[[LegalOperation], LegalOperation] = (
+        build_legal_operation_without_scope_confidence
+    ),
+    _project_operation: Callable[[LegalOperation], dict[str, JsonValue]] = (
+        closed_legal_operation_projection
+    ),
+    _wire_value: Callable[[dict[str, JsonValue]], WireValue] = to_wire_jsonable,
 ) -> str:
     """Recompute the core operation population root independently.
 
@@ -655,18 +685,14 @@ def _absence_operation_population_root(
     original account.
     """
 
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_legal_operation_projection,
-    )
-
     rows = []
     for operation in operations:
-        core_operation = build_legal_operation_without_scope_confidence(operation)
-        rows.append(to_wire_jsonable(closed_legal_operation_projection(core_operation)))
-    return timeline_identity_hash(
+        core_operation = _without_scope_confidence(operation)
+        rows.append(_wire_value(_project_operation(core_operation)))
+    return _identity_hash(
         {
             "schema": "lawvm.timeline_input.operations.v1",
-            "rows": sorted(rows, key=lambda row: timeline_identity_hash(row)),
+            "rows": sorted(rows, key=_identity_hash),
         }
     )
 
@@ -695,7 +721,10 @@ class TimelineAbsenceWriteBinding:
     compile_context_root: str
     accepted_operation_root: str
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
         for field_name, value in (
             ("address", self.address),
             ("original_target", self.original_target),
@@ -724,15 +753,15 @@ class TimelineAbsenceWriteBinding:
         ):
             if type(value) is not str:
                 raise TypeError(f"TimelineAbsenceWriteBinding.{field_name} must be string")
-        _require_sha256_root(
+        _require_root(
             self.version_state_root,
             "TimelineAbsenceWriteBinding.version_state_root",
         )
-        _require_sha256_root(
+        _require_root(
             self.compile_context_root,
             "TimelineAbsenceWriteBinding.compile_context_root",
         )
-        _require_sha256_root(
+        _require_root(
             self.accepted_operation_root,
             "TimelineAbsenceWriteBinding.accepted_operation_root",
         )
@@ -807,8 +836,9 @@ class TimelineAbsenceWriteBinding:
 
 def _absence_write_bindings_root(
     bindings: tuple[TimelineAbsenceWriteBinding, ...],
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> str:
-    return timeline_identity_hash(
+    return _identity_hash(
         {
             "schema": "lawvm.timeline_absence_write_bindings.v1",
             "rows": [binding.to_wire() for binding in bindings],
@@ -912,7 +942,13 @@ class TimelineAbsenceAdmissionContext:
             _compile_seal=seal,
         )
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _operation_population_root: Callable[
+            [tuple[LegalOperation, ...]], str
+        ] = _absence_operation_population_root,
+    ) -> None:
         if type(self.input_account) is not TimelineCompilationInputAccount:
             raise TypeError(
                 "TimelineAbsenceAdmissionContext.input_account must be an exact "
@@ -941,15 +977,15 @@ class TimelineAbsenceAdmissionContext:
                 "TimelineAbsenceAdmissionContext.operations must contain exact "
                 "LegalOperation values"
             )
-        _require_sha256_root(
+        _require_root(
             self.compile_context_root,
             "TimelineAbsenceAdmissionContext.compile_context_root",
         )
-        _require_sha256_root(
+        _require_root(
             self.accepted_operation_root,
             "TimelineAbsenceAdmissionContext.accepted_operation_root",
         )
-        if _absence_operation_population_root(self.operations) != self.accepted_operation_root:
+        if _operation_population_root(self.operations) != self.accepted_operation_root:
             raise ValueError(
                 "TimelineAbsenceAdmissionContext accepted operation root does not "
                 "match its exact operation population"
@@ -1045,8 +1081,11 @@ class TimelineBaseSeedAccount:
     schema: str = TIMELINE_BASE_SEED_ACCOUNT_SCHEMA
     replay_authorized: bool = False
 
-    def __post_init__(self) -> None:
-        _require_sha256_root(
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
+        _require_root(
             self.input_account_root,
             "TimelineBaseSeedAccount.input_account_root",
         )
@@ -1069,7 +1108,7 @@ class TimelineBaseSeedAccount:
             ("supplements_root", self.supplements_root),
             ("label_normalization_root", self.label_normalization_root),
         ):
-            _require_sha256_root(value, f"TimelineBaseSeedAccount.{field_name}")
+            _require_root(value, f"TimelineBaseSeedAccount.{field_name}")
         if type(self.seeded_address_count) is not int or self.seeded_address_count < 0:
             raise ValueError(
                 "TimelineBaseSeedAccount.seeded_address_count must be a non-negative int"
@@ -1082,7 +1121,7 @@ class TimelineBaseSeedAccount:
                 "tuple of str roots"
             )
         for occurrence_root in self.seeded_occurrence_roots:
-            _require_sha256_root(
+            _require_root(
                 occurrence_root,
                 "TimelineBaseSeedAccount.seeded_occurrence_roots item",
             )
@@ -1136,8 +1175,11 @@ class TimelineBaseSeedAccount:
         return self.seed_status == "complete" and not self.residuals
 
     @property
-    def account_root(self) -> str:
-        return timeline_identity_hash(
+    def account_root(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> str:
+        return _identity_hash(
             {
                 "schema": self.schema,
                 "input_account_root": self.input_account_root,
@@ -1277,8 +1319,11 @@ class TimelinePreExecutionObservation:
             )
 
     @property
-    def observation_root(self) -> str:
-        return timeline_identity_hash(
+    def observation_root(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> str:
+        return _identity_hash(
             {
                 "schema": self.schema,
                 "input_account_root": self.input_account.account_root,

@@ -187,9 +187,9 @@ import lawvm.core.timeline_plan as _timeline_plan_module
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.timeline_identity import (
     TimelineIdentityProjectionError,
-    require_exact_timeline_identity_projection as _require_exact_timeline_identity_projection,
+    require_exact_timeline_identity_projection,
     timeline_identity_hash,
-    timeline_identity_projection_error as _timeline_identity_projection_error,
+    timeline_identity_projection_error,
 )
 from lawvm.core.timeline_selection import (
     VersionSelectionResult,
@@ -657,13 +657,13 @@ def _timeline_input_migration_projection(
     event: MigrationEvent,
     _event_type: type[MigrationEvent] = MigrationEvent,
     _projection_error: Callable[..., Never] = (
-        _timeline_identity_projection_error
+        timeline_identity_projection_error
     ),
     _project_address: Callable[[LegalAddress | None], JsonValue] = (
         _timeline_input_address_projection
     ),
     _validate_projection: Callable[..., JsonValue] = (
-        _require_exact_timeline_identity_projection
+        require_exact_timeline_identity_projection
     ),
 ) -> JsonValue:
     """Project one migration event and retain opaque witnesses as residuals."""
@@ -715,6 +715,7 @@ def _build_timeline_compilation_input_account(
     _rows_root: Callable[[str, list[JsonValue]], str] = (
         _timeline_input_rows_root
     ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> TimelineCompilationInputAccount:
     """Build the complete-history input account before filtering/planning."""
 
@@ -909,7 +910,7 @@ def _build_timeline_compilation_input_account(
         base_statute_id=base.statute_id,
         base_date=base_date,
         base_enacted_date=base_enacted_date,
-        base_root=timeline_identity_hash(base_projection),
+        base_root=_identity_hash(base_projection),
         operation_root=_rows_root(
             "lawvm.timeline_input.operations.v1", operation_rows
         ),
@@ -922,8 +923,8 @@ def _build_timeline_compilation_input_account(
         authorization_root=_rows_root(
             "lawvm.timeline_input.authorizations.v1", authorization_rows
         ),
-        authority_context_root=timeline_identity_hash(authority_projection),
-        label_normalization_root=timeline_identity_hash(label_projection),
+        authority_context_root=_identity_hash(authority_projection),
+        label_normalization_root=_identity_hash(label_projection),
         operation_count=len(ops),
         temporal_event_count=len(temporal_events),
         migration_event_count=len(migration_events),
@@ -980,12 +981,13 @@ def _build_timeline_base_seed_account(
     _rows_root: Callable[[str, list[JsonValue]], str] = (
         _timeline_input_rows_root
     ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> TimelineBaseSeedAccount:
     """Account for the exact base population seeded by the incumbent owner."""
 
     seeded_rows = _seed_rows(base, label_norm=label_norm)
-    title_root = timeline_identity_hash({"title": base.title})
-    supplements_root = timeline_identity_hash(
+    title_root = _identity_hash({"title": base.title})
+    supplements_root = _identity_hash(
         {
             "supplements": [supplement.to_jsonable_dict() for supplement in base.supplements]
         }
@@ -1010,7 +1012,7 @@ def _build_timeline_base_seed_account(
             "lawvm.timeline_base_seed.addresses.v1", seeded_rows
         ),
         seeded_address_count=len(seeded_rows),
-        seeded_occurrence_roots=tuple(timeline_identity_hash(row) for row in seeded_rows),
+        seeded_occurrence_roots=tuple(_identity_hash(row) for row in seeded_rows),
         title_root=title_root,
         supplements_root=supplements_root,
         label_normalization_root=input_account.label_normalization_root,
@@ -1143,6 +1145,19 @@ def compile_timelines(
     _complete_history_builder: Callable[
         ..., TimelineCompleteHistoryInputAccount
     ] = TimelineCompleteHistoryInputAccount.from_legacy,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _project_intrinsic_temporal_event: Callable[[TemporalEvent], JsonValue] = (
+        _timeline_intrinsic_temporal_event_projection
+    ),
+    _renumber_payload_matches_root: Callable[..., bool] = (
+        _renumber_destination_payload_matches_root
+    ),
+    _require_execution_issue_kind: Callable[[str], TimelineIssueKind] = (
+        _require_version_execution_issue_kind
+    ),
+    _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
+        _absence_operation_population_root
+    ),
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1274,14 +1289,14 @@ def compile_timelines(
             identity_row.producer_identity.producer_occurrence_root
         )
         return _OperationProductionRoots(
-            candidate_occurrence_root=timeline_identity_hash(
+            candidate_occurrence_root=_identity_hash(
                 {
                     "schema": "timeline.operation_candidate_occurrence.internal.v2",
                     "operation_occurrence_root": operation_occurrence_root,
                 }
             ),
             operation_occurrence_root=operation_occurrence_root,
-            execution_terminal_receipt_root=timeline_identity_hash(
+            execution_terminal_receipt_root=_identity_hash(
                 {
                     "schema": "timeline.operation_terminal.internal.v2",
                     "operation_occurrence_root": operation_occurrence_root,
@@ -1290,10 +1305,10 @@ def compile_timelines(
         )
 
     def _temporal_event_occurrence_root(event: TemporalEvent) -> str:
-        return timeline_identity_hash(
+        return _identity_hash(
             {
                 "schema": "timeline.temporal_event_occurrence.internal.v2",
-                "event": _timeline_intrinsic_temporal_event_projection(event),
+                "event": _project_intrinsic_temporal_event(event),
             }
         )
 
@@ -1466,7 +1481,7 @@ def compile_timelines(
             content=node,
             content_hash=irnode_content_hash(node),
         )
-        base_root = timeline_identity_hash(
+        base_root = _identity_hash(
             _project_base_seed(
                 address,
                 content_root=initial_version.content_hash,
@@ -1605,7 +1620,7 @@ def compile_timelines(
         content=title_node,
         content_hash=irnode_content_hash(title_node),
     )
-    title_root = timeline_identity_hash(
+    title_root = _identity_hash(
         _project_base_seed(
             title_address,
             content_root=title_version.content_hash,
@@ -2318,8 +2333,8 @@ def compile_timelines(
                 "selected_event_ids": list(row.selected_event_ids),
             }
         )
-    accepted_operation_root = _absence_operation_population_root(tuple(executable_ops))
-    compile_context_root = timeline_identity_hash(
+    accepted_operation_root = _absence_operation_root(tuple(executable_ops))
+    compile_context_root = _identity_hash(
         {
             "schema": "lawvm.timeline.compile_context.v1",
             "accepted_operation_root": accepted_operation_root,
@@ -4412,7 +4427,7 @@ def compile_timelines(
                 continue
             if (
                 destination_payload is not None
-                and not _renumber_destination_payload_matches_root(
+                and not _renumber_payload_matches_root(
                     destination_payload,
                     destination,
                     label_norm=label_norm,
@@ -4670,7 +4685,7 @@ def compile_timelines(
             for issue in execution.issues:
                 _record_timeline_issue(
                     issue_sink,
-                    kind=_require_version_execution_issue_kind(issue.kind),
+                    kind=_require_execution_issue_kind(issue.kind),
                     message=issue.message,
                     address=issue.address,
                     source_statute=issue.source_statute,
@@ -4935,6 +4950,12 @@ def compile_timelines_ex(
     ),
     _compile: Callable[..., Timelines] = compile_timelines,
     _result_type: type[TimelineCompilationResult] = TimelineCompilationResult,
+    _build_base_seed_account: Callable[..., TimelineBaseSeedAccount] = (
+        _build_timeline_base_seed_account
+    ),
+    _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
+        _absence_operation_population_root
+    ),
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues.
 
@@ -5040,13 +5061,13 @@ def compile_timelines_ex(
         input_account=input_account,
         operations=accepted_operations_out[0],
         compile_context_root=compile_context_root_out[0],
-        accepted_operation_root=_absence_operation_population_root(
+        accepted_operation_root=_absence_operation_root(
             accepted_operations_out[0]
         ),
         write_bindings=write_bindings,
     )
     base_seed_account = (
-        _build_timeline_base_seed_account(
+        _build_base_seed_account(
             base,
             input_account=input_account,
             effective_seed_date=(

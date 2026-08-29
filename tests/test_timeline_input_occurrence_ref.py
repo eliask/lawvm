@@ -8362,7 +8362,7 @@ class TestIntrinsicTimelineOutputSubjects:
             )
         )
 
-    def test_rebound_subject_constructor_cannot_rebind_admission(
+    def test_rebound_subject_constructor_is_not_traversed(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -8379,6 +8379,7 @@ class TestIntrinsicTimelineOutputSubjects:
 
         producer = self._operation_producer(_ROOT_A)
         address = LegalAddress(path=(("section", "1"),))
+        constructor_calls = 0
 
         def _rebound_constructor(
             *,
@@ -8388,6 +8389,8 @@ class TestIntrinsicTimelineOutputSubjects:
             | OperationVersionProducer
             | TemporalEventVersionProducer,
         ) -> TimelineProducedVersionOutputSubject:
+            nonlocal constructor_calls
+            constructor_calls += 1
             del output_role
             if type(producer) is not OperationVersionProducer:
                 raise AssertionError("test requires an operation producer")
@@ -8409,20 +8412,20 @@ class TestIntrinsicTimelineOutputSubjects:
         workspace.declare_producer_population(
             self._population(operation=(producer,))
         )
-        with pytest.raises(TypeError, match="exact type does not match"):
-            workspace.land_payload_descendant(
-                address=address,
-                version=self._version(),
-                occurrence_coordinate=0,
-                candidate_occurrence_root=_ROOT_A,
-                operation_occurrence_root=_ROOT_A,
-                execution_terminal_receipt_root=_ROOT_A,
-            )
-        assert workspace.read_timelines() == {}
+        workspace.land_payload_descendant(
+            address=address,
+            version=self._version(),
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_A,
+            operation_occurrence_root=_ROOT_A,
+            execution_terminal_receipt_root=_ROOT_A,
+        )
+        assert constructor_calls == 0
+        assert address in workspace.read_timelines()
         bundle = workspace.finish()
-        assert bundle.produced_version_population.row_count == 0
+        assert bundle.produced_version_population.row_count == 1
 
-    def test_rebound_validator_helper_and_constructor_cannot_rebind_admission(
+    def test_rebound_validator_helper_and_constructor_are_not_traversed(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -8439,6 +8442,8 @@ class TestIntrinsicTimelineOutputSubjects:
 
         producer = self._operation_producer(_ROOT_A)
         address = LegalAddress(path=(("section", "1"),))
+        constructor_calls = 0
+        validator_calls = 0
 
         def _rebound_constructor(
             *,
@@ -8448,6 +8453,8 @@ class TestIntrinsicTimelineOutputSubjects:
             | OperationVersionProducer
             | TemporalEventVersionProducer,
         ) -> TimelineProducedVersionOutputSubject:
+            nonlocal constructor_calls
+            constructor_calls += 1
             del output_role
             if type(producer) is not OperationVersionProducer:
                 raise AssertionError("test requires an operation producer")
@@ -8461,6 +8468,8 @@ class TestIntrinsicTimelineOutputSubjects:
             )
 
         def _rebound_validation_helper(**_kwargs: Any) -> None:
+            nonlocal validator_calls
+            validator_calls += 1
             return None
 
         monkeypatch.setattr(
@@ -8477,20 +8486,21 @@ class TestIntrinsicTimelineOutputSubjects:
         workspace.declare_producer_population(
             self._population(operation=(producer,))
         )
-        with pytest.raises(TypeError, match="exact type does not match"):
-            workspace.land_payload_descendant(
-                address=address,
-                version=self._version(),
-                occurrence_coordinate=0,
-                candidate_occurrence_root=_ROOT_A,
-                operation_occurrence_root=_ROOT_A,
-                execution_terminal_receipt_root=_ROOT_A,
-            )
-        assert workspace.read_timelines() == {}
+        workspace.land_payload_descendant(
+            address=address,
+            version=self._version(),
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_A,
+            operation_occurrence_root=_ROOT_A,
+            execution_terminal_receipt_root=_ROOT_A,
+        )
+        assert constructor_calls == 0
+        assert validator_calls == 0
+        assert address in workspace.read_timelines()
         bundle = workspace.finish()
-        assert bundle.produced_version_population.row_count == 0
+        assert bundle.produced_version_population.row_count == 1
 
-    def test_rebound_outer_validator_and_constructor_refuse_before_landing(
+    def test_rebound_outer_validator_and_constructor_are_not_traversed(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -8507,6 +8517,8 @@ class TestIntrinsicTimelineOutputSubjects:
 
         producer = self._operation_producer(_ROOT_A)
         address = LegalAddress(path=(("section", "1"),))
+        constructor_calls = 0
+        validator_calls = 0
 
         def _rebound_constructor(
             *,
@@ -8516,6 +8528,8 @@ class TestIntrinsicTimelineOutputSubjects:
             | OperationVersionProducer
             | TemporalEventVersionProducer,
         ) -> TimelineProducedVersionOutputSubject:
+            nonlocal constructor_calls
+            constructor_calls += 1
             del output_role
             if type(producer) is not OperationVersionProducer:
                 raise AssertionError("test requires an operation producer")
@@ -8529,6 +8543,8 @@ class TestIntrinsicTimelineOutputSubjects:
             )
 
         def _rebound_outer_validator(**_kwargs: Any) -> None:
+            nonlocal validator_calls
+            validator_calls += 1
             return None
 
         monkeypatch.setattr(
@@ -8545,18 +8561,19 @@ class TestIntrinsicTimelineOutputSubjects:
         workspace.declare_producer_population(
             self._population(operation=(producer,))
         )
-        with pytest.raises(TypeError, match="exact type does not match"):
-            workspace.land_payload_descendant(
-                address=address,
-                version=self._version(),
-                occurrence_coordinate=0,
-                candidate_occurrence_root=_ROOT_A,
-                operation_occurrence_root=_ROOT_A,
-                execution_terminal_receipt_root=_ROOT_A,
-            )
-        assert workspace.read_timelines() == {}
+        workspace.land_payload_descendant(
+            address=address,
+            version=self._version(),
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_A,
+            operation_occurrence_root=_ROOT_A,
+            execution_terminal_receipt_root=_ROOT_A,
+        )
+        assert constructor_calls == 0
+        assert validator_calls == 0
+        assert address in workspace.read_timelines()
         bundle = workspace.finish()
-        assert bundle.produced_version_population.row_count == 0
+        assert bundle.produced_version_population.row_count == 1
 
     def test_output_identity_refuses_bool_ordinal_address_witness(self) -> None:
         from lawvm.core.timeline_occurrence import (
@@ -9420,3 +9437,105 @@ def test_receipt_population_root_replacement_is_not_traversed(
         == baseline.complete_index_account.complete_index_root
     )
     assert finalization.timelines == baseline.timelines
+
+
+def test_production_join_root_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+
+    baseline = _retained_enrichment_finalization()
+    original = cast(
+        Callable[..., str],
+        occurrence_module._production_join_root,
+    )
+    replacement_calls = 0
+
+    def changed_root(*args: object, **kwargs: object) -> str:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        root = original(*args, **kwargs)
+        return root[:-1] + ("0" if root[-1] != "0" else "1")
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_production_join_root",
+        changed_root,
+    )
+    finalization = _retained_enrichment_finalization()
+    assert replacement_calls == 0
+    assert finalization.join_populations == baseline.join_populations
+    assert (
+        finalization.complete_index_account.complete_index_root
+        == baseline.complete_index_account.complete_index_root
+    )
+    assert finalization.timelines == baseline.timelines
+
+
+def test_history_candidate_identity_hash_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+    from lawvm.core.ir import IRNode, IRStatute, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.substrate.canonical_json import JsonValue
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/captured-history-candidate-hash",
+        title="Captured history candidate hash",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="captured-history-candidate-hash-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/captured-history-candidate-hash",
+            effective="2024-01-01",
+        ),
+    )
+    baseline = compile_timelines_ex(base, [operation])
+    assert baseline.complete_version_index_account is not None
+    original = cast(
+        Callable[[JsonValue], str],
+        occurrence_module.timeline_identity_hash,
+    )
+    replacement_calls = 0
+
+    def changed_history_candidate_root(value: JsonValue) -> str:
+        nonlocal replacement_calls
+        if (
+            type(value) is dict
+            and value.get("schema")
+            == occurrence_module._TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA
+        ):
+            replacement_calls += 1
+            root = original(value)
+            return root[:-1] + ("0" if root[-1] != "0" else "1")
+        return original(value)
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "timeline_identity_hash",
+        changed_history_candidate_root,
+    )
+    compiled = compile_timelines_ex(base, [operation])
+    assert compiled.complete_version_index_account is not None
+    assert replacement_calls == 0
+    assert (
+        compiled.complete_version_index_account.operation_receipts
+        == baseline.complete_version_index_account.operation_receipts
+    )
+    assert (
+        compiled.complete_version_index_account.complete_index_root
+        == baseline.complete_version_index_account.complete_index_root
+    )
+    assert compiled.timelines == baseline.timelines

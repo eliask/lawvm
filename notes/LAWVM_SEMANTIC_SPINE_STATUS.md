@@ -395,23 +395,29 @@ performing a root cutover. Enrichment admission and changed-field accounting
 compare the full canonical version projection; indexed-version membership
 joins only by the derived final-version root.
 
-The step-3 identity kernel property holds on the declared timeline identity,
-enrichment, and validation graph. Every helper in its declared closed set of
-semantic projections, roots, validators, and candidate/result carriers is
-resolved either by a module-definition expression or by a captured callable
-parameter before the owning body can run; root construction otherwise reaches
-the one checked `timeline_identity_hash` owner. That owner captures its
-exact-projection guard, canonical serializer, and SHA-256 constructor; the
-guard in turn captures its mapping iterator and typed refusal constructor. A
-mechanical source ratchet parses every Core `timeline*.py` module and refuses a
-load of any declared closed helper from a callable body unless that helper is
-a definition-time-defaulted parameter of that callable. It also refuses
-per-call imports of those helpers and references resolved while defining a
-nested callable.
-Definition-time expressions outside callable bodies and defaults on the
-callable being defined remain permitted. This claim is limited to that
-declared graph and does not absorb the later writer, workspace-aliasing,
-mutation-resistance, or independent-checker contracts listed below.
+The enforced step-3 boundary is the classified timeline identity, enrichment,
+and validation graph. Every helper in its declared closed set of semantic
+projections, roots, builders, comparisons, validators, and candidate/result
+carriers is resolved by a module-definition expression or a bare
+definition-time default before the owning body can run. Root construction in
+that graph reaches the checked `timeline_identity_hash` owner, which captures
+its exact-projection guard, canonical serializer, and SHA-256 constructor; the
+guard captures its mapping iterator and typed refusal constructor. A mechanical
+source ratchet parses every Core `timeline*.py` module and derives the
+module-level root, projection, builder, comparison, validator, and identity-hash
+naming surface. Every derived name must be either in the closed set or in an
+explicit per-name exclusion with a non-step-3 rationale. The same ratchet
+refuses call-time loads and imports of closed helpers, nested-time resolution,
+renamed imports, module-scope helper aliases, wrapped or container-valued
+helper defaults, and dynamic `getattr`/namespace lookups. A same-name import
+re-export and a bare name or attribute as the complete default value remain
+permitted definition-time bindings.
+
+This property does not classify arbitrary helper names outside that naming
+surface. The explicit exclusions cover PIT/materialization, absence-state,
+lineage, invariant-diagnostic, and generic transport-scalar helpers; the later
+writer, workspace-aliasing, mutation-resistance, and independent-checker
+contracts also remain outside it.
 
 Operation producer roots are derived once for the complete declared operation
 population by the canonical effect/occurrence owner. Each population row
@@ -421,10 +427,12 @@ projection, and root. Its validator then rederives the complete
 the exact `LegalOperation`, admitted derivation, and retained derivation
 residuals. The freeze chain, payload and range projections, effect and
 occurrence method bodies, producer schema, and preimage helpers on that
-validation graph are captured at definition time. Its remaining closure
-boundary is builtins, standard-library objects, and the explicitly selected
-`lawvm.substrate` canonical serializer/hash. Neither supplied projection is an
-input to recomputation. Named comparisons then compare supplied and recomputed
+classified validation graph are captured at definition time. Within that
+graph, its audited leaves are builtins, standard-library objects, and the
+explicitly selected `lawvm.substrate` canonical serializer/hash; this does not
+extend the claim to the ratchet's named exclusions or to arbitrary names
+outside its derived surface. Neither supplied projection is an input to
+recomputation. Named comparisons then compare supplied and recomputed
 operation identities by canonical projection and producer identities by
 canonical projection plus the derived producer root; generated dataclass
 equality is not the semantic decision. Projected strings and integers are
@@ -449,9 +457,11 @@ Draft construction and `TimelineProducedVersionRow` each reach output-key
 construction through a definition-time-captured `_compute_output_key`
 reference. The address projector, subject-root computation, role/type helper,
 row identity/root functions, final-version content hash dependency, exact
-carrier classes, and schemas on this validation graph are likewise captured.
-The remaining closure boundary is builtins, standard-library objects, and the
-selected `lawvm.substrate` canonical serializer/hash. The final row
+carrier classes, and schemas on this classified validation graph are likewise
+captured. Within that graph, the audited leaves are builtins,
+standard-library objects, and the selected `lawvm.substrate` canonical
+serializer/hash; the ratchet's exclusions and names outside its derived
+surface remain outside this statement. The final row
 independently cross-checks the key's producer root, role, subject identity
 root, canonical address projection, and final-version root against its own
 fields. Subject admission compares the derived subject root and supplied-key
