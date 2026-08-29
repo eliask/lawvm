@@ -10,7 +10,13 @@ import re as _re
 from collections.abc import Callable
 from typing import NamedTuple
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionVersion,
+    require_exact_legal_address_projection,
+)
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
@@ -19,6 +25,7 @@ from lawvm.roman import roman_to_arabic
 
 _LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
 STRUCTURAL_RENUMBER_SNAPSHOT_ATTR = "lawvm_structural_renumber_snapshot"
+
 
 class LegalAddressSortKey(NamedTuple):
     """Named ordering carrier for every identity axis of a legal address.
@@ -54,7 +61,12 @@ def legal_address_sort_key(
     )
 
 
-def legal_address_identity_token(address: LegalAddress) -> str:
+def legal_address_identity_token(
+    address: LegalAddress,
+    _validate_address: Callable[[LegalAddress], LegalAddress] = (
+        require_exact_legal_address_projection
+    ),
+) -> str:
     """Return a stable string token for an address-bearing event identity.
 
     The display form remains the legacy token for ordinary addresses so
@@ -63,7 +75,12 @@ def legal_address_identity_token(address: LegalAddress) -> str:
     would share one event ID or de-duplication signature.
     """
 
-    rendered = str(address)
+    _validate_address(address)
+    rendered = "/".join(f"{kind}:{label}" for kind, label in address.path)
+    if address.special is not None:
+        rendered += f"/{address.special.value}"
+    if address.root is not None:
+        rendered = f"@{address.root} {rendered}"
     if not address.ordinals:
         return rendered
     ordinal_text = ",".join(

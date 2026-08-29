@@ -71,7 +71,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TypeGuard
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import _jsonable_value, freeze_mapping
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -397,12 +397,30 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
                 )
             resolution = {
                 "resolver_rule_id": operation.parse_witness.resolution.resolver_rule_id,
-                "antecedent_span": operation.parse_witness.resolution.antecedent_span,
-                "context": operation.parse_witness.resolution.context,
+                "antecedent_span": (
+                    [
+                        operation.parse_witness.resolution.antecedent_span[0],
+                        operation.parse_witness.resolution.antecedent_span[1],
+                    ]
+                    if operation.parse_witness.resolution.antecedent_span
+                    is not None
+                    else None
+                ),
+                "context": _jsonable_value(
+                    operation.parse_witness.resolution.context,
+                    path="LegalOperation.parse_witness.resolution.context",
+                ),
             }
         witness = {
             "rule_id": operation.parse_witness.rule_id,
-            "source_span": operation.parse_witness.source_span,
+            "source_span": (
+                [
+                    operation.parse_witness.source_span[0],
+                    operation.parse_witness.source_span[1],
+                ]
+                if operation.parse_witness.source_span is not None
+                else None
+            ),
             "resolution": resolution,
         }
 
@@ -440,7 +458,10 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
                 operation.target_version_dependency.target
             ),
             "rule_id": operation.target_version_dependency.rule_id,
-            "source_span": operation.target_version_dependency.source_span,
+            "source_span": [
+                operation.target_version_dependency.source_span[0],
+                operation.target_version_dependency.source_span[1],
+            ],
         }
 
     text_split: JsonValue = None

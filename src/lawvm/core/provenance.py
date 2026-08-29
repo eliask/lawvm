@@ -370,14 +370,22 @@ class MigrationEvent:
     def __post_init__(self) -> None:
         from lawvm.core.ir import LegalAddress
 
+        for name, value in (
+            ("event_id", self.event_id),
+            ("kind", self.kind),
+            ("effective", self.effective),
+            ("source_statute", self.source_statute),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"MigrationEvent.{name} must be an exact str")
         if not self.event_id:
             raise ValueError("MigrationEvent.event_id must be non-empty")
         if self.kind not in {"renumber", "move", "split", "merge"}:
             raise ValueError(f"unsupported MigrationEvent.kind: {self.kind!r}")
-        if not isinstance(self.from_address, LegalAddress):
-            raise ValueError("MigrationEvent.from_address must be a LegalAddress")
-        if not isinstance(self.to_address, LegalAddress):
-            raise ValueError("MigrationEvent.to_address must be a LegalAddress")
+        if type(self.from_address) is not LegalAddress:
+            raise TypeError("MigrationEvent.from_address must be an exact LegalAddress")
+        if type(self.to_address) is not LegalAddress:
+            raise TypeError("MigrationEvent.to_address must be an exact LegalAddress")
 
 
 class MigrationEventSortKey(NamedTuple):

@@ -14,8 +14,8 @@ from typing import Literal
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
 from lawvm.core.ir import LegalAddress
-from lawvm.substrate.canonical_json import semantic_hash
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.timeline_identity import timeline_identity_hash
 
 TIMELINE_PLAN_SCHEMA = "timeline_compilation_plan_observation.v1"
 TIMELINE_PLAN_RULE_ID = "timeline.compilation_plan_observation.v1"
@@ -56,6 +56,8 @@ class TimelineHistoryOrderPolicy:
     schema: str = TIMELINE_HISTORY_ORDER_POLICY_SCHEMA
 
     def __post_init__(self) -> None:
+        _require_text(self.schema, "TimelineHistoryOrderPolicy.schema")
+        _require_text(self.policy_id, "TimelineHistoryOrderPolicy.policy_id")
         if self.schema != TIMELINE_HISTORY_ORDER_POLICY_SCHEMA:
             raise ValueError("TimelineHistoryOrderPolicy.schema is not supported")
         if self.policy_id != TIMELINE_HISTORY_ORDER_POLICY_ID:
@@ -66,7 +68,7 @@ class TimelineHistoryOrderPolicy:
 
     @property
     def policy_root(self) -> str:
-        return semantic_hash({"schema": self.schema, "policy_id": self.policy_id})
+        return timeline_identity_hash({"schema": self.schema, "policy_id": self.policy_id})
 TIMELINE_PLAN_DEPENDENCY_DISPOSITIONS = frozenset(
     {"none", "admitted", "withheld", "independent_new_insert"}
 )
@@ -99,7 +101,9 @@ def _address_wire(address: LegalAddress | None) -> WireValue:
             for index, ordinal in address.ordinals
         ],
         "root": address.root,
-        "special": address.special,
+        "special": (
+            address.special.value if address.special is not None else None
+        ),
     }
 
 
@@ -139,6 +143,10 @@ class TimelinePlanOperationIdentity:
                 raise ValueError(
                     "TimelinePlanOperationIdentity.occurrence_id requires effect_id"
                 )
+        _require_text(
+            self.identity_status,
+            "TimelinePlanOperationIdentity.identity_status",
+        )
         if self.identity_status not in {
             "resolved",
             "partial",
@@ -171,6 +179,10 @@ class TimelinePlanOperationIdentity:
             raise ValueError(
                 "TimelinePlanOperationIdentity.residual_codes must be unique and sorted"
             )
+        _require_text(
+            self.identity_schema,
+            "TimelinePlanOperationIdentity.identity_schema",
+        )
         if self.identity_schema != TIMELINE_PLAN_OPERATION_IDENTITY_SCHEMA:
             raise ValueError(
                 "TimelinePlanOperationIdentity.identity_schema is not supported"
@@ -382,6 +394,7 @@ class TimelinePlanOperation:
             raise TypeError("TimelinePlanOperation.reference must be TimelinePlanOperationRef")
         _require_text(self.action, "TimelinePlanOperation.action")
         _require_text(self.effective, "TimelinePlanOperation.effective", allow_empty=True)
+        _require_text(self.disposition, "TimelinePlanOperation.disposition")
         if self.disposition not in TIMELINE_PLAN_OPERATION_DISPOSITIONS:
             raise ValueError("TimelinePlanOperation.disposition is not supported")
         for name, values in (
@@ -547,6 +560,7 @@ class TimelinePlanDependency:
     def __post_init__(self) -> None:
         if type(self.dependent) is not TimelinePlanOperationRef:
             raise TypeError("TimelinePlanDependency.dependent must be TimelinePlanOperationRef")
+        _require_text(self.disposition, "TimelinePlanDependency.disposition")
         if self.disposition not in TIMELINE_PLAN_DEPENDENCY_DISPOSITIONS:
             raise ValueError("TimelinePlanDependency.disposition is not supported")
         if type(self.cited) is not tuple or any(
@@ -627,6 +641,14 @@ class TimelineCompilationPlan:
                 "TimelineCompilationPlan.input_account_root may be empty only "
                 "for an unavailable declared population"
             )
+        for name, value in (
+            ("observation_status", self.observation_status),
+            ("declared_population_status", self.declared_population_status),
+            ("identity_capture_status", self.identity_capture_status),
+            ("execution_observation_status", self.execution_observation_status),
+            ("schema", self.schema),
+        ):
+            _require_text(value, f"TimelineCompilationPlan.{name}")
         if self.observation_status not in TIMELINE_PLAN_STATUSES:
             raise ValueError("TimelineCompilationPlan.observation_status is not supported")
         if self.declared_population_status not in TIMELINE_PLAN_STATUSES:
@@ -757,7 +779,7 @@ class TimelineCompilationPlan:
 
     @property
     def observation_root(self) -> str:
-        return semantic_hash(self._identity_wire())
+        return timeline_identity_hash(self._identity_wire())
 
     def to_wire(self) -> dict[str, WireValue]:
         body = self._identity_wire()

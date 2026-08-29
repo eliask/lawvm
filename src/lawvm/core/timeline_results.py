@@ -35,7 +35,11 @@ from lawvm.core.stage_result import (
     Residual,
     StageResult,
 )
-from lawvm.substrate.canonical_json import JsonValue, semantic_hash
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.timeline_identity import (
+    TimelineIdentityProjectionError,
+    timeline_identity_hash,
+)
 
 from lawvm.core.timeline_plan import TimelineCompilationPlan
 from lawvm.core.timeline_occurrence import (
@@ -98,8 +102,8 @@ _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
 )
 
 def _require_text(value: JsonValue, name: str, *, allow_empty: bool = False) -> str:
-    if not isinstance(value, str):
-        raise TypeError(f"{name} must be a string")
+    if type(value) is not str:
+        raise TypeError(f"{name} must be an exact string")
     if not allow_empty and not value.strip():
         raise ValueError(f"{name} must be non-empty")
     if allow_empty and value and not value.strip():
@@ -231,7 +235,7 @@ def timeline_version_state_root(version: ProvisionVersion) -> str:
     content: WireValue = (
         version.content.to_jsonable_dict() if version.content is not None else None
     )
-    return semantic_hash(
+    return timeline_identity_hash(
         {
             "schema": "lawvm.timeline_version_state.v1",
             "effective": version.effective,
@@ -320,6 +324,7 @@ class TimelineCompilationInputAccount:
     replay_authorized: bool = False
 
     def __post_init__(self) -> None:
+        _require_text(self.schema, "TimelineCompilationInputAccount.schema")
         if self.schema != TIMELINE_INPUT_ACCOUNT_SCHEMA:
             raise ValueError(
                 "TimelineCompilationInputAccount.schema is not supported"
@@ -401,8 +406,6 @@ class TimelineCompilationInputAccount:
     def account_root(self) -> str:
         """Return the deterministic root over all input-plane subroots."""
 
-        from lawvm.substrate.canonical_json import semantic_hash
-
         body: dict[str, WireValue] = {
             "schema": self.schema,
             "base_statute_id": self.base_statute_id,
@@ -423,7 +426,7 @@ class TimelineCompilationInputAccount:
             "residuals": [residual.to_wire() for residual in self.residuals],
             "replay_authorized": self.replay_authorized,
         }
-        return semantic_hash(body)
+        return timeline_identity_hash(body)
 
     def to_wire(self) -> dict[str, WireValue]:
         return {
@@ -450,7 +453,7 @@ class TimelineCompilationInputAccount:
         }
 
 
-_EMPTY_CONTRIBUTION_POPULATION_ROOT = semantic_hash(
+_EMPTY_CONTRIBUTION_POPULATION_ROOT = timeline_identity_hash(
     {"schema": "timeline.input.contributions.internal.v1", "rows": []}
 )
 
@@ -481,10 +484,7 @@ def _ordered_temporal_event_population_root(
     diagnostic is owned once, by the paired legacy-account call.
     """
 
-    from lawvm.core.timeline import (
-        TimelineIdentityProjectionError,
-        _timeline_input_temporal_event_projection,
-    )
+    from lawvm.core.timeline import _timeline_input_temporal_event_projection
 
     rows: list[JsonValue] = []
     for event in events:
@@ -504,7 +504,7 @@ def _ordered_temporal_event_population_root(
                 )
             else:
                 raise
-    return semantic_hash(
+    return timeline_identity_hash(
         {
             "schema": TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA,
             "rows": rows,
@@ -536,6 +536,8 @@ class TimelineContributionPolicy:
     schema: str = TIMELINE_CONTRIBUTION_POLICY_SCHEMA
 
     def __post_init__(self) -> None:
+        _require_text(self.schema, "TimelineContributionPolicy.schema")
+        _require_text(self.policy_id, "TimelineContributionPolicy.policy_id")
         if self.schema != TIMELINE_CONTRIBUTION_POLICY_SCHEMA:
             raise ValueError("TimelineContributionPolicy.schema is not supported")
         if self.policy_id not in _TIMELINE_CONTRIBUTION_POLICY_IDS:
@@ -546,7 +548,7 @@ class TimelineContributionPolicy:
 
     @property
     def policy_root(self) -> str:
-        return semantic_hash({"schema": self.schema, "policy_id": self.policy_id})
+        return timeline_identity_hash({"schema": self.schema, "policy_id": self.policy_id})
 
 
 @final
@@ -582,6 +584,10 @@ class TimelineCompleteHistoryInputAccount:
     schema: str = TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA
 
     def __post_init__(self) -> None:
+        _require_text(
+            self.schema,
+            "TimelineCompleteHistoryInputAccount.schema",
+        )
         if self.schema != TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA:
             raise ValueError(
                 "TimelineCompleteHistoryInputAccount.schema is not supported"
@@ -683,7 +689,7 @@ class TimelineCompleteHistoryInputAccount:
             "contribution_count": self.contribution_count,
             "contribution_policy_root": self.contribution_policy.policy_root,
         }
-        return semantic_hash(body)
+        return timeline_identity_hash(body)
 
 
 def _absence_operation_population_root(
@@ -705,10 +711,10 @@ def _absence_operation_population_root(
     for operation in operations:
         core_operation = build_legal_operation_without_scope_confidence(operation)
         rows.append(to_wire_jsonable(closed_legal_operation_projection(core_operation)))
-    return semantic_hash(
+    return timeline_identity_hash(
         {
             "schema": "lawvm.timeline_input.operations.v1",
-            "rows": sorted(rows, key=lambda row: semantic_hash(row)),
+            "rows": sorted(rows, key=lambda row: timeline_identity_hash(row)),
         }
     )
 
@@ -850,7 +856,7 @@ class TimelineAbsenceWriteBinding:
 def _absence_write_bindings_root(
     bindings: tuple[TimelineAbsenceWriteBinding, ...],
 ) -> str:
-    return semantic_hash(
+    return timeline_identity_hash(
         {
             "schema": "lawvm.timeline_absence_write_bindings.v1",
             "rows": [binding.to_wire() for binding in bindings],
@@ -970,6 +976,10 @@ class TimelineAbsenceAdmissionContext:
                 "TimelineAbsenceAdmissionContext must retain its immutable "
                 "compile-owned population seal"
             )
+        _require_text(
+            self.schema,
+            "TimelineAbsenceAdmissionContext.schema",
+        )
         if self.schema != TIMELINE_ABSENCE_ADMISSION_SCHEMA:
             raise ValueError("TimelineAbsenceAdmissionContext.schema is not supported")
         if type(self.operations) is not tuple or any(
@@ -1132,6 +1142,10 @@ class TimelineBaseSeedAccount:
                 "TimelineBaseSeedAccount.seeded_occurrence_roots must "
                 "conserve seeded_address_count 1:1 when supplied"
             )
+        _require_text(
+            self.seed_status,
+            "TimelineBaseSeedAccount.seed_status",
+        )
         if self.seed_status not in {"complete", "degraded", "unavailable"}:
             raise ValueError("TimelineBaseSeedAccount.seed_status is not supported")
         if type(self.residuals) is not tuple or any(
@@ -1154,6 +1168,10 @@ class TimelineBaseSeedAccount:
             )
         )
         object.__setattr__(self, "residuals", ordered_residuals)
+        _require_text(
+            self.schema,
+            "TimelineBaseSeedAccount.schema",
+        )
         if self.schema != TIMELINE_BASE_SEED_ACCOUNT_SCHEMA:
             raise ValueError("TimelineBaseSeedAccount.schema is not supported")
         if type(self.replay_authorized) is not bool or self.replay_authorized:
@@ -1167,9 +1185,7 @@ class TimelineBaseSeedAccount:
 
     @property
     def account_root(self) -> str:
-        from lawvm.substrate.canonical_json import semantic_hash
-
-        return semantic_hash(
+        return timeline_identity_hash(
             {
                 "schema": self.schema,
                 "input_account_root": self.input_account_root,
@@ -1251,6 +1267,20 @@ class TimelinePreExecutionObservation:
                 "TimelinePreExecutionObservation.plan must be an exact "
                 "TimelineCompilationPlan"
             )
+        for name, value in (
+            ("capture_status", self.capture_status),
+            (
+                "population_disposition_status",
+                self.population_disposition_status,
+            ),
+            ("identity_status", self.identity_status),
+            ("dependency_account_status", self.dependency_account_status),
+            ("footprint_status", self.footprint_status),
+            ("planning_issue_status", self.planning_issue_status),
+            ("execution_observation_status", self.execution_observation_status),
+            ("schema", self.schema),
+        ):
+            _require_text(value, f"TimelinePreExecutionObservation.{name}")
         if self.schema != TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA:
             raise ValueError("TimelinePreExecutionObservation.schema is not supported")
         if self.capture_status not in {"available", "degraded", "unavailable"}:
@@ -1296,9 +1326,7 @@ class TimelinePreExecutionObservation:
 
     @property
     def observation_root(self) -> str:
-        from lawvm.substrate.canonical_json import semantic_hash
-
-        return semantic_hash(
+        return timeline_identity_hash(
             {
                 "schema": self.schema,
                 "input_account_root": self.input_account.account_root,

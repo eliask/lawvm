@@ -77,6 +77,10 @@ class _Sha256Accumulator(Protocol):
     def hexdigest(self) -> str: ...
 
 
+class OperationIdentityProjectionError(TypeError):
+    """Nominal refusal from a typed operation-identity projector."""
+
+
 @dataclass(slots=True, match_args=False)
 class _CanonicalNodeBytesCache:
     """Bounded identity cache for complete canonical IR subtree bytes.
@@ -430,17 +434,29 @@ def _selector_projection(
     _selector_type: type[TextSelector] = TextSelector,
 ) -> dict[str, JsonValue]:
     if type(selector) is not _selector_type:
-        raise TypeError("selector must be exactly TextSelector")
+        raise OperationIdentityProjectionError(
+            "selector must be exactly TextSelector"
+        )
     if type(selector.match_text) is not str:
-        raise TypeError("TextSelector.match_text must be an exact str")
+        raise OperationIdentityProjectionError(
+            "TextSelector.match_text must be an exact str"
+        )
     if type(selector.occurrence) is not int:
-        raise TypeError("TextSelector.occurrence must be an exact int")
+        raise OperationIdentityProjectionError(
+            "TextSelector.occurrence must be an exact int"
+        )
     if type(selector.end_occurrence) is not int:
-        raise TypeError("TextSelector.end_occurrence must be an exact int")
+        raise OperationIdentityProjectionError(
+            "TextSelector.end_occurrence must be an exact int"
+        )
     if selector.end_match_text is not None and type(selector.end_match_text) is not str:
-        raise TypeError("TextSelector.end_match_text must be an exact str or None")
+        raise OperationIdentityProjectionError(
+            "TextSelector.end_match_text must be an exact str or None"
+        )
     if type(selector.occurrence_mode) is not str:
-        raise TypeError("TextSelector.occurrence_mode must be an exact str")
+        raise OperationIdentityProjectionError(
+            "TextSelector.occurrence_mode must be an exact str"
+        )
     return {
         "match_text": selector.match_text,
         "occurrence": selector.occurrence,
@@ -459,11 +475,17 @@ def _text_patch_projection(
     ),
 ) -> dict[str, JsonValue]:
     if type(patch) is not _patch_type:
-        raise TypeError("patch must be exactly TextPatchSpec")
+        raise OperationIdentityProjectionError(
+            "patch must be exactly TextPatchSpec"
+        )
     if type(patch.kind) is not _patch_kind_type:
-        raise TypeError("TextPatchSpec.kind must be exactly TextPatchKindEnum")
+        raise OperationIdentityProjectionError(
+            "TextPatchSpec.kind must be exactly TextPatchKindEnum"
+        )
     if patch.replacement is not None and type(patch.replacement) is not str:
-        raise TypeError("TextPatchSpec.replacement must be an exact str or None")
+        raise OperationIdentityProjectionError(
+            "TextPatchSpec.replacement must be an exact str or None"
+        )
     return {
         "kind": patch.kind.value,
         "selector": _project_selector(patch.selector),
@@ -481,22 +503,28 @@ def _text_split_projection(
     ),
 ) -> dict[str, JsonValue]:
     if type(split) is not _split_type:
-        raise TypeError("split must be exactly TextSplitSpec")
+        raise OperationIdentityProjectionError(
+            "split must be exactly TextSplitSpec"
+        )
     if type(split.children) is not tuple:
-        raise TypeError("TextSplitSpec.children must be an exact tuple")
+        raise OperationIdentityProjectionError(
+            "TextSplitSpec.children must be an exact tuple"
+        )
     if type(split.source_rule_id) is not str:
-        raise TypeError("TextSplitSpec.source_rule_id must be an exact str")
+        raise OperationIdentityProjectionError(
+            "TextSplitSpec.source_rule_id must be an exact str"
+        )
     for index, child in enumerate(split.children):
         if type(child) is not _child_type:
-            raise TypeError(
+            raise OperationIdentityProjectionError(
                 f"TextSplitSpec.children[{index}] must be exactly TextSplitChildSpec"
             )
         if type(child.kind) is not _node_kind_type:
-            raise TypeError(
+            raise OperationIdentityProjectionError(
                 f"TextSplitSpec.children[{index}].kind must be exactly IRNodeKind"
             )
         if type(child.label) is not str:
-            raise TypeError(
+            raise OperationIdentityProjectionError(
                 f"TextSplitSpec.children[{index}].label must be an exact str"
             )
     return {
@@ -672,7 +700,9 @@ def _projected_typed_digest(
     _digest: Callable[..., tuple[str, tuple[OperationIdentityResidual, ...]]] = (
         _typed_digest
     ),
-    _projection_errors: tuple[type[BaseException], ...] = (TypeError,),
+    _projection_errors: tuple[type[BaseException], ...] = (
+        OperationIdentityProjectionError,
+    ),
     _residual_type: type[OperationIdentityResidual] = OperationIdentityResidual,
     _residual_code: OperationIdentityResidualCode = (
         OperationIdentityResidualCode.EFFECT_RIDER_UNAVAILABLE

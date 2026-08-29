@@ -18,7 +18,7 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple, Never
+from typing import Literal, NamedTuple
 from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import (
@@ -180,7 +180,14 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperationRef,
 )
 import lawvm.core.timeline_plan as _timeline_plan_module
-from lawvm.substrate.canonical_json import JsonValue, semantic_hash
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.timeline_identity import (
+    TIMELINE_IDENTITY_PROJECTION_RULE_ID,
+    TimelineIdentityProjectionError,
+    require_exact_timeline_identity_projection as _require_exact_timeline_identity_projection,
+    timeline_identity_hash,
+    timeline_identity_projection_error as _timeline_identity_projection_error,
+)
 from lawvm.core.timeline_selection import (
     VersionSelectionResult,
     content_is_repeal_placeholder as _content_is_repeal_placeholder,
@@ -618,56 +625,6 @@ def select_active_version_ex(
 # enforces that invariant when each key is constructed.
 
 
-TIMELINE_IDENTITY_PROJECTION_RULE_ID = (
-    "core.timeline.identity_projection_scalar_shape.v1"
-)
-
-
-class TimelineIdentityProjectionError(TypeError):
-    """A timeline identity input has projection-incongruent scalar shape."""
-
-
-def _timeline_identity_projection_error(*, path: str, expected: str) -> Never:
-    raise TimelineIdentityProjectionError(
-        f"{TIMELINE_IDENTITY_PROJECTION_RULE_ID}: {path} must be {expected}"
-    )
-
-
-def _require_exact_timeline_identity_projection(
-    value: JsonValue,
-    *,
-    path: str,
-) -> JsonValue:
-    """Refuse dynamic scalar species before a timeline projection is hashed."""
-
-    value_type = type(value)
-    if value is None or value_type in {str, int, bool}:
-        return value
-    if value_type is list:
-        for index, nested in enumerate(value):
-            _require_exact_timeline_identity_projection(
-                nested,
-                path=f"{path}[{index}]",
-            )
-        return value
-    if value_type is dict:
-        for key, nested in dict.items(value):
-            if type(key) is not str:
-                _timeline_identity_projection_error(
-                    path=f"{path}.<key>",
-                    expected="an exact str",
-                )
-            _require_exact_timeline_identity_projection(
-                nested,
-                path=f"{path}.{key}",
-            )
-        return value
-    _timeline_identity_projection_error(
-        path=path,
-        expected="an exact JSON scalar, list, or mapping",
-    )
-
-
 def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValue:
     """Use the closed neutral address projection for the input account."""
 
@@ -913,7 +870,12 @@ def _timeline_intrinsic_temporal_event_projection(
 def _timeline_input_migration_projection(event: MigrationEvent) -> JsonValue:
     """Project one migration event and retain opaque witnesses as residuals."""
 
-    return {
+    if type(event) is not MigrationEvent:
+        _timeline_identity_projection_error(
+            path="MigrationEvent",
+            expected="exactly MigrationEvent",
+        )
+    projection: JsonValue = {
         "event_id": event.event_id,
         "kind": event.kind,
         "from_address": _timeline_input_address_projection(event.from_address),
@@ -922,15 +884,19 @@ def _timeline_input_migration_projection(event: MigrationEvent) -> JsonValue:
         "source_statute": event.source_statute,
         "witness_type": type(event.witness).__name__ if event.witness is not None else None,
     }
+    return _require_exact_timeline_identity_projection(
+        projection,
+        path="timeline.migration_event",
+    )
 
 
 def _timeline_input_rows_root(schema: str, rows: list[JsonValue]) -> str:
     """Commit an order-independent, complete row population root."""
 
-    return semantic_hash(
+    return timeline_identity_hash(
         {
             "schema": schema,
-            "rows": sorted(rows, key=semantic_hash),
+            "rows": sorted(rows, key=timeline_identity_hash),
         }
     )
 
@@ -1147,7 +1113,7 @@ def _build_timeline_compilation_input_account(
         base_statute_id=base.statute_id,
         base_date=base_date,
         base_enacted_date=base_enacted_date,
-        base_root=semantic_hash(base_projection),
+        base_root=timeline_identity_hash(base_projection),
         operation_root=_timeline_input_rows_root(
             "lawvm.timeline_input.operations.v1", operation_rows
         ),
@@ -1160,8 +1126,8 @@ def _build_timeline_compilation_input_account(
         authorization_root=_timeline_input_rows_root(
             "lawvm.timeline_input.authorizations.v1", authorization_rows
         ),
-        authority_context_root=semantic_hash(authority_projection),
-        label_normalization_root=semantic_hash(label_projection),
+        authority_context_root=timeline_identity_hash(authority_projection),
+        label_normalization_root=timeline_identity_hash(label_projection),
         operation_count=len(ops),
         temporal_event_count=len(temporal_events),
         migration_event_count=len(migration_events),
@@ -1349,7 +1315,7 @@ def _timeline_base_seed_occurrence_roots(
     """
 
     return tuple(
-        semantic_hash(row)
+        timeline_identity_hash(row)
         for row in _timeline_base_seed_rows(base, label_norm=label_norm)
     )
 
@@ -1383,7 +1349,7 @@ def _joined_base_occurrence_roots_from_base_timelines(
                 ordinals=address.ordinals,
                 root=address.root,
             )
-        row_root = semantic_hash(
+        row_root = timeline_identity_hash(
             _timeline_base_seed_identity_projection(
                 address,
                 content_root=irnode_content_hash(node),
@@ -1405,7 +1371,7 @@ def _joined_base_occurrence_roots_from_base_timelines(
                 "base population address does not name a base-seed version in "
                 f"the finalized timelines map: {address!r}"
             )
-        timeline_root = semantic_hash(
+        timeline_root = timeline_identity_hash(
             _timeline_base_seed_identity_projection(
                 address,
                 content_root=base_version.content_hash,
@@ -1431,8 +1397,8 @@ def _build_timeline_base_seed_account(
     """Account for the exact base population seeded by the incumbent owner."""
 
     seeded_rows = _timeline_base_seed_rows(base, label_norm=label_norm)
-    title_root = semantic_hash({"title": base.title})
-    supplements_root = semantic_hash(
+    title_root = timeline_identity_hash({"title": base.title})
+    supplements_root = timeline_identity_hash(
         {
             "supplements": [supplement.to_jsonable_dict() for supplement in base.supplements]
         }
@@ -1457,7 +1423,7 @@ def _build_timeline_base_seed_account(
             "lawvm.timeline_base_seed.addresses.v1", seeded_rows
         ),
         seeded_address_count=len(seeded_rows),
-        seeded_occurrence_roots=tuple(semantic_hash(row) for row in seeded_rows),
+        seeded_occurrence_roots=tuple(timeline_identity_hash(row) for row in seeded_rows),
         title_root=title_root,
         supplements_root=supplements_root,
         label_normalization_root=input_account.label_normalization_root,
@@ -1687,14 +1653,14 @@ def compile_timelines(
             identity_row.producer_identity.producer_occurrence_root
         )
         return _OperationProductionRoots(
-            candidate_occurrence_root=semantic_hash(
+            candidate_occurrence_root=timeline_identity_hash(
                 {
                     "schema": "timeline.operation_candidate_occurrence.internal.v2",
                     "operation_occurrence_root": operation_occurrence_root,
                 }
             ),
             operation_occurrence_root=operation_occurrence_root,
-            execution_terminal_receipt_root=semantic_hash(
+            execution_terminal_receipt_root=timeline_identity_hash(
                 {
                     "schema": "timeline.operation_terminal.internal.v2",
                     "operation_occurrence_root": operation_occurrence_root,
@@ -1703,7 +1669,7 @@ def compile_timelines(
         )
 
     def _temporal_event_occurrence_root(event: TemporalEvent) -> str:
-        return semantic_hash(
+        return timeline_identity_hash(
             {
                 "schema": "timeline.temporal_event_occurrence.internal.v2",
                 "event": _timeline_intrinsic_temporal_event_projection(event),
@@ -1879,7 +1845,7 @@ def compile_timelines(
             content=node,
             content_hash=irnode_content_hash(node),
         )
-        base_root = semantic_hash(
+        base_root = timeline_identity_hash(
             _timeline_base_seed_identity_projection(
                 address,
                 content_root=initial_version.content_hash,
@@ -2018,7 +1984,7 @@ def compile_timelines(
         content=title_node,
         content_hash=irnode_content_hash(title_node),
     )
-    title_root = semantic_hash(
+    title_root = timeline_identity_hash(
         _timeline_base_seed_identity_projection(
             title_address,
             content_root=title_version.content_hash,
@@ -2736,7 +2702,7 @@ def compile_timelines(
             }
         )
     accepted_operation_root = _absence_operation_population_root(tuple(executable_ops))
-    compile_context_root = semantic_hash(
+    compile_context_root = timeline_identity_hash(
         {
             "schema": "lawvm.timeline.compile_context.v1",
             "accepted_operation_root": accepted_operation_root,

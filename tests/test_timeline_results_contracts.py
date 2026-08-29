@@ -1752,6 +1752,175 @@ def test_operation_rider_and_payload_projection_refuse_nonexact_scalars() -> Non
     )
 
 
+def test_timeline_identity_chokepoint_refuses_input_and_plan_text_subtypes() -> None:
+    from lawvm.core.timeline_identity import TimelineIdentityProjectionError
+    from lawvm.core.timeline_plan import (
+        TIMELINE_PLAN_OPERATION_IDENTITY_SCHEMA,
+    )
+
+    class ComparisonEqualText(str):
+        def __new__(cls, value: str, registered: str):
+            instance = super().__new__(cls, value)
+            cast(Any, instance).registered = registered
+            return instance
+
+        def __eq__(self, other: object) -> bool:
+            return other == cast(Any, self).registered
+
+        def __hash__(self) -> int:
+            return hash(cast(Any, self).registered)
+
+    base_id = ComparisonEqualText(
+        "alternate-base-id",
+        "test/exact-input-projection",
+    )
+    assert base_id == "test/exact-input-projection"
+    base = IRStatute(
+        statute_id=base_id,
+        title="Exact input projection",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    with pytest.raises(
+        TimelineIdentityProjectionError,
+        match="statute_id.*exact JSON scalar",
+    ):
+        compile_timelines_ex(base, [])
+
+    with pytest.raises(TypeError, match="MigrationEvent.source_statute"):
+        MigrationEvent(
+            event_id="migration:exact-input-projection",
+            kind="move",
+            from_address=LegalAddress(path=(("section", "1"),)),
+            to_address=LegalAddress(path=(("section", "2"),)),
+            source_statute=ComparisonEqualText(
+                "alternate-source-statute",
+                "2024/registered-source",
+            ),
+        )
+
+    with pytest.raises(TypeError, match="identity_status.*string"):
+        TimelinePlanOperationIdentity(
+            effect_id="sha256:" + ("31" * 32),
+            occurrence_id="sha256:" + ("32" * 32),
+            identity_status=cast(
+                Any,
+                ComparisonEqualText("alternate-status", "resolved"),
+            ),
+        )
+    with pytest.raises(TypeError, match="identity_schema.*string"):
+        TimelinePlanOperationIdentity(
+            effect_id="sha256:" + ("31" * 32),
+            occurrence_id="sha256:" + ("32" * 32),
+            identity_status="resolved",
+            identity_schema=ComparisonEqualText(
+                "alternate-schema",
+                TIMELINE_PLAN_OPERATION_IDENTITY_SCHEMA,
+            ),
+        )
+
+
+def test_projected_typed_digest_propagates_internal_type_error() -> None:
+    from lawvm.core.operation_calculus import _projected_typed_digest
+
+    def internal_failure(_value: object) -> JsonValue:
+        raise TypeError("internal projection contract violation")
+
+    with pytest.raises(TypeError, match="internal projection contract violation"):
+        _projected_typed_digest(
+            "test_internal_projection",
+            object(),
+            field="test",
+            project=internal_failure,
+        )
+
+
+def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
+    import ast
+    from pathlib import Path
+
+    core = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "core"
+    owner = core / "timeline_identity.py"
+    identity_modules = tuple(sorted(core.glob("timeline*.py")))
+    bypasses: list[str] = []
+    for path in identity_modules:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        substrate_imports = [
+            (node.lineno, alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            and node.module == "lawvm.substrate.canonical_json"
+            for alias in node.names
+            if alias.name == "semantic_hash"
+        ]
+        canonical_serializer_imports = [
+            (node.lineno, alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            and node.module == "lawvm.substrate.canonical_json"
+            for alias in node.names
+            if alias.name == "canonical_json_bytes"
+        ]
+        hashlib_imports = [
+            (node.lineno, alias.name)
+            for node in ast.walk(tree)
+            if (
+                isinstance(node, ast.Import)
+                and any(alias.name == "hashlib" for alias in node.names)
+            )
+            or (
+                isinstance(node, ast.ImportFrom)
+                and node.module == "hashlib"
+            )
+            for alias in node.names
+        ]
+        direct_calls = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and (
+                (
+                    isinstance(node.func, ast.Name)
+                    and node.func.id == "semantic_hash"
+                )
+                or (
+                    isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "semantic_hash"
+                )
+            )
+        ]
+        if path == owner:
+            assert substrate_imports == []
+            assert len(canonical_serializer_imports) == 1
+            assert canonical_serializer_imports[0][1] == "canonical_json_bytes"
+            assert [name for _line, name in hashlib_imports] == ["sha256"]
+            assert direct_calls == []
+            continue
+        bypasses.extend(
+            f"{path.name}:{line}: substrate semantic_hash import"
+            for line, _name in substrate_imports
+        )
+        bypasses.extend(
+            f"{path.name}:{line}: direct semantic_hash call"
+            for line in direct_calls
+        )
+        bypasses.extend(
+            f"{path.name}:{line}: direct {name} hash substrate import"
+            for line, name in hashlib_imports
+        )
+    assert bypasses == []
+
+    routed_modules = {
+        "timeline.py",
+        "timeline_occurrence.py",
+        "timeline_plan.py",
+        "timeline_results.py",
+    }
+    for module_name in routed_modules:
+        source = (core / module_name).read_text(encoding="utf-8")
+        assert "from lawvm.core.timeline_identity import" in source
+        assert "timeline_identity_hash(" in source
+
+
 def test_timeline_identity_routes_refuse_boolean_ordinal_scope() -> None:
     from lawvm.core.ir_helpers import irnode_content_hash
     from lawvm.core.timeline import (
@@ -1760,6 +1929,9 @@ def test_timeline_identity_routes_refuse_boolean_ordinal_scope() -> None:
         _timeline_intrinsic_temporal_event_projection,
     )
     from lawvm.core.timeline_results import _ordered_temporal_event_population_root
+    from lawvm.core.timeline_occurrence import (
+        _temporal_event_root_from_ordered_events,
+    )
     from lawvm.core.timeline_temporal_events import matches_scope_addresses
 
     integer_address = LegalAddress(
@@ -1788,6 +1960,8 @@ def test_timeline_identity_routes_refuse_boolean_ordinal_scope() -> None:
         )
     with pytest.raises(TypeError, match="ordinal must be an exact int"):
         _ordered_temporal_event_population_root((event,))
+    with pytest.raises(TypeError, match="ordinal must be an exact int"):
+        _temporal_event_root_from_ordered_events((event,))
     with pytest.raises(TypeError, match="ordinal must be an exact int"):
         matches_scope_addresses(event.scope, (integer_address,))
 

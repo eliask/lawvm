@@ -359,7 +359,7 @@ def test_migration_event_validates_identity_kind_and_addresses() -> None:
             from_address=from_addr,
             to_address=to_addr,
         )
-    with pytest.raises(ValueError, match="from_address must be a LegalAddress"):
+    with pytest.raises(TypeError, match="from_address must be an exact LegalAddress"):
         MigrationEvent(
             event_id="mig-3",
             kind="renumber",

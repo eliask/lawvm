@@ -42,7 +42,13 @@ def _target_identity_text(target: object) -> str:
     """Render a valid address with its sparse identity, or preserve a bad witness."""
 
     if isinstance(target, LegalAddress):
-        return legal_address_identity_token(target)
+        try:
+            return legal_address_identity_token(target)
+        except TypeError:
+            # An exact carrier with projection-incongruent inner fields is a
+            # bad witness too: this text is adjudication diagnostics, never
+            # identity bytes, so preserve the witness instead of refusing.
+            return str(target)
     return str(target)
 
 

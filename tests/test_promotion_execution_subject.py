@@ -321,7 +321,7 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
             "root": None,
         },
         "rule_id": "test.target_version",
-        "source_span": (2, 4),
+        "source_span": [2, 4],
     }
     assert projection["parameter_update"] == {
         "rule_id": "test.parameter_update",

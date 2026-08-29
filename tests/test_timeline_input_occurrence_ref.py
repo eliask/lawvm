@@ -79,12 +79,14 @@ def _synthetic_produced_ledger_for_map(
         TimelineProducedVersionOutputRole,
         TimelineProducedVersionPopulation,
         TimelineProducedVersionRow,
+        TimelineVersionProductionJoin,
         _MapVersionSlot,
         _build_reconciliation_receipts,
         _closed_output_subject_for_producer,
         _compute_output_key,
         _compute_row_identity,
         _compute_row_root,
+        _production_join_root,
     )
     from lawvm.substrate.canonical_json import semantic_hash
 
@@ -180,13 +182,41 @@ def _synthetic_produced_ledger_for_map(
             }
         ),
     )
+    production_join_rows: list[TimelineVersionProductionJoin] = []
+    for row in canonical_rows:
+        producer = row.producer
+        if type(producer) is not BaseVersionProducer:
+            raise AssertionError("synthetic map rows must use base producers")
+        production_join_rows.append(
+            TimelineVersionProductionJoin(
+                producer=producer,
+                input_occurrence_root=producer.base_occurrence_root,
+                terminal_receipt_root=producer.terminal_receipt_root,
+                produced_row_identities=(row.row_identity,),
+                produced_row_roots=(row.row_root,),
+                enrichment_join_roots=(),
+                output_count=1,
+                enrichment_count=0,
+                join_root=_production_join_root(
+                    producer_root=producer.producer_root,
+                    input_occurrence_root=producer.base_occurrence_root,
+                    terminal_receipt_root=producer.terminal_receipt_root,
+                    produced_row_identities=(row.row_identity,),
+                    produced_row_roots=(row.row_root,),
+                    enrichment_join_roots=(),
+                ),
+            )
+        )
+    production_joins = tuple(
+        sorted(production_join_rows, key=lambda join: join.join_root)
+    )
     reconciliation = _build_reconciliation_receipts(slots, population)
     joins = TimelineProducedVersionJoinPopulations(
-        production_joins=(),
+        production_joins=production_joins,
         production_join_population_root=semantic_hash(
             {
                 "schema": "timeline.version_production_join.internal.v3.population",
-                "join_roots": [],
+                "join_roots": [join.join_root for join in production_joins],
             }
         ),
         enrichment_joins=(),
@@ -214,6 +244,22 @@ def _require_join_populations(compiled: object):
     if join_populations is not None:
         return join_populations
     raise AssertionError("compile result must carry join populations")
+
+
+def _base_population_for_finalization(
+    account: TimelineCompleteVersionIndexAccount,
+):
+    from lawvm.core.timeline_occurrence import (
+        TimelineHistoryBaseOccurrencePopulation,
+    )
+
+    return TimelineHistoryBaseOccurrencePopulation.build(
+        occurrence_roots=tuple(
+            receipt.occurrence_root for receipt in account.base_receipts
+        ),
+        complete_history_input_root=account.complete_history_input_root,
+        input_account_root=account.legacy_index_account.input_account_root,
+    )
 
 _TIMELINE_CARRIER_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
     {
@@ -323,6 +369,7 @@ def _timeline_carrier_samples() -> tuple[object, ...]:
         complete_index_account=complete,
         produced_version_ledger=_require_produced_version_ledger(compiled),
         join_populations=_require_join_populations(compiled),
+        base_population=_base_population_for_finalization(complete),
     )
     return (
         TimelineHistoryOrderPolicy(),
@@ -343,6 +390,154 @@ def _timeline_carrier_samples() -> tuple[object, ...]:
         complete,
         finalization,
     )
+
+
+def test_identity_carriers_refuse_account_and_enrichment_text_subtypes() -> None:
+    from lawvm.core.timeline_occurrence import TimelineVersionEnrichmentJoin
+
+    class ComparisonEqualText(str):
+        def __new__(cls, value: str, registered: str):
+            instance = super().__new__(cls, value)
+            cast(Any, instance).registered = registered
+            return instance
+
+        def __eq__(self, other: object) -> bool:
+            return other == cast(Any, self).registered
+
+        def __hash__(self) -> int:
+            return hash(cast(Any, self).registered)
+
+    samples = _timeline_carrier_samples()
+    complete_account = cast(TimelineCompleteVersionIndexAccount, samples[-2])
+    with pytest.raises(TypeError, match="schema must be an exact str"):
+        replace(
+            complete_account,
+            schema=ComparisonEqualText(
+                "alternate-complete-account-schema",
+                complete_account.schema,
+            ),
+        )
+
+    with pytest.raises(TypeError, match="changed_fields.*exact strings"):
+        TimelineVersionEnrichmentJoin(
+            temporal_event_producer_root=_ROOT_A,
+            creator_producer_root=_ROOT_B,
+            address=LegalAddress(path=(("section", "1"),)),
+            before_version_root=_ROOT_A,
+            after_version_root=_ROOT_B,
+            changed_fields=(
+                ComparisonEqualText("alternate-field", "expires"),
+            ),
+            enrichment_join_root=_ROOT_A,
+        )
+
+
+def test_finalization_rejoins_base_receipts_and_production_rows() -> None:
+    from lawvm.core.timeline_identity import timeline_identity_hash
+    from lawvm.core.timeline_occurrence import (
+        TimelineVersionProductionJoin,
+        _history_receipt_population_root,
+        _production_join_root,
+    )
+
+    finalization = cast(
+        TimelineVersionIndexFinalization,
+        _timeline_carrier_samples()[-1],
+    )
+    complete_account = finalization.complete_index_account
+    assert complete_account.base_receipts
+    replaced_base_receipts = (
+        replace(
+            complete_account.base_receipts[0],
+            occurrence_root=_ROOT_B,
+        ),
+        *complete_account.base_receipts[1:],
+    )
+    forged_base_account = replace(
+        complete_account,
+        base_receipts=replaced_base_receipts,
+        base_receipt_population_root=_history_receipt_population_root(
+            replaced_base_receipts,
+            population_kind=TimelineHistoryOriginKind.BASE_VERSION,
+        ),
+    )
+    with pytest.raises(ValueError, match="base receipt roots.*supplied base"):
+        replace(
+            finalization,
+            complete_index_account=forged_base_account,
+        )
+
+    production_join = next(
+        join
+        for join in finalization.join_populations.production_joins
+        if join.output_count == 1
+    )
+    with pytest.raises(TypeError, match="exact sha256"):
+        TimelineVersionProductionJoin(
+            producer=production_join.producer,
+            input_occurrence_root=production_join.input_occurrence_root,
+            terminal_receipt_root=production_join.terminal_receipt_root,
+            produced_row_identities=("plain-row-identity",),
+            produced_row_roots=("plain-row-root",),
+            enrichment_join_roots=production_join.enrichment_join_roots,
+            output_count=True,
+            enrichment_count=production_join.enrichment_count,
+            join_root=_ROOT_A,
+        )
+    with pytest.raises(TypeError, match="output_count.*exact int"):
+        replace(production_join, output_count=True)
+
+    forged_join = TimelineVersionProductionJoin(
+        producer=production_join.producer,
+        input_occurrence_root=production_join.input_occurrence_root,
+        terminal_receipt_root=production_join.terminal_receipt_root,
+        produced_row_identities=(_ROOT_A,),
+        produced_row_roots=(_ROOT_B,),
+        enrichment_join_roots=production_join.enrichment_join_roots,
+        output_count=1,
+        enrichment_count=production_join.enrichment_count,
+        join_root=_production_join_root(
+            producer_root=production_join.producer.producer_root,
+            input_occurrence_root=production_join.input_occurrence_root,
+            terminal_receipt_root=production_join.terminal_receipt_root,
+            produced_row_identities=(_ROOT_A,),
+            produced_row_roots=(_ROOT_B,),
+            enrichment_join_roots=production_join.enrichment_join_roots,
+        ),
+    )
+    forged_production_joins = tuple(
+        sorted(
+            (
+                forged_join if join is production_join else join
+                for join in finalization.join_populations.production_joins
+            ),
+            key=lambda join: join.join_root,
+        )
+    )
+    forged_production_root = timeline_identity_hash(
+        {
+            "schema": "timeline.version_production_join.internal.v3.population",
+            "join_roots": [join.join_root for join in forged_production_joins],
+        }
+    )
+    forged_join_populations = replace(
+        finalization.join_populations,
+        production_joins=forged_production_joins,
+        production_join_population_root=forged_production_root,
+    )
+    forged_join_account = replace(
+        complete_account,
+        production_join_population_root=forged_production_root,
+    )
+    with pytest.raises(
+        ValueError,
+        match="production join row identities and roots.*actual produced-version",
+    ):
+        replace(
+            finalization,
+            complete_index_account=forged_join_account,
+            join_populations=forged_join_populations,
+        )
 
 
 def test_equal_but_distinct_rows_keep_distinct_coordinates() -> None:
@@ -1643,6 +1838,7 @@ def test_finalize_rejects_empty_or_wrong_base_and_event_populations() -> None:
             complete_index_account=good.complete_index_account,
             produced_version_ledger=_require_produced_version_ledger(good),
             join_populations=_require_join_populations(good),
+            base_population=good.base_population,
         )
 
 
@@ -1899,6 +2095,7 @@ def test_event_index_join_rejects_foreign_reordered_base() -> None:
         complete_index_account=complete,
         produced_version_ledger=joined_ledger,
         join_populations=joined_joins,
+        base_population=_base_population_for_finalization(complete),
     )
     with pytest.raises(ValueError, match="missing an indexed event address"):
         TimelineVersionIndexFinalization(
@@ -1907,6 +2104,7 @@ def test_event_index_join_rejects_foreign_reordered_base() -> None:
             complete_index_account=complete,
             produced_version_ledger=joined_ledger,
             join_populations=joined_joins,
+            base_population=_base_population_for_finalization(complete),
         )
     with pytest.raises(
         ValueError,
@@ -1918,6 +2116,7 @@ def test_event_index_join_rejects_foreign_reordered_base() -> None:
             complete_index_account=complete,
             produced_version_ledger=joined_ledger,
             join_populations=joined_joins,
+            base_population=_base_population_for_finalization(complete),
         )
     mutated = ProvisionVersion(
         effective="1999-01-01",
@@ -1938,6 +2137,7 @@ def test_event_index_join_rejects_foreign_reordered_base() -> None:
             complete_index_account=complete,
             produced_version_ledger=joined_ledger,
             join_populations=joined_joins,
+            base_population=_base_population_for_finalization(complete),
         )
 
     # Pure-extra-map case: every required indexed entry is correct, but
@@ -1980,6 +2180,9 @@ def test_event_index_join_rejects_foreign_reordered_base() -> None:
             join_populations=_synthetic_produced_ledger_for_map(
                 {address: ProvisionTimeline(address=address, versions=(version,))}
             )[1],
+            base_population=_base_population_for_finalization(
+                complete_with_extra
+            ),
         )
 
 
@@ -2537,6 +2740,9 @@ def test_indexed_join_rejects_altered_non_enrichment_field() -> None:
             complete_index_account=complete_with_alteration,
             produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines)[0],
             join_populations=_synthetic_produced_ledger_for_map(altered_timelines)[1],
+            base_population=_base_population_for_finalization(
+                complete_with_alteration
+            ),
         )
 
 
@@ -2683,6 +2889,9 @@ def test_duplicate_version_rejects_receipt_surplus() -> None:
             join_populations=_synthetic_produced_ledger_for_map(
                 {address: ProvisionTimeline(address=address, versions=(version,))}
             )[1],
+            base_population=_base_population_for_finalization(
+                complete_with_duplicate
+            ),
         )
 
 
@@ -2799,6 +3008,7 @@ def test_renumber_replay_origin_rejects_unrelated_extra_address() -> None:
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
+            base_population=_base_population_for_finalization(forged_complete),
         )
 
 
@@ -5237,6 +5447,9 @@ def test_rejects_altered_content_with_stale_retained_hash() -> None:
             complete_index_account=complete_with_alteration,
             produced_version_ledger=_synthetic_produced_ledger_for_map(altered_timelines)[0],
             join_populations=_synthetic_produced_ledger_for_map(altered_timelines)[1],
+            base_population=_base_population_for_finalization(
+                complete_with_alteration
+            ),
         )
 
 
@@ -5512,6 +5725,7 @@ def test_finalization_rejects_forged_descendant_with_arbitrary_fields() -> None:
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
+            base_population=_base_population_for_finalization(forged_complete),
         )
 
 
@@ -5556,6 +5770,9 @@ def test_rejects_duplicate_genuine_unsealed_descendant() -> None:
             complete_index_account=duplicated_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
+            base_population=_base_population_for_finalization(
+                duplicated_complete
+            ),
         )
 
 
@@ -5602,6 +5819,7 @@ def test_rejects_forged_descendant_with_altered_snapshot_ownership() -> None:
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
+            base_population=_base_population_for_finalization(forged_complete),
         )
 
 
@@ -5655,6 +5873,7 @@ def test_rejects_forged_descendant_with_altered_semantic_replay_origin() -> None
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
+            base_population=_base_population_for_finalization(forged_complete),
         )
 
 
@@ -5693,6 +5912,7 @@ def test_preserves_genuine_descendant_acceptance() -> None:
         complete_index_account=genuine_complete,
         produced_version_ledger=_require_produced_version_ledger(compiled),
         join_populations=_require_join_populations(compiled),
+        base_population=_base_population_for_finalization(genuine_complete),
     )
 
 
@@ -5784,6 +6004,9 @@ def test_finalization_rejects_duplicate_renumber_primary() -> None:
             complete_index_account=duplicated_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
+            base_population=_base_population_for_finalization(
+                duplicated_complete
+            ),
         )
 
 
@@ -5896,6 +6119,7 @@ def test_finalization_rejects_altered_content_derived_row() -> None:
             complete_index_account=forged_complete,
             produced_version_ledger=_require_produced_version_ledger(compiled),
             join_populations=_require_join_populations(compiled),
+            base_population=_base_population_for_finalization(forged_complete),
         )
 
 
@@ -6207,12 +6431,31 @@ class TestDeclaredProducerPopulation:
             creator_producer_root=base_producer.producer_root,
         )
 
-        joins = workspace.finish().join_populations.production_joins
+        bundle = workspace.finish()
+        joins = bundle.join_populations.production_joins
         by_root = {join.producer.producer_root: join for join in joins}
         assert by_root[event_a.producer_root].output_count == 1
         assert by_root[event_a.producer_root].enrichment_count == 0
         assert by_root[event_b.producer_root].output_count == 1
         assert by_root[event_b.producer_root].enrichment_count == 1
+        for producer_root, join in by_root.items():
+            actual_rows = tuple(
+                sorted(
+                    (
+                        (row.row_identity, row.row_root)
+                        for row in bundle.produced_version_population.rows
+                        if row.producer.producer_root == producer_root
+                    ),
+                    key=lambda pair: pair[0],
+                )
+            )
+            assert tuple(
+                zip(
+                    join.produced_row_identities,
+                    join.produced_row_roots,
+                    strict=True,
+                )
+            ) == actual_rows
 
     def test_standalone_ref_root_mismatch_is_refused_before_map_mutation(
         self,
@@ -7420,9 +7663,13 @@ class TestIntrinsicTimelineOutputSubjects:
         import lawvm.core.timeline_occurrence as occurrence_module
         from lawvm.core.ir import ProvisionWriteOrigin
         from lawvm.core.semantic_types import StructuralAction
+        from lawvm.core.timeline_addresses import legal_address_identity_token
         from lawvm.core.timeline_occurrence import _provision_version_root
 
-        address = LegalAddress(path=(("section", "1"),))
+        address = LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 2),),
+        )
         origin = ProvisionWriteOrigin(
             op_id="origin:captured-address-projector",
             action=StructuralAction.REPLACE,
@@ -7431,6 +7678,15 @@ class TestIntrinsicTimelineOutputSubjects:
         )
         version = replace(self._version(), replay_origin=origin)
         baseline = _provision_version_root(version)
+        baseline_token = legal_address_identity_token(address)
+
+        monkeypatch.setattr(
+            LegalAddress,
+            "__str__",
+            lambda _address: "replacement-address-rendering",
+        )
+        assert legal_address_identity_token(address) == baseline_token
+        assert _provision_version_root(version) == baseline
 
         def replacement_projection(_address: LegalAddress | None):
             raise AssertionError(
