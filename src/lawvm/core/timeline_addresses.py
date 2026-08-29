@@ -67,12 +67,15 @@ def legal_address_identity_token(
         require_exact_legal_address_projection
     ),
 ) -> str:
-    """Return a stable string token for an address-bearing event identity.
+    """Return the legacy display/event token for an address identity.
 
     The display form remains the legacy token for ordinary addresses so
     existing event IDs stay byte-compatible. Ordinal-bearing addresses add
     their sparse occurrence selectors; otherwise two distinct legal targets
-    would share one event ID or de-duplication signature.
+    would share one event ID or de-duplication signature. Labels may contain
+    the ``:`` and ``/`` delimiters, so this token is not injective over exact
+    addresses and must not be used as a validation or grouping key. Use the
+    checked canonical address projection for decision-bearing comparisons.
     """
 
     _validate_address(address)

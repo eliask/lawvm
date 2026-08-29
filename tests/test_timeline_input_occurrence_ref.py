@@ -8,7 +8,7 @@ from typing import Literal, Any, cast
 
 import pytest
 
-from lawvm.core.ir import LegalAddress, ProvisionTimeline
+from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.timeline_occurrence import (
     TimelineSnapshotOwnership,
     classify_timeline_snapshot_ownership,
@@ -152,6 +152,7 @@ def _synthetic_produced_ledger_for_map(
                         output_role=output_role,
                         output_subject=subject,
                         address=address,
+                        initial_version=version,
                         final_version=version,
                         enrichment_chain_root=None,
                     ),
@@ -261,6 +262,283 @@ def _base_population_for_finalization(
         complete_history_input_root=account.complete_history_input_root,
         input_account_root=account.legacy_index_account.input_account_root,
     )
+
+
+def _retained_enrichment_finalization(
+    *,
+    address: LegalAddress | None = None,
+) -> TimelineVersionIndexFinalization:
+    from lawvm.core.ir import IRNode, IRStatute
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+
+    retained_address = address or LegalAddress(path=(("section", "1"),))
+    section_label = retained_address.path[0][1]
+    base = IRStatute(
+        statute_id="test/retained-enrichment-finalization",
+        title="Retained enrichment finalization",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label=section_label,
+                    text="retained",
+                ),
+            ),
+        ),
+    )
+    event = TemporalEvent(
+        event_id="retained-enrichment-expiry",
+        kind="expire",
+        expires="2000-01-01",
+        source=OperationSource(
+            statute_id="test/retained-enrichment-source",
+            expires="2000-01-01",
+        ),
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(retained_address,),
+        ),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        base_date="1990-01-01",
+        temporal_events=(event,),
+        include_plan=True,
+    )
+    assert compiled.complete_version_index_account is not None
+    assert compiled.version_index_account is not None
+    complete = compiled.complete_version_index_account
+    return TimelineVersionIndexFinalization(
+        timelines=compiled.timelines,
+        legacy_index_account=compiled.version_index_account,
+        complete_index_account=complete,
+        produced_version_ledger=_require_produced_version_ledger(compiled),
+        join_populations=_require_join_populations(compiled),
+        base_population=_base_population_for_finalization(complete),
+    )
+
+
+def _rebuild_single_retained_enrichment_finalization(
+    finalization: TimelineVersionIndexFinalization,
+    *,
+    enrichment_address: LegalAddress,
+) -> TimelineVersionIndexFinalization:
+    """Rebuild every retained account after changing one edge address."""
+
+    from lawvm.core.timeline_identity import timeline_identity_hash
+    from lawvm.core.timeline_occurrence import (
+        TimelineProducedVersionLedger,
+        TimelineVersionEnrichmentJoin,
+        TimelineVersionProductionJoin,
+        TimelineVersionReconciliationReceipt,
+        _ENRICHMENT_JOIN_SCHEMA,
+        _PRODUCED_VERSION_POPULATION_SCHEMA,
+        _PRODUCTION_JOIN_SCHEMA,
+        _RECONCILIATION_RECEIPT_SCHEMA,
+        _closed_address_projection_value,
+        _compute_row_root,
+        _production_join_root,
+    )
+
+    (retained_enrichment,) = finalization.join_populations.enrichment_joins
+    retained_row = next(
+        row
+        for row in finalization.produced_version_ledger.rows
+        if row.enrichment_chain_root
+        == retained_enrichment.enrichment_join_root
+    )
+    enrichment_root = timeline_identity_hash(
+        {
+            "schema": _ENRICHMENT_JOIN_SCHEMA,
+            "temporal_event_producer_root": (
+                retained_enrichment.temporal_event_producer_root
+            ),
+            "creator_producer_root": retained_enrichment.creator_producer_root,
+            "address": _closed_address_projection_value(enrichment_address),
+            "before_version_root": retained_enrichment.before_version_root,
+            "after_version_root": retained_enrichment.after_version_root,
+            "changed_fields": list(retained_enrichment.changed_fields),
+        }
+    )
+    changed_enrichment = TimelineVersionEnrichmentJoin(
+        temporal_event_producer_root=(
+            retained_enrichment.temporal_event_producer_root
+        ),
+        creator_producer_root=retained_enrichment.creator_producer_root,
+        address=enrichment_address,
+        before_version=retained_enrichment.before_version,
+        after_version=retained_enrichment.after_version,
+        before_version_root=retained_enrichment.before_version_root,
+        after_version_root=retained_enrichment.after_version_root,
+        changed_fields=retained_enrichment.changed_fields,
+        enrichment_join_root=enrichment_root,
+    )
+    changed_row = replace(
+        retained_row,
+        enrichment_chain_root=enrichment_root,
+        row_root=_compute_row_root(
+            row_identity=retained_row.row_identity,
+            output_key=retained_row.output_key,
+            producer=retained_row.producer,
+            output_role=retained_row.output_role,
+            output_subject=retained_row.output_subject,
+            address=retained_row.address,
+            initial_version=retained_row.initial_version,
+            final_version=retained_row.final_version,
+            enrichment_chain_root=enrichment_root,
+        ),
+    )
+    unsorted_rows = tuple(
+        changed_row if row is retained_row else row
+        for row in finalization.produced_version_ledger.rows
+    )
+    rows = tuple(
+        replace(row, population_coordinate=coordinate)
+        for coordinate, row in enumerate(
+            sorted(unsorted_rows, key=lambda row: row.row_root)
+        )
+    )
+    ledger = TimelineProducedVersionLedger(
+        rows=rows,
+        row_count=len(rows),
+        population_root=timeline_identity_hash(
+            {
+                "schema": _PRODUCED_VERSION_POPULATION_SCHEMA,
+                "row_roots": [row.row_root for row in rows],
+            }
+        ),
+    )
+
+    production_joins: list[TimelineVersionProductionJoin] = []
+    for production_join in finalization.join_populations.production_joins:
+        row_roots = tuple(
+            changed_row.row_root
+            if identity == retained_row.row_identity
+            else root
+            for identity, root in zip(
+                production_join.produced_row_identities,
+                production_join.produced_row_roots,
+                strict=True,
+            )
+        )
+        enrichment_roots = tuple(
+            enrichment_root
+            if root == retained_enrichment.enrichment_join_root
+            else root
+            for root in production_join.enrichment_join_roots
+        )
+        production_joins.append(
+            TimelineVersionProductionJoin(
+                producer=production_join.producer,
+                input_occurrence_root=production_join.input_occurrence_root,
+                terminal_receipt_root=production_join.terminal_receipt_root,
+                produced_row_identities=(
+                    production_join.produced_row_identities
+                ),
+                produced_row_roots=row_roots,
+                enrichment_join_roots=enrichment_roots,
+                output_count=production_join.output_count,
+                enrichment_count=production_join.enrichment_count,
+                join_root=_production_join_root(
+                    producer_root=production_join.producer.producer_root,
+                    input_occurrence_root=(
+                        production_join.input_occurrence_root
+                    ),
+                    terminal_receipt_root=(
+                        production_join.terminal_receipt_root
+                    ),
+                    produced_row_identities=(
+                        production_join.produced_row_identities
+                    ),
+                    produced_row_roots=row_roots,
+                    enrichment_join_roots=enrichment_roots,
+                ),
+            )
+        )
+    canonical_production_joins = tuple(
+        sorted(production_joins, key=lambda join: join.join_root)
+    )
+    production_root = timeline_identity_hash(
+        {
+            "schema": _PRODUCTION_JOIN_SCHEMA + ".population",
+            "join_roots": [
+                join.join_root for join in canonical_production_joins
+            ],
+        }
+    )
+
+    reconciliation_receipts: list[TimelineVersionReconciliationReceipt] = []
+    for receipt in finalization.join_populations.reconciliation_receipts:
+        produced_row_root = (
+            changed_row.row_root
+            if receipt.produced_row_identity == retained_row.row_identity
+            else receipt.produced_row_root
+        )
+        reconciliation_receipts.append(
+            TimelineVersionReconciliationReceipt(
+                map_occurrence=receipt.map_occurrence,
+                produced_row_identity=receipt.produced_row_identity,
+                produced_row_root=produced_row_root,
+                receipt_root=timeline_identity_hash(
+                    {
+                        "schema": _RECONCILIATION_RECEIPT_SCHEMA,
+                        "map_occurrence_root": (
+                            receipt.map_occurrence.occurrence_root
+                        ),
+                        "produced_row_identity": (
+                            receipt.produced_row_identity
+                        ),
+                        "produced_row_root": produced_row_root,
+                    }
+                ),
+            )
+        )
+    canonical_receipts = tuple(
+        sorted(reconciliation_receipts, key=lambda receipt: receipt.receipt_root)
+    )
+    reconciliation_root = timeline_identity_hash(
+        {
+            "schema": _RECONCILIATION_RECEIPT_SCHEMA + ".population",
+            "receipt_roots": [
+                receipt.receipt_root for receipt in canonical_receipts
+            ],
+        }
+    )
+    join_populations = replace(
+        finalization.join_populations,
+        production_joins=canonical_production_joins,
+        production_join_population_root=production_root,
+        enrichment_joins=(changed_enrichment,),
+        enrichment_join_population_root=timeline_identity_hash(
+            {
+                "schema": _ENRICHMENT_JOIN_SCHEMA + ".population",
+                "join_roots": [enrichment_root],
+            }
+        ),
+        reconciliation_receipts=canonical_receipts,
+        reconciliation_receipt_population_root=reconciliation_root,
+    )
+    complete_account = replace(
+        finalization.complete_index_account,
+        produced_version_population_root=ledger.population_root,
+        production_join_population_root=production_root,
+        enrichment_join_population_root=(
+            join_populations.enrichment_join_population_root
+        ),
+        reconciliation_receipt_population_root=reconciliation_root,
+    )
+    return replace(
+        finalization,
+        complete_index_account=complete_account,
+        produced_version_ledger=ledger,
+        join_populations=join_populations,
+    )
+
 
 _TIMELINE_CARRIER_FORBIDDEN_AUTHORITY_MEMBERS = frozenset(
     {
@@ -958,82 +1236,169 @@ def test_finalization_rejoins_base_receipts_and_production_rows() -> None:
 
 
 def test_finalization_rejoins_enrichment_to_retained_version_transition() -> None:
-    from lawvm.core.ir import IRNode, IRStatute
-    from lawvm.core.provenance import OperationSource
-    from lawvm.core.semantic_types import IRNodeKind
-    from lawvm.core.temporal import TemporalEvent, TemporalScope
-    from lawvm.core.timeline import compile_timelines_ex
-    from lawvm.core.timeline_occurrence import TimelineProducedVersionLedger
-
-    address = LegalAddress(path=(("section", "1"),))
-    base = IRStatute(
-        statute_id="test/finalization-enrichment-transition",
-        title="Finalization enrichment transition",
-        body=IRNode(
-            kind=IRNodeKind.BODY,
-            children=(
-                IRNode(kind=IRNodeKind.SECTION, label="1", text="retained"),
+    finalization = _retained_enrichment_finalization()
+    (retained_enrichment,) = finalization.join_populations.enrichment_joins
+    shifted_enrichment = replace(
+        retained_enrichment,
+        before_version=replace(
+            retained_enrichment.before_version,
+            operation_sequence=(
+                retained_enrichment.before_version.operation_sequence + 10
+            ),
+        ),
+        after_version=replace(
+            retained_enrichment.after_version,
+            operation_sequence=(
+                retained_enrichment.after_version.operation_sequence + 10
             ),
         ),
     )
-    event = TemporalEvent(
-        event_id="finalization-enrichment-expiry",
-        kind="expire",
-        expires="2000-01-01",
-        source=OperationSource(
-            statute_id="test/finalization-enrichment-source",
-            expires="2000-01-01",
-        ),
-        scope=TemporalScope(
-            target_statute=base.statute_id,
-            exact_addresses=(address,),
-        ),
+    shifted_joins = replace(
+        finalization.join_populations,
+        enrichment_joins=(shifted_enrichment,),
     )
-    compiled = compile_timelines_ex(
-        base,
-        [],
-        base_date="1990-01-01",
-        temporal_events=(event,),
-        include_plan=True,
-    )
-    assert compiled.complete_version_index_account is not None
-    assert compiled.version_index_account is not None
-    ledger = _require_produced_version_ledger(compiled)
-    join_populations = _require_join_populations(compiled)
+    with pytest.raises(
+        ValueError,
+        match="enrichment transition after version must join",
+    ):
+        replace(finalization, join_populations=shifted_joins)
+
+
+def test_produced_row_root_commits_retained_initial_version() -> None:
+    from lawvm.core.timeline_occurrence import _provision_version_root
+
+    finalization = _retained_enrichment_finalization()
     enriched_row = next(
-        row for row in ledger.rows if row.enrichment_chain_root is not None
+        row
+        for row in finalization.produced_version_ledger.rows
+        if row.enrichment_chain_root is not None
     )
     altered_initial = replace(
         enriched_row.initial_version,
-        effective="1900-01-01",
+        expires="1999-01-01",
+        variant_kind="temporary",
     )
-    altered_row = replace(
-        enriched_row,
-        initial_version=altered_initial,
+    assert _provision_version_root(altered_initial) != _provision_version_root(
+        enriched_row.initial_version
     )
-    altered_ledger = TimelineProducedVersionLedger(
-        rows=tuple(
-            altered_row if row is enriched_row else row
-            for row in ledger.rows
-        ),
-        row_count=ledger.row_count,
-        population_root=ledger.population_root,
-    )
+    with pytest.raises(ValueError, match="row_root does not recompute"):
+        replace(enriched_row, initial_version=altered_initial)
 
+
+def test_retained_enrichment_refuses_display_token_address_collision() -> None:
+    from lawvm.core.timeline_addresses import legal_address_identity_token
+    from lawvm.core.timeline_occurrence import _closed_address_projection_value
+    from lawvm.substrate.canonical_json import canonical_json_bytes
+
+    retained_address = LegalAddress(path=(("section", "1/item:2"),))
+    colliding_address = LegalAddress(
+        path=(("section", "1"), ("item", "2")),
+    )
+    assert (
+        legal_address_identity_token(retained_address)
+        == legal_address_identity_token(colliding_address)
+    )
+    assert canonical_json_bytes(
+        _closed_address_projection_value(retained_address)
+    ) != canonical_json_bytes(
+        _closed_address_projection_value(colliding_address)
+    )
+    finalization = _retained_enrichment_finalization(
+        address=retained_address,
+    )
     with pytest.raises(
         ValueError,
-        match="first enrichment before version.*retained initial version",
+        match="enrichment transition must join a produced row",
     ):
-        TimelineVersionIndexFinalization(
-            timelines=compiled.timelines,
-            legacy_index_account=compiled.version_index_account,
-            complete_index_account=compiled.complete_version_index_account,
-            produced_version_ledger=altered_ledger,
-            join_populations=join_populations,
-            base_population=_base_population_for_finalization(
-                compiled.complete_version_index_account
-            ),
+        _rebuild_single_retained_enrichment_finalization(
+            finalization,
+            enrichment_address=colliding_address,
         )
+
+
+def test_finalization_refuses_projection_incongruent_retained_copies() -> None:
+    from lawvm.core.timeline_occurrence import (
+        _enrichment_provision_version_projection,
+        _provision_version_root,
+    )
+    from lawvm.substrate.canonical_json import canonical_json_bytes
+
+    finalization = _retained_enrichment_finalization()
+    (retained_enrichment,) = finalization.join_populations.enrichment_joins
+    retained_row = next(
+        row
+        for row in finalization.produced_version_ledger.rows
+        if row.enrichment_chain_root
+        == retained_enrichment.enrichment_join_root
+    )
+    shifted_initial = replace(
+        retained_row.initial_version,
+        operation_sequence=retained_row.initial_version.operation_sequence + 100,
+    )
+    shifted_final = replace(
+        retained_row.final_version,
+        operation_sequence=retained_row.final_version.operation_sequence + 100,
+    )
+    assert _provision_version_root(shifted_final) == _provision_version_root(
+        retained_row.final_version
+    )
+    assert canonical_json_bytes(
+        _enrichment_provision_version_projection(shifted_final)
+    ) != canonical_json_bytes(
+        _enrichment_provision_version_projection(retained_row.final_version)
+    )
+    shifted_row = replace(
+        retained_row,
+        initial_version=shifted_initial,
+        final_version=shifted_final,
+    )
+    shifted_ledger = replace(
+        finalization.produced_version_ledger,
+        rows=tuple(
+            shifted_row if row is retained_row else row
+            for row in finalization.produced_version_ledger.rows
+        ),
+    )
+    shifted_enrichment = replace(
+        retained_enrichment,
+        before_version=shifted_initial,
+        after_version=shifted_final,
+    )
+    shifted_joins = replace(
+        finalization.join_populations,
+        enrichment_joins=(shifted_enrichment,),
+    )
+    with pytest.raises(
+        ValueError,
+        match="exact canonical address/version multiplicity differs",
+    ):
+        replace(
+            finalization,
+            produced_version_ledger=shifted_ledger,
+            join_populations=shifted_joins,
+        )
+
+
+def test_enrichment_derivation_chain_uses_definition_time_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+
+    def replacement(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("replacement must not be traversed")
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_enrichment_provision_version_projection",
+        replacement,
+    )
+    monkeypatch.setattr(
+        occurrence_module,
+        "_enrichment_changed_fields",
+        replacement,
+    )
+    finalization = _retained_enrichment_finalization()
+    assert finalization.join_populations.enrichment_joins
 
 
 def test_equal_but_distinct_rows_keep_distinct_coordinates() -> None:
@@ -8070,6 +8435,7 @@ class TestIntrinsicTimelineOutputSubjects:
                 output_role=role,
                 output_subject=subject,
                 address=bool_address,
+                initial_version=version,
                 final_version=version,
                 enrichment_chain_root=None,
             )
@@ -8248,6 +8614,7 @@ class TestIntrinsicTimelineOutputSubjects:
                     output_role=role,
                     output_subject=subject,
                     address=address,
+                    initial_version=version,
                     final_version=version,
                     enrichment_chain_root=None,
                 ),

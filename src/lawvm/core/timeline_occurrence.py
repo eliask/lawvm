@@ -1880,7 +1880,7 @@ _INTRINSIC_FINAL_VERSION_SCHEMA = "timeline.intrinsic_final_version.internal.v1"
 _HISTORY_RECEIPT_POPULATION_SCHEMA = (
     "timeline.history_occurrence_receipt_population.internal.v1"
 )
-_PRODUCED_VERSION_ROW_SCHEMA = "timeline.produced_version_row.internal.v3"
+_PRODUCED_VERSION_ROW_SCHEMA = "timeline.produced_version_row.internal.v4"
 _PRODUCED_VERSION_POPULATION_SCHEMA = (
     "timeline.produced_version_population.internal.v3"
 )
@@ -2413,7 +2413,10 @@ def _address_structural_identity(
     """Return a lossless structural address projection retaining ordinals.
 
     ``LegalAddress.__str__`` omits sparse ordinals; candidate identity must
-    retain every identity-bearing axis including ordinals and compartment root.
+    retain every identity-bearing axis including ordinals and compartment
+    root. ``identity_token`` is retained for committed compatibility but is
+    non-injective for delimiter-bearing labels; the other fields are the
+    checked structural identity axes.
     """
 
     if address is None:
@@ -3615,19 +3618,28 @@ def _closed_address_projection_value(
     return _project_address(_validate_address(address))
 
 
-def _same_identity_address(
-    left: LegalAddress,
-    right: LegalAddress,
+def _canonical_address_projection_key(
+    address: LegalAddress,
     _project_address: Callable[[LegalAddress], JsonValue] = (
         _closed_address_projection_value
     ),
     _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> bytes:
+    """Return the injective checked address projection as canonical bytes."""
+
+    return _canonical_bytes(_project_address(address))
+
+
+def _same_identity_address(
+    left: LegalAddress,
+    right: LegalAddress,
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
 ) -> bool:
     """Compare addresses by the canonical projection committed to identity."""
 
-    return _canonical_bytes(_project_address(left)) == _canonical_bytes(
-        _project_address(right)
-    )
+    return _address_key(left) == _address_key(right)
 
 
 def _output_subject_identity_root(
@@ -4623,6 +4635,7 @@ def _compute_row_root(
     output_role: TimelineProducedVersionOutputRole,
     output_subject: TimelineProducedVersionOutputSubject,
     address: LegalAddress,
+    initial_version: ProvisionVersion,
     final_version: ProvisionVersion,
     enrichment_chain_root: str | None,
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
@@ -4641,6 +4654,7 @@ def _compute_row_root(
     _project_version: Callable[[ProvisionVersion], JsonValue] = (
         _intrinsic_final_version_projection
     ),
+    _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
 ) -> str:
     return _identity_hash(
         {
@@ -4651,6 +4665,7 @@ def _compute_row_root(
             "output_role": output_role.value,
             "output_subject_identity_root": output_subject.identity_root,
             "address": _project_address(address),
+            "initial_version_root": _version_root(initial_version),
             "final_version": _project_version(final_version),
             "enrichment_chain_root": enrichment_chain_root,
         }
@@ -4778,6 +4793,7 @@ class TimelineProducedVersionRow:
             output_role=self.output_role,
             output_subject=self.output_subject,
             address=self.address,
+            initial_version=self.initial_version,
             final_version=self.final_version,
             enrichment_chain_root=self.enrichment_chain_root,
         )
@@ -5479,6 +5495,130 @@ def _production_join_with_enrichment(
     )
 
 
+def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
+    """Incumbent complete serving-history carrier projection.
+
+    This compatibility projection deliberately retains legacy enumeration
+    fields and the text-only content hash. It is not an output-identity or
+    finalized-map root preimage. Enrichment comparison adds canonical IR
+    content through :func:`_enrichment_provision_version_projection`.
+    """
+
+    if type(version) is not ProvisionVersion:
+        raise TypeError("version must be an exact ProvisionVersion")
+    for field_name, value in (
+        ("effective", version.effective),
+        ("enacted", version.enacted),
+        ("expires", version.expires),
+        ("variant_kind", version.variant_kind),
+        ("snapshot_ownership", version.snapshot_ownership),
+    ):
+        if type(value) is not str:
+            raise TypeError(
+                f"ProvisionVersion.{field_name} must be an exact str for projection"
+            )
+    if type(version.operation_sequence) is not int:
+        raise TypeError(
+            "ProvisionVersion.operation_sequence must be an exact int for projection"
+        )
+    if type(version.applicability) is not tuple:
+        raise TypeError("ProvisionVersion.applicability must be an exact tuple")
+    from lawvm.core.timeline import _timeline_input_source_projection
+
+    source = version.source
+    (
+        origin_op_id,
+        origin_action,
+        origin_original,
+        origin_landed,
+        origin_destination,
+        origin_effective,
+    ) = _replay_origin_projection(version.replay_origin)
+    return {
+        "effective": version.effective,
+        "enacted": version.enacted,
+        "expires": version.expires,
+        "variant_kind": version.variant_kind,
+        "operation_sequence": version.operation_sequence,
+        "applicability": [
+            [dimension, list(includes)]
+            for dimension, includes in _applicability_projection(
+                version.applicability
+            )
+        ],
+        "content_hash": irnode_content_hash(version.content),
+        "source": (
+            _timeline_input_source_projection(source) if source is not None else None
+        ),
+        "snapshot_ownership": version.snapshot_ownership or None,
+        "replay_origin": {
+            "op_id": origin_op_id,
+            "action": origin_action,
+            "original_target": origin_original,
+            "landed_target": origin_landed,
+            "declared_destination": origin_destination,
+            "resolved_effective": origin_effective,
+        },
+    }
+
+
+def _enrichment_provision_version_projection(
+    version: ProvisionVersion,
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _full_provision_version_projection
+    ),
+    _project_content: Callable[[IRNode], dict[str, WireValue]] = (
+        IRNode.to_jsonable_dict
+    ),
+) -> JsonValue:
+    """Add canonical IR content for enrichment-only comparison."""
+
+    projection = _project_version(version)
+    projection["content"] = (
+        _project_content(version.content)
+        if version.content is not None
+        else None
+    )
+    return projection
+
+
+def _enrichment_changed_fields(
+    before_version: ProvisionVersion,
+    after_version: ProvisionVersion,
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _enrichment_provision_version_projection
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+) -> tuple[str, ...]:
+    before_projection = _project_version(before_version)
+    after_projection = _project_version(after_version)
+    permitted = frozenset({"expires", "variant_kind"})
+    before_fixed = {
+        key: value
+        for key, value in before_projection.items()
+        if key not in permitted
+    }
+    after_fixed = {
+        key: value
+        for key, value in after_projection.items()
+        if key not in permitted
+    }
+    if _canonical_bytes(before_fixed) != _canonical_bytes(after_fixed):
+        raise ValueError("enrichment changed a field outside expires/variant_kind")
+    changed: list[str] = []
+    if _canonical_bytes(before_projection["expires"]) != _canonical_bytes(
+        after_projection["expires"]
+    ):
+        changed.append("expires")
+    if _canonical_bytes(before_projection["variant_kind"]) != _canonical_bytes(
+        after_projection["variant_kind"]
+    ):
+        changed.append("variant_kind")
+    if not changed:
+        raise ValueError("enrichment requires a nonempty changed-field subset")
+    return tuple(changed)
+
+
 @final
 class TimelineMapWorkspace:
     """Private one-shot map workspace; freezes once via :meth:`finish`."""
@@ -5846,6 +5986,7 @@ class TimelineMapWorkspace:
             output_role=draft.output_role,
             output_subject=subject,
             address=address,
+            initial_version=draft.initial_version,
             final_version=version,
             enrichment_chain_root=None,
         )
@@ -5969,6 +6110,7 @@ class TimelineMapWorkspace:
             output_role=draft.output_role,
             output_subject=subject,
             address=address,
+            initial_version=draft.initial_version,
             final_version=version,
             enrichment_chain_root=None,
         )
@@ -6137,6 +6279,7 @@ class TimelineMapWorkspace:
             output_role=draft.output_role,
             output_subject=subject,
             address=address,
+            initial_version=draft.initial_version,
             final_version=version,
             enrichment_chain_root=None,
         )
@@ -6179,6 +6322,9 @@ class TimelineMapWorkspace:
         _same_output_key: Callable[[OutputKey, OutputKey], bool] = (
             _same_output_key_identity
         ),
+        _derive_changed_fields: Callable[
+            [ProvisionVersion, ProvisionVersion], tuple[str, ...]
+        ] = _enrichment_changed_fields,
     ) -> None:
         if type(temporal_event_producer) is not TemporalEventVersionProducer:
             raise TypeError(
@@ -6216,7 +6362,7 @@ class TimelineMapWorkspace:
                 "enrichment before_version does not match the exact current slot "
                 "version under canonical projection"
             )
-        changed_fields = _enrichment_changed_fields(before_version, after_version)
+        changed_fields = _derive_changed_fields(before_version, after_version)
         before_root = _provision_version_root(before_version)
         enrichment = TimelineVersionEnrichmentJoin(
             temporal_event_producer_root=temporal_event_producer.producer_root,
@@ -6268,6 +6414,7 @@ class TimelineMapWorkspace:
             output_role=draft.output_role,
             output_subject=draft.output_subject,
             address=draft.address,
+            initial_version=draft.initial_version,
             final_version=draft.final_version,
             enrichment_chain_root=draft.enrichment_chain_root,
         )
@@ -6278,6 +6425,7 @@ class TimelineMapWorkspace:
             output_role=updated.output_role,
             output_subject=updated.output_subject,
             address=updated.address,
+            initial_version=updated.initial_version,
             final_version=updated.final_version,
             enrichment_chain_root=updated.enrichment_chain_root,
         )
@@ -6387,6 +6535,7 @@ class TimelineMapWorkspace:
                     output_role=draft.output_role,
                     output_subject=draft.output_subject,
                     address=draft.address,
+                    initial_version=draft.initial_version,
                     final_version=draft.final_version,
                     enrichment_chain_root=draft.enrichment_chain_root,
                 ),
@@ -6410,6 +6559,7 @@ class TimelineMapWorkspace:
                     output_role=draft.output_role,
                     output_subject=draft.output_subject,
                     address=draft.address,
+                    initial_version=draft.initial_version,
                     final_version=draft.final_version,
                     enrichment_chain_root=draft.enrichment_chain_root,
                 ),
@@ -6473,140 +6623,28 @@ class TimelineMapWorkspace:
         )
 
 
-def _full_provision_version_projection(version: ProvisionVersion) -> JsonValue:
-    """Incumbent complete serving-history carrier projection.
-
-    This compatibility projection deliberately retains legacy enumeration
-    fields and the text-only content hash. It is not an output-identity or
-    finalized-map root preimage. Enrichment comparison adds canonical IR
-    content through :func:`_enrichment_provision_version_projection`.
-    """
-
-    if type(version) is not ProvisionVersion:
-        raise TypeError("version must be an exact ProvisionVersion")
-    for field_name, value in (
-        ("effective", version.effective),
-        ("enacted", version.enacted),
-        ("expires", version.expires),
-        ("variant_kind", version.variant_kind),
-        ("snapshot_ownership", version.snapshot_ownership),
-    ):
-        if type(value) is not str:
-            raise TypeError(
-                f"ProvisionVersion.{field_name} must be an exact str for projection"
-            )
-    if type(version.operation_sequence) is not int:
-        raise TypeError(
-            "ProvisionVersion.operation_sequence must be an exact int for projection"
-        )
-    if type(version.applicability) is not tuple:
-        raise TypeError("ProvisionVersion.applicability must be an exact tuple")
-    from lawvm.core.timeline import _timeline_input_source_projection
-
-    source = version.source
-    (
-        origin_op_id,
-        origin_action,
-        origin_original,
-        origin_landed,
-        origin_destination,
-        origin_effective,
-    ) = _replay_origin_projection(version.replay_origin)
-    return {
-        "effective": version.effective,
-        "enacted": version.enacted,
-        "expires": version.expires,
-        "variant_kind": version.variant_kind,
-        "operation_sequence": version.operation_sequence,
-        "applicability": [
-            [dimension, list(includes)]
-            for dimension, includes in _applicability_projection(
-                version.applicability
-            )
-        ],
-        "content_hash": irnode_content_hash(version.content),
-        "source": (
-            _timeline_input_source_projection(source) if source is not None else None
-        ),
-        "snapshot_ownership": version.snapshot_ownership or None,
-        "replay_origin": {
-            "op_id": origin_op_id,
-            "action": origin_action,
-            "original_target": origin_original,
-            "landed_target": origin_landed,
-            "declared_destination": origin_destination,
-            "resolved_effective": origin_effective,
-        },
-    }
-
-
-def _enrichment_provision_version_projection(
+def _canonical_enrichment_version_projection_key(
     version: ProvisionVersion,
     _project_version: Callable[[ProvisionVersion], JsonValue] = (
-        _full_provision_version_projection
+        _enrichment_provision_version_projection
     ),
-    _project_content: Callable[[IRNode], dict[str, WireValue]] = (
-        IRNode.to_jsonable_dict
-    ),
-) -> JsonValue:
-    """Add canonical IR content for enrichment-only comparison."""
-
-    projection = _project_version(version)
-    projection["content"] = (
-        _project_content(version.content)
-        if version.content is not None
-        else None
-    )
-    return projection
-
-
-def _enrichment_changed_fields(
-    before_version: ProvisionVersion,
-    after_version: ProvisionVersion,
     _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
-) -> tuple[str, ...]:
-    before_projection = _enrichment_provision_version_projection(before_version)
-    after_projection = _enrichment_provision_version_projection(after_version)
-    permitted = frozenset({"expires", "variant_kind"})
-    before_fixed = {
-        key: value
-        for key, value in before_projection.items()
-        if key not in permitted
-    }
-    after_fixed = {
-        key: value
-        for key, value in after_projection.items()
-        if key not in permitted
-    }
-    if _canonical_bytes(before_fixed) != _canonical_bytes(after_fixed):
-        raise ValueError("enrichment changed a field outside expires/variant_kind")
-    changed: list[str] = []
-    if _canonical_bytes(before_projection["expires"]) != _canonical_bytes(
-        after_projection["expires"]
-    ):
-        changed.append("expires")
-    if _canonical_bytes(before_projection["variant_kind"]) != _canonical_bytes(
-        after_projection["variant_kind"]
-    ):
-        changed.append("variant_kind")
-    if not changed:
-        raise ValueError("enrichment requires a nonempty changed-field subset")
-    return tuple(changed)
+) -> bytes:
+    """Return the complete enrichment comparison projection as bytes."""
+
+    return _canonical_bytes(_project_version(version))
 
 
 def _same_enrichment_version_projection(
     left: ProvisionVersion,
     right: ProvisionVersion,
-    _project_version: Callable[[ProvisionVersion], JsonValue] = (
-        _enrichment_provision_version_projection
+    _version_key: Callable[[ProvisionVersion], bytes] = (
+        _canonical_enrichment_version_projection_key
     ),
-    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
 ) -> bool:
     """Compare complete version carriers by their canonical projection."""
 
-    return _canonical_bytes(_project_version(left)) == _canonical_bytes(
-        _project_version(right)
-    )
+    return _version_key(left) == _version_key(right)
 
 
 def _indexed_version_joins_enrichment_chain(
@@ -6706,6 +6744,12 @@ def _validate_reconciliation_receipts_against_timelines(
     _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
         _same_identity_address
     ),
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
+    _version_key: Callable[[ProvisionVersion], bytes] = (
+        _canonical_enrichment_version_projection_key
+    ),
 ) -> None:
     row_by_identity = {row.row_identity: row for row in population.rows}
     if len(row_by_identity) != len(population.rows):
@@ -6714,11 +6758,11 @@ def _validate_reconciliation_receipts_against_timelines(
     if total_map_versions != len(reconciliation_receipts):
         raise ValueError("produced rows and map occurrences are not bijective")
     actual_value_multiplicity = Counter(
-        (address, _provision_version_root(version))
+        (_address_key(address), _version_key(version))
         for address, timeline in timelines.items()
         for version in timeline.versions
     )
-    receipt_value_multiplicity: Counter[tuple[LegalAddress, str]] = Counter()
+    receipt_value_multiplicity: Counter[tuple[bytes, bytes]] = Counter()
     seen_output_keys: set[str] = set()
     for receipt in reconciliation_receipts:
         if type(receipt) is not TimelineVersionReconciliationReceipt:
@@ -6750,11 +6794,11 @@ def _validate_reconciliation_receipts_against_timelines(
             raise ValueError(
                 "final-map occurrence does not biject to exactly one produced row"
             )
-        value_key = (occurrence.address, occurrence.final_version_root)
+        value_key = (_address_key(occurrence.address), _version_key(row.final_version))
         receipt_value_multiplicity[value_key] += 1
     if receipt_value_multiplicity != actual_value_multiplicity:
         raise ValueError(
-            "final-map occurrence does not biject: exact address/value "
+            "final-map occurrence does not biject: exact canonical address/version "
             "multiplicity differs"
         )
     if len(reconciliation_receipts) != len(population.rows):
@@ -6808,8 +6852,8 @@ def _validate_retained_enrichment_transition_claims(
     production_joins_by_producer_root: Mapping[
         str, TimelineVersionProductionJoin
     ],
-    _address_token: Callable[[LegalAddress], str] = (
-        legal_address_identity_token
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
     ),
     _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
     _same_version: Callable[[ProvisionVersion, ProvisionVersion], bool] = (
@@ -6832,18 +6876,18 @@ def _validate_retained_enrichment_transition_claims(
     """
 
     rows_by_creator: dict[
-        str, dict[str, list[TimelineProducedVersionRow]]
+        str, dict[bytes, list[TimelineProducedVersionRow]]
     ] = {}
     terminal_enrichment_roots: set[str] = set()
     for row in produced_version_ledger.rows:
         creator_root = row.producer.producer_root
-        address_token = _address_token(row.address)
+        address_key = _address_key(row.address)
         if creator_root not in rows_by_creator:
             rows_by_creator[creator_root] = {}
         rows_by_address = rows_by_creator[creator_root]
-        if address_token not in rows_by_address:
-            rows_by_address[address_token] = []
-        rows_by_address[address_token].append(row)
+        if address_key not in rows_by_address:
+            rows_by_address[address_key] = []
+        rows_by_address[address_key].append(row)
         terminal_root = row.enrichment_chain_root
         if terminal_root is None:
             continue
@@ -6855,7 +6899,7 @@ def _validate_retained_enrichment_transition_claims(
 
     enrichments_by_root: dict[str, TimelineVersionEnrichmentJoin] = {}
     enrichments_by_creator: dict[
-        str, dict[str, list[TimelineVersionEnrichmentJoin]]
+        str, dict[bytes, list[TimelineVersionEnrichmentJoin]]
     ] = {}
     charged_roots_by_event_producer: dict[str, list[str]] = {}
     for enrichment in join_populations.enrichment_joins:
@@ -6900,10 +6944,10 @@ def _validate_retained_enrichment_transition_claims(
                 "enrichment changed fields must rejoin its retained version "
                 "transition"
             )
-        address_token = _address_token(enrichment.address)
+        address_key = _address_key(enrichment.address)
         if (
             creator_root not in rows_by_creator
-            or address_token not in rows_by_creator[creator_root]
+            or address_key not in rows_by_creator[creator_root]
         ):
             raise ValueError(
                 "enrichment transition must join a produced row owned by its "
@@ -6916,9 +6960,9 @@ def _validate_retained_enrichment_transition_claims(
         if creator_root not in enrichments_by_creator:
             enrichments_by_creator[creator_root] = {}
         creator_addresses = enrichments_by_creator[creator_root]
-        if address_token not in creator_addresses:
-            creator_addresses[address_token] = []
-        creator_addresses[address_token].append(enrichment)
+        if address_key not in creator_addresses:
+            creator_addresses[address_key] = []
+        creator_addresses[address_key].append(enrichment)
         if event_root not in charged_roots_by_event_producer:
             charged_roots_by_event_producer[event_root] = []
         charged_roots_by_event_producer[event_root].append(enrichment_root)
@@ -6957,7 +7001,7 @@ def _validate_retained_enrichment_transition_claims(
         expected_after_root = _version_root(row.final_version)
         expected_after_version = row.final_version
         creator_root = row.producer.producer_root
-        address_token = _address_token(row.address)
+        address_key = _address_key(row.address)
         while True:
             if current_root in consumed_enrichment_roots:
                 raise ValueError(
@@ -6971,7 +7015,7 @@ def _validate_retained_enrichment_transition_claims(
             enrichment = enrichments_by_root[current_root]
             if (
                 enrichment.creator_producer_root != creator_root
-                or _address_token(enrichment.address) != address_token
+                or _address_key(enrichment.address) != address_key
             ):
                 raise ValueError(
                     "enrichment transition chain must retain one creator and "
@@ -6992,7 +7036,7 @@ def _validate_retained_enrichment_transition_claims(
                 )
             consumed_enrichment_roots.add(current_root)
             owner_enrichments = enrichments_by_creator[creator_root][
-                address_token
+                address_key
             ]
             predecessors = tuple(
                 candidate
