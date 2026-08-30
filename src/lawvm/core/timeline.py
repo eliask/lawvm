@@ -103,6 +103,7 @@ from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
     StandaloneEventOperationlessWriterSubject,
     StandaloneEventPlanApplicationContradicted,
+    StandaloneEventPlanningInputPopulation,
     StandaloneEventPlanningOutcome,
     StandaloneEventSelectedOperationWriterSubject,
     TemporalEventVersionProducer,
@@ -1328,7 +1329,7 @@ def compile_timelines(
     """
     emit_warnings = False
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
-    map_workspace = TimelineMapWorkspace()
+    map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
     temporal_event_authority_bindings: tuple[
         _TemporalEventAuthorityBinding, ...
     ] = ()
@@ -2567,6 +2568,23 @@ def compile_timelines(
         occurrence_account_root = _input_account_root(
             legacy_input_account_for_roots
         )
+    standalone_event_input_population = StandaloneEventPlanningInputPopulation(
+        base_statute_id=base.statute_id,
+        operations=tuple(ops),
+        operation_identity_population=operation_identity_population,
+        temporal_event_population=TimelineHistoryEventOccurrencePopulation.build(
+            events=tuple(temporal_events),
+            complete_history_input_root=(
+                _complete_history_account_root(
+                    bound_complete_history_input_account
+                )
+            ),
+            input_account_root=occurrence_account_root,
+        ),
+    )
+    map_workspace.bind_standalone_event_input_population(
+        standalone_event_input_population
+    )
 
     def _event_occurrence_ref(event: TemporalEvent) -> TimelineInputOccurrenceRef:
         return unique_timeline_input_occurrence_ref(
@@ -4934,18 +4952,8 @@ def compile_timelines(
                 )
             ),
         ),
-        event_population=TimelineHistoryEventOccurrencePopulation.build(
-            events=tuple(temporal_events),
-            complete_history_input_root=(
-                _complete_history_account_root(
-                    bound_complete_history_input_account
-                )
-            ),
-            input_account_root=(
-                _input_account_root(
-                    bound_complete_history_input_account.legacy_input_account
-                )
-            ),
+        event_population=(
+            standalone_event_input_population.temporal_event_population
         ),
         migration_population=TimelineHistoryEmptyDeclaredPopulation(
             kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED

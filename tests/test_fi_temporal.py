@@ -37,15 +37,18 @@ from lawvm.core.temporal import (
 )
 from lawvm.core.temporal import ActivationRule, ResolutionFact, TemporalEvent, TemporalScope
 from lawvm.core.branch_authority import branch_context_from_source
+from lawvm.core.operation_calculus import project_operation_identity_population
 from lawvm.core.timeline_occurrence import (
     STANDALONE_EVENT_PLANNING_POLICY_ID,
     StandaloneEventAppendVersion,
     StandaloneEventCurrentOutput,
     StandaloneEventOperationlessWriterSubject,
+    StandaloneEventPlanningInputPopulation,
     StandaloneEventPlanningRequest,
     StandaloneEventTimelineSnapshot,
     StandaloneEventWriteBatch,
     TemporalEventVersionProducer,
+    TimelineHistoryEventOccurrencePopulation,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineProducedVersionOutputRole,
@@ -276,6 +279,18 @@ def test_plan_standalone_temporal_event_commence_reuses_prior_content() -> None:
             authority_source=source,
             branch_context=branch_context_from_source(source),
             planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+        ),
+        input_population=StandaloneEventPlanningInputPopulation(
+            base_statute_id="1991/1",
+            operations=(),
+            operation_identity_population=project_operation_identity_population(()),
+            temporal_event_population=(
+                TimelineHistoryEventOccurrencePopulation.build(
+                    events=(event,),
+                    complete_history_input_root=input_root,
+                    input_account_root=input_root,
+                )
+            ),
         ),
         timeline_snapshots=(
             StandaloneEventTimelineSnapshot(

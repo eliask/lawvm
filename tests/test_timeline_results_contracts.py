@@ -2090,6 +2090,9 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "_same_source_descendant_shadow_violations": (
             "timeline-invariant diagnostics after timeline output"
         ),
+        "_standalone_event_planning_outcome_projection": (
+            "step-4 transient canonical planner comparison; not a retained root"
+        ),
         "_standalone_event_snapshot_population_root": (
             "step-4 transient event-plan preflight comparison; not a retained root"
         ),

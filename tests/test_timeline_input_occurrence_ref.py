@@ -7161,6 +7161,200 @@ class TestDeclaredProducerPopulation:
         fields.update(overrides)
         return TimelineDeclaredProducerPopulation(**fields)
 
+    @staticmethod
+    def _standalone_inputs(
+        *,
+        events,
+        operations=(),
+        base_statute_id: str = "test/statute",
+        input_root: str = _ROOT_A,
+    ):
+        from lawvm.core.ir import build_legal_operation_without_scope_confidence
+        from lawvm.core.operation_calculus import (
+            project_operation_identity_population,
+        )
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanningInputPopulation,
+            TimelineHistoryEventOccurrencePopulation,
+        )
+
+        operation_tuple = tuple(operations)
+        return StandaloneEventPlanningInputPopulation(
+            base_statute_id=base_statute_id,
+            operations=operation_tuple,
+            operation_identity_population=project_operation_identity_population(
+                tuple(
+                    build_legal_operation_without_scope_confidence(operation)
+                    for operation in operation_tuple
+                )
+            ),
+            temporal_event_population=(
+                TimelineHistoryEventOccurrencePopulation.build(
+                    events=tuple(events),
+                    complete_history_input_root=input_root,
+                    input_account_root=input_root,
+                )
+            ),
+        )
+
+    @staticmethod
+    def _standalone_operation_producer(input_population, *, coordinate: int = 0):
+        from lawvm.core.timeline_identity import timeline_identity_hash
+        from lawvm.core.timeline_occurrence import (
+            OperationVersionProducer,
+            TimelineInputOccurrenceRef,
+            TimelineInputPopulationKind,
+        )
+
+        operation_root = (
+            input_population.operation_identity_population.rows[
+                coordinate
+            ].producer_identity.producer_occurrence_root
+        )
+        return OperationVersionProducer(
+            input_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=(
+                    input_population.temporal_event_population.input_account_root
+                ),
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=coordinate,
+            ),
+            operation_occurrence_root=operation_root,
+            candidate_occurrence_root=timeline_identity_hash(
+                {
+                    "schema": "timeline.operation_candidate_occurrence.internal.v2",
+                    "operation_occurrence_root": operation_root,
+                }
+            ),
+            execution_terminal_receipt_root=timeline_identity_hash(
+                {
+                    "schema": "timeline.operation_terminal.internal.v2",
+                    "operation_occurrence_root": operation_root,
+                }
+            ),
+        )
+
+    @classmethod
+    def _standalone_operationless_plan(
+        cls,
+        *,
+        event: Any,
+        seeded_versions: tuple[tuple[LegalAddress, ProvisionVersion], ...],
+        subject_target: str = "test/statute",
+        base_statute_id: str = "test/statute",
+        input_events: tuple[Any, ...] | None = None,
+        event_coordinate: int = 0,
+    ) -> tuple[Any, Any]:
+        from lawvm.core.branch_authority import branch_context_from_source
+        from lawvm.core.timeline_occurrence import (
+            STANDALONE_EVENT_PLANNING_POLICY_ID,
+            StandaloneEventOperationlessWriterSubject,
+            TimelineMapWorkspace,
+            timeline_temporal_event_occurrence_root,
+        )
+        from lawvm.core.timeline_temporal_events import (
+            plan_standalone_temporal_event,
+        )
+
+        if event.source is None:
+            raise AssertionError("operationless test event requires an exact source")
+        if len(seeded_versions) > 2:
+            raise AssertionError("test fixture supports at most two seeded addresses")
+        roots = (_ROOT_A, _ROOT_B)
+        base_producers = tuple(
+            cls._base_producer(roots[coordinate], coordinate=coordinate)
+            for coordinate, _seed in enumerate(seeded_versions)
+        )
+        event_producer = cls._temporal_producer(
+            timeline_temporal_event_occurrence_root(event),
+            coordinate=event_coordinate,
+        )
+        workspace = TimelineMapWorkspace(
+            base_statute_id=base_statute_id,
+            legacy_input_account_root=_ROOT_A,
+        )
+        workspace.declare_producer_population(
+            cls._population(
+                base=base_producers,
+                temporal_event=(event_producer,),
+            )
+        )
+        for (address, version), producer in zip(
+            seeded_versions,
+            base_producers,
+            strict=True,
+        ):
+            workspace.seed_base_structural_version(
+                address=address,
+                version=version,
+                producer=producer,
+            )
+        subject = StandaloneEventOperationlessWriterSubject(
+            event=event,
+            event_producer=event_producer,
+            target_statute=subject_target,
+            authority_source=event.source,
+            branch_context=branch_context_from_source(event.source),
+            planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+        )
+        workspace.bind_standalone_event_input_population(
+            cls._standalone_inputs(
+                events=(event,) if input_events is None else input_events,
+                base_statute_id=base_statute_id,
+            )
+        )
+        request = workspace.build_standalone_event_planning_request(subject)
+        return workspace, plan_standalone_temporal_event(request)
+
+    @staticmethod
+    def _standalone_workspace_state(workspace: Any) -> dict[str, object]:
+        private = workspace
+        return {
+            "timelines_id": id(private._timelines),
+            "timelines": dict(private._timelines),
+            "slots_id": id(private._slots),
+            "slots": {
+                address: (id(slots), tuple(slots))
+                for address, slots in private._slots.items()
+            },
+            "row_drafts_id": id(private._row_drafts),
+            "row_drafts": tuple(private._row_drafts),
+            "production_joins_id": id(private._production_joins),
+            "production_joins": tuple(private._production_joins),
+            "enrichment_joins_id": id(private._enrichment_joins),
+            "enrichment_joins": tuple(private._enrichment_joins),
+            "draft_index_id": id(private._draft_by_output_key_root),
+            "draft_index": dict(private._draft_by_output_key_root),
+            "next_handle": private._next_handle,
+            "handle_index_id": id(private._handle_by_version_id),
+            "handle_index": dict(private._handle_by_version_id),
+            "join_index_id": id(private._join_index_by_producer_root),
+            "join_index": dict(private._join_index_by_producer_root),
+            "application_ledger_id": id(private._standalone_event_applications),
+            "application_ledger": tuple(private._standalone_event_applications),
+            "receipt_ledger_id": id(private._transformation_receipts),
+            "receipt_ledger": tuple(private._transformation_receipts),
+        }
+
+    @classmethod
+    def _assert_standalone_plan_refused_without_state_change(
+        cls,
+        *,
+        workspace: Any,
+        outcome: Any,
+        expected_kind: Any,
+    ) -> Any:
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanApplicationContradicted,
+        )
+
+        before = cls._standalone_workspace_state(workspace)
+        application = workspace.apply_standalone_event_plan(outcome)
+        assert type(application) is StandaloneEventPlanApplicationContradicted
+        assert application.contradiction.kind is expected_kind
+        assert cls._standalone_workspace_state(workspace) == before
+        return application
+
     def test_write_without_declaration_is_refused(self) -> None:
         from lawvm.core.timeline_occurrence import TimelineMapWorkspace
 
@@ -7446,7 +7640,7 @@ class TestDeclaredProducerPopulation:
         assert tuple(
             (receipt.before_coordinate, receipt.after_coordinate)
             for receipt in transformation_receipt.coordinate_receipts
-        ) == ((0, 0),)
+        ) == ((0, None), (None, 0))
         for producer_root, join in by_root.items():
             actual_rows = tuple(
                 sorted(
@@ -7565,7 +7759,7 @@ class TestDeclaredProducerPopulation:
             event_root,
             coordinate=1,
         )
-        workspace = TimelineMapWorkspace()
+        workspace = TimelineMapWorkspace(base_statute_id="test/statute")
         workspace.declare_producer_population(
             self._population(
                 base=(base_producer,),
@@ -7584,6 +7778,9 @@ class TestDeclaredProducerPopulation:
             authority_source=source,
             branch_context=branch_context_from_source(source),
             planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+        )
+        workspace.bind_standalone_event_input_population(
+            self._standalone_inputs(events=(event, event))
         )
         request = workspace.build_standalone_event_planning_request(subject)
         outcome = plan_standalone_temporal_event(request)
@@ -7676,7 +7873,10 @@ class TestDeclaredProducerPopulation:
         temporal_producer = self._temporal_producer(
             timeline_temporal_event_occurrence_root(event)
         )
-        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace = TimelineMapWorkspace(
+            base_statute_id="test/statute",
+            legacy_input_account_root=_ROOT_A,
+        )
         workspace.declare_producer_population(
             self._population(
                 base=(base_producer,),
@@ -7696,6 +7896,9 @@ class TestDeclaredProducerPopulation:
             branch_context=branch_context_from_source(source),
             planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
         )
+        workspace.bind_standalone_event_input_population(
+            self._standalone_inputs(events=(event,))
+        )
         request = workspace.build_standalone_event_planning_request(subject)
         outcome = plan_standalone_temporal_event(request)
         application = workspace.apply_standalone_event_plan(outcome)
@@ -7706,7 +7909,9 @@ class TestDeclaredProducerPopulation:
         assert len(application.transformation_receipts) == 1
         receipt = application.transformation_receipts[0]
         assert receipt.transformation.writer_subject == subject
-        assert len(receipt.coordinate_receipts) == 1
+        assert len(receipt.coordinate_receipts) == (
+            2 if expected_transformation == "enrichment" else 1
+        )
         bundle = workspace.finish()
         assert bundle.standalone_event_applications == (application,)
         assert bundle.transformation_receipts == (receipt,)
@@ -7765,9 +7970,20 @@ class TestDeclaredProducerPopulation:
             assert versions[0].expires == "2000-01-01"
             assert versions[0].variant_kind == "temporary"
             assert versions[0].content is initial.content
-            coordinate = receipt.coordinate_receipts[0]
-            assert coordinate.before_coordinate == 0
-            assert coordinate.after_coordinate == 0
+            predecessor_coordinate, successor_coordinate = (
+                receipt.coordinate_receipts
+            )
+            transformation = receipt.transformation
+            assert predecessor_coordinate.output_occurrence_id == (
+                transformation.predecessor_output_occurrence_id
+            )
+            assert predecessor_coordinate.before_coordinate == 0
+            assert predecessor_coordinate.after_coordinate is None
+            assert successor_coordinate.output_occurrence_id == (
+                transformation.successor_output_occurrence_id
+            )
+            assert successor_coordinate.before_coordinate is None
+            assert successor_coordinate.after_coordinate == 0
             assert len(bundle.join_populations.enrichment_joins) == 1
         else:
             assert type(receipt.transformation) is (
@@ -7787,7 +8003,7 @@ class TestDeclaredProducerPopulation:
                 assert successor.enacted == "2000-01-01"
             assert bundle.join_populations.enrichment_joins == ()
 
-    def test_standalone_event_multiwrite_stale_predecessor_is_atomic(
+    def test_standalone_event_multiwrite_noncanonical_predecessor_is_atomic(
         self,
     ) -> None:
         from lawvm.core.branch_authority import branch_context_from_source
@@ -7829,7 +8045,10 @@ class TestDeclaredProducerPopulation:
         temporal_producer = self._temporal_producer(
             timeline_temporal_event_occurrence_root(event)
         )
-        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace = TimelineMapWorkspace(
+            base_statute_id="test/statute",
+            legacy_input_account_root=_ROOT_A,
+        )
         workspace.declare_producer_population(
             self._population(
                 base=(first_producer, second_producer),
@@ -7853,6 +8072,9 @@ class TestDeclaredProducerPopulation:
             authority_source=source,
             branch_context=branch_context_from_source(source),
             planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+        )
+        workspace.bind_standalone_event_input_population(
+            self._standalone_inputs(events=(event,))
         )
         request = workspace.build_standalone_event_planning_request(subject)
         outcome = plan_standalone_temporal_event(request)
@@ -7892,7 +8114,7 @@ class TestDeclaredProducerPopulation:
         assert type(application) is StandaloneEventPlanApplicationContradicted
         assert (
             application.contradiction.kind
-            is StandaloneEventPlanPreflightContradictionKind.WRITE_PREDECESSOR
+            is StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME
         )
         assert issue_product == []
         after_state = (
@@ -7917,6 +8139,456 @@ class TestDeclaredProducerPopulation:
             for timeline in bundle.timelines.values()
             for version in timeline.versions
         )
+
+    def test_standalone_event_refuses_redirected_expiry_write(self) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventReplaceVersion,
+            StandaloneEventWriteBatch,
+            _provision_version_root,
+        )
+
+        first_address = LegalAddress(path=(("section", "1"),))
+        second_address = LegalAddress(path=(("section", "2"),))
+        first_version = self._version()
+        second_version = replace(
+            self._version(),
+            effective="1991-01-01",
+            enacted="1991-01-01",
+        )
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:redirected-expiry",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(first_address,),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=(
+                (first_address, first_version),
+                (second_address, second_version),
+            ),
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+        (canonical_write,) = outcome.writes
+        assert type(canonical_write) is StandaloneEventReplaceVersion
+        second_slot = workspace._slots[second_address][0]
+        redirected_write = replace(
+            canonical_write,
+            address=second_address,
+            expected_predecessor_output_id=second_slot.output_key.key_root,
+            expected_predecessor_version_commitment=(
+                _provision_version_root(second_version)
+            ),
+            output_role=second_slot.output_key.output_role,
+            successor_version=replace(
+                second_version,
+                expires="2000-01-01",
+                variant_kind="temporary",
+            ),
+        )
+        redirected_outcome = replace(outcome, writes=(redirected_write,))
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=redirected_outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME
+            ),
+        )
+
+    def test_standalone_event_refuses_duplicated_append_with_altered_date(
+        self,
+    ) -> None:
+        from lawvm.core.ir import OperationSource, ScopePredicate
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventAddressWrites,
+            StandaloneEventAppendVersion,
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventWriteBatch,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:duplicated-append",
+            kind="set_applicability",
+            effective="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(address,),
+                predicates=(
+                    ScopePredicate(
+                        dimension="territory",
+                        includes=frozenset({"FI"}),
+                    ),
+                ),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=((address, self._version()),),
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+        (canonical_write,) = outcome.writes
+        (address_outcome,) = outcome.address_outcomes
+        assert type(canonical_write) is StandaloneEventAppendVersion
+        assert type(address_outcome) is StandaloneEventAddressWrites
+        duplicated_outcome = replace(
+            outcome,
+            writes=(
+                canonical_write,
+                replace(
+                    canonical_write,
+                    successor_version=replace(
+                        canonical_write.successor_version,
+                        effective="2001-01-01",
+                    ),
+                ),
+            ),
+            address_outcomes=(replace(address_outcome, write_count=2),),
+        )
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=duplicated_outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME
+            ),
+        )
+
+    def test_standalone_event_refuses_terminal_with_stripped_diagnostic(
+        self,
+    ) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventUnavailable,
+        )
+
+        live_address = LegalAddress(path=(("section", "1"),))
+        absent_address = LegalAddress(path=(("section", "2"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:stripped-diagnostic",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(absent_address,),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=((live_address, self._version()),),
+        )
+        assert type(outcome) is StandaloneEventUnavailable
+        assert tuple(issue.kind for issue in outcome.diagnostics) == (
+            "temporal_event_not_matched",
+        )
+        stripped_outcome = replace(outcome, diagnostics=())
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=stripped_outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME
+            ),
+        )
+
+    def test_standalone_event_records_one_terminal_per_event_occurrence(
+        self,
+    ) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanApplicationContradicted,
+            StandaloneEventPlanApplied,
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventUnavailable,
+        )
+
+        live_address = LegalAddress(path=(("section", "1"),))
+        absent_address = LegalAddress(path=(("section", "2"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:one-terminal",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(absent_address,),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=((live_address, self._version()),),
+        )
+        assert type(outcome) is StandaloneEventUnavailable
+
+        first_application = workspace.apply_standalone_event_plan(outcome)
+        second_application = workspace.apply_standalone_event_plan(outcome)
+
+        assert type(first_application) is StandaloneEventPlanApplied
+        assert type(second_application) is StandaloneEventPlanApplicationContradicted
+        assert (
+            second_application.contradiction.kind
+            is StandaloneEventPlanPreflightContradictionKind.EVENT_ALREADY_APPLIED
+        )
+        bundle = workspace.finish()
+        assert bundle.standalone_event_applications == (first_application,)
+        assert bundle.transformation_receipts == ()
+
+    def test_standalone_event_refuses_omitted_multi_address_write(self) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventWriteBatch,
+        )
+
+        first_address = LegalAddress(path=(("section", "1"),))
+        second_address = LegalAddress(path=(("section", "2"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:omitted-address",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(first_address, second_address),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=(
+                (first_address, self._version()),
+                (second_address, self._version()),
+            ),
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+        assert len(outcome.writes) == 2
+        omitted_outcome = replace(
+            outcome,
+            writes=(outcome.writes[0],),
+            address_outcomes=(outcome.address_outcomes[0],),
+        )
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=omitted_outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME
+            ),
+        )
+
+    def test_standalone_event_refuses_two_writes_for_one_predecessor(self) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventAddressWrites,
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventWriteBatch,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:duplicate-predecessor",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(address,),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=((address, self._version()),),
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+        (write,) = outcome.writes
+        (address_outcome,) = outcome.address_outcomes
+        assert type(address_outcome) is StandaloneEventAddressWrites
+        duplicate_outcome = replace(
+            outcome,
+            writes=(write, write),
+            address_outcomes=(replace(address_outcome, write_count=2),),
+        )
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=duplicate_outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        "failure_point",
+        ("application_ledger", "receipt_ledger"),
+    )
+    def test_standalone_event_publication_failure_restores_exact_workspace_state(
+        self,
+        failure_point: str,
+    ) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventWriteBatch,
+        )
+
+        class RaiseAfterAppend(list[Any]):
+            def append(self, value: Any) -> None:
+                super().append(value)
+                raise RuntimeError("application-ledger append failure")
+
+        class RaiseAfterExtend(list[Any]):
+            def extend(self, values: Any) -> None:
+                super().extend(values)
+                raise RuntimeError("receipt-ledger extension failure")
+
+        address = LegalAddress(path=(("section", "1"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id=f"event:publication:{failure_point}",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(address,),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=((address, self._version()),),
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+        private = workspace
+        if failure_point == "application_ledger":
+            private._standalone_event_applications = RaiseAfterAppend()
+        else:
+            private._transformation_receipts = RaiseAfterExtend()
+        before = self._standalone_workspace_state(workspace)
+
+        with pytest.raises(
+            RuntimeError,
+            match="ledger",
+        ):
+            workspace.apply_standalone_event_plan(outcome)
+
+        assert self._standalone_workspace_state(workspace) == before
+        timeline = workspace.get_timeline(address)
+        assert timeline is not None
+        assert timeline.versions[0].expires == ""
+
+    def test_standalone_event_ordinary_expiry_receipt_records_replacement_coordinates(
+        self,
+    ) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanApplied,
+            StandaloneEventWriteBatch,
+            TimelineSuccessorEnrichmentTransformation,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:ordinary-expiry-receipt",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(address,),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=((address, self._version()),),
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+
+        application = workspace.apply_standalone_event_plan(outcome)
+
+        assert type(application) is StandaloneEventPlanApplied
+        (receipt,) = application.transformation_receipts
+        transformation = receipt.transformation
+        assert type(transformation) is TimelineSuccessorEnrichmentTransformation
+        assert (
+            transformation.predecessor_output_occurrence_id
+            != transformation.successor_output_occurrence_id
+        )
+        predecessor_receipt, successor_receipt = receipt.coordinate_receipts
+        assert predecessor_receipt.output_occurrence_id == (
+            transformation.predecessor_output_occurrence_id
+        )
+        assert predecessor_receipt.version_commitment == (
+            transformation.predecessor_version_commitment
+        )
+        assert predecessor_receipt.before_coordinate == 0
+        assert predecessor_receipt.after_coordinate is None
+        assert successor_receipt.output_occurrence_id == (
+            transformation.successor_output_occurrence_id
+        )
+        assert successor_receipt.version_commitment == (
+            transformation.successor_version_commitment
+        )
+        assert successor_receipt.before_coordinate is None
+        assert successor_receipt.after_coordinate == 0
+        with pytest.raises(
+            ValueError,
+            match="requires predecessor and successor coordinate receipts",
+        ):
+            replace(receipt, coordinate_receipts=(successor_receipt,))
 
     def test_standalone_event_selector_failure_has_no_workspace_or_issue_effect(
         self,
@@ -7952,7 +8624,10 @@ class TestDeclaredProducerPopulation:
         event_producer = self._temporal_producer(
             timeline_temporal_event_occurrence_root(event)
         )
-        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace = TimelineMapWorkspace(
+            base_statute_id="test/statute",
+            legacy_input_account_root=_ROOT_A,
+        )
         workspace.declare_producer_population(
             self._population(
                 base=(base_producer,),
@@ -7963,6 +8638,9 @@ class TestDeclaredProducerPopulation:
             address=address,
             version=self._version(),
             producer=base_producer,
+        )
+        workspace.bind_standalone_event_input_population(
+            self._standalone_inputs(events=(event,))
         )
         request = workspace.build_standalone_event_planning_request(
             StandaloneEventOperationlessWriterSubject(
@@ -8005,6 +8683,195 @@ class TestDeclaredProducerPopulation:
         )
         assert after == before
         assert issue_product == []
+
+    def test_standalone_event_refuses_operation_with_producer_for_other_coordinate(
+        self,
+    ) -> None:
+        from lawvm.core.branch_authority import branch_context_from_source
+        from lawvm.core.ir import LegalOperation, OperationSource, StructuralAction
+        from lawvm.core.temporal import (
+            TemporalEvent,
+            TemporalEventBindingMode,
+            TemporalScope,
+        )
+        from lawvm.core.timeline_occurrence import (
+            STANDALONE_EVENT_PLANNING_POLICY_ID,
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventSelectedOperationWriterSubject,
+            StandaloneEventWriteBatch,
+            TimelineMapWorkspace,
+            timeline_temporal_event_occurrence_root,
+        )
+        from lawvm.core.timeline_temporal_events import (
+            plan_standalone_temporal_event,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        operation_a = LegalOperation(
+            op_id="operation:a",
+            action=StructuralAction.REPLACE,
+            target=address,
+            sequence=0,
+            source=source,
+            group_id="group:standalone",
+        )
+        operation_b = replace(
+            operation_a,
+            op_id="operation:b",
+            sequence=1,
+        )
+        event = TemporalEvent(
+            event_id="event:producer-for-other-operation",
+            kind="expire",
+            group_id="group:standalone",
+            binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(address,),
+            ),
+        )
+        input_population = self._standalone_inputs(
+            events=(event,),
+            operations=(operation_a, operation_b),
+        )
+        operation_b_producer = self._standalone_operation_producer(
+            input_population,
+            coordinate=1,
+        )
+        event_producer = self._temporal_producer(
+            timeline_temporal_event_occurrence_root(event)
+        )
+        base_producer = self._base_producer(_ROOT_A)
+        workspace = TimelineMapWorkspace(
+            base_statute_id="test/statute",
+            legacy_input_account_root=_ROOT_A,
+        )
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                operation=(operation_b_producer,),
+                temporal_event=(event_producer,),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=address,
+            version=self._version(),
+            producer=base_producer,
+        )
+        subject = StandaloneEventSelectedOperationWriterSubject(
+            event=event,
+            event_producer=event_producer,
+            target_statute="test/statute",
+            authority_source=source,
+            branch_context=branch_context_from_source(source),
+            planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+            selected_operation=operation_a,
+            selected_operation_producer=operation_b_producer,
+        )
+        workspace.bind_standalone_event_input_population(input_population)
+        request = workspace.build_standalone_event_planning_request(subject)
+        outcome = plan_standalone_temporal_event(request)
+        assert type(outcome) is StandaloneEventWriteBatch
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.SELECTED_OPERATION
+            ),
+        )
+
+    def test_standalone_event_refuses_event_with_other_row_coordinate(self) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventWriteBatch,
+            timeline_temporal_event_occurrence_root,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event_a = TemporalEvent(
+            event_id="event:coordinate-a",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="test/statute",
+                exact_addresses=(address,),
+            ),
+            source=source,
+        )
+        event_b = replace(event_a, event_id="event:coordinate-b")
+        assert timeline_temporal_event_occurrence_root(event_a) == (
+            timeline_temporal_event_occurrence_root(event_b)
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event_a,
+            seeded_versions=((address, self._version()),),
+            input_events=(event_a, event_b),
+            event_coordinate=1,
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.EVENT_OCCURRENCE
+            ),
+        )
+
+    def test_standalone_event_blank_target_binds_workspace_base_statute(
+        self,
+    ) -> None:
+        from lawvm.core.ir import OperationSource
+        from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventPlanPreflightContradictionKind,
+            StandaloneEventWriteBatch,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        source = OperationSource(
+            statute_id="test/amendment",
+            enacted="2000-01-01",
+        )
+        event = TemporalEvent(
+            event_id="event:blank-target-context",
+            kind="expire",
+            effective="2000-01-01",
+            expires="2000-01-01",
+            scope=TemporalScope(
+                target_statute="",
+                exact_addresses=(address,),
+            ),
+            source=source,
+        )
+        workspace, outcome = self._standalone_operationless_plan(
+            event=event,
+            seeded_versions=((address, self._version()),),
+            subject_target="different/statute",
+        )
+        assert type(outcome) is StandaloneEventWriteBatch
+
+        self._assert_standalone_plan_refused_without_state_change(
+            workspace=workspace,
+            outcome=outcome,
+            expected_kind=(
+                StandaloneEventPlanPreflightContradictionKind.TARGET_STATUTE
+            ),
+        )
 
     def test_standalone_event_selected_operation_provenance_is_exact(
         self,
@@ -8056,14 +8923,20 @@ class TestDeclaredProducerPopulation:
             ),
         )
         base_producer = self._base_producer(_ROOT_A)
-        operation_producer = self._operation_producer(
-            _ROOT_B,
-            input_root=_ROOT_A,
+        input_population = self._standalone_inputs(
+            events=(event,),
+            operations=(operation,),
+        )
+        operation_producer = self._standalone_operation_producer(
+            input_population
         )
         event_producer = self._temporal_producer(
             timeline_temporal_event_occurrence_root(event)
         )
-        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace = TimelineMapWorkspace(
+            base_statute_id="test/statute",
+            legacy_input_account_root=_ROOT_A,
+        )
         workspace.declare_producer_population(
             self._population(
                 base=(base_producer,),
@@ -8086,6 +8959,7 @@ class TestDeclaredProducerPopulation:
             selected_operation=operation,
             selected_operation_producer=operation_producer,
         )
+        workspace.bind_standalone_event_input_population(input_population)
         request = workspace.build_standalone_event_planning_request(subject)
         outcome = plan_standalone_temporal_event(request)
         assert type(outcome) is StandaloneEventWriteBatch
@@ -8196,6 +9070,7 @@ class TestDeclaredProducerPopulation:
                     branch_context=branch_context_from_source(source),
                     planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
                 ),
+                input_population=self._standalone_inputs(events=(event,)),
                 timeline_snapshots=(
                     StandaloneEventTimelineSnapshot(
                         address=address,
@@ -8290,6 +9165,7 @@ class TestDeclaredProducerPopulation:
             StandaloneEventPlanApplied,
             StandaloneEventPlanPreflightContradiction,
             StandaloneEventPlanningContradiction,
+            StandaloneEventPlanningInputPopulation,
             StandaloneEventPlanningRequest,
             StandaloneEventReplaceVersion,
             StandaloneEventSelectedOperationWriterSubject,
@@ -8312,6 +9188,7 @@ class TestDeclaredProducerPopulation:
             StandaloneEventSelectedOperationWriterSubject,
             StandaloneEventCurrentOutput,
             StandaloneEventTimelineSnapshot,
+            StandaloneEventPlanningInputPopulation,
             StandaloneEventPlanningRequest,
             StandaloneEventAddressWrites,
             StandaloneEventAddressNoWrite,
@@ -8556,7 +9433,13 @@ class TestDeclaredProducerPopulation:
             if isinstance(node, ast.FunctionDef)
             and node.name == "apply_standalone_event_plan"
         )
-        handle_index_assignments = tuple(
+        publication = next(
+            node
+            for node in workspace_class.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_publish_standalone_event_workspace"
+        )
+        application_handle_index_assignments = tuple(
             node
             for node in ast.walk(plan_application)
             if isinstance(node, ast.Assign)
@@ -8566,12 +9449,26 @@ class TestDeclaredProducerPopulation:
                 for target in node.targets
             )
         )
-        assert len(handle_index_assignments) == 1
-        assert isinstance(handle_index_assignments[0].value, ast.Name)
-        assert (
-            handle_index_assignments[0].value.id
-            == "staged_handle_by_version_id"
+        assert application_handle_index_assignments == ()
+        publication_handle_index_assignments = tuple(
+            node
+            for node in ast.walk(publication)
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Attribute)
+                and target.attr == "_handle_by_version_id"
+                for target in node.targets
+            )
         )
+        assert len(publication_handle_index_assignments) == 2
+        assert {
+            assignment.value.id
+            for assignment in publication_handle_index_assignments
+            if isinstance(assignment.value, ast.Name)
+        } == {
+            "handle_by_version_id",
+            "rollback_handle_by_version_id",
+        }
 
     def test_finish_without_declared_population_is_refused(self) -> None:
         from lawvm.core.timeline_occurrence import TimelineMapWorkspace

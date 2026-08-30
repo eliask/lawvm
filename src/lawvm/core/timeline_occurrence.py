@@ -41,6 +41,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     ScopePredicate,
+    build_legal_operation_without_scope_confidence,
     require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash, kind_str
@@ -72,6 +73,7 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperation,
     TimelinePlanOperationIdentity,
 )
+from lawvm.core.operation_calculus import OperationIdentityPopulationProjection
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_address_projection,
     closed_source_anchor_projection,
@@ -3886,6 +3888,57 @@ class TimelineHistoryEventOccurrencePopulation:
         )
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class StandaloneEventPlanningInputPopulation:
+    """Exact immutable compile inputs used by standalone-event preflight."""
+
+    base_statute_id: str
+    operations: tuple[LegalOperation, ...]
+    operation_identity_population: OperationIdentityPopulationProjection
+    temporal_event_population: TimelineHistoryEventOccurrencePopulation
+
+    def __post_init__(
+        self,
+        _without_scope_confidence: Callable[[LegalOperation], LegalOperation] = (
+            build_legal_operation_without_scope_confidence
+        ),
+    ) -> None:
+        if type(self.base_statute_id) is not str or not self.base_statute_id:
+            raise ValueError("base_statute_id must be a non-empty exact str")
+        if type(self.operations) is not tuple or any(
+            type(operation) is not LegalOperation for operation in self.operations
+        ):
+            raise TypeError("operations must contain exact LegalOperation values")
+        if (
+            type(self.operation_identity_population)
+            is not OperationIdentityPopulationProjection
+        ):
+            raise TypeError(
+                "operation_identity_population must be an exact "
+                "OperationIdentityPopulationProjection"
+            )
+        if (
+            type(self.temporal_event_population)
+            is not TimelineHistoryEventOccurrencePopulation
+        ):
+            raise TypeError(
+                "temporal_event_population must be an exact "
+                "TimelineHistoryEventOccurrencePopulation"
+            )
+        projected_operations = tuple(
+            _without_scope_confidence(operation) for operation in self.operations
+        )
+        if (
+            self.operation_identity_population.input_operations
+            != projected_operations
+        ):
+            raise ValueError(
+                "operation identity population must bind the exact input operation "
+                "coordinates"
+            )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineHistoryEmptyDeclaredPopulation:
     """Declared-empty migration or contribution population.
@@ -6223,6 +6276,12 @@ class StandaloneEventPlanPreflightContradictionKind(Enum):
     """Closed contradictions found by the workspace before publication."""
 
     PRODUCER_POPULATION = "producer_population"
+    INPUT_POPULATION = "input_population"
+    EVENT_OCCURRENCE = "event_occurrence"
+    EVENT_ALREADY_APPLIED = "event_already_applied"
+    TARGET_STATUTE = "target_statute"
+    SELECTED_OPERATION = "selected_operation"
+    PLANNER_OUTCOME = "planner_outcome"
     SNAPSHOT_STALE = "snapshot_stale"
     WRITE_PREDECESSOR = "write_predecessor"
     WRITE_SUBJECT = "write_subject"
@@ -6355,6 +6414,7 @@ class StandaloneEventPlanningRequest:
     """Closed immutable input to standalone-event planning."""
 
     subject: StandaloneEventWriterSubject
+    input_population: StandaloneEventPlanningInputPopulation
     timeline_snapshots: tuple[StandaloneEventTimelineSnapshot, ...]
 
     def __post_init__(self) -> None:
@@ -6363,6 +6423,10 @@ class StandaloneEventPlanningRequest:
             StandaloneEventSelectedOperationWriterSubject,
         }:
             raise TypeError("subject must be a closed standalone-event writer subject")
+        if type(self.input_population) is not StandaloneEventPlanningInputPopulation:
+            raise TypeError(
+                "input_population must be an exact standalone-event input population"
+            )
         if type(self.timeline_snapshots) is not tuple or any(
             type(snapshot) is not StandaloneEventTimelineSnapshot
             for snapshot in self.timeline_snapshots
@@ -6717,6 +6781,154 @@ type StandaloneEventPlanningOutcome = (
 )
 
 
+def _standalone_event_planning_outcome_projection(
+    outcome: StandaloneEventPlanningOutcome,
+    *,
+    timeline_issue_type: type["TimelineIssue"],
+    _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+    _project_address: Callable[[LegalAddress], JsonValue] = (
+        _closed_address_projection_value
+    ),
+) -> JsonValue:
+    """Project every planner-owned outcome field for exact preflight equality."""
+
+    if type(outcome) not in {
+        StandaloneEventWriteBatch,
+        StandaloneEventNoWrite,
+        StandaloneEventWithheld,
+        StandaloneEventUnavailable,
+        StandaloneEventContradicted,
+    }:
+        raise TypeError("outcome must be a closed standalone-event outcome")
+    request = outcome.request
+    subject = request.subject
+    event_ref = subject.event_producer.event_occurrence_ref
+    subject_projection: dict[str, JsonValue] = {
+        "variant": type(subject).__name__,
+        "event_id": subject.event.event_id,
+        "event_producer_root": subject.event_producer.producer_root,
+        "event_occurrence_root": subject.event_producer.event_occurrence_root,
+        "event_input_account_root": event_ref.input_account_root,
+        "event_occurrence_coordinate": event_ref.occurrence_coordinate,
+        "target_statute": subject.target_statute,
+        "planning_policy_id": subject.planning_policy_id,
+        "branch_context": {
+            "authority_layer": subject.branch_context.authority_layer,
+            "legal_status": subject.branch_context.legal_status,
+            "branch_id": subject.branch_context.branch_id,
+            "scenario_id": subject.branch_context.scenario_id,
+        },
+    }
+    if type(subject) is StandaloneEventSelectedOperationWriterSubject:
+        operation_ref = subject.selected_operation_producer.input_occurrence_ref
+        subject_projection["selected_operation"] = {
+            "operation_occurrence_root": (
+                subject.selected_operation_producer.operation_occurrence_root
+            ),
+            "candidate_occurrence_root": (
+                subject.selected_operation_producer.candidate_occurrence_root
+            ),
+            "execution_terminal_receipt_root": (
+                subject.selected_operation_producer.execution_terminal_receipt_root
+            ),
+            "input_account_root": operation_ref.input_account_root,
+            "occurrence_coordinate": operation_ref.occurrence_coordinate,
+        }
+    input_population = request.input_population
+    request_projection: JsonValue = {
+        "subject": subject_projection,
+        "base_statute_id": input_population.base_statute_id,
+        "operation_identity_population_root": (
+            input_population.operation_identity_population.account_root
+        ),
+        "temporal_event_population_root": (
+            input_population.temporal_event_population.population_root
+        ),
+        "snapshot_population_root": _standalone_event_snapshot_population_root(
+            request.timeline_snapshots
+        ),
+    }
+
+    address_outcomes: list[JsonValue] = []
+    outcome_address_rows = (
+        ()
+        if type(outcome) is StandaloneEventContradicted
+        else outcome.address_outcomes
+    )
+    for address_outcome in outcome_address_rows:
+        projected: dict[str, JsonValue] = {
+            "variant": type(address_outcome).__name__,
+            "address": _project_address(address_outcome.address),
+        }
+        if type(address_outcome) is StandaloneEventAddressWrites:
+            projected["write_count"] = address_outcome.write_count
+        else:
+            projected["reason"] = address_outcome.reason.value
+        address_outcomes.append(projected)
+
+    diagnostics: list[JsonValue] = []
+    for diagnostic in outcome.diagnostics:
+        if type(diagnostic) is not timeline_issue_type:
+            raise TypeError("planner diagnostics must contain exact TimelineIssue values")
+        diagnostics.append(
+            {
+                "kind": diagnostic.kind,
+                "message": diagnostic.message,
+                "address": (
+                    _project_address(diagnostic.address)
+                    if diagnostic.address is not None
+                    else None
+                ),
+                "source_statute": diagnostic.source_statute,
+                "witness_event_ids": list(diagnostic.witness_event_ids),
+                "witness_source_statutes": list(
+                    diagnostic.witness_source_statutes
+                ),
+                "witness_execution_dates": list(
+                    diagnostic.witness_execution_dates
+                ),
+            }
+        )
+
+    projection: dict[str, JsonValue] = {
+        "variant": type(outcome).__name__,
+        "request": request_projection,
+        "address_outcomes": address_outcomes,
+        "diagnostics": diagnostics,
+    }
+    if type(outcome) is StandaloneEventWriteBatch:
+        writes: list[JsonValue] = []
+        for write in outcome.writes:
+            projected_write: dict[str, JsonValue] = {
+                "variant": type(write).__name__,
+                "address": _project_address(write.address),
+                "output_role": write.output_role.value,
+                "successor_version_commitment": _version_root(
+                    write.successor_version
+                ),
+                "event_producer_root": write.event_subject.event_producer.producer_root,
+            }
+            if type(write) is StandaloneEventReplaceVersion:
+                projected_write["expected_predecessor_output_id"] = (
+                    write.expected_predecessor_output_id
+                )
+                projected_write["expected_predecessor_version_commitment"] = (
+                    write.expected_predecessor_version_commitment
+                )
+            writes.append(projected_write)
+        projection["writes"] = writes
+        projection["atomicity"] = outcome.atomicity.value
+    elif type(outcome) is StandaloneEventContradicted:
+        projection["contradiction"] = {
+            "kind": outcome.contradiction.kind.value,
+            "expected": outcome.contradiction.expected,
+            "observed": outcome.contradiction.observed,
+        }
+    else:
+        projection["reason"] = outcome.reason.value
+    return projection
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StandaloneEventOccurrenceUnavailable:
@@ -7017,6 +7229,130 @@ class TimelineTransformationWriterReceipt:
             raise TypeError("coordinate_receipts must contain exact receipts")
         if not self.coordinate_receipts:
             raise ValueError("a transformation receipt requires coordinate receipts")
+        transformation = self.transformation
+        if type(transformation) is TimelineOriginInstallationTransformation:
+            if len(self.coordinate_receipts) != 1:
+                raise ValueError(
+                    "origin installation requires one exact successor coordinate receipt"
+                )
+            receipt = self.coordinate_receipts[0]
+            if (
+                receipt.address != transformation.address
+                or receipt.output_occurrence_id
+                != transformation.successor_output_occurrence_id
+                or receipt.version_commitment
+                != transformation.successor_version_commitment
+                or receipt.before_coordinate is not None
+                or receipt.after_coordinate != len(transformation.preimage.outputs)
+            ):
+                raise ValueError(
+                    "origin coordinate receipt must describe the exact successor "
+                    "installation"
+                )
+            return
+        if isinstance(
+            transformation,
+            (
+                TimelineSuccessorReplacementTransformation,
+                TimelineSuccessorEnrichmentTransformation,
+            ),
+        ):
+            if len(self.coordinate_receipts) != 2:
+                raise ValueError(
+                    "successor replacement requires predecessor and successor "
+                    "coordinate receipts"
+                )
+            predecessor_receipts = tuple(
+                receipt
+                for receipt in self.coordinate_receipts
+                if receipt.output_occurrence_id
+                == transformation.predecessor_output_occurrence_id
+            )
+            successor_receipts = tuple(
+                receipt
+                for receipt in self.coordinate_receipts
+                if receipt.output_occurrence_id
+                == transformation.successor_output_occurrence_id
+            )
+            if len(predecessor_receipts) != 1 or len(successor_receipts) != 1:
+                raise ValueError(
+                    "replacement coordinate receipts must name each transformation "
+                    "occurrence exactly once"
+                )
+            predecessor_receipt = predecessor_receipts[0]
+            successor_receipt = successor_receipts[0]
+            if (
+                predecessor_receipt.address != transformation.address
+                or predecessor_receipt.version_commitment
+                != transformation.predecessor_version_commitment
+                or predecessor_receipt.before_coordinate is None
+                or predecessor_receipt.after_coordinate is not None
+            ):
+                raise ValueError(
+                    "replacement predecessor receipt must record present before and "
+                    "absent after"
+                )
+            if (
+                successor_receipt.address != transformation.address
+                or successor_receipt.version_commitment
+                != transformation.successor_version_commitment
+                or successor_receipt.before_coordinate is not None
+                or successor_receipt.after_coordinate is None
+            ):
+                raise ValueError(
+                    "replacement successor receipt must record absent before and "
+                    "present after"
+                )
+            if (
+                predecessor_receipt.before_coordinate
+                != successor_receipt.after_coordinate
+            ):
+                raise ValueError(
+                    "replacement predecessor and successor coordinates must join"
+                )
+            return
+        if type(transformation) is TimelineChronologicalResealingTransformation:
+            expected = tuple(
+                sorted(
+                    (
+                        output_occurrence_id,
+                        version_commitment,
+                        before_coordinate,
+                        transformation.after_output_occurrence_ids.index(
+                            output_occurrence_id
+                        ),
+                    )
+                    for before_coordinate, (
+                        output_occurrence_id,
+                        version_commitment,
+                    ) in enumerate(
+                        zip(
+                            transformation.before_output_occurrence_ids,
+                            transformation.before_version_commitments,
+                            strict=True,
+                        )
+                    )
+                )
+            )
+            observed = tuple(
+                sorted(
+                    (
+                        receipt.output_occurrence_id,
+                        receipt.version_commitment,
+                        receipt.before_coordinate,
+                        receipt.after_coordinate,
+                    )
+                    for receipt in self.coordinate_receipts
+                    if receipt.address == transformation.address
+                )
+            )
+            if len(observed) != len(self.coordinate_receipts) or observed != expected:
+                raise ValueError(
+                    "resealing coordinate receipts must reconcile every conserved "
+                    "occurrence"
+                )
+            return
+        raise TypeError("transformation receipt admitted an unsupported variant")
 
 
 @final
@@ -7480,10 +7816,12 @@ class TimelineMapWorkspace:
         "_production_joins",
         "_enrichment_joins",
         "_draft_by_output_key_root",
+        "_base_statute_id",
         "_legacy_input_account_root",
         "_next_handle",
         "_handle_by_version_id",
         "_declared_producers",
+        "_standalone_event_input_population",
         "_join_index_by_producer_root",
         "_standalone_event_applications",
         "_transformation_receipts",
@@ -7494,17 +7832,28 @@ class TimelineMapWorkspace:
         del cls, kwargs
         raise TypeError("TimelineMapWorkspace is runtime-sealed")
 
-    def __init__(self, *, legacy_input_account_root: str = "") -> None:
+    def __init__(
+        self,
+        *,
+        base_statute_id: str = "",
+        legacy_input_account_root: str = "",
+    ) -> None:
         self._timelines: dict[LegalAddress, ProvisionTimeline] = {}
         self._slots: dict[LegalAddress, list[_MapVersionSlot]] = {}
         self._row_drafts: list[_TimelineProducedRowDraft] = []
         self._production_joins: list[TimelineVersionProductionJoin] = []
         self._enrichment_joins: list[TimelineVersionEnrichmentJoin] = []
         self._draft_by_output_key_root: dict[str, _TimelineProducedRowDraft] = {}
+        if type(base_statute_id) is not str:
+            raise TypeError("base_statute_id must be an exact str")
+        self._base_statute_id = base_statute_id
         self._legacy_input_account_root = legacy_input_account_root
         self._next_handle = 0
         self._handle_by_version_id: dict[int, int] = {}
         self._declared_producers: TimelineDeclaredProducerPopulation | None = None
+        self._standalone_event_input_population: (
+            StandaloneEventPlanningInputPopulation | None
+        ) = None
         self._join_index_by_producer_root: dict[str, int] = {}
         self._standalone_event_applications: list[StandaloneEventPlanApplied] = []
         self._transformation_receipts: list[
@@ -7596,6 +7945,44 @@ class TimelineMapWorkspace:
     ) -> TimelineDeclaredProducerPopulation | None:
         return self._declared_producers
 
+    def bind_standalone_event_input_population(
+        self,
+        population: StandaloneEventPlanningInputPopulation,
+    ) -> None:
+        """Bind the exact compile input rows used by standalone-event preflight."""
+
+        if type(population) is not StandaloneEventPlanningInputPopulation:
+            raise TypeError(
+                "population must be an exact StandaloneEventPlanningInputPopulation"
+            )
+        if self._finished:
+            raise ValueError(
+                "standalone-event input population cannot bind a finished workspace"
+            )
+        if self._standalone_event_input_population is not None:
+            raise ValueError("standalone-event input population is already bound")
+        if not self._base_statute_id:
+            raise ValueError(
+                "standalone-event input population requires a workspace base statute"
+            )
+        if population.base_statute_id != self._base_statute_id:
+            raise ValueError(
+                "standalone-event input population does not match the workspace "
+                "base statute"
+            )
+        population_input_root = (
+            population.temporal_event_population.input_account_root
+        )
+        if (
+            self._legacy_input_account_root
+            and population_input_root != self._legacy_input_account_root
+        ):
+            raise ValueError(
+                "standalone-event input population does not match the workspace "
+                "input account"
+            )
+        self._standalone_event_input_population = population
+
     def _declared_join_index_for_producer(
         self,
         producer: BaseVersionProducer
@@ -7684,6 +8071,11 @@ class TimelineMapWorkspace:
             StandaloneEventSelectedOperationWriterSubject,
         }:
             raise TypeError("subject must be a closed standalone-event subject")
+        input_population = self._standalone_event_input_population
+        if input_population is None:
+            raise ValueError(
+                "standalone-event planning requires its exact input population"
+            )
         snapshots: list[StandaloneEventTimelineSnapshot] = []
         for address, timeline in self._timelines.items():
             slots = self._slots.get(address)
@@ -7713,6 +8105,7 @@ class TimelineMapWorkspace:
             )
         return StandaloneEventPlanningRequest(
             subject=subject,
+            input_population=input_population,
             timeline_snapshots=tuple(snapshots),
         )
 
@@ -7732,6 +8125,88 @@ class TimelineMapWorkspace:
                 observed=observed,
             ),
         )
+
+    def _publish_standalone_event_workspace(
+        self,
+        *,
+        timelines: dict[LegalAddress, ProvisionTimeline],
+        slots: dict[LegalAddress, list[_MapVersionSlot]],
+        row_drafts: list[_TimelineProducedRowDraft],
+        production_joins: list[TimelineVersionProductionJoin],
+        enrichment_joins: list[TimelineVersionEnrichmentJoin],
+        draft_by_output_key_root: dict[str, _TimelineProducedRowDraft],
+        next_handle: int,
+        handle_by_version_id: dict[int, int],
+        join_index_by_producer_root: dict[str, int],
+        application: StandaloneEventPlanApplied,
+        transformation_receipts: tuple[
+            TimelineTransformationWriterReceipt, ...
+        ],
+    ) -> None:
+        """Publish staged event state with exact rollback on a write failure."""
+
+        rollback_timelines = self._timelines
+        rollback_slots = self._slots
+        rollback_row_drafts = self._row_drafts
+        rollback_production_joins = self._production_joins
+        rollback_enrichment_joins = self._enrichment_joins
+        rollback_draft_by_output_key_root = self._draft_by_output_key_root
+        rollback_next_handle = self._next_handle
+        rollback_handle_by_version_id = self._handle_by_version_id
+        rollback_join_index_by_producer_root = (
+            self._join_index_by_producer_root
+        )
+        rollback_applications = self._standalone_event_applications
+        rollback_application_values = tuple(
+            self._standalone_event_applications
+        )
+        rollback_transformation_receipts = self._transformation_receipts
+        rollback_transformation_receipt_values = tuple(
+            self._transformation_receipts
+        )
+        published = False
+        try:
+            self._timelines = timelines
+            self._slots = slots
+            self._row_drafts = row_drafts
+            self._production_joins = production_joins
+            self._enrichment_joins = enrichment_joins
+            self._draft_by_output_key_root = draft_by_output_key_root
+            self._next_handle = next_handle
+            self._handle_by_version_id = handle_by_version_id
+            self._join_index_by_producer_root = join_index_by_producer_root
+            self._standalone_event_applications.append(application)
+            self._transformation_receipts.extend(transformation_receipts)
+            published = True
+        finally:
+            if not published:
+                self._timelines = rollback_timelines
+                self._slots = rollback_slots
+                self._row_drafts = rollback_row_drafts
+                self._production_joins = rollback_production_joins
+                self._enrichment_joins = rollback_enrichment_joins
+                self._draft_by_output_key_root = (
+                    rollback_draft_by_output_key_root
+                )
+                self._next_handle = rollback_next_handle
+                self._handle_by_version_id = rollback_handle_by_version_id
+                self._join_index_by_producer_root = (
+                    rollback_join_index_by_producer_root
+                )
+                list.__setitem__(
+                    rollback_applications,
+                    slice(None),
+                    rollback_application_values,
+                )
+                list.__setitem__(
+                    rollback_transformation_receipts,
+                    slice(None),
+                    rollback_transformation_receipt_values,
+                )
+                self._standalone_event_applications = rollback_applications
+                self._transformation_receipts = (
+                    rollback_transformation_receipts
+                )
 
     def apply_standalone_event_plan(
         self,
@@ -7763,6 +8238,13 @@ class TimelineMapWorkspace:
         _add_enrichment: Callable[..., TimelineVersionProductionJoin] = (
             _production_join_with_enrichment
         ),
+        _event_root: Callable[[TemporalEvent], str] = (
+            timeline_temporal_event_occurrence_root
+        ),
+        _project_outcome: Callable[..., JsonValue] = (
+            _standalone_event_planning_outcome_projection
+        ),
+        _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
     ) -> StandaloneEventPlanApplicationOutcome:
         """Preflight and atomically publish one complete standalone-event plan."""
 
@@ -7777,6 +8259,51 @@ class TimelineMapWorkspace:
         request = outcome.request
         subject = request.subject
         event_producer = subject.event_producer
+        bound_input_population = self._standalone_event_input_population
+        if (
+            bound_input_population is None
+            or request.input_population is not bound_input_population
+        ):
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=StandaloneEventPlanPreflightContradictionKind.INPUT_POPULATION,
+                expected="workspace-bound exact input population",
+                observed=(
+                    "unbound"
+                    if bound_input_population is None
+                    else "foreign population carrier"
+                ),
+            )
+        if (
+            subject.target_statute != self._base_statute_id
+            or bound_input_population.base_statute_id != self._base_statute_id
+        ):
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=StandaloneEventPlanPreflightContradictionKind.TARGET_STATUTE,
+                expected=self._base_statute_id,
+                observed=subject.target_statute,
+            )
+        event_ref = event_producer.event_occurrence_ref
+        event_population = (
+            bound_input_population.temporal_event_population
+        )
+        event_coordinate = event_ref.occurrence_coordinate
+        if (
+            event_ref.input_account_root != event_population.input_account_root
+            or event_coordinate >= len(event_population.events)
+            or event_population.events[event_coordinate] is not subject.event
+            or event_producer.event_occurrence_root != _event_root(subject.event)
+        ):
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=StandaloneEventPlanPreflightContradictionKind.EVENT_OCCURRENCE,
+                expected=(
+                    f"event population coordinate {event_coordinate} with its "
+                    "committed occurrence root"
+                ),
+                observed=subject.event.event_id,
+            )
         if self._declared_producers is None:
             return self._standalone_event_preflight_contradiction(
                 outcome,
@@ -7786,10 +8313,7 @@ class TimelineMapWorkspace:
                 expected=event_producer.producer_root,
                 observed="undeclared",
             )
-        join_index = self._join_index_by_producer_root.get(
-            event_producer.producer_root
-        )
-        if join_index is None:
+        if event_producer.producer_root not in self._join_index_by_producer_root:
             return self._standalone_event_preflight_contradiction(
                 outcome,
                 kind=(
@@ -7798,6 +8322,9 @@ class TimelineMapWorkspace:
                 expected=event_producer.producer_root,
                 observed="missing",
             )
+        join_index = self._join_index_by_producer_root[
+            event_producer.producer_root
+        ]
         declared_join = self._production_joins[join_index]
         if declared_join.producer != event_producer:
             return self._standalone_event_preflight_contradiction(
@@ -7808,31 +8335,94 @@ class TimelineMapWorkspace:
                 expected=event_producer.producer_root,
                 observed=declared_join.producer.producer_root,
             )
-        if type(subject) is StandaloneEventSelectedOperationWriterSubject and (
-            subject.selected_operation_producer.input_occurrence_ref.input_account_root
-            != event_producer.event_occurrence_ref.input_account_root
-        ):
-            return self._standalone_event_preflight_contradiction(
-                outcome,
-                kind=StandaloneEventPlanPreflightContradictionKind.WRITE_SUBJECT,
-                expected=event_producer.event_occurrence_ref.input_account_root,
-                observed=(
-                    subject.selected_operation_producer.input_occurrence_ref.input_account_root
-                ),
-            )
         if type(subject) is StandaloneEventSelectedOperationWriterSubject:
+            selected_producer = subject.selected_operation_producer
+            operation_ref = selected_producer.input_occurrence_ref
+            operation_coordinate = operation_ref.occurrence_coordinate
+            operations = bound_input_population.operations
+            identity_population = (
+                bound_input_population.operation_identity_population
+            )
+            if (
+                operation_ref.input_account_root != event_ref.input_account_root
+                or operation_coordinate >= len(operations)
+                or operations[operation_coordinate] is not subject.selected_operation
+            ):
+                return self._standalone_event_preflight_contradiction(
+                    outcome,
+                    kind=(
+                        StandaloneEventPlanPreflightContradictionKind.SELECTED_OPERATION
+                    ),
+                    expected=f"operation input coordinate {operation_coordinate}",
+                    observed=subject.selected_operation.op_id,
+                )
+            identity_row = identity_population.row_at(operation_coordinate)
+            operation_occurrence_root = (
+                identity_row.producer_identity.producer_occurrence_root
+            )
+            expected_candidate_root = _identity_hash(
+                {
+                    "schema": "timeline.operation_candidate_occurrence.internal.v2",
+                    "operation_occurrence_root": operation_occurrence_root,
+                }
+            )
+            expected_terminal_root = _identity_hash(
+                {
+                    "schema": "timeline.operation_terminal.internal.v2",
+                    "operation_occurrence_root": operation_occurrence_root,
+                }
+            )
+            if (
+                selected_producer.operation_occurrence_root
+                != operation_occurrence_root
+                or selected_producer.candidate_occurrence_root
+                != expected_candidate_root
+                or selected_producer.execution_terminal_receipt_root
+                != expected_terminal_root
+            ):
+                return self._standalone_event_preflight_contradiction(
+                    outcome,
+                    kind=(
+                        StandaloneEventPlanPreflightContradictionKind.SELECTED_OPERATION
+                    ),
+                    expected=operation_occurrence_root,
+                    observed=selected_producer.operation_occurrence_root,
+                )
             selected_producer_matches = tuple(
                 producer
                 for producer in self._declared_producers.operation
-                if producer == subject.selected_operation_producer
+                if producer.input_occurrence_ref == operation_ref
             )
-            if len(selected_producer_matches) != 1:
+            if len(selected_producer_matches) == 1:
+                (sole_selected_producer_match,) = selected_producer_matches
+            else:
+                sole_selected_producer_match = None
+            if sole_selected_producer_match != selected_producer:
                 return self._standalone_event_preflight_contradiction(
                     outcome,
-                    kind=StandaloneEventPlanPreflightContradictionKind.WRITE_SUBJECT,
-                    expected=subject.selected_operation_producer.producer_root,
+                    kind=(
+                        StandaloneEventPlanPreflightContradictionKind.SELECTED_OPERATION
+                    ),
+                    expected=selected_producer.producer_root,
                     observed=str(len(selected_producer_matches)),
                 )
+        already_applied = tuple(
+            application
+            for application in self._standalone_event_applications
+            if (
+                application.planning_outcome.request.subject.event_producer.event_occurrence_ref
+                == event_ref
+            )
+        )
+        if already_applied:
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=(
+                    StandaloneEventPlanPreflightContradictionKind.EVENT_ALREADY_APPLIED
+                ),
+                expected="one applied terminal per event occurrence",
+                observed=str(len(already_applied)),
+            )
         current_request = self.build_standalone_event_planning_request(subject)
         if current_request.timeline_snapshots != request.timeline_snapshots:
             return self._standalone_event_preflight_contradiction(
@@ -7845,12 +8435,65 @@ class TimelineMapWorkspace:
                     current_request.timeline_snapshots
                 ),
             )
+        from lawvm.core.timeline_results import TimelineIssue
+        from lawvm.core.timeline_temporal_events import (
+            plan_standalone_temporal_event,
+        )
+
+        if any(type(diagnostic) is not TimelineIssue for diagnostic in outcome.diagnostics):
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME,
+                expected="exact canonical TimelineIssue diagnostics",
+                observed="non-canonical diagnostic carrier",
+            )
+        canonical_outcome = plan_standalone_temporal_event(request)
+        canonical_projection = _project_outcome(
+            canonical_outcome,
+            timeline_issue_type=TimelineIssue,
+        )
+        supplied_projection = _project_outcome(
+            outcome,
+            timeline_issue_type=TimelineIssue,
+        )
+        if (
+            canonical_outcome.request is not request
+            or type(canonical_outcome) is not type(outcome)
+            or _canonical_bytes(canonical_projection)
+            != _canonical_bytes(supplied_projection)
+            or canonical_outcome != outcome
+        ):
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=StandaloneEventPlanPreflightContradictionKind.PLANNER_OUTCOME,
+                expected=type(canonical_outcome).__name__,
+                observed=type(outcome).__name__,
+            )
         if type(outcome) is not StandaloneEventWriteBatch:
             applied = StandaloneEventPlanApplied(
                 planning_outcome=outcome,
                 transformation_receipts=(),
             )
-            self._standalone_event_applications.append(applied)
+            self._publish_standalone_event_workspace(
+                timelines=dict(self._timelines),
+                slots={
+                    address: list(slots)
+                    for address, slots in self._slots.items()
+                },
+                row_drafts=list(self._row_drafts),
+                production_joins=list(self._production_joins),
+                enrichment_joins=list(self._enrichment_joins),
+                draft_by_output_key_root=dict(
+                    self._draft_by_output_key_root
+                ),
+                next_handle=self._next_handle,
+                handle_by_version_id=dict(self._handle_by_version_id),
+                join_index_by_producer_root=dict(
+                    self._join_index_by_producer_root
+                ),
+                application=applied,
+                transformation_receipts=(),
+            )
             return applied
 
         predecessor_ids: set[str] = set()
@@ -7874,10 +8517,14 @@ class TimelineMapWorkspace:
                     observed=write.expected_predecessor_output_id,
                 )
             predecessor_ids.add(write.expected_predecessor_output_id)
-            slots = self._slots.get(write.address)
+            slots = (
+                self._slots[write.address]
+                if write.address in self._slots
+                else ()
+            )
             matches = tuple(
                 slot
-                for slot in slots or ()
+                for slot in slots
                 if slot.output_key.key_root
                 == write.expected_predecessor_output_id
             )
@@ -8180,17 +8827,27 @@ class TimelineMapWorkspace:
                 successor_version=write.successor_version,
                 changed_fields=changed_fields,
             )
-            coordinate_receipt = TimelineMapCoordinateReceipt(
-                address=write.address,
-                output_occurrence_id=updated_draft.output_key.key_root,
-                version_commitment=successor_commitment,
-                before_coordinate=coordinate,
-                after_coordinate=coordinate,
-            )
             staged_receipts.append(
                 TimelineTransformationWriterReceipt(
                     transformation=transformation,
-                    coordinate_receipts=(coordinate_receipt,),
+                    coordinate_receipts=(
+                        TimelineMapCoordinateReceipt(
+                            address=write.address,
+                            output_occurrence_id=(
+                                predecessor_slot.output_key.key_root
+                            ),
+                            version_commitment=predecessor_commitment,
+                            before_coordinate=coordinate,
+                            after_coordinate=None,
+                        ),
+                        TimelineMapCoordinateReceipt(
+                            address=write.address,
+                            output_occurrence_id=updated_draft.output_key.key_root,
+                            version_commitment=successor_commitment,
+                            before_coordinate=None,
+                            after_coordinate=coordinate,
+                        ),
+                    ),
                 )
             )
 
@@ -8198,16 +8855,21 @@ class TimelineMapWorkspace:
             planning_outcome=outcome,
             transformation_receipts=tuple(staged_receipts),
         )
-        self._slots = staged_slots
-        self._timelines = staged_timelines
-        self._row_drafts = staged_row_drafts
-        self._production_joins = staged_production_joins
-        self._enrichment_joins = staged_enrichment_joins
-        self._draft_by_output_key_root = staged_drafts_by_key
-        self._next_handle = staged_next_handle
-        self._handle_by_version_id = staged_handle_by_version_id
-        self._standalone_event_applications.append(applied)
-        self._transformation_receipts.extend(staged_receipts)
+        self._publish_standalone_event_workspace(
+            timelines=staged_timelines,
+            slots=staged_slots,
+            row_drafts=staged_row_drafts,
+            production_joins=staged_production_joins,
+            enrichment_joins=staged_enrichment_joins,
+            draft_by_output_key_root=staged_drafts_by_key,
+            next_handle=staged_next_handle,
+            handle_by_version_id=staged_handle_by_version_id,
+            join_index_by_producer_root=dict(
+                self._join_index_by_producer_root
+            ),
+            application=applied,
+            transformation_receipts=tuple(staged_receipts),
+        )
         return applied
 
     def _creator_for_handle(
@@ -8871,9 +9533,16 @@ class TimelineMapWorkspace:
             coordinate_receipts=(
                 TimelineMapCoordinateReceipt(
                     address=address,
+                    output_occurrence_id=draft.output_key.key_root,
+                    version_commitment=before_root,
+                    before_coordinate=slot_coordinate,
+                    after_coordinate=None,
+                ),
+                TimelineMapCoordinateReceipt(
+                    address=address,
                     output_occurrence_id=updated.output_key.key_root,
                     version_commitment=_version_root(after_version),
-                    before_coordinate=slot_coordinate,
+                    before_coordinate=None,
                     after_coordinate=slot_coordinate,
                 ),
             ),
