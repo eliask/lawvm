@@ -950,9 +950,10 @@ class TimelineCompilationPlan:
         _resolve_root: Callable[[TimelineCompilationPlan], str] = (
             _timeline_compilation_plan_observation_root
         ),
+        _rule_id: str = TIMELINE_PLAN_RULE_ID,
     ) -> dict[str, WireValue]:
         body = _project_identity(self)
-        body["rule_id"] = TIMELINE_PLAN_RULE_ID
+        body["rule_id"] = _rule_id
         body["observation_root"] = _resolve_root(self)
         return body
 

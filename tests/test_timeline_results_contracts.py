@@ -4,6 +4,9 @@ from typing import Any, cast
 import pytest
 import lawvm.core.timeline as timeline_module
 
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
+)
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -39,6 +42,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
+    _timeline_complete_version_index_account_root,
 )
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
@@ -2013,6 +2017,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_base_seed_rows",
             "_timeline_identity_projection_error",
             "_timeline_input_address_projection",
+            "_timeline_input_base_projection",
             "_timeline_input_migration_projection",
             "_timeline_input_rows_root",
             "_timeline_input_source_projection",
@@ -2021,6 +2026,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_compilation_input_account_root",
             "_timeline_compilation_plan_identity_wire",
             "_timeline_compilation_plan_observation_root",
+            "_timeline_complete_version_index_account_root",
             "_timeline_complete_history_input_account_from_legacy",
             "_timeline_complete_history_input_account_root",
             "_timeline_contribution_policy_root",
@@ -2037,7 +2043,13 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_validate_retained_enrichment_transition_claims",
             "assemble_timeline_version_index",
             "classify_timeline_snapshot_ownership",
+            "closed_address_projection",
+            "closed_ir_projection",
+            "closed_legal_operation_projection",
+            "closed_source_anchor_projection",
             "finalize_timeline_version_index",
+            "join_timeline_history_producer_identity",
+            "project_timeline_history_candidate_occurrence",
             "require_exact_timeline_identity_projection",
             "timeline_identity_hash",
             "timeline_identity_projection_error",
@@ -2118,6 +2130,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "TimelineCompleteVersionIndexAccount.complete_index_root",
             "TimelineContributionPolicy.policy_root",
             "TimelineHistoryCandidateOccurrence.occurrence_root",
+            "TimelineHistoryOccurrenceReceipt._canonical_body",
             "TimelineHistoryOrderPolicy.policy_root",
             "TimelineInputOccurrenceRef.to_wire",
             "TimelinePlanApplicability.to_wire",
@@ -2158,6 +2171,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     )
     callable_semantic_member_leaf_names = frozenset(
         {
+            "_canonical_body",
             "_identity_wire",
             "from_legacy",
             "occurrence_root",
@@ -2297,6 +2311,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             )
             or name
             in {
+                "join_timeline_history_producer_identity",
+                "project_timeline_history_candidate_occurrence",
                 "timeline_identity_hash",
                 "timeline_identity_projection_error",
             }
@@ -2326,7 +2342,13 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             if isinstance(class_node, ast.ClassDef)
             for member in class_node.body
             if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and _semantic_surface_name(member.name)
+            and (
+                _semantic_surface_name(member.name)
+                or (
+                    class_node.name == "TimelineHistoryOccurrenceReceipt"
+                    and member.name == "_canonical_body"
+                )
+            )
         )
 
     def _unclassified_semantic_surface(tree: ast.Module) -> tuple[str, ...]:
@@ -2545,6 +2567,81 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             return owner.name
         return "<lambda>"
 
+    def _semantic_constant_name(name: str) -> bool:
+        constant_name = name.lstrip("_")
+        return len(constant_name) > 1 and constant_name.isupper()
+
+    def _module_level_semantic_constant_surface(
+        tree: ast.Module,
+    ) -> frozenset[str]:
+        names: set[str] = set()
+        for node in tree.body:
+            candidates: tuple[str, ...] = ()
+            if isinstance(node, ast.ImportFrom):
+                candidates = tuple(alias.asname or alias.name for alias in node.names)
+            elif isinstance(node, ast.Import):
+                candidates = tuple(alias.asname or alias.name for alias in node.names)
+            elif isinstance(node, ast.Assign):
+                candidates = tuple(
+                    target.id
+                    for target in node.targets
+                    if isinstance(target, ast.Name)
+                )
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                candidates = (node.target.id,)
+            names.update(
+                name for name in candidates if _semantic_constant_name(name)
+            )
+        return frozenset(names)
+
+    def _constant_capture_diagnostics(
+        tree: ast.Module,
+        *,
+        source_name: str,
+    ) -> list[str]:
+        constant_surface = _module_level_semantic_constant_surface(tree)
+        parents = {
+            child: node
+            for node in ast.walk(tree)
+            for child in ast.iter_child_nodes(node)
+        }
+        diagnostics: list[str] = []
+        for callable_node in ast.walk(tree):
+            if not isinstance(
+                callable_node,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+            ):
+                continue
+            owner_name = _callable_owner_name(callable_node, parents)
+            if owner_name not in closed_semantic_helpers | closed_semantic_members:
+                continue
+            parameters = {
+                argument.arg
+                for argument in (
+                    *callable_node.args.posonlyargs,
+                    *callable_node.args.args,
+                    *callable_node.args.kwonlyargs,
+                )
+            }
+            body_nodes: tuple[ast.AST, ...] = (
+                (callable_node.body,)
+                if isinstance(callable_node, ast.Lambda)
+                else tuple(callable_node.body)
+            )
+            for body_node in body_nodes:
+                for reference in ast.walk(body_node):
+                    if (
+                        isinstance(reference, ast.Name)
+                        and isinstance(reference.ctx, ast.Load)
+                        and reference.id in constant_surface
+                        and reference.id not in parameters
+                    ):
+                        diagnostics.append(
+                            f"{source_name}:{reference.lineno}: call-time module "
+                            f"constant {reference.id} in {owner_name}"
+                        )
+        return diagnostics
+
     def _closure_diagnostics(
         tree: ast.Module,
         *,
@@ -2613,6 +2710,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     indirect_default_bypasses: list[str] = []
     dynamic_lookup_bypasses: list[str] = []
     closure_bypasses: list[str] = []
+    constant_capture_bypasses: list[str] = []
     for path in identity_modules:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         semantic_surface.update(_module_level_semantic_surface(tree))
@@ -2637,6 +2735,9 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         closure_bypasses.extend(
             _closure_diagnostics(tree, source_name=path.name)
         )
+        constant_capture_bypasses.extend(
+            _constant_capture_diagnostics(tree, source_name=path.name)
+        )
     stale_exclusions = sorted(
         non_step3_semantic_helper_exclusions.keys() - semantic_surface
     )
@@ -2651,6 +2752,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     assert indirect_default_bypasses == []
     assert dynamic_lookup_bypasses == []
     assert closure_bypasses == []
+    assert constant_capture_bypasses == []
 
     completeness_probe = ast.parse(
         "def _unclassified_step3_root():\n    return 'unclassified'\n"
@@ -2750,6 +2852,33 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         dynamic_lookup_diagnostics[0]
     )
 
+    constant_capture_probe = ast.parse(
+        "_PROBE_ROOT_SCHEMA = 'probe.v1'\n"
+        "def _finalized_map_root():\n"
+        "    return {'schema': _PROBE_ROOT_SCHEMA}\n"
+    )
+    constant_capture_diagnostics = _constant_capture_diagnostics(
+        constant_capture_probe,
+        source_name="constant_capture_probe.py",
+    )
+    assert len(constant_capture_diagnostics) == 1
+    assert "call-time module constant _PROBE_ROOT_SCHEMA" in (
+        constant_capture_diagnostics[0]
+    )
+
+    captured_constant_probe = ast.parse(
+        "_PROBE_ROOT_SCHEMA = 'probe.v1'\n"
+        "def _finalized_map_root(_schema=_PROBE_ROOT_SCHEMA):\n"
+        "    return {'schema': _schema}\n"
+    )
+    assert (
+        _constant_capture_diagnostics(
+            captured_constant_probe,
+            source_name="captured_constant_probe.py",
+        )
+        == []
+    )
+
 
 def _ordinary_plan_projection_subject() -> tuple[IRStatute, LegalOperation]:
     address = LegalAddress(path=(("section", "1"),))
@@ -2773,6 +2902,79 @@ def _ordinary_plan_projection_subject() -> tuple[IRStatute, LegalOperation]:
         ),
     )
     return base, operation
+
+
+def test_source_anchor_method_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base, _operation = _ordinary_plan_projection_subject()
+    anchor = SourceAnchor(
+        source_artifact_id="sha256:" + ("a" * 64),
+        byte_offset=12,
+        byte_len=8,
+        quote_hash="sha256:" + ("b" * 64),
+    )
+    operation = LegalOperation(
+        op_id="ordinary-source-anchor-capture-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(
+            statute_id="2024/ordinary-source-anchor-capture",
+            effective="2024-01-01",
+            source_anchor=anchor,
+        ),
+    )
+    baseline_projection = closed_legal_operation_projection(operation)
+    baseline_projection_bytes = canonical_json_bytes(baseline_projection)
+    source_projection = cast(
+        "dict[str, JsonValue]",
+        baseline_projection["source"],
+    )
+    assert canonical_json_bytes(source_projection["source_anchor"]) == (
+        canonical_json_bytes(anchor.as_jsonable())
+    )
+    baseline = compile_timelines_ex(base, [operation], include_plan=True)
+    assert baseline.input_account is not None
+    assert baseline.complete_history_input_account is not None
+    assert baseline.complete_version_index_account is not None
+    assert baseline.timeline_plan is not None
+    baseline_complete_root = _timeline_complete_version_index_account_root(
+        baseline.complete_version_index_account
+    )
+    original = SourceAnchor.as_jsonable
+    replacement_calls = 0
+
+    def changed_anchor(value: SourceAnchor) -> dict[str, Any]:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        projection = original(value)
+        projection["quote_hash"] = "sha256:" + ("c" * 64)
+        return projection
+
+    monkeypatch.setattr(SourceAnchor, "as_jsonable", changed_anchor)
+    projected = closed_legal_operation_projection(operation)
+    compiled = compile_timelines_ex(base, [operation], include_plan=True)
+    assert compiled.input_account is not None
+    assert compiled.complete_history_input_account is not None
+    assert compiled.complete_version_index_account is not None
+    assert compiled.timeline_plan is not None
+    assert replacement_calls == 0
+    assert canonical_json_bytes(projected) == baseline_projection_bytes
+    assert compiled.input_account == baseline.input_account
+    assert (
+        compiled.complete_history_input_account
+        == baseline.complete_history_input_account
+    )
+    assert compiled.timeline_plan == baseline.timeline_plan
+    assert (
+        _timeline_complete_version_index_account_root(
+            compiled.complete_version_index_account
+        )
+        == baseline_complete_root
+    )
+    assert compiled.timelines == baseline.timelines
 
 
 def test_plan_address_wire_replacement_is_not_traversed(

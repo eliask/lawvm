@@ -405,11 +405,30 @@ the underlying function directly: a method function, a property's `fget`, or a
 classmethod's `__func__`. The member descriptor is not traversed at call time.
 The candidate, input-account, complete-input, policy, plan, base-seed, and
 pre-execution member wrappers that have module-function counterparts delegate
-to those captured functions; the complete-index root remains computed by its
-own captured member function and has no serving resolver. Root construction in
-that graph reaches the checked `timeline_identity_hash` owner, which captures
-its exact-projection guard, canonical serializer, and SHA-256 constructor; the
-guard captures its mapping iterator and typed refusal constructor.
+to those captured functions. The complete-index property delegates through a
+definition-time capture of the module-level
+`_timeline_complete_version_index_account_root`; production has no read of the
+property, so that module function is the canonical reliance read path. Root
+construction in that graph reaches the checked `timeline_identity_hash` owner,
+which captures its exact-projection guard, canonical serializer, and SHA-256
+constructor; the guard captures its mapping iterator and typed refusal
+constructor.
+
+The projection waists on this path are audited through their primitive carrier
+fields. Source anchors require the exact captured `SourceAnchor` type and are
+projected directly, without calling `SourceAnchor.as_jsonable`. IR payloads
+require the exact captured `IRNode` type and invoke the captured underlying
+`IRNode.to_jsonable_dict` function, whose recursion is local and whose semantic
+defaults are captured. Execution-authorization and range-migration projections
+require their captured exact types and invoke captured underlying projector
+functions; the range-migration projector in turn captures the step projector.
+The compilation-input base projector reads exact `IRStatute` fields and uses
+the closed IR projector for body and supplements rather than dispatching the
+statute method. Candidate-history and input-source anchor projections use the
+same direct source-anchor projector. The materialization admission route and
+the compilation-input operation/authorization routes capture the corresponding
+out-of-module builders and projectors. Those are the audited-to-primitives
+waists for this step-3 claim.
 
 A mechanical source ratchet parses every Core `timeline*.py` module. It derives
 the module-level root, projection, builder, comparison, validator,
@@ -423,7 +442,12 @@ resolution, renamed imports, module-scope helper aliases, wrapped or
 container-valued helper defaults, and dynamic `getattr`/namespace lookups. A
 same-name import re-export and a bare name, method function, property `fget`,
 or classmethod `__func__` as the complete default value remain permitted
-definition-time bindings.
+definition-time bindings. It also derives the uppercase semantic
+schema/constant surface of each step-3 module and refuses a closed function or
+member body that reads one of those module bindings unless the value is bound
+as a definition-time parameter default. Thus schemas, rule identifiers,
+residual tuples, and disposition maps that enter step-3 identity or wire bytes
+are captured rather than read through the live module namespace.
 
 The corrected exclusion ledger retains eighteen module names limited to
 PIT/materialization, absence-state integrity, lineage decoding, post-output
@@ -452,7 +476,15 @@ metadata does not reconfigure the already-created layout, while the other
 operations modify runtime mechanisms on which both producer and in-process
 checker execute rather than a semantic helper binding selected by LawVM. The
 later writer, workspace-aliasing, frozen-roots, and independent-checker
-contracts remain outside this step-3 cut.
+contracts remain outside this step-3 cut. Arbitrary transitive replacement of
+out-of-module callable, class-member, or data bindings beyond the projection
+waists audited above is also outside this cut. The later independent checker
+owns that open-ended cone because it must recompute identities from primitive
+subjects in a separate binding environment; recursively closing every mutable
+in-process namespace has no terminating repository-level boundary. Ordinary
+module data not selected by the semantic constant surface likewise carries no
+step-3 closure claim unless it is one of the explicitly audited projection-waist
+dependencies above.
 
 Operation producer roots are derived once for the complete declared operation
 population by the canonical effect/occurrence owner. Each population row

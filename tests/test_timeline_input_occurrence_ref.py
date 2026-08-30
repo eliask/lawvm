@@ -42,6 +42,7 @@ from lawvm.core.timeline_occurrence import (
     bind_timeline_named_source_target,
     consume_timeline_binding_seed_input,
     execute_timeline_bound_version_seed,
+    _timeline_complete_version_index_account_root,
     seed_timeline_target_binding_account,
     unique_timeline_input_occurrence_ref,
 )
@@ -57,6 +58,15 @@ from lawvm.core.timeline import TimelineCompilePhaseOrderEvaluation
 
 _ROOT_A = "sha256:" + ("ab" * 32)
 _ROOT_B = "sha256:" + ("cd" * 32)
+
+
+def _complete_index_root(
+    account: TimelineCompleteVersionIndexAccount,
+    _resolve_root: Callable[[TimelineCompleteVersionIndexAccount], str] = (
+        _timeline_complete_version_index_account_root
+    ),
+) -> str:
+    return _resolve_root(account)
 
 
 def _require_produced_version_ledger(compiled: object):
@@ -2033,10 +2043,10 @@ def test_complete_version_index_conserves_base_operation_and_event_receipts() ->
     assert len(complete_account.event_receipts) == len(legacy_account.event_items)
     assert complete_account.migration_receipts == ()
     assert complete_account.contribution_receipts == ()
-    assert complete_account.complete_index_root.startswith("sha256:")
-    assert complete_account.complete_index_root != legacy_account.input_account_root
+    assert _complete_index_root(complete_account).startswith("sha256:")
+    assert _complete_index_root(complete_account) != legacy_account.input_account_root
     assert (
-        complete_account.complete_index_root
+        _complete_index_root(complete_account)
         != compiled.complete_history_input_account.account_root
     )
     # The carrier has no permission-shaped surface and no public schema or
@@ -3167,7 +3177,7 @@ def test_event_population_rejects_reordered_distinct_events() -> None:
     account = compiled.complete_history_input_account
     assert account is not None
     assert compiled.complete_version_index_account is not None
-    sealed_root = compiled.complete_version_index_account.complete_index_root
+    sealed_root = _complete_index_root(compiled.complete_version_index_account)
 
     empty_migration = TimelineHistoryEmptyDeclaredPopulation(
         kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
@@ -3198,7 +3208,7 @@ def test_event_population_rejects_reordered_distinct_events() -> None:
             join_populations=_require_join_populations(compiled),
         )
     assert (
-        compiled.complete_version_index_account.complete_index_root == sealed_root
+        _complete_index_root(compiled.complete_version_index_account) == sealed_root
     )
 
 
@@ -3273,7 +3283,7 @@ def test_plan_event_join_rejects_coordinate_drift() -> None:
     account = compiled.complete_history_input_account
     assert account is not None
     assert compiled.complete_version_index_account is not None
-    sealed_root = compiled.complete_version_index_account.complete_index_root
+    sealed_root = _complete_index_root(compiled.complete_version_index_account)
 
     empty_migration = TimelineHistoryEmptyDeclaredPopulation(
         kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
@@ -3334,7 +3344,7 @@ def test_plan_event_join_rejects_coordinate_drift() -> None:
             join_populations=_require_join_populations(compiled),
         )
     assert (
-        compiled.complete_version_index_account.complete_index_root == sealed_root
+        _complete_index_root(compiled.complete_version_index_account) == sealed_root
     )
 
 
@@ -3426,7 +3436,7 @@ def test_plan_event_population_rejects_reordered_rows() -> None:
     account = compiled.complete_history_input_account
     assert account is not None
     assert compiled.complete_version_index_account is not None
-    sealed_root = compiled.complete_version_index_account.complete_index_root
+    sealed_root = _complete_index_root(compiled.complete_version_index_account)
 
     empty_migration = TimelineHistoryEmptyDeclaredPopulation(
         kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
@@ -3491,7 +3501,7 @@ def test_plan_event_population_rejects_reordered_rows() -> None:
             join_populations=_require_join_populations(compiled),
         )
     assert (
-        compiled.complete_version_index_account.complete_index_root == sealed_root
+        _complete_index_root(compiled.complete_version_index_account) == sealed_root
     )
 
 
@@ -9101,7 +9111,7 @@ class TestIntrinsicTimelineOutputSubjects:
         assert account.reconciliation_receipt_population_root == (
             joins.reconciliation_receipt_population_root
         )
-        assert account.complete_index_root == semantic_hash(account_body)
+        assert _complete_index_root(account) == semantic_hash(account_body)
         residual, = account.final_version_identity_residuals
         assert (
             residual.code
@@ -9433,8 +9443,8 @@ def test_receipt_population_root_replacement_is_not_traversed(
     finalization = _retained_enrichment_finalization()
     assert replacement_calls == 0
     assert (
-        finalization.complete_index_account.complete_index_root
-        == baseline.complete_index_account.complete_index_root
+        _complete_index_root(finalization.complete_index_account)
+        == _complete_index_root(baseline.complete_index_account)
     )
     assert finalization.timelines == baseline.timelines
 
@@ -9466,8 +9476,8 @@ def test_production_join_root_replacement_is_not_traversed(
     assert replacement_calls == 0
     assert finalization.join_populations == baseline.join_populations
     assert (
-        finalization.complete_index_account.complete_index_root
-        == baseline.complete_index_account.complete_index_root
+        _complete_index_root(finalization.complete_index_account)
+        == _complete_index_root(baseline.complete_index_account)
     )
     assert finalization.timelines == baseline.timelines
 
@@ -9535,8 +9545,8 @@ def test_history_candidate_identity_hash_replacement_is_not_traversed(
         == baseline.complete_version_index_account.operation_receipts
     )
     assert (
-        compiled.complete_version_index_account.complete_index_root
-        == baseline.complete_version_index_account.complete_index_root
+        _complete_index_root(compiled.complete_version_index_account)
+        == _complete_index_root(baseline.complete_version_index_account)
     )
     assert compiled.timelines == baseline.timelines
 
@@ -9646,5 +9656,75 @@ def test_compilation_input_account_root_descriptor_is_not_traversed(
     assert (
         compiled.complete_version_index_account
         == baseline.complete_version_index_account
+    )
+    assert compiled.timelines == baseline.timelines
+
+
+def test_complete_index_root_property_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.timeline import compile_timelines_ex
+
+    base, operation = _ordinary_member_capture_subject()
+    baseline = compile_timelines_ex(base, [operation])
+    assert baseline.complete_version_index_account is not None
+    baseline_root = _complete_index_root(baseline.complete_version_index_account)
+    descriptor = TimelineCompleteVersionIndexAccount.__dict__["complete_index_root"]
+    assert isinstance(descriptor, property)
+    original = descriptor.fget
+    assert original is not None
+    replacement_calls = 0
+
+    def changed_root(account: TimelineCompleteVersionIndexAccount) -> str:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        root = original(account)
+        return root[:-1] + ("0" if root[-1] != "0" else "1")
+
+    monkeypatch.setattr(
+        TimelineCompleteVersionIndexAccount,
+        "complete_index_root",
+        property(changed_root),
+    )
+    compiled = compile_timelines_ex(base, [operation])
+    assert compiled.complete_version_index_account is not None
+    assert replacement_calls == 0
+    assert (
+        compiled.complete_version_index_account
+        == baseline.complete_version_index_account
+    )
+    assert (
+        _complete_index_root(compiled.complete_version_index_account)
+        == baseline_root
+    )
+    assert original(compiled.complete_version_index_account) == baseline_root
+    assert compiled.timelines == baseline.timelines
+
+
+def test_history_occurrence_schema_rebinding_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence_module
+    from lawvm.core.timeline import compile_timelines_ex
+
+    base, operation = _ordinary_member_capture_subject()
+    baseline = compile_timelines_ex(base, [operation])
+    assert baseline.complete_version_index_account is not None
+    baseline_root = _complete_index_root(baseline.complete_version_index_account)
+
+    monkeypatch.setattr(
+        occurrence_module,
+        "_TIMELINE_HISTORY_OCCURRENCE_ROOT_SCHEMA",
+        "timeline.history_occurrence.candidate.rebound",
+    )
+    compiled = compile_timelines_ex(base, [operation])
+    assert compiled.complete_version_index_account is not None
+    assert (
+        compiled.complete_version_index_account.operation_receipts
+        == baseline.complete_version_index_account.operation_receipts
+    )
+    assert (
+        _complete_index_root(compiled.complete_version_index_account)
+        == baseline_root
     )
     assert compiled.timelines == baseline.timelines

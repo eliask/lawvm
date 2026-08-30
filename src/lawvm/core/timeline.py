@@ -92,7 +92,9 @@ from lawvm.core.timeline_materialization import (
     top_level_supplement_active as _top_level_supplement_active,
 )
 from lawvm.core.stage_result import StageResult
+from lawvm.core.frozen_values import _jsonable_value
 from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_ir_projection,
     closed_legal_operation_projection,
 )
 from lawvm.core.timeline_occurrence import (
@@ -689,6 +691,25 @@ def _timeline_input_migration_projection(
     )
 
 
+def _timeline_input_base_projection(
+    base: IRStatute,
+    _statute_type: type[IRStatute] = IRStatute,
+    _project_node: Callable[[IRNode | None], JsonValue] = closed_ir_projection,
+    _project_metadata: Callable[..., JsonValue] = _jsonable_value,
+) -> JsonValue:
+    """Project one exact base statute without live carrier-method dispatch."""
+
+    if type(base) is not _statute_type:
+        raise TypeError("timeline base projection requires an exact IRStatute")
+    return {
+        "statute_id": base.statute_id,
+        "title": base.title,
+        "body": _project_node(base.body),
+        "supplements": [_project_node(node) for node in base.supplements],
+        "metadata": _project_metadata(base.metadata, path="IRStatute.metadata"),
+    }
+
+
 def _build_timeline_compilation_input_account(
     base: IRStatute,
     ops: tuple[LegalOperation, ...],
@@ -704,6 +725,9 @@ def _build_timeline_compilation_input_account(
     _project_operation: Callable[[LegalOperation], JsonValue] = (
         closed_legal_operation_projection
     ),
+    _project_base: Callable[[IRStatute], JsonValue] = (
+        _timeline_input_base_projection
+    ),
     _project_address: Callable[[LegalAddress | None], JsonValue] = (
         _timeline_input_address_projection
     ),
@@ -717,12 +741,18 @@ def _build_timeline_compilation_input_account(
         _timeline_input_rows_root
     ),
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _structural_hash: Callable[[IRNode | None], str] = structural_subtree_hash,
+    _operation_type: type[LegalOperation] = LegalOperation,
+    _authorization_type: type[ExecutionAuthorization] = ExecutionAuthorization,
+    _project_authorization: Callable[..., JsonValue] = (
+        ExecutionAuthorization.to_dict
+    ),
 ) -> TimelineCompilationInputAccount:
     """Build the complete-history input account before filtering/planning."""
 
     residuals: list[TimelineCompilationInputResidual] = []
     try:
-        base_projection = base.to_jsonable_dict()
+        base_projection = _project_base(base)
     except (TypeError, ValueError) as exc:
         residuals.append(
             TimelineCompilationInputResidual(
@@ -737,7 +767,7 @@ def _build_timeline_compilation_input_account(
         base_projection = {
             "statute_id": base.statute_id,
             "title": base.title,
-            "body_structural_root": structural_subtree_hash(base.body),
+            "body_structural_root": _structural_hash(base.body),
             "supplement_count": len(base.supplements),
         }
 
@@ -751,7 +781,7 @@ def _build_timeline_compilation_input_account(
                     code="TIMELINE_INPUT_OPERATION_PROJECTION_UNAVAILABLE",
                     subject=(
                         operation.op_id
-                        if type(operation) is LegalOperation
+                        if type(operation) is _operation_type
                         else f"index:{index}"
                     ),
                     detail=(
@@ -760,13 +790,13 @@ def _build_timeline_compilation_input_account(
                     ),
                 )
             )
-            if type(operation) is LegalOperation:
+            if type(operation) is _operation_type:
                 projection = {
                     "op_id": operation.op_id,
                     "sequence": operation.sequence,
                     "action": operation.action.value,
                     "target": _project_address(operation.target),
-                    "payload_root": structural_subtree_hash(operation.payload),
+                    "payload_root": _structural_hash(operation.payload),
                     "projection_status": "unavailable",
                 }
             else:
@@ -820,7 +850,7 @@ def _build_timeline_compilation_input_account(
 
     authorization_rows: list[JsonValue] = []
     for index, authorization in enumerate(authorizations):
-        if type(authorization) is not ExecutionAuthorization:
+        if type(authorization) is not _authorization_type:
             residuals.append(
                 TimelineCompilationInputResidual(
                     code="TIMELINE_INPUT_AUTHORIZATION_PROJECTION_UNAVAILABLE",
@@ -840,7 +870,7 @@ def _build_timeline_compilation_input_account(
             )
             continue
         try:
-            authorization_rows.append(authorization.to_dict())
+            authorization_rows.append(_project_authorization(authorization))
         except (TypeError, ValueError) as exc:
             residuals.append(
                 TimelineCompilationInputResidual(
@@ -983,6 +1013,7 @@ def _build_timeline_base_seed_account(
         _timeline_input_rows_root
     ),
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _project_node: Callable[[IRNode | None], JsonValue] = closed_ir_projection,
     _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
         TimelineCompilationInputAccount.account_root.fget
     ),
@@ -993,7 +1024,9 @@ def _build_timeline_base_seed_account(
     title_root = _identity_hash({"title": base.title})
     supplements_root = _identity_hash(
         {
-            "supplements": [supplement.to_jsonable_dict() for supplement in base.supplements]
+            "supplements": [
+                _project_node(supplement) for supplement in base.supplements
+            ]
         }
     )
     seed_residuals = tuple(

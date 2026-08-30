@@ -67,10 +67,12 @@ independent verifier (OLD minter stays `VERIFIER_ABSENT`).
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TypeGuard
 
+from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import _jsonable_value, freeze_mapping
 from lawvm.core.ir import (
     IRNode,
@@ -86,7 +88,7 @@ from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
-from lawvm.core.provenance import ExpiryOverride, OperationSource
+from lawvm.core.provenance import ExpiryOverride, OperationSource, SourceAnchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash, seq_root
@@ -254,7 +256,11 @@ _ROUTING_ADDRESS_LANES = (
 # ---------------------------------------------------------------------------
 
 
-def closed_address_projection(address: LegalAddress | None) -> JsonValue:
+def closed_address_projection(
+    address: LegalAddress | None,
+    _address_type: type[LegalAddress] = LegalAddress,
+    _kind_type: type[IRNodeKind] = IRNodeKind,
+) -> JsonValue:
     """Losslessly project a `LegalAddress` to the canonical closed form.
 
     Enumerates ALL declared `LegalAddress` fields (``ir.py`` path/special/ordinals/
@@ -264,7 +270,7 @@ def closed_address_projection(address: LegalAddress | None) -> JsonValue:
 
     if address is None:
         return None
-    if not isinstance(address, LegalAddress):
+    if type(address) is not _address_type:
         raise TypeError("closed_address_projection requires a LegalAddress or None")
 
     def _kind_wire(kind: JsonValue) -> str:
@@ -275,7 +281,7 @@ def closed_address_projection(address: LegalAddress | None) -> JsonValue:
         # any other shape instead of stringifying an unknown semantic value.
         if isinstance(kind, str):
             return kind
-        if isinstance(kind, IRNodeKind):
+        if type(kind) is _kind_type:
             return kind.value
         raise TypeError(
             "closed_address_projection path kinds must be strings or IRNodeKind"
@@ -291,6 +297,7 @@ def closed_address_projection(address: LegalAddress | None) -> JsonValue:
 
 def closed_scope_predicate_projection(
     predicates: tuple[ScopePredicate, ...],
+    _predicate_type: type[ScopePredicate] = ScopePredicate,
 ) -> JsonValue:
     """Project an ordered `ScopePredicate` tuple (sol reconcile §5).
 
@@ -300,7 +307,7 @@ def closed_scope_predicate_projection(
 
     projection: list[JsonValue] = []
     for index, predicate in enumerate(predicates):
-        if not isinstance(predicate, ScopePredicate):
+        if type(predicate) is not _predicate_type:
             raise TypeError(f"applicability[{index}] must be a ScopePredicate")
         projection.append(
             {
@@ -311,7 +318,11 @@ def closed_scope_predicate_projection(
     return projection
 
 
-def closed_ir_projection(node: IRNode | None) -> JsonValue:
+def closed_ir_projection(
+    node: IRNode | None,
+    _node_type: type[IRNode] = IRNode,
+    _project_node: Callable[..., JsonValue] = IRNode.to_jsonable_dict,
+) -> JsonValue:
     """Project an `IRNode` payload losslessly via ``to_jsonable_dict`` (incl. attrs).
 
     NOT ``irnode_content_hash`` (text only) or ``structural_subtree_hash`` (attrs
@@ -321,12 +332,61 @@ def closed_ir_projection(node: IRNode | None) -> JsonValue:
 
     if node is None:
         return None
-    if not isinstance(node, IRNode):
+    if type(node) is not _node_type:
         raise TypeError("closed_ir_projection requires an IRNode or None")
-    return node.to_jsonable_dict()
+    return _project_node(node)
 
 
-def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, JsonValue]:
+def closed_source_anchor_projection(
+    anchor: SourceAnchor,
+    _anchor_type: type[SourceAnchor] = SourceAnchor,
+) -> dict[str, JsonValue]:
+    """Project one exact source anchor directly from its primitive fields."""
+
+    if type(anchor) is not _anchor_type:
+        raise TypeError(
+            "closed_source_anchor_projection requires an exact SourceAnchor"
+        )
+    return {
+        "source_artifact_id": anchor.source_artifact_id,
+        "span_unit": "byte",
+        "byte_offset": anchor.byte_offset,
+        "byte_len": anchor.byte_len,
+        "quote_hash": anchor.quote_hash,
+    }
+
+
+def closed_legal_operation_projection(
+    operation: LegalOperation,
+    _operation_type: type[LegalOperation] = LegalOperation,
+    _source_type: type[OperationSource] = OperationSource,
+    _expiry_override_type: type[ExpiryOverride] = ExpiryOverride,
+    _parse_witness_type: type[ParseWitness] = ParseWitness,
+    _resolution_witness_type: type[ResolutionWitness] = ResolutionWitness,
+    _target_version_dependency_type: type[TargetVersionDependency] = (
+        TargetVersionDependency
+    ),
+    _parameter_update_type: type[ParameterUpdateSpec] = ParameterUpdateSpec,
+    _range_migration_type: type[RangeMigrationSpec] = RangeMigrationSpec,
+    _execution_authorization_type: type[ExecutionAuthorization] = (
+        ExecutionAuthorization
+    ),
+    _project_address: Callable[[LegalAddress | None], JsonValue] = (
+        closed_address_projection
+    ),
+    _project_ir: Callable[[IRNode | None], JsonValue] = closed_ir_projection,
+    _project_scope: Callable[[tuple[ScopePredicate, ...]], JsonValue] = (
+        closed_scope_predicate_projection
+    ),
+    _project_source_anchor: Callable[[SourceAnchor], dict[str, JsonValue]] = (
+        closed_source_anchor_projection
+    ),
+    _project_jsonable: Callable[..., JsonValue] = _jsonable_value,
+    _project_execution_authorization: Callable[..., JsonValue] = (
+        ExecutionAuthorization.to_dict
+    ),
+    _project_range_migration: Callable[..., JsonValue] = RangeMigrationSpec.as_dict,
+) -> dict[str, JsonValue]:
     """Project every core-owned ``LegalOperation`` field without frontend reach-back.
 
     The projection deliberately fails closed on a populated frontend-private
@@ -334,7 +394,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
     interpret or canonically serialize a jurisdiction-local implementation.
     """
 
-    if type(operation) is not LegalOperation:
+    if type(operation) is not _operation_type:
         raise TypeError("closed_legal_operation_projection requires an exact LegalOperation")
     if operation.scope_confidence is not None:
         raise TypeError(
@@ -343,11 +403,11 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
 
     source: JsonValue = None
     if operation.source is not None:
-        if type(operation.source) is not OperationSource:
+        if type(operation.source) is not _source_type:
             raise TypeError("LegalOperation.source must be an exact OperationSource")
         expiry_chain: list[JsonValue] = []
         for index, override in enumerate(operation.source.expiry_chain):
-            if type(override) is not ExpiryOverride:
+            if type(override) is not _expiry_override_type:
                 raise TypeError(
                     f"LegalOperation.source.expiry_chain[{index}] must be an exact ExpiryOverride"
                 )
@@ -361,6 +421,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
                     "section_labels": sorted(override.section_labels),
                 }
             )
+        source_anchor = operation.source.source_anchor
         source = {
             "statute_id": operation.source.statute_id,
             "title": operation.source.title,
@@ -371,8 +432,8 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
             "expiry_chain": expiry_chain,
             "raw_text": operation.source.raw_text,
             "source_anchor": (
-                operation.source.source_anchor.as_jsonable()
-                if operation.source.source_anchor is not None
+                _project_source_anchor(source_anchor)
+                if source_anchor is not None
                 else None
             ),
             "corrected_by": operation.source.corrected_by,
@@ -387,11 +448,11 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
 
     witness: JsonValue = None
     if operation.parse_witness is not None:
-        if type(operation.parse_witness) is not ParseWitness:
+        if type(operation.parse_witness) is not _parse_witness_type:
             raise TypeError("LegalOperation.parse_witness must be an exact ParseWitness")
         resolution: JsonValue = None
         if operation.parse_witness.resolution is not None:
-            if type(operation.parse_witness.resolution) is not ResolutionWitness:
+            if type(operation.parse_witness.resolution) is not _resolution_witness_type:
                 raise TypeError(
                     "LegalOperation.parse_witness.resolution must be an exact ResolutionWitness"
                 )
@@ -406,7 +467,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
                     is not None
                     else None
                 ),
-                "context": _jsonable_value(
+                "context": _project_jsonable(
                     operation.parse_witness.resolution.context,
                     path="LegalOperation.parse_witness.resolution.context",
                 ),
@@ -441,11 +502,21 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
 
     execution_authorization: JsonValue = None
     if operation.execution_authorization is not None:
-        execution_authorization = operation.execution_authorization.to_dict()
+        if type(operation.execution_authorization) is not _execution_authorization_type:
+            raise TypeError(
+                "LegalOperation.execution_authorization must be an exact "
+                "ExecutionAuthorization"
+            )
+        execution_authorization = _project_execution_authorization(
+            operation.execution_authorization
+        )
 
     target_version_dependency: JsonValue = None
     if operation.target_version_dependency is not None:
-        if type(operation.target_version_dependency) is not TargetVersionDependency:
+        if (
+            type(operation.target_version_dependency)
+            is not _target_version_dependency_type
+        ):
             raise TypeError(
                 "LegalOperation.target_version_dependency must be an exact "
                 "TargetVersionDependency"
@@ -454,9 +525,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
             "source_statute_id": (
                 operation.target_version_dependency.source_statute_id
             ),
-            "target": closed_address_projection(
-                operation.target_version_dependency.target
-            ),
+            "target": _project_address(operation.target_version_dependency.target),
             "rule_id": operation.target_version_dependency.rule_id,
             "source_span": [
                 operation.target_version_dependency.source_span[0],
@@ -498,7 +567,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
 
     parameter_update: JsonValue = None
     if operation.parameter_update is not None:
-        if type(operation.parameter_update) is not ParameterUpdateSpec:
+        if type(operation.parameter_update) is not _parameter_update_type:
             raise TypeError(
                 "LegalOperation.parameter_update must be an exact "
                 "ParameterUpdateSpec"
@@ -514,33 +583,33 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
 
     range_migration: JsonValue = None
     if operation.range_migration is not None:
-        if type(operation.range_migration) is not RangeMigrationSpec:
+        if type(operation.range_migration) is not _range_migration_type:
             raise TypeError(
                 "LegalOperation.range_migration must be an exact "
                 "RangeMigrationSpec"
             )
-        range_migration = operation.range_migration.as_dict()
+        range_migration = _project_range_migration(operation.range_migration)
 
     projection = {
         "op_id": operation.op_id,
         "sequence": operation.sequence,
         "action": operation.action.value,
-        "target": closed_address_projection(operation.target),
-        "payload": closed_ir_projection(operation.payload),
-        "anchor": closed_address_projection(operation.anchor),
+        "target": _project_address(operation.target),
+        "payload": _project_ir(operation.payload),
+        "anchor": _project_address(operation.anchor),
         "insert_order": (
             operation.insert_order.value if operation.insert_order is not None else None
         ),
-        "destination": closed_address_projection(operation.destination),
+        "destination": _project_address(operation.destination),
         "source": source,
-        "applicability": closed_scope_predicate_projection(operation.applicability),
+        "applicability": _project_scope(operation.applicability),
         "provenance_tags": list(operation.provenance_tags),
         "text_patch": text_patch,
         "group_id": operation.group_id,
         "witness_rule_id": operation.witness_rule_id,
         "parse_witness": witness,
         "scope_confidence": None,
-        "move_destination": closed_address_projection(operation.move_destination),
+        "move_destination": _project_address(operation.move_destination),
         "raw_text": operation.raw_text,
         "execution_authorization": execution_authorization,
         "snapshot_ownership": operation.snapshot_ownership,

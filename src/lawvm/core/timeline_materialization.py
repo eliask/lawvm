@@ -17,6 +17,7 @@ from lawvm.core.ir import (
     IRNode,
     IRStatute,
     LegalAddress,
+    LegalOperation,
     ProvisionVersion,
     build_legal_operation_without_scope_confidence,
 )
@@ -50,6 +51,7 @@ from lawvm.core.timeline_occurrence import (
     selected_timeline_snapshot_ownership,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
+from lawvm.substrate.canonical_json import JsonValue
 
 SPARSE_PRESERVED_TAIL_ATTR = "lawvm_sparse_preserved_tail"
 SPARSE_PARENT_OVERLAY_POLICY = "sparse_parent_overlay_preserve_tail"
@@ -2230,6 +2232,12 @@ def admit_replay_bound_absences(
     migration_events: Sequence[MigrationEvent] = (),
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     timeline_issue_sink: list[TimelineIssue] | None = None,
+    _without_scope_confidence: Callable[[LegalOperation], LegalOperation] = (
+        build_legal_operation_without_scope_confidence
+    ),
+    _project_operation: Callable[[LegalOperation], dict[str, JsonValue]] = (
+        closed_legal_operation_projection
+    ),
 ) -> None:
     """Admit only exact typed REPEAL or proved RENUMBER/move vacancies.
 
@@ -2381,7 +2389,7 @@ def admit_replay_bound_absences(
             core_sealed_operation = (
                 None
                 if sealed_operation is None
-                else build_legal_operation_without_scope_confidence(sealed_operation)
+                else _without_scope_confidence(sealed_operation)
             )
             matching_operations = tuple(
                 operation
@@ -2389,10 +2397,8 @@ def admit_replay_bound_absences(
                 if (
                     core_sealed_operation is not None
                     and
-                    closed_legal_operation_projection(
-                        build_legal_operation_without_scope_confidence(operation)
-                    )
-                    == closed_legal_operation_projection(core_sealed_operation)
+                    _project_operation(_without_scope_confidence(operation))
+                    == _project_operation(core_sealed_operation)
                 )
             )
             if issue_kind is None and len(matching_operations) != 1:

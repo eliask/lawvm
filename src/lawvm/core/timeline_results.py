@@ -293,9 +293,12 @@ class TimelineCompilationInputResidual:
         if type(self.blocking) is not bool:
             raise TypeError("TimelineCompilationInputResidual.blocking must be bool")
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(
+        self,
+        _rule_id: str = TIMELINE_INPUT_ACCOUNT_RULE_ID,
+    ) -> dict[str, WireValue]:
         return {
-            "rule_id": TIMELINE_INPUT_ACCOUNT_RULE_ID,
+            "rule_id": _rule_id,
             "code": self.code,
             "detail": self.detail,
             "subject": self.subject,
@@ -467,10 +470,11 @@ class TimelineCompilationInputAccount:
         _residual_wire: Callable[
             [TimelineCompilationInputResidual], dict[str, WireValue]
         ] = TimelineCompilationInputResidual.to_wire,
+        _rule_id: str = TIMELINE_INPUT_ACCOUNT_RULE_ID,
     ) -> dict[str, WireValue]:
         return {
             "schema": self.schema,
-            "rule_id": TIMELINE_INPUT_ACCOUNT_RULE_ID,
+            "rule_id": _rule_id,
             "base_statute_id": self.base_statute_id,
             "base_date": self.base_date,
             "base_enacted_date": self.base_enacted_date,
@@ -1313,10 +1317,11 @@ class TimelineBaseSeedAccount:
         _residual_wire: Callable[
             [TimelineCompilationInputResidual], dict[str, WireValue]
         ] = TimelineCompilationInputResidual.to_wire,
+        _rule_id: str = TIMELINE_BASE_SEED_ACCOUNT_RULE_ID,
     ) -> dict[str, WireValue]:
         return {
             "schema": self.schema,
-            "rule_id": TIMELINE_BASE_SEED_ACCOUNT_RULE_ID,
+            "rule_id": _rule_id,
             "input_account_root": self.input_account_root,
             "base_statute_id": self.base_statute_id,
             "effective_seed_date": self.effective_seed_date,
@@ -1501,10 +1506,11 @@ class TimelinePreExecutionObservation:
         _resolve_root: Callable[[TimelinePreExecutionObservation], str] = (
             _timeline_preexecution_observation_root
         ),
+        _rule_id: str = TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID,
     ) -> dict[str, WireValue]:
         return {
             "schema": self.schema,
-            "rule_id": TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID,
+            "rule_id": _rule_id,
             "input_account": _input_account_wire(self.input_account),
             "base_seed_account": _base_seed_wire(self.base_seed_account),
             "plan": _plan_wire(self.plan),

@@ -18,6 +18,11 @@ from typing import cast
 
 import pytest
 
+import lawvm.core.promotion_chain_carriers.execution_subject as execution_subject_module
+from lawvm.core.execution_authorization import (
+    AssessmentVerdict,
+    ExecutionAuthorization,
+)
 from lawvm.core.ir import (
     IRNode,
     LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS,
@@ -32,7 +37,7 @@ from lawvm.core.ir import (
     TargetVersionDependency,
 )
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
-from lawvm.core.provenance import OperationSource
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.promotion_chain_carriers import (
     CandidateClaim,
@@ -55,7 +60,7 @@ from lawvm.core.promotion_chain_carriers import (
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     execution_subject_root_from_canonical_projection,
 )
-from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
 _UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
 _UNREPR_ADDR = ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
@@ -403,6 +408,73 @@ def test_closed_legal_operation_projection_commits_non_authorizing_range_rider()
     first_step = cast("dict[str, JsonValue]", steps[0])
     source = cast("dict[str, JsonValue]", first_step["source"])
     assert source["ordinals"] == [[1, 2]]
+
+
+def test_closed_legal_operation_projection_captures_transitive_projectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = LegalAddress(path=(("chapter", "1"), ("section", "8")))
+    destination = LegalAddress(path=(("chapter", "1"), ("section", "9")))
+    operation = LegalOperation(
+        op_id="op:captured-projectors",
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=source,
+        destination=destination,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="9", text="replacement"),
+        source=OperationSource(
+            statute_id="2/2020",
+            source_anchor=SourceAnchor(
+                source_artifact_id="artifact:2/2020",
+                byte_offset=4,
+                byte_len=11,
+                quote_hash=f"sha256:{'a' * 64}",
+            ),
+        ),
+        execution_authorization=ExecutionAuthorization(
+            assessment_verdict=AssessmentVerdict.SATISFIED,
+            authorization_status="promoted",
+            authorization_rule_id="test.captured_projectors",
+            owner_phase="promotion_subject_test",
+            strict_disposition="block",
+            safe_default="skip_until_phase_local_admission",
+        ),
+        range_migration=RangeMigrationSpec(
+            steps=(RangeMigrationStep(source=source, destination=destination),)
+        ),
+    )
+    baseline = canonical_json_bytes(closed_legal_operation_projection(operation))
+    calls: dict[str, int] = {}
+
+    def _replacement(name: str):
+        def replacement(*_args: object, **_kwargs: object) -> dict[str, JsonValue]:
+            calls[name] = calls.get(name, 0) + 1
+            return {"replacement": name}
+
+        return replacement
+
+    for owner, name in (
+        (SourceAnchor, "as_jsonable"),
+        (IRNode, "to_jsonable_dict"),
+        (ExecutionAuthorization, "to_dict"),
+        (RangeMigrationSpec, "as_dict"),
+        (RangeMigrationStep, "as_dict"),
+    ):
+        monkeypatch.setattr(owner, name, _replacement(f"{owner.__name__}.{name}"))
+    for name in (
+        "closed_address_projection",
+        "closed_ir_projection",
+        "closed_scope_predicate_projection",
+        "closed_source_anchor_projection",
+    ):
+        monkeypatch.setattr(
+            execution_subject_module,
+            name,
+            _replacement(f"execution_subject.{name}"),
+        )
+
+    assert canonical_json_bytes(closed_legal_operation_projection(operation)) == baseline
+    assert calls == {}
 
 
 def test_closed_legal_operation_projection_rejects_frontend_private_scope():
