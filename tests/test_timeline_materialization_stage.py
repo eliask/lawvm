@@ -40,7 +40,7 @@ from lawvm.core.ir import (
     ScopePredicate,
 )
 from lawvm.core.ir_helpers import irnode_to_text
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
@@ -59,6 +59,7 @@ from lawvm.core.timeline_results import (
     MaterializationUnavailableError,
     MaterializationResult,
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+    TimelineCompilationResult,
     TimelineIssue,
     materialization_result_to_stage_account,
     require_materialized_statute,
@@ -112,6 +113,245 @@ def _small_statute() -> IRStatute:
         ),
     )
     return IRStatute(statute_id="test/1", title="Testilaki", body=body)
+
+
+def _anchored_absence_subject() -> tuple[
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    TemporalEvent,
+]:
+    base = _small_statute()
+    address = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="anchored-absence-version-state",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=OperationSource(
+            statute_id="2009/1",
+            effective="2009-01-01",
+            source_anchor=SourceAnchor(
+                source_artifact_id="sha256:" + ("a" * 64),
+                byte_offset=12,
+                byte_len=8,
+                quote_hash="sha256:" + ("b" * 64),
+            ),
+        ),
+        group_id="anchored-absence-version-state-group",
+    )
+    event = TemporalEvent(
+        event_id="anchored-absence-version-state-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2009-01-01",
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date="2009-01-01",
+        ),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    return base, address, operation, event
+
+
+def _absence_binding_roots(
+    result: TimelineCompilationResult,
+) -> tuple[str, tuple[str, ...]]:
+    context = result.absence_admission_context
+    assert context is not None
+    return (
+        context.write_bindings_root,
+        tuple(binding.version_state_root for binding in context.write_bindings),
+    )
+
+
+def _assert_unchanged_anchored_absence(
+    *,
+    baseline: MaterializationResult,
+    candidate: MaterializationResult,
+    address: LegalAddress,
+) -> None:
+    assert candidate == baseline
+    assert canonical_json_bytes(candidate.statute.to_jsonable_dict()) == (
+        canonical_json_bytes(baseline.statute.to_jsonable_dict())
+    )
+    assert candidate.tombstones == baseline.tombstones
+    assert candidate.issues == baseline.issues
+    assert not any(
+        issue.kind == "selected_absence_write_binding_mismatch"
+        for issue in candidate.issues
+    )
+    assert not any(
+        child.kind is IRNodeKind.SECTION and child.label == address.path[-1][1]
+        for child in candidate.statute.body.children
+    )
+
+
+@pytest.mark.parametrize(
+    "replacement_timing",
+    ["before_compile", "before_materialize"],
+)
+def test_source_anchor_member_replacement_does_not_cross_absence_waist(
+    monkeypatch: pytest.MonkeyPatch,
+    replacement_timing: str,
+) -> None:
+    base, address, operation, event = _anchored_absence_subject()
+    baseline_compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    baseline_context = baseline_compiled.absence_admission_context
+    assert baseline_context is not None
+    baseline_materialized = materialize_pit_ex(
+        baseline_compiled.timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=baseline_context,
+    )
+    baseline_roots = _absence_binding_roots(baseline_compiled)
+    original = SourceAnchor.as_jsonable
+    replacement_calls = 0
+
+    def changed_anchor(anchor: SourceAnchor) -> dict[str, Any]:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        projection = original(anchor)
+        projection["quote_hash"] = "sha256:" + ("c" * 64)
+        return projection
+
+    candidate_results: list[MaterializationResult] = []
+    if replacement_timing == "before_compile":
+        with monkeypatch.context() as replacement:
+            replacement.setattr(SourceAnchor, "as_jsonable", changed_anchor)
+            candidate_compiled = compile_timelines_ex(
+                base,
+                [operation],
+                temporal_events=(event,),
+            )
+            candidate_context = candidate_compiled.absence_admission_context
+            assert candidate_context is not None
+            candidate_results.append(
+                materialize_pit_ex(
+                    candidate_compiled.timelines,
+                    "2010-01-01",
+                    base=base,
+                    admission_context=candidate_context,
+                )
+            )
+        candidate_results.append(
+            materialize_pit_ex(
+                candidate_compiled.timelines,
+                "2010-01-01",
+                base=base,
+                admission_context=candidate_context,
+            )
+        )
+    else:
+        candidate_compiled = compile_timelines_ex(
+            base,
+            [operation],
+            temporal_events=(event,),
+        )
+        candidate_context = candidate_compiled.absence_admission_context
+        assert candidate_context is not None
+        with monkeypatch.context() as replacement:
+            replacement.setattr(SourceAnchor, "as_jsonable", changed_anchor)
+            candidate_results.append(
+                materialize_pit_ex(
+                    candidate_compiled.timelines,
+                    "2010-01-01",
+                    base=base,
+                    admission_context=candidate_context,
+                )
+            )
+        candidate_results.append(
+            materialize_pit_ex(
+                candidate_compiled.timelines,
+                "2010-01-01",
+                base=base,
+                admission_context=candidate_context,
+            )
+        )
+
+    assert replacement_calls == 0
+    assert _absence_binding_roots(candidate_compiled) == baseline_roots
+    assert candidate_compiled.timelines == baseline_compiled.timelines
+    for candidate in candidate_results:
+        _assert_unchanged_anchored_absence(
+            baseline=baseline_materialized,
+            candidate=candidate,
+            address=address,
+        )
+
+
+def test_version_state_root_binding_replacement_does_not_cross_absence_waist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_materialization as materialization_module
+    import lawvm.core.timeline_results as results_module
+
+    base, address, operation, event = _anchored_absence_subject()
+    baseline_compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    baseline_context = baseline_compiled.absence_admission_context
+    assert baseline_context is not None
+    baseline_materialized = materialize_pit_ex(
+        baseline_compiled.timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=baseline_context,
+    )
+    baseline_roots = _absence_binding_roots(baseline_compiled)
+    producer_binding_calls = 0
+    consumer_binding_calls = 0
+
+    def changed_producer_root(_version: ProvisionVersion) -> str:
+        nonlocal producer_binding_calls
+        producer_binding_calls += 1
+        return "sha256:" + ("d" * 64)
+
+    def changed_consumer_root(_version: ProvisionVersion) -> str:
+        nonlocal consumer_binding_calls
+        consumer_binding_calls += 1
+        return "sha256:" + ("e" * 64)
+
+    monkeypatch.setattr(
+        results_module,
+        "timeline_version_state_root",
+        changed_producer_root,
+    )
+    monkeypatch.setattr(
+        materialization_module,
+        "timeline_version_state_root",
+        changed_consumer_root,
+    )
+    candidate_compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    candidate_context = candidate_compiled.absence_admission_context
+    assert candidate_context is not None
+    candidate_materialized = materialize_pit_ex(
+        candidate_compiled.timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=candidate_context,
+    )
+
+    assert producer_binding_calls == 0
+    assert consumer_binding_calls == 0
+    assert _absence_binding_roots(candidate_compiled) == baseline_roots
+    assert candidate_compiled.timelines == baseline_compiled.timelines
+    _assert_unchanged_anchored_absence(
+        baseline=baseline_materialized,
+        candidate=candidate_materialized,
+        address=address,
+    )
 
 
 def test_materialization_selection_state_rejects_unowned_combinations() -> None:

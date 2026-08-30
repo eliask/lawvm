@@ -15,6 +15,8 @@ from lawvm.core.ir import (
     OperationOccurrenceDerivation,
     OperationSource,
     ProvisionTimeline,
+    ProvisionVersion,
+    ProvisionWriteOrigin,
     ScopePredicate,
     TargetVersionDependency,
     TextPatchSpec,
@@ -1950,6 +1952,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "TimelineCompleteVersionIndexAccount",
             "TimelineVersionIndexAccount",
             "TimelineVersionIndexItem",
+            "_absence_address_wire",
             "_absence_operation_population_root",
             "_address_wire",
             "_address_structural_identity",
@@ -1968,6 +1971,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_compute_row_root",
             "_enrichment_changed_fields",
             "_enrichment_provision_version_projection",
+            "_expiry_override_projection",
             "_expected_base_occurrence_roots_from_timelines",
             "_expected_base_seed_versions",
             "_finalized_map_root",
@@ -1980,8 +1984,10 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_joined_base_occurrence_roots_from_base_timelines",
             "_normalize_timelines",
             "_operation_output_subject_identity_root",
+            "_operation_source_projection",
             "_ordered_temporal_event_population_root",
             "_ordered_temporal_event_root_from_tuple",
+            "_origin_projection",
             "_output_subject_identity_root",
             "_prepare_map_version_landing",
             "_producer_canonical_body",
@@ -2010,6 +2016,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_same_identity_address",
             "_same_output_key_identity",
             "_same_output_subject_identity",
+            "_scope_predicate_projection",
             "_temporal_event_root_from_ordered_events",
             "_timeline_base_seed_identity_projection",
             "_timeline_base_seed_account_root",
@@ -2053,6 +2060,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "require_exact_timeline_identity_projection",
             "timeline_identity_hash",
             "timeline_identity_projection_error",
+            "timeline_version_state_root",
         }
     )
 
@@ -2060,32 +2068,17 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     # their owners are outside the step-3 identity/enrichment/validation graph.
     # Keeping the rationale per name makes a future reclassification explicit.
     non_step3_semantic_helper_exclusions = {
-        "_absence_address_wire": (
-            "materialization absence-state address projection after timeline output"
-        ),
         "_absence_write_bindings_root": (
             "materialization absence-admission integrity, after timeline output"
         ),
         "_address_wire_full": "materialization artifact address projection",
         "_address_wire_path": "materialization artifact address-path projection",
         "_build_active_child_overrides": "PIT materialization tree assembly",
-        "_expiry_override_projection": (
-            "projection used only by the materialization absence-state root"
-        ),
-        "_operation_source_projection": (
-            "projection used only by the materialization absence-state root"
-        ),
-        "_origin_projection": (
-            "projection used only by the materialization absence-state root"
-        ),
         "_require_choice": (
             "generic transport and materialization carrier scalar validation"
         ),
         "_materialization_residual_wire": (
             "materialization result residual projection after timeline output"
-        ),
-        "_scope_predicate_projection": (
-            "projection used only by the materialization absence-state root"
         ),
         "_same_source_descendant_shadow_message": (
             "timeline-invariant diagnostic presentation"
@@ -2110,9 +2103,6 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "materialization selector validation after timeline output"
         ),
         "require_materialized_statute": "materialization result extraction",
-        "timeline_version_state_root": (
-            "materialization absence-state integrity after timeline output"
-        ),
     }
 
     closed_semantic_members = frozenset(
@@ -2144,6 +2134,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "TimelinePlanOperationRef.to_wire",
             "TimelinePreExecutionObservation.observation_root",
             "TimelinePreExecutionObservation.to_wire",
+            "TimelineAbsenceWriteBinding.from_version",
         }
     )
     non_step3_semantic_member_exclusions = {
@@ -2163,6 +2154,20 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "diagnose-phase presentation projection after timeline compilation"
         ),
     }
+    closed_projection_sweep_routes = frozenset(
+        {
+            "TimelineAbsenceWriteBinding.from_version",
+            "_build_timeline_base_seed_account",
+            "_build_timeline_compilation_input_account",
+            "_timeline_input_source_projection",
+            "absence_write_bindings_from_timelines",
+            "admit_replay_bound_absences",
+            "closed_ir_projection",
+            "closed_legal_operation_projection",
+            "project_timeline_history_candidate_occurrence",
+            "timeline_version_state_root",
+        }
+    )
     semantic_member_leaf_names = frozenset(
         member_name.rsplit(".", maxsplit=1)[1]
         for member_name in (
@@ -2174,6 +2179,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_canonical_body",
             "_identity_wire",
             "from_legacy",
+            "from_version",
             "occurrence_root",
             "to_wire",
             "to_wire_artifact",
@@ -2298,6 +2304,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             name.endswith(("_root", "_projection", "_projection_key"))
             or "_wire" in name
             or name == "from_legacy"
+            or name == "from_version"
             or name.endswith("_from_legacy")
             or name.startswith(
                 (
@@ -2567,6 +2574,206 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             return owner.name
         return "<lambda>"
 
+    def _excluded_semantic_reference(
+        node: ast.AST,
+        aliases: dict[str, str] | None = None,
+    ) -> str | None:
+        if (
+            aliases is not None
+            and isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and node.id in aliases
+        ):
+            return aliases[node.id]
+        if (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and node.id in non_step3_semantic_helper_exclusions
+        ):
+            return node.id
+        if not isinstance(node, ast.Attribute) or not isinstance(node.ctx, ast.Load):
+            return None
+        if node.attr in non_step3_semantic_helper_exclusions:
+            return node.attr
+        if isinstance(node.value, ast.Name):
+            qualified_name = f"{node.value.id}.{node.attr}"
+            if qualified_name in non_step3_semantic_member_exclusions:
+                return qualified_name
+        return None
+
+    def _module_excluded_aliases(tree: ast.Module) -> dict[str, str]:
+        aliases: dict[str, str] = {}
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom):
+                for imported in node.names:
+                    if imported.name in non_step3_semantic_helper_exclusions:
+                        aliases[imported.asname or imported.name] = imported.name
+                continue
+            value: ast.expr | None = None
+            targets: tuple[ast.expr, ...] = ()
+            if isinstance(node, ast.Assign):
+                value = node.value
+                targets = tuple(node.targets)
+            elif isinstance(node, ast.AnnAssign):
+                value = node.value
+                targets = (node.target,)
+            if value is None:
+                continue
+            excluded_name = _excluded_semantic_reference(value, aliases)
+            if excluded_name is None:
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    aliases[target.id] = excluded_name
+        return aliases
+
+    def _callable_excluded_aliases(
+        callable_node: CallableNode,
+        parents: dict[ast.AST, ast.AST],
+        module_aliases: dict[str, str],
+    ) -> dict[str, str]:
+        aliases = dict(module_aliases)
+        local_assignments: list[tuple[str, ast.expr]] = []
+        local_imports: list[tuple[str, str]] = []
+        for node in ast.walk(callable_node):
+            if _nearest_callable(node, parents) is not callable_node:
+                continue
+            if isinstance(node, ast.ImportFrom):
+                for imported in node.names:
+                    if imported.name in non_step3_semantic_helper_exclusions:
+                        local_imports.append(
+                            (imported.asname or imported.name, imported.name)
+                        )
+                continue
+            value: ast.expr | None = None
+            targets: tuple[ast.expr, ...] = ()
+            if isinstance(node, ast.Assign):
+                value = node.value
+                targets = tuple(node.targets)
+            elif isinstance(node, ast.AnnAssign):
+                value = node.value
+                targets = (node.target,)
+            if value is None:
+                continue
+            local_assignments.extend(
+                (target.id, value)
+                for target in targets
+                if isinstance(target, ast.Name)
+            )
+        parameter_names = {
+            argument.arg
+            for argument in (
+                *callable_node.args.posonlyargs,
+                *callable_node.args.args,
+                *callable_node.args.kwonlyargs,
+            )
+        }
+        if callable_node.args.vararg is not None:
+            parameter_names.add(callable_node.args.vararg.arg)
+        if callable_node.args.kwarg is not None:
+            parameter_names.add(callable_node.args.kwarg.arg)
+        for shadowed_name in parameter_names | {
+            name for name, _value in local_assignments
+        }:
+            aliases.pop(shadowed_name, None)
+        aliases.update(local_imports)
+        unresolved = list(local_assignments)
+        while unresolved:
+            next_unresolved: list[tuple[str, ast.expr]] = []
+            changed = False
+            for alias_name, value in unresolved:
+                excluded_name = _excluded_semantic_reference(value, aliases)
+                if excluded_name is None:
+                    next_unresolved.append((alias_name, value))
+                    continue
+                aliases[alias_name] = excluded_name
+                changed = True
+            if not changed:
+                break
+            unresolved = next_unresolved
+        return aliases
+
+    def _direct_excluded_dependency_diagnostics(
+        tree: ast.Module,
+        *,
+        source_name: str,
+    ) -> list[str]:
+        parents = {
+            child: node
+            for node in ast.walk(tree)
+            for child in ast.iter_child_nodes(node)
+        }
+        checked_owners = (
+            closed_semantic_helpers
+            | closed_semantic_members
+            | closed_projection_sweep_routes
+        )
+        module_aliases = _module_excluded_aliases(tree)
+        diagnostics: list[str] = []
+        for callable_node in ast.walk(tree):
+            if not isinstance(
+                callable_node,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+            ):
+                continue
+            owner_name = _callable_owner_name(callable_node, parents)
+            if owner_name not in checked_owners:
+                continue
+            callable_aliases = _callable_excluded_aliases(
+                callable_node,
+                parents,
+                module_aliases,
+            )
+            for argument, default in _parameter_defaults(callable_node):
+                excluded_names = sorted(
+                    {
+                        excluded_name
+                        for candidate in ast.walk(default)
+                        if (
+                            excluded_name := _excluded_semantic_reference(
+                                candidate,
+                                module_aliases,
+                            )
+                        )
+                        is not None
+                    }
+                )
+                diagnostics.extend(
+                    f"{source_name}:{getattr(default, 'lineno', 0)}: "
+                    f"{owner_name} captures excluded dependency {excluded_name} "
+                    f"as {argument.arg}"
+                    for excluded_name in excluded_names
+                )
+            for call in ast.walk(callable_node):
+                if not isinstance(call, ast.Call):
+                    continue
+                if _nearest_callable(call, parents) is not callable_node:
+                    continue
+                if not _is_callable_body_reference(call, callable_node, parents):
+                    continue
+                excluded_name = _excluded_semantic_reference(
+                    call.func,
+                    callable_aliases,
+                )
+                if excluded_name is not None:
+                    diagnostics.append(
+                        f"{source_name}:{call.lineno}: {owner_name} directly calls "
+                        f"excluded dependency {excluded_name}"
+                    )
+        return diagnostics
+
+    def _callable_owner_surface(tree: ast.Module) -> frozenset[str]:
+        parents = {
+            child: node
+            for node in ast.walk(tree)
+            for child in ast.iter_child_nodes(node)
+        }
+        return frozenset(
+            _callable_owner_name(node, parents)
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+
     def _semantic_constant_name(name: str) -> bool:
         constant_name = name.lstrip("_")
         return len(constant_name) > 1 and constant_name.isupper()
@@ -2711,8 +2918,11 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     dynamic_lookup_bypasses: list[str] = []
     closure_bypasses: list[str] = []
     constant_capture_bypasses: list[str] = []
+    direct_excluded_dependency_bypasses: list[str] = []
+    swept_route_owner_surface: set[str] = set()
     for path in identity_modules:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        swept_route_owner_surface.update(_callable_owner_surface(tree))
         semantic_surface.update(_module_level_semantic_surface(tree))
         semantic_member_surface.update(_class_member_semantic_surface(tree))
         completeness_bypasses.extend(
@@ -2738,21 +2948,48 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         constant_capture_bypasses.extend(
             _constant_capture_diagnostics(tree, source_name=path.name)
         )
+        direct_excluded_dependency_bypasses.extend(
+            _direct_excluded_dependency_diagnostics(
+                tree,
+                source_name=path.name,
+            )
+        )
+    projection_waist_path = (
+        core / "promotion_chain_carriers" / "execution_subject.py"
+    )
+    projection_waist_tree = ast.parse(
+        projection_waist_path.read_text(encoding="utf-8"),
+        filename=str(projection_waist_path),
+    )
+    swept_route_owner_surface.update(
+        _callable_owner_surface(projection_waist_tree)
+    )
+    direct_excluded_dependency_bypasses.extend(
+        _direct_excluded_dependency_diagnostics(
+            projection_waist_tree,
+            source_name=projection_waist_path.name,
+        )
+    )
     stale_exclusions = sorted(
         non_step3_semantic_helper_exclusions.keys() - semantic_surface
     )
     stale_member_exclusions = sorted(
         non_step3_semantic_member_exclusions.keys() - semantic_member_surface
     )
+    missing_swept_routes = sorted(
+        closed_projection_sweep_routes - swept_route_owner_surface
+    )
     assert completeness_bypasses == []
     assert member_completeness_bypasses == []
     assert stale_exclusions == []
     assert stale_member_exclusions == []
+    assert missing_swept_routes == []
     assert alias_bypasses == []
     assert indirect_default_bypasses == []
     assert dynamic_lookup_bypasses == []
     assert closure_bypasses == []
     assert constant_capture_bypasses == []
+    assert direct_excluded_dependency_bypasses == []
 
     completeness_probe = ast.parse(
         "def _unclassified_step3_root():\n    return 'unclassified'\n"
@@ -2879,6 +3116,76 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         == []
     )
 
+    direct_exclusion_probe = ast.parse(
+        "def admit_replay_bound_absences(value):\n"
+        "    return _validate_selection_query(value)\n"
+    )
+    direct_exclusion_diagnostics = _direct_excluded_dependency_diagnostics(
+        direct_exclusion_probe,
+        source_name="direct_exclusion_probe.py",
+    )
+    assert len(direct_exclusion_diagnostics) == 1
+    assert "directly calls excluded dependency _validate_selection_query" in (
+        direct_exclusion_diagnostics[0]
+    )
+
+    aliased_exclusion_probe = ast.parse(
+        "_selection_validator = _validate_selection_query\n"
+        "def admit_replay_bound_absences(value):\n"
+        "    return _selection_validator(value)\n"
+    )
+    aliased_exclusion_diagnostics = _direct_excluded_dependency_diagnostics(
+        aliased_exclusion_probe,
+        source_name="aliased_exclusion_probe.py",
+    )
+    assert len(aliased_exclusion_diagnostics) == 1
+    assert "directly calls excluded dependency _validate_selection_query" in (
+        aliased_exclusion_diagnostics[0]
+    )
+
+    renamed_exclusion_probe = ast.parse(
+        "from example import _validate_selection_query as selection_validator\n"
+        "def admit_replay_bound_absences(value):\n"
+        "    return selection_validator(value)\n"
+    )
+    renamed_exclusion_diagnostics = _direct_excluded_dependency_diagnostics(
+        renamed_exclusion_probe,
+        source_name="renamed_exclusion_probe.py",
+    )
+    assert len(renamed_exclusion_diagnostics) == 1
+    assert "directly calls excluded dependency _validate_selection_query" in (
+        renamed_exclusion_diagnostics[0]
+    )
+
+    captured_exclusion_probe = ast.parse(
+        "def admit_replay_bound_absences(\n"
+        "    value, _validate=_validate_selection_query\n"
+        "):\n"
+        "    return _validate(value)\n"
+    )
+    captured_exclusion_diagnostics = _direct_excluded_dependency_diagnostics(
+        captured_exclusion_probe,
+        source_name="captured_exclusion_probe.py",
+    )
+    assert len(captured_exclusion_diagnostics) == 1
+    assert "captures excluded dependency _validate_selection_query" in (
+        captured_exclusion_diagnostics[0]
+    )
+
+    reclassified_dependency_control = ast.parse(
+        "def admit_replay_bound_absences(\n"
+        "    value, _version_root=timeline_version_state_root\n"
+        "):\n"
+        "    return _version_root(value)\n"
+    )
+    assert (
+        _direct_excluded_dependency_diagnostics(
+            reclassified_dependency_control,
+            source_name="reclassified_dependency_control.py",
+        )
+        == []
+    )
+
 
 def _ordinary_plan_projection_subject() -> tuple[IRStatute, LegalOperation]:
     address = LegalAddress(path=(("section", "1"),))
@@ -2902,6 +3209,210 @@ def _ordinary_plan_projection_subject() -> tuple[IRStatute, LegalOperation]:
         ),
     )
     return base, operation
+
+
+def _version_state_projection_subjects() -> tuple[ProvisionVersion, ProvisionVersion]:
+    from lawvm.core.provenance import ExpiryOverride
+
+    address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+        root="body",
+    )
+    anchor = SourceAnchor(
+        source_artifact_id="sha256:" + ("a" * 64),
+        byte_offset=12,
+        byte_len=8,
+        quote_hash="sha256:" + ("b" * 64),
+    )
+    source = OperationSource(
+        statute_id="2024/1",
+        title="Title",
+        enacted="2024-01-01",
+        effective="2024-02-01",
+        expires="2025-01-01",
+        expires_original="2024-12-01",
+        expiry_chain=(
+            ExpiryOverride(
+                source_statute_id="2024/2",
+                source_title="Extension",
+                enacted="2024-03-01",
+                effective="2024-04-01",
+                new_expires="2026-01-01",
+                section_labels=frozenset({"2", "1"}),
+            ),
+        ),
+        raw_text="raw",
+        source_anchor=anchor,
+        corrected_by="corr",
+        commencement_source="2024/3",
+        commencement_title="Commencement",
+        branch_id="branch",
+        scenario_id="scenario",
+        expected_apply_count=2,
+    )
+    origin = ProvisionWriteOrigin(
+        op_id="op",
+        action=StructuralAction.REPEAL,
+        original_target=address,
+        landed_target=address,
+        resolved_effective="2024-02-01",
+    )
+    applicability = (
+        ScopePredicate(
+            dimension="territory",
+            includes=frozenset({"SE", "FI"}),
+        ),
+    )
+    absent = ProvisionVersion(
+        effective="2024-02-01",
+        enacted="2024-01-01",
+        expires="2025-01-01",
+        variant_kind="temporary",
+        source=source,
+        operation_sequence=3,
+        applicability=applicability,
+        content_hash="sha256:" + ("c" * 64),
+        replay_origin=origin,
+    )
+    content = ProvisionVersion(
+        effective="2024-02-01",
+        enacted="2024-01-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="Text",
+            attrs={"z": 1},
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    text="Child",
+                ),
+            ),
+        ),
+        source=source,
+        operation_sequence=3,
+        applicability=applicability,
+        content_hash="sha256:" + ("d" * 64),
+        replay_origin=origin,
+    )
+    return absent, content
+
+
+def test_version_state_projection_family_is_captured_and_byte_stable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_results as results_module
+
+    absent, content = _version_state_projection_subjects()
+    version_state_root = results_module.timeline_version_state_root
+    expected_roots = (
+        "sha256:cb169bc46a18f69bb5858b5cb7a7fb0d961c6c78e841aa501f115382bba0bcad",
+        "sha256:296e29ca464783324d14277dfcd1a1874035602e51814989cda39b1d338e5ff3",
+    )
+    assert (
+        version_state_root(absent),
+        version_state_root(content),
+    ) == expected_roots
+
+    address_calls = 0
+    scope_calls = 0
+    expiry_calls = 0
+    source_calls = 0
+    origin_calls = 0
+    content_calls = 0
+    anchor_projector_calls = 0
+    anchor_member_calls = 0
+    content_member_calls = 0
+    identity_hash_calls = 0
+
+    def changed_address(_address: LegalAddress) -> Any:
+        nonlocal address_calls
+        address_calls += 1
+        return {"replacement": "address"}
+
+    def changed_scope(_predicate: ScopePredicate) -> Any:
+        nonlocal scope_calls
+        scope_calls += 1
+        return {"replacement": "scope"}
+
+    def changed_expiry(_override: object) -> Any:
+        nonlocal expiry_calls
+        expiry_calls += 1
+        return {"replacement": "expiry"}
+
+    def changed_source(_source: OperationSource | None) -> Any:
+        nonlocal source_calls
+        source_calls += 1
+        return {"replacement": "source"}
+
+    def changed_origin(_version: ProvisionVersion) -> Any:
+        nonlocal origin_calls
+        origin_calls += 1
+        return {"replacement": "origin"}
+
+    def changed_content(_node: IRNode | None) -> Any:
+        nonlocal content_calls
+        content_calls += 1
+        return {"replacement": "content"}
+
+    def changed_anchor_projector(_anchor: SourceAnchor) -> Any:
+        nonlocal anchor_projector_calls
+        anchor_projector_calls += 1
+        return {"replacement": "anchor"}
+
+    def changed_anchor_member(_anchor: SourceAnchor) -> Any:
+        nonlocal anchor_member_calls
+        anchor_member_calls += 1
+        return {"replacement": "anchor-member"}
+
+    def changed_content_member(_node: IRNode) -> Any:
+        nonlocal content_member_calls
+        content_member_calls += 1
+        return {"replacement": "content-member"}
+
+    def changed_identity_hash(_projection: JsonValue) -> str:
+        nonlocal identity_hash_calls
+        identity_hash_calls += 1
+        return "sha256:" + ("f" * 64)
+
+    monkeypatch.setattr(results_module, "_absence_address_wire", changed_address)
+    monkeypatch.setattr(results_module, "_scope_predicate_projection", changed_scope)
+    monkeypatch.setattr(results_module, "_expiry_override_projection", changed_expiry)
+    monkeypatch.setattr(results_module, "_operation_source_projection", changed_source)
+    monkeypatch.setattr(results_module, "_origin_projection", changed_origin)
+    monkeypatch.setattr(results_module, "closed_ir_projection", changed_content)
+    monkeypatch.setattr(
+        results_module,
+        "closed_source_anchor_projection",
+        changed_anchor_projector,
+    )
+    monkeypatch.setattr(SourceAnchor, "as_jsonable", changed_anchor_member)
+    monkeypatch.setattr(IRNode, "to_jsonable_dict", changed_content_member)
+    monkeypatch.setattr(results_module, "timeline_identity_hash", changed_identity_hash)
+    monkeypatch.setattr(
+        results_module,
+        "_TIMELINE_VERSION_STATE_ROOT_SCHEMA",
+        "replacement.version_state.v1",
+    )
+
+    assert (
+        version_state_root(absent),
+        version_state_root(content),
+    ) == expected_roots
+    assert (
+        address_calls,
+        scope_calls,
+        expiry_calls,
+        source_calls,
+        origin_calls,
+        content_calls,
+        anchor_projector_calls,
+        anchor_member_calls,
+        content_member_calls,
+        identity_hash_calls,
+    ) == (0,) * 10
 
 
 def test_source_anchor_method_replacement_is_not_traversed(

@@ -1,4 +1,4 @@
-> **Status (2026-08-28):** Current. Kind: Descriptive implementation map.
+> **Status (2026-08-30):** Current. Kind: Descriptive implementation map.
 > Authority: repository state only; it does not override normative contracts.
 > Owner: LawVM semantic architecture. Review evidence is proposition-local:
 > `ae71dba57` is independently **CLEAR** only for the bounded direct-family
@@ -396,7 +396,8 @@ compare the full canonical version projection; indexed-version membership
 joins only by the derived final-version root.
 
 The enforced step-3 boundary is the classified timeline identity, enrichment,
-and validation graph. Every module helper in its declared closed set of
+validation, and committed absence-version comparison graph. Every module helper
+in its declared closed set of
 semantic projections, roots, builders, comparisons, validators, wire
 projectors, and candidate/result carriers is resolved by a module-definition
 expression or a bare definition-time default before the owning body can run.
@@ -425,15 +426,27 @@ functions; the range-migration projector in turn captures the step projector.
 The compilation-input base projector reads exact `IRStatute` fields and uses
 the closed IR projector for body and supplements rather than dispatching the
 statute method. Candidate-history and input-source anchor projections use the
-same direct source-anchor projector. The materialization admission route and
-the compilation-input operation/authorization routes capture the corresponding
-out-of-module builders and projectors. Those are the audited-to-primitives
-waists for this step-3 claim.
+same direct source-anchor projector. The absence-version state root is another
+closed waist: it captures its schema and identity-hash owner, requires an exact
+`ProvisionVersion`, and captures the content, source, expiry-override, source-
+anchor, scope-predicate, replay-origin, and address projectors. Those projectors
+require their exact carrier types and either read primitive fields directly or,
+for content, reach the already captured underlying IR function. The compile-
+owned `TimelineAbsenceWriteBinding.from_version` producer and the
+`admit_replay_bound_absences` materialization consumer both capture that same
+root function. The binding collector captures the producer's underlying
+function. Replacing any of those audited function or projector bindings between
+compilation and materialization therefore cannot split the committed
+comparison.
+The compilation-input operation/authorization and materialization operation-
+comparison routes likewise capture their corresponding out-of-module builders
+and projectors. These are the audited-to-primitives waists for this step-3
+claim.
 
 A mechanical source ratchet parses every Core `timeline*.py` module. It derives
 the module-level root, projection, builder, comparison, validator,
-identity-hash, `*_wire`/`_wire`, and `from_legacy` naming surface and derives
-matching methods and properties from every module-level class. Every derived
+identity-hash, `*_wire`/`_wire`, `from_legacy`, and `from_version` naming surface
+and matching methods and properties from every module-level class. Every derived
 module name and qualified member name must be either in the corresponding
 closed set or in an explicit per-name exclusion with a non-step-3 rationale;
 stale exclusions fail the ratchet. The same ratchet refuses call-time loads and
@@ -447,13 +460,22 @@ schema/constant surface of each step-3 module and refuses a closed function or
 member body that reads one of those module bindings unless the value is bound
 as a definition-time parameter default. Thus schemas, rule identifiers,
 residual tuples, and disposition maps that enter step-3 identity or wire bytes
-are captured rather than read through the live module namespace.
+are captured rather than read through the live module namespace. The ratchet
+also enumerates the closed projection-sweep route owners across the timeline
+modules and the execution-subject projector module. It refuses a closed route
+or closed delegate that directly calls, or captures as a default, an excluded
+module-helper name or excluded qualified member, including through a simple
+alias or renamed import. A route cannot therefore be reported closed while
+such a direct dependency remains in the exclusion ledger. This source check
+does not claim type inference for an instance expression or transitive
+interpreter closure.
 
-The corrected exclusion ledger retains eighteen module names limited to
+The corrected exclusion ledger retains thirteen module names limited to
 PIT/materialization, absence-state integrity, lineage decoding, post-output
 invariant diagnostics, generic choice validation, or selection-query
-validation. `_require_text` is not among them: the results and plan carrier
-validators capture it as a closed step-3 helper. Seven additional wire-named
+validation. `_require_text` and the committed absence-version projection family
+are not among them: they are closed helpers on the routes described above. Six
+additional wire-named
 module exclusions cover only post-output materialization or absence
 projections, and five qualified-member exclusions cover only materialization,
 absence, result-transport, or diagnostic presentation members. This property

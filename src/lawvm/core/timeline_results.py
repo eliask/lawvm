@@ -14,20 +14,29 @@ if TYPE_CHECKING:
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
+    IRNode,
     IRStatute,
     LegalAddress,
     LegalOperation,
     ProvisionTimeline,
     ProvisionVersion,
+    ProvisionWriteOrigin,
     ScopePredicate,
     build_legal_operation_without_scope_confidence,
 )
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_ir_projection,
     closed_legal_operation_projection,
+    closed_source_anchor_projection,
 )
-from lawvm.core.provenance import ExpiryOverride, MigrationEvent, OperationSource
+from lawvm.core.provenance import (
+    ExpiryOverride,
+    MigrationEvent,
+    OperationSource,
+    SourceAnchor,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.timeline_selection import validate_selection_query
 from lawvm.core.stage_result import (
@@ -75,6 +84,7 @@ TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA = (
 TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID = (
     "timeline.complete_history_input_account.v1"
 )
+_TIMELINE_VERSION_STATE_ROOT_SCHEMA = "lawvm.timeline_version_state.v1"
 # The complete-history policy admits exactly one closed, proved-empty policy
 # identity. Any additional policy must be added to this registry together
 # with its own validation; the set must never silently widen to admit a policy
@@ -127,51 +137,126 @@ def _require_sha256_root(value: JsonValue, name: str) -> str:
     return value
 
 
-def _absence_address_wire(address: LegalAddress) -> dict[str, WireValue]:
+def _absence_address_wire(
+    address: LegalAddress,
+    _address_type: type[LegalAddress] = LegalAddress,
+    _kind_type: type[IRNodeKind] = IRNodeKind,
+    _facet_type: type[FacetKind] = FacetKind,
+) -> dict[str, WireValue]:
     """Canonical address projection used by the private absence ledger."""
 
-    def _kind_wire(kind: JsonValue) -> str:
-        if isinstance(kind, str):
-            return kind
-        if isinstance(kind, IRNodeKind):
-            return kind.value
-        raise TypeError(
-            "absence address path kinds must be strings or IRNodeKind"
-        )
+    if type(address) is not _address_type:
+        raise TypeError("absence address projection requires an exact LegalAddress")
+    path: list[list[WireValue]] = []
+    if type(address.path) is not tuple:
+        raise TypeError("absence address path must be an exact tuple")
+    for index, pair in enumerate(address.path):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(f"absence address path[{index}] must be an exact pair")
+        kind, label = pair
+        if type(kind) is str:
+            kind_wire = kind
+        elif type(kind) is _kind_type:
+            kind_wire = kind.value
+        else:
+            raise TypeError(
+                "absence address path kinds must be exact strings or IRNodeKind"
+            )
+        if type(label) is not str:
+            raise TypeError("absence address path labels must be exact strings")
+        path.append([kind_wire, label])
+
+    special: WireValue = None
+    if address.special is not None:
+        if type(address.special) is not _facet_type:
+            raise TypeError("absence address special must be an exact FacetKind")
+        special = address.special.value
+
+    if type(address.ordinals) is not tuple:
+        raise TypeError("absence address ordinals must be an exact tuple")
+    ordinals: list[list[WireValue]] = []
+    for index, pair in enumerate(address.ordinals):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(
+                f"absence address ordinals[{index}] must be an exact pair"
+            )
+        path_index, ordinal = pair
+        if type(path_index) is not int or type(ordinal) is not int:
+            raise TypeError("absence address ordinals must contain exact integers")
+        ordinals.append([path_index, ordinal])
+    if address.root is not None and type(address.root) is not str:
+        raise TypeError("absence address root must be an exact string or None")
 
     return {
-        "path": [[_kind_wire(kind), label] for kind, label in address.path],
-        "special": address.special.value if address.special is not None else None,
-        "ordinals": [list(pair) for pair in address.ordinals],
+        "path": path,
+        "special": special,
+        "ordinals": ordinals,
         "root": address.root,
     }
 
 
-def _scope_predicate_projection(predicate: ScopePredicate) -> dict[str, WireValue]:
+def _scope_predicate_projection(
+    predicate: ScopePredicate,
+    _predicate_type: type[ScopePredicate] = ScopePredicate,
+) -> dict[str, WireValue]:
+    if type(predicate) is not _predicate_type:
+        raise TypeError("version-state scope projection requires a ScopePredicate")
+    if type(predicate.dimension) is not str:
+        raise TypeError("version-state scope dimension must be an exact string")
+    if type(predicate.includes) is not frozenset or any(
+        type(value) is not str for value in predicate.includes
+    ):
+        raise TypeError(
+            "version-state scope includes must be an exact frozenset of strings"
+        )
     return {
         "dimension": predicate.dimension,
-        "includes": to_wire_jsonable(sorted(predicate.includes)),
+        "includes": sorted(predicate.includes),
     }
 
 
-def _expiry_override_projection(override: ExpiryOverride) -> dict[str, WireValue]:
+def _expiry_override_projection(
+    override: ExpiryOverride,
+    _override_type: type[ExpiryOverride] = ExpiryOverride,
+) -> dict[str, WireValue]:
+    if type(override) is not _override_type:
+        raise TypeError("version-state expiry projection requires an ExpiryOverride")
+    if type(override.section_labels) is not frozenset or any(
+        type(label) is not str for label in override.section_labels
+    ):
+        raise TypeError(
+            "version-state expiry section labels must be an exact frozenset of strings"
+        )
     return {
         "source_statute_id": override.source_statute_id,
         "source_title": override.source_title,
         "enacted": override.enacted,
         "effective": override.effective,
         "new_expires": override.new_expires,
-        "section_labels": to_wire_jsonable(sorted(override.section_labels)),
+        "section_labels": sorted(override.section_labels),
     }
 
 
 def _operation_source_projection(
     source: OperationSource | None,
+    _source_type: type[OperationSource] = OperationSource,
+    _project_expiry_override: Callable[
+        [ExpiryOverride], dict[str, WireValue]
+    ] = _expiry_override_projection,
+    _project_source_anchor: Callable[
+        [SourceAnchor], dict[str, JsonValue]
+    ] = closed_source_anchor_projection,
 ) -> WireValue:
     if source is None:
         return None
+    if type(source) is not _source_type:
+        raise TypeError(
+            "version-state source projection requires an exact OperationSource"
+        )
+    if type(source.expiry_chain) is not tuple:
+        raise TypeError("version-state source expiry chain must be an exact tuple")
     source_anchor: WireValue = (
-        source.source_anchor.as_jsonable()
+        _project_source_anchor(source.source_anchor)
         if source.source_anchor is not None
         else None
     )
@@ -183,7 +268,7 @@ def _operation_source_projection(
         "expires": source.expires,
         "expires_original": source.expires_original,
         "expiry_chain": [
-            _expiry_override_projection(override)
+            _project_expiry_override(override)
             for override in source.expiry_chain
         ],
         "raw_text": source.raw_text,
@@ -199,17 +284,33 @@ def _operation_source_projection(
     }
 
 
-def _origin_projection(version: ProvisionVersion) -> WireValue:
+def _origin_projection(
+    version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+    _origin_type: type[ProvisionWriteOrigin] = ProvisionWriteOrigin,
+    _action_type: type[StructuralAction] = StructuralAction,
+    _project_address: Callable[
+        [LegalAddress], dict[str, WireValue]
+    ] = _absence_address_wire,
+) -> WireValue:
+    if type(version) is not _version_type:
+        raise TypeError("version-state origin projection requires a ProvisionVersion")
     origin = version.replay_origin
     if origin is None:
         return None
+    if type(origin) is not _origin_type:
+        raise TypeError(
+            "version-state origin projection requires an exact ProvisionWriteOrigin"
+        )
+    if type(origin.action) is not _action_type:
+        raise TypeError("version-state origin action must be a StructuralAction")
     return {
         "op_id": origin.op_id,
         "action": origin.action.value,
-        "original_target": _absence_address_wire(origin.original_target),
-        "landed_target": _absence_address_wire(origin.landed_target),
+        "original_target": _project_address(origin.original_target),
+        "landed_target": _project_address(origin.landed_target),
         "declared_destination": (
-            _absence_address_wire(origin.declared_destination)
+            _project_address(origin.declared_destination)
             if origin.declared_destination is not None
             else None
         ),
@@ -219,7 +320,17 @@ def _origin_projection(version: ProvisionVersion) -> WireValue:
 
 def timeline_version_state_root(
     version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+    _project_content: Callable[[IRNode | None], JsonValue] = closed_ir_projection,
+    _project_source: Callable[[OperationSource | None], WireValue] = (
+        _operation_source_projection
+    ),
+    _project_scope: Callable[
+        [ScopePredicate], dict[str, WireValue]
+    ] = _scope_predicate_projection,
+    _project_origin: Callable[[ProvisionVersion], WireValue] = _origin_projection,
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_VERSION_STATE_ROOT_SCHEMA,
 ) -> str:
     """Hash every selection-relevant field of one immutable version.
 
@@ -228,34 +339,47 @@ def timeline_version_state_root(
     is private integrity evidence; it is not a replay permit or public schema.
     """
 
-    applicability = sorted(
-        (
-            predicate.dimension,
-            tuple(sorted(predicate.includes)),
+    if type(version) is not _version_type:
+        raise TypeError("timeline_version_state_root requires a ProvisionVersion")
+    if type(version.applicability) is not tuple:
+        raise TypeError("ProvisionVersion.applicability must be an exact tuple")
+    applicability_predicates: tuple[ScopePredicate, ...] = tuple(
+        version.applicability
+    )
+    applicability_rows: list[
+        tuple[str, tuple[str, ...], int, dict[str, WireValue]]
+    ] = []
+    for index, predicate in enumerate(applicability_predicates):
+        projection = _project_scope(predicate)
+        applicability_rows.append(
+            (
+                predicate.dimension,
+                tuple(sorted(predicate.includes)),
+                index,
+                projection,
+            )
         )
-        for predicate in version.applicability
+    applicability = sorted(
+        applicability_rows,
+        key=lambda row: (row[0], row[1], row[2]),
     )
-    content: WireValue = (
-        version.content.to_jsonable_dict() if version.content is not None else None
-    )
+    content = _project_content(version.content)
     return _identity_hash(
         {
-            "schema": "lawvm.timeline_version_state.v1",
+            "schema": _schema,
             "effective": version.effective,
             "enacted": version.enacted,
             "expires": version.expires,
             "variant_kind": version.variant_kind,
             "content": content,
             "content_hash": version.content_hash,
-            "source": _operation_source_projection(version.source),
+            "source": _project_source(version.source),
             "operation_sequence": version.operation_sequence,
             "applicability": [
-                _scope_predicate_projection(
-                    ScopePredicate(dimension=dimension, includes=frozenset(includes))
-                )
-                for dimension, includes in applicability
+                projection
+                for _dimension, _includes, _index, projection in applicability
             ],
-            "replay_origin": _origin_projection(version),
+            "replay_origin": _project_origin(version),
         }
     )
 
@@ -866,7 +990,16 @@ class TimelineAbsenceWriteBinding:
         cls,
         address: LegalAddress,
         version: ProvisionVersion,
+        *,
+        _version_type: type[ProvisionVersion] = ProvisionVersion,
+        _version_state_root: Callable[[ProvisionVersion], str] = (
+            timeline_version_state_root
+        ),
     ) -> TimelineAbsenceWriteBinding | None:
+        if type(version) is not _version_type:
+            raise TypeError(
+                "TimelineAbsenceWriteBinding.from_version requires a ProvisionVersion"
+            )
         origin = version.replay_origin
         if origin is None or not origin.compile_context_root:
             return None
@@ -882,7 +1015,7 @@ class TimelineAbsenceWriteBinding:
             operation_sequence=version.operation_sequence,
             source_statute=source_statute,
             content_hash=version.content_hash,
-            version_state_root=timeline_version_state_root(version),
+            version_state_root=_version_state_root(version),
             compile_context_root=origin.compile_context_root,
             accepted_operation_root=origin.accepted_operation_root,
         )
@@ -943,13 +1076,22 @@ def _absence_write_bindings_root(
 
 def absence_write_bindings_from_timelines(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _binding_type: type[TimelineAbsenceWriteBinding] = TimelineAbsenceWriteBinding,
+    _from_version: Callable[
+        [
+            type[TimelineAbsenceWriteBinding],
+            LegalAddress,
+            ProvisionVersion,
+        ],
+        TimelineAbsenceWriteBinding | None,
+    ] = TimelineAbsenceWriteBinding.from_version.__func__,
 ) -> tuple[TimelineAbsenceWriteBinding, ...]:
     """Collect the immutable write rows emitted by one timeline population."""
 
     bindings: list[TimelineAbsenceWriteBinding] = []
     for address, timeline in timelines.items():
         for version in timeline.versions:
-            binding = TimelineAbsenceWriteBinding.from_version(address, version)
+            binding = _from_version(_binding_type, address, version)
             if binding is not None:
                 bindings.append(binding)
     return tuple(bindings)

@@ -2238,6 +2238,9 @@ def admit_replay_bound_absences(
     _project_operation: Callable[[LegalOperation], dict[str, JsonValue]] = (
         closed_legal_operation_projection
     ),
+    _version_state_root: Callable[[ProvisionVersion], str] = (
+        timeline_version_state_root
+    ),
 ) -> None:
     """Admit only exact typed REPEAL or proved RENUMBER/move vacancies.
 
@@ -2360,7 +2363,7 @@ def admit_replay_bound_absences(
                     and binding.operation_sequence == version.operation_sequence
                     and binding.source_statute == source_statute
                     and binding.version_state_root
-                    == timeline_version_state_root(version)
+                    == _version_state_root(version)
                     and (
                         not origin.compile_context_root
                         or binding.compile_context_root == origin.compile_context_root
