@@ -113,6 +113,12 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.finland.replay_products import _rekey_timelines_with_migration_events
+from tests.test_frontend_compatibility_manifest_liveness import (
+    CompatibilityLane,
+    CompatibilityManifestEntry,
+    CompatibilityManifestReachabilityWitness,
+    require_compatibility_manifest_reachability,
+)
 
 # Small test-local helper for current IR traversal expectations.
 def _find_node_by_label(node: IRNode, kind: IRNodeKind, label: str) -> IRNode | None:
@@ -7623,6 +7629,115 @@ def replay_1992_480_finlex_oracle():
 @pytest.fixture(scope="module")
 def replay_1982_710_legal_pit():
     return pinned_replay("1982/710", mode="legal_pit", quiet=True)
+
+
+_FI_EXPIRY_COMPATIBILITY_MANIFEST_NAME = (
+    "finland_temporary_expiry_coalescence"
+)
+_FI_EXPIRY_COMPATIBILITY_SUBJECT = (
+    "parent=1982/710;amendment=2003/155;kind=expire;"
+    "group=2003/155;expires=2008-08-01"
+)
+_FI_EXPIRY_LANE_OWNER = (
+    "lawvm.finland.frontend_compile::_temporary_events_for_op"
+)
+
+
+def _fi_expiry_compatibility_lane(
+    *,
+    action: str,
+    compatibility_op_id: str,
+    compatibility_event_id: str,
+) -> CompatibilityLane:
+    return CompatibilityLane(
+        owner_symbol=_FI_EXPIRY_LANE_OWNER,
+        lane_id=(
+            f"operation:{action}:{compatibility_op_id}:"
+            f"event:{compatibility_event_id}"
+        ),
+    )
+
+
+def test_fi_expiry_compatibility_manifest_entry_has_reachable_lanes(
+    replay_1982_710_legal_pit,
+) -> None:
+    """The exact insert/renumber expiry bridge still has both live lanes."""
+
+    findings = tuple(
+        finding
+        for finding in replay_1982_710_legal_pit.findings
+        if finding.kind
+        == "TEMPORAL.DUPLICATE_OPERATION_GROUP_EXPIRY_COALESCED"
+    )
+    assert len(findings) == 1
+    finding = findings[0]
+    detail = finding.detail
+    assert finding.source_statute == "2003/155"
+    assert detail["group_id"] == "2003/155"
+    assert detail["expires"] == "2008-08-01"
+    scope = detail["scope"]
+    assert isinstance(scope, Mapping)
+    assert scope["target_statute"] == "1982/710"
+    source_rows = detail["source_rows"]
+    assert type(source_rows) is tuple
+    assert len(source_rows) == 2
+    assert all(isinstance(row, Mapping) for row in source_rows)
+    retained_rows = tuple(
+        row for row in source_rows if row["disposition"] == "retained"
+    )
+    coalesced_rows = tuple(
+        row for row in source_rows if row["disposition"] == "coalesced"
+    )
+    assert len(retained_rows) == 1
+    assert len(coalesced_rows) == 1
+    retained_row = retained_rows[0]
+    coalesced_row = coalesced_rows[0]
+    retained_lane = _fi_expiry_compatibility_lane(
+        action=cast(str, retained_row["action"]),
+        compatibility_op_id=cast(str, retained_row["compatibility_op_id"]),
+        compatibility_event_id=cast(
+            str,
+            retained_row["compatibility_event_id"],
+        ),
+    )
+    coalesced_lane = _fi_expiry_compatibility_lane(
+        action=cast(str, coalesced_row["action"]),
+        compatibility_op_id=cast(
+            str,
+            coalesced_row["compatibility_op_id"],
+        ),
+        compatibility_event_id=cast(
+            str,
+            coalesced_row["compatibility_event_id"],
+        ),
+    )
+    manifest_entry = CompatibilityManifestEntry(
+        manifest_name=_FI_EXPIRY_COMPATIBILITY_MANIFEST_NAME,
+        subject=_FI_EXPIRY_COMPATIBILITY_SUBJECT,
+        retained_lane=_fi_expiry_compatibility_lane(
+            action="insert",
+            compatibility_op_id="op_3",
+            compatibility_event_id="fi-temporary:2003/155:op_3:expire",
+        ),
+        coalesced_lane=_fi_expiry_compatibility_lane(
+            action="renumber",
+            compatibility_op_id="op_0",
+            compatibility_event_id="fi-temporary:2003/155:op_0:expire",
+        ),
+    )
+    witness = CompatibilityManifestReachabilityWitness(
+        manifest_name=_FI_EXPIRY_COMPATIBILITY_MANIFEST_NAME,
+        subject=_FI_EXPIRY_COMPATIBILITY_SUBJECT,
+        retained_lane=retained_lane,
+        coalesced_lane=coalesced_lane,
+        production_path="lawvm.finland.replay_entrypoint::replay_xml",
+    )
+
+    report = require_compatibility_manifest_reachability(
+        (manifest_entry,),
+        (witness,),
+    )
+    assert report.is_complete
 
 
 def test_replay_deterministic() -> None:

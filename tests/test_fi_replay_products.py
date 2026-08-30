@@ -123,10 +123,19 @@ from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.apply_loop_state import (
+    FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND,
+    FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND,
+    FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
     FinlandTimelineHistoryMigrationSubject,
     finland_timeline_history_migration_manifest,
 )
 from tests.corpus_pin_helpers import pinned_replay
+from tests.test_frontend_compatibility_manifest_liveness import (
+    CompatibilityLane,
+    CompatibilityManifestEntry,
+    CompatibilityManifestReachabilityWitness,
+    require_compatibility_manifest_reachability,
+)
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
@@ -6331,6 +6340,131 @@ class _FiHistoryMigrationProductPin:
     timeline_history_sha256: str
 
 
+_FI_HISTORY_COMPATIBILITY_MANIFEST_NAME = (
+    "finland_timeline_history_migration"
+)
+_FI_HISTORY_EXACT_LANE_OWNER = (
+    "lawvm.finland.replay_history_emission::emit_landed_exact_timeline_ops"
+)
+_FI_HISTORY_RECOVERY_LANE_OWNER = (
+    "lawvm.finland.replay_history_emission::emit_landed_recovery_timeline_ops"
+)
+_FI_HISTORY_LANE_OWNER_BY_RULE = {
+    "fi.repeal_vts_voimaantulo": _FI_HISTORY_EXACT_LANE_OWNER,
+    "fi.section_ref": _FI_HISTORY_EXACT_LANE_OWNER,
+    (
+        "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1"
+    ): _FI_HISTORY_EXACT_LANE_OWNER,
+    (
+        "fi.timeline.source_complete_chapter_insert_base_merge.v1"
+    ): _FI_HISTORY_EXACT_LANE_OWNER,
+    "fi.recovery.uncovered_kumotaan": _FI_HISTORY_RECOVERY_LANE_OWNER,
+    "section_insert_chapter_merge_absorb": _FI_HISTORY_RECOVERY_LANE_OWNER,
+    (
+        "fi.recovery.uncovered_chapter_migrated_section_snapshot"
+    ): _FI_HISTORY_RECOVERY_LANE_OWNER,
+    "fi.recovery.uncovered_chapter_scaffold": _FI_HISTORY_RECOVERY_LANE_OWNER,
+}
+_FI_HISTORY_COALESCENCE_FINDING_KINDS = frozenset(
+    {
+        FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND,
+        FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND,
+        FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
+    }
+)
+
+
+def _fi_history_compatibility_subject(
+    *,
+    parent_statute_id: str,
+    amendment_id: str,
+    action: str,
+    target: str,
+) -> str:
+    return (
+        f"parent={parent_statute_id};amendment={amendment_id};"
+        f"action={action};target={target}"
+    )
+
+
+def _fi_history_compatibility_lane(rule_id: str) -> CompatibilityLane:
+    assert type(rule_id) is str
+    return CompatibilityLane(
+        owner_symbol=_FI_HISTORY_LANE_OWNER_BY_RULE[rule_id],
+        lane_id=f"recognizer:{rule_id}",
+    )
+
+
+def _fi_history_compatibility_manifest_entry(
+    subject: FinlandTimelineHistoryMigrationSubject,
+) -> CompatibilityManifestEntry:
+    return CompatibilityManifestEntry(
+        manifest_name=_FI_HISTORY_COMPATIBILITY_MANIFEST_NAME,
+        subject=_fi_history_compatibility_subject(
+            parent_statute_id=subject.parent_statute_id,
+            amendment_id=subject.amendment_id,
+            action=subject.action.value,
+            target=legal_address_identity_token(subject.target),
+        ),
+        retained_lane=_fi_history_compatibility_lane(
+            subject.retained_recognizer_rule_id
+        ),
+        coalesced_lane=_fi_history_compatibility_lane(
+            subject.coalesced_recognizer_rule_id
+        ),
+    )
+
+
+def _fi_history_compatibility_reachability_witness(
+    finding: Finding,
+) -> CompatibilityManifestReachabilityWitness:
+    assert finding.kind in _FI_HISTORY_COALESCENCE_FINDING_KINDS
+    detail = finding.detail
+    emissions = _finding_emissions(finding)
+    assert len(emissions) == 2
+    retained_emissions = tuple(
+        emission
+        for emission in emissions
+        if emission["disposition"] == "retained"
+    )
+    coalesced_emissions = tuple(
+        emission
+        for emission in emissions
+        if emission["disposition"] == "coalesced"
+    )
+    assert len(retained_emissions) == 1
+    assert len(coalesced_emissions) == 1
+    retained_emission = retained_emissions[0]
+    coalesced_emission = coalesced_emissions[0]
+    retained_rule = retained_emission["recognizer_rule_id"]
+    coalesced_rule = coalesced_emission["recognizer_rule_id"]
+    retained_operation = retained_emission["operation"]
+    assert type(retained_rule) is str
+    assert type(coalesced_rule) is str
+    assert isinstance(retained_operation, Mapping)
+    action = retained_operation["action"]
+    parent_statute_id = detail["parent_statute_id"]
+    target = detail["target"]
+    assert type(action) is str
+    assert type(parent_statute_id) is str
+    assert type(target) is str
+    assert type(finding.source_statute) is str
+    assert detail["retained_recognizer_rule_id"] == retained_rule
+    assert detail["coalesced_recognizer_rule_id"] == coalesced_rule
+    return CompatibilityManifestReachabilityWitness(
+        manifest_name=_FI_HISTORY_COMPATIBILITY_MANIFEST_NAME,
+        subject=_fi_history_compatibility_subject(
+            parent_statute_id=parent_statute_id,
+            amendment_id=finding.source_statute,
+            action=action,
+            target=target,
+        ),
+        retained_lane=_fi_history_compatibility_lane(retained_rule),
+        coalesced_lane=_fi_history_compatibility_lane(coalesced_rule),
+        production_path="lawvm.finland.replay_entrypoint::replay_xml",
+    )
+
+
 _FI_HISTORY_MIGRATION_PRODUCT_PINS = (
     _FiHistoryMigrationProductPin(
         parent_statute_id="1868/31-000",
@@ -6616,7 +6750,7 @@ def _fi_history_migration_subject_finding_matches(
 
 
 def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> None:
-    """Pin all admitted migrated products and each exact subject's finding."""
+    """Pin all products and prove every manifest lane pair remains reachable."""
 
     manifest = finland_timeline_history_migration_manifest()
     subjects = (
@@ -6638,6 +6772,9 @@ def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> Non
     observed_materialized_digest_by_subject: dict[
         FinlandTimelineHistoryMigrationSubject, str
     ] = {}
+    reachability_witnesses: list[
+        CompatibilityManifestReachabilityWitness
+    ] = []
     for parent_statute_id, pin in pins_by_parent.items():
         legal_operations: list[LegalOperation] = []
         parent_subjects = tuple(
@@ -6671,6 +6808,11 @@ def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> Non
         assert hashlib.sha256(timeline_history_bytes).hexdigest() == (
             pin.timeline_history_sha256
         )
+        reachability_witnesses.extend(
+            _fi_history_compatibility_reachability_witness(finding)
+            for finding in replay.findings
+            if finding.kind in _FI_HISTORY_COALESCENCE_FINDING_KINDS
+        )
         for subject in parent_subjects:
             matching_findings = tuple(
                 finding
@@ -6685,6 +6827,17 @@ def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> Non
                 materialized_digest
             )
 
+    manifest_entries = tuple(
+        _fi_history_compatibility_manifest_entry(subject)
+        for subject in subjects
+    )
+    reachability_report = require_compatibility_manifest_reachability(
+        manifest_entries,
+        tuple(reachability_witnesses),
+    )
+    assert reachability_report.is_complete
+    assert len(manifest_entries) == 41
+    assert len(reachability_witnesses) == 41
     assert set(observed_materialized_digest_by_subject) == subjects
     assert all(
         observed_materialized_digest_by_subject[subject]

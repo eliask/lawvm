@@ -38,6 +38,12 @@ from lawvm.core.timeline_occurrence import (
 from lawvm.estonia.fetch import open_rt_archive
 from lawvm.estonia.replay import replay_ee_to_pit, EEPitResult
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
+from tests.test_frontend_compatibility_manifest_liveness import (
+    CompatibilityLane,
+    CompatibilityManifestEntry,
+    CompatibilityManifestReachabilityWitness,
+    require_compatibility_manifest_reachability,
+)
 
 if TYPE_CHECKING:
     pass
@@ -58,6 +64,99 @@ _FULL_DETECTORS = (
 )
 
 _NEUTRAL_DETECTORS = _FULL_DETECTORS
+
+_EE_SNAPSHOT_COMPATIBILITY_MANIFEST_NAME = (
+    "estonia_timeline_snapshot_coalescence"
+)
+_EE_SNAPSHOT_LANE_OWNER = "lawvm.estonia.grafter::apply_ee_ops"
+_EE_SNAPSHOT_COMPATIBILITY_PAIRS = (
+    ("ee_snap_1", "ee_snap_4"),
+    ("ee_snap_1", "ee_snap_6"),
+    ("ee_snap_1", "ee_snap_7"),
+    ("ee_snap_12", "ee_snap_20"),
+    ("ee_snap_16", "ee_snap_18"),
+    ("ee_snap_16", "ee_snap_17"),
+    ("ee_snap_16", "ee_snap_19"),
+)
+
+
+def _ee_snapshot_compatibility_lane(operation_id: str) -> CompatibilityLane:
+    return CompatibilityLane(
+        owner_symbol=_EE_SNAPSHOT_LANE_OWNER,
+        lane_id=f"post_apply_snapshot:{operation_id}",
+    )
+
+
+def _ee_snapshot_compatibility_subject(
+    retained_operation_id: str,
+    coalesced_operation_id: str,
+) -> str:
+    return (
+        "base=130042020016;oracle=120092023003;date=2023-09-23;"
+        f"retained={retained_operation_id};"
+        f"coalesced={coalesced_operation_id}"
+    )
+
+
+def _ee_snapshot_compatibility_manifest_entry(
+    retained_operation_id: str,
+    coalesced_operation_id: str,
+) -> CompatibilityManifestEntry:
+    return CompatibilityManifestEntry(
+        manifest_name=_EE_SNAPSHOT_COMPATIBILITY_MANIFEST_NAME,
+        subject=_ee_snapshot_compatibility_subject(
+            retained_operation_id,
+            coalesced_operation_id,
+        ),
+        retained_lane=_ee_snapshot_compatibility_lane(
+            retained_operation_id
+        ),
+        coalesced_lane=_ee_snapshot_compatibility_lane(
+            coalesced_operation_id
+        ),
+    )
+
+
+def _assert_ee_snapshot_compatibility_manifest_reachability(
+    result: EEPitResult,
+) -> None:
+    manifest_entries = tuple(
+        _ee_snapshot_compatibility_manifest_entry(retained, coalesced)
+        for retained, coalesced in _EE_SNAPSHOT_COMPATIBILITY_PAIRS
+    )
+    witnesses: list[CompatibilityManifestReachabilityWitness] = []
+    for account in result.timeline_snapshot_coalescence_accounts:
+        retained_operation_id = account.retained_emission.operation.op_id
+        for emission in account.coalesced_emissions:
+            coalesced_operation_id = emission.operation.op_id
+            witnesses.append(
+                CompatibilityManifestReachabilityWitness(
+                    manifest_name=(
+                        _EE_SNAPSHOT_COMPATIBILITY_MANIFEST_NAME
+                    ),
+                    subject=_ee_snapshot_compatibility_subject(
+                        retained_operation_id,
+                        coalesced_operation_id,
+                    ),
+                    retained_lane=_ee_snapshot_compatibility_lane(
+                        retained_operation_id
+                    ),
+                    coalesced_lane=_ee_snapshot_compatibility_lane(
+                        coalesced_operation_id
+                    ),
+                    production_path=(
+                        "lawvm.estonia.replay::replay_ee_to_pit"
+                    ),
+                )
+            )
+
+    report = require_compatibility_manifest_reachability(
+        manifest_entries,
+        tuple(witnesses),
+    )
+    assert report.is_complete
+    assert len(manifest_entries) == 7
+    assert len(witnesses) == 7
 
 
 def _replay_curriculum() -> EEPitResult:
@@ -117,6 +216,7 @@ def test_ee_curriculum_replay_is_clean_against_neutral_structural_detectors() ->
         and not finding.blocking
         for finding in result.timeline_snapshot_coalescence_findings
     )
+    _assert_ee_snapshot_compatibility_manifest_reachability(result)
     tree = result.replayed
     assert tree is not None, "replay_ee_to_pit did not produce a tree"
     body = tree.body

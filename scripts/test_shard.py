@@ -1561,6 +1561,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # authorize replay or test deletion.
         "test_inventory_test_evidence.py",
         "test_source_witness_liveness_ratchet.py",
+        # Frontend compatibility manifests must retain exact positive
+        # production-path witnesses until their duplicate-emitting lanes retire.
+        "test_frontend_compatibility_manifest_liveness.py",
         # iter2 W6 Fix 5 (guard-liveness review F3): meta-test asserting
         # ``tests/conftest.py``'s xfail-drift prefixes still XFAIL (catches
         # silent XPASS drift under ``strict=False``). Marked ``@slow`` —
