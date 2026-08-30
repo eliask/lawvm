@@ -41,6 +41,8 @@ from lawvm.core.operation_calculus import project_operation_identity_population
 from lawvm.core.timeline_occurrence import (
     STANDALONE_EVENT_PLANNING_POLICY_ID,
     StandaloneEventAppendVersion,
+    StandaloneEventAuthoritySelection,
+    StandaloneEventAuthoritySelectionPopulation,
     StandaloneEventCurrentOutput,
     StandaloneEventOperationlessWriterSubject,
     StandaloneEventPlanningInputPopulation,
@@ -52,8 +54,14 @@ from lawvm.core.timeline_occurrence import (
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineProducedVersionOutputRole,
+    _ordered_temporal_event_root_from_tuple,
     _provision_version_root,
+    _temporal_event_root_from_ordered_events,
     timeline_temporal_event_occurrence_root,
+)
+from lawvm.core.timeline_results import (
+    TimelineCompilationInputAccount,
+    TimelineCompleteHistoryInputAccount,
 )
 from lawvm.core.timeline_temporal_events import (
     apply_standalone_temporal_event,
@@ -260,7 +268,46 @@ def test_plan_standalone_temporal_event_commence_reuses_prior_content() -> None:
         ),
         source=OperationSource(statute_id="2026/1", enacted="2026-02-01"),
     )
-    input_root = "sha256:" + "1" * 64
+    fixture_root = "sha256:" + "1" * 64
+    legacy_account = TimelineCompilationInputAccount(
+        base_statute_id="1991/1",
+        base_date="",
+        base_enacted_date="",
+        base_root=fixture_root,
+        operation_root=fixture_root,
+        temporal_event_root=_temporal_event_root_from_ordered_events((event,)),
+        migration_event_root=fixture_root,
+        authorization_root=fixture_root,
+        authority_context_root=fixture_root,
+        label_normalization_root=fixture_root,
+        operation_count=0,
+        temporal_event_count=1,
+        migration_event_count=0,
+        authorization_count=0,
+    )
+    complete_account = TimelineCompleteHistoryInputAccount.from_legacy(
+        legacy_account,
+        ordered_temporal_event_root=(
+            _ordered_temporal_event_root_from_tuple((event,))
+        ),
+    )
+    input_root = legacy_account.account_root
+    event_population = TimelineHistoryEventOccurrencePopulation.build(
+        events=(event,),
+        complete_history_input_root=complete_account.account_root,
+        input_account_root=input_root,
+    )
+    authority_population = StandaloneEventAuthoritySelectionPopulation(
+        selections=(
+            StandaloneEventAuthoritySelection(
+                event_occurrence_coordinate=0,
+                authority_source=event.source,
+                selected_operation_occurrence_coordinate=None,
+            ),
+        ),
+        temporal_event_population=event_population,
+        complete_history_input_account=complete_account,
+    )
     producer = TemporalEventVersionProducer(
         event_occurrence_ref=TimelineInputOccurrenceRef(
             input_account_root=input_root,
@@ -284,13 +331,8 @@ def test_plan_standalone_temporal_event_commence_reuses_prior_content() -> None:
             base_statute_id="1991/1",
             operations=(),
             operation_identity_population=project_operation_identity_population(()),
-            temporal_event_population=(
-                TimelineHistoryEventOccurrencePopulation.build(
-                    events=(event,),
-                    complete_history_input_root=input_root,
-                    input_account_root=input_root,
-                )
-            ),
+            temporal_event_population=event_population,
+            authority_selection_population=authority_population,
         ),
         timeline_snapshots=(
             StandaloneEventTimelineSnapshot(

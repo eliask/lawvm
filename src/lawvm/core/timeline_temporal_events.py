@@ -1665,6 +1665,7 @@ def _validate_standalone_event_planning_subject(
         timeline_temporal_event_occurrence_root
     ),
     _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+    _planning_policy_id: str = STANDALONE_EVENT_PLANNING_POLICY_ID,
 ) -> StandaloneEventContradicted | None:
     subject = request.subject
     event = subject.event
@@ -1687,11 +1688,11 @@ def _validate_standalone_event_planning_subject(
                 else ""
             ),
         )
-    if subject.planning_policy_id != STANDALONE_EVENT_PLANNING_POLICY_ID:
+    if subject.planning_policy_id != _planning_policy_id:
         return _standalone_event_contradiction(
             request,
             kind=StandaloneEventPlanningContradictionKind.POLICY,
-            expected=STANDALONE_EVENT_PLANNING_POLICY_ID,
+            expected=_planning_policy_id,
             observed=subject.planning_policy_id,
         )
     if (
@@ -1838,12 +1839,16 @@ def _standalone_event_terminal_without_writes(
 
 def plan_standalone_temporal_event(
     request: StandaloneEventPlanningRequest,
+    *,
+    _validate_subject: Callable[
+        [StandaloneEventPlanningRequest], StandaloneEventContradicted | None
+    ] = _validate_standalone_event_planning_subject,
 ) -> StandaloneEventPlanningOutcome:
     """Plan one standalone temporal event without mutation or callbacks."""
 
     if type(request) is not StandaloneEventPlanningRequest:
         raise TypeError("request must be an exact StandaloneEventPlanningRequest")
-    contradiction = _validate_standalone_event_planning_subject(request)
+    contradiction = _validate_subject(request)
     if contradiction is not None:
         return contradiction
     subject = request.subject
@@ -2296,7 +2301,11 @@ def plan_standalone_temporal_event(
 
 def apply_standalone_temporal_event(
     request: StandaloneEventPlanningRequest,
+    *,
+    _planner: Callable[
+        [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
+    ] = plan_standalone_temporal_event,
 ) -> StandaloneEventPlanningOutcome:
     """Non-mutating predecessor alias retained until the deletion stage."""
 
-    return plan_standalone_temporal_event(request)
+    return _planner(request)

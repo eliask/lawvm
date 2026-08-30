@@ -19,7 +19,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
-from types import MappingProxyType
+from types import FunctionType, MappingProxyType
 from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, final
 
 if TYPE_CHECKING:
@@ -3888,57 +3888,6 @@ class TimelineHistoryEventOccurrencePopulation:
         )
 
 
-@final
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class StandaloneEventPlanningInputPopulation:
-    """Exact immutable compile inputs used by standalone-event preflight."""
-
-    base_statute_id: str
-    operations: tuple[LegalOperation, ...]
-    operation_identity_population: OperationIdentityPopulationProjection
-    temporal_event_population: TimelineHistoryEventOccurrencePopulation
-
-    def __post_init__(
-        self,
-        _without_scope_confidence: Callable[[LegalOperation], LegalOperation] = (
-            build_legal_operation_without_scope_confidence
-        ),
-    ) -> None:
-        if type(self.base_statute_id) is not str or not self.base_statute_id:
-            raise ValueError("base_statute_id must be a non-empty exact str")
-        if type(self.operations) is not tuple or any(
-            type(operation) is not LegalOperation for operation in self.operations
-        ):
-            raise TypeError("operations must contain exact LegalOperation values")
-        if (
-            type(self.operation_identity_population)
-            is not OperationIdentityPopulationProjection
-        ):
-            raise TypeError(
-                "operation_identity_population must be an exact "
-                "OperationIdentityPopulationProjection"
-            )
-        if (
-            type(self.temporal_event_population)
-            is not TimelineHistoryEventOccurrencePopulation
-        ):
-            raise TypeError(
-                "temporal_event_population must be an exact "
-                "TimelineHistoryEventOccurrencePopulation"
-            )
-        projected_operations = tuple(
-            _without_scope_confidence(operation) for operation in self.operations
-        )
-        if (
-            self.operation_identity_population.input_operations
-            != projected_operations
-        ):
-            raise ValueError(
-                "operation identity population must bind the exact input operation "
-                "coordinates"
-            )
-
-
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineHistoryEmptyDeclaredPopulation:
     """Declared-empty migration or contribution population.
@@ -6098,6 +6047,263 @@ class TimelineProducedVersionJoinPopulations:
             )
 
 
+# This module is definition-complete for every symbol imported by
+# timeline_results at this point.  The staged module-level import lets both
+# modules capture the exact complete-history carrier without a per-call import.
+from lawvm.core.timeline_results import (  # noqa: E402
+    TimelineCompilationInputAccount,
+    TimelineCompleteHistoryInputAccount,
+    _timeline_complete_history_input_account_from_legacy,
+)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class StandaloneEventAuthoritySelection:
+    """Serving-selected authority source and operation coordinate for one event."""
+
+    event_occurrence_coordinate: int
+    authority_source: OperationSource | None
+    selected_operation_occurrence_coordinate: int | None
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.event_occurrence_coordinate) is not int
+            or self.event_occurrence_coordinate < 0
+        ):
+            raise ValueError(
+                "event_occurrence_coordinate must be a non-negative exact int"
+            )
+        if self.authority_source is not None and type(
+            self.authority_source
+        ) is not OperationSource:
+            raise TypeError("authority_source must be OperationSource or None")
+        operation_coordinate = self.selected_operation_occurrence_coordinate
+        if operation_coordinate is not None and (
+            type(operation_coordinate) is not int or operation_coordinate < 0
+        ):
+            raise ValueError(
+                "selected_operation_occurrence_coordinate must be a "
+                "non-negative exact int or None"
+            )
+        if operation_coordinate is not None and self.authority_source is None:
+            raise ValueError(
+                "a selected operation occurrence requires an authority source"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class StandaloneEventAuthoritySelectionPopulation:
+    """Exact per-event serving authority joined to the complete input account."""
+
+    selections: tuple[StandaloneEventAuthoritySelection, ...]
+    temporal_event_population: TimelineHistoryEventOccurrencePopulation
+    complete_history_input_account: TimelineCompleteHistoryInputAccount
+
+    def __post_init__(
+        self,
+        _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
+            TimelineCompleteHistoryInputAccount
+        ),
+        _complete_account_root: Callable[
+            [TimelineCompleteHistoryInputAccount], str
+        ] = TimelineCompleteHistoryInputAccount.account_root.fget,
+        _legacy_account_root: Callable[
+            [TimelineCompilationInputAccount], str
+        ] = TimelineCompilationInputAccount.account_root.fget,
+    ) -> None:
+        if type(self.selections) is not tuple or any(
+            type(selection) is not StandaloneEventAuthoritySelection
+            for selection in self.selections
+        ):
+            raise TypeError(
+                "selections must contain exact StandaloneEventAuthoritySelection "
+                "values"
+            )
+        if (
+            type(self.temporal_event_population)
+            is not TimelineHistoryEventOccurrencePopulation
+        ):
+            raise TypeError(
+                "temporal_event_population must be an exact "
+                "TimelineHistoryEventOccurrencePopulation"
+            )
+        if type(self.complete_history_input_account) is not _complete_history_type:
+            raise TypeError(
+                "complete_history_input_account must be an exact "
+                "TimelineCompleteHistoryInputAccount"
+            )
+        event_population = self.temporal_event_population
+        complete_account = self.complete_history_input_account
+        legacy_account = complete_account.legacy_input_account
+        if len(self.selections) != event_population.row_count:
+            raise ValueError(
+                "authority selections must account for every ordered event row"
+            )
+        for expected_coordinate, selection in enumerate(self.selections):
+            if selection.event_occurrence_coordinate != expected_coordinate:
+                raise ValueError(
+                    "authority selections must retain exact ordered event "
+                    "coordinates"
+                )
+            operation_coordinate = (
+                selection.selected_operation_occurrence_coordinate
+            )
+            if (
+                operation_coordinate is not None
+                and operation_coordinate >= legacy_account.operation_count
+            ):
+                raise ValueError(
+                    "authority selection operation coordinate is outside the "
+                    "complete input account"
+                )
+        if legacy_account.temporal_event_count != event_population.row_count:
+            raise ValueError(
+                "complete input account temporal-event count does not join the "
+                "ordered event population"
+            )
+        if (
+            legacy_account.temporal_event_root
+            != event_population.legacy_population_root
+        ):
+            raise ValueError(
+                "complete input account temporal-event root does not join the "
+                "ordered event population"
+            )
+        if (
+            complete_account.ordered_temporal_event_root
+            != event_population.population_root
+        ):
+            raise ValueError(
+                "complete input account ordered-event root does not join the "
+                "ordered event population"
+            )
+        if (
+            _legacy_account_root(legacy_account)
+            != event_population.input_account_root
+        ):
+            raise ValueError(
+                "ordered event population does not retain the exact legacy "
+                "input account"
+            )
+        if (
+            _complete_account_root(complete_account)
+            != event_population.complete_history_input_root
+        ):
+            raise ValueError(
+                "ordered event population does not retain the exact complete "
+                "history input account"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class StandaloneEventPlanningInputPopulation:
+    """Exact immutable compile inputs used by standalone-event preflight."""
+
+    base_statute_id: str
+    operations: tuple[LegalOperation, ...]
+    operation_identity_population: OperationIdentityPopulationProjection
+    temporal_event_population: TimelineHistoryEventOccurrencePopulation
+    authority_selection_population: StandaloneEventAuthoritySelectionPopulation
+
+    def __post_init__(
+        self,
+        _without_scope_confidence: Callable[[LegalOperation], LegalOperation] = (
+            build_legal_operation_without_scope_confidence
+        ),
+    ) -> None:
+        if type(self.base_statute_id) is not str or not self.base_statute_id:
+            raise ValueError("base_statute_id must be a non-empty exact str")
+        if type(self.operations) is not tuple or any(
+            type(operation) is not LegalOperation for operation in self.operations
+        ):
+            raise TypeError("operations must contain exact LegalOperation values")
+        if (
+            type(self.operation_identity_population)
+            is not OperationIdentityPopulationProjection
+        ):
+            raise TypeError(
+                "operation_identity_population must be an exact "
+                "OperationIdentityPopulationProjection"
+            )
+        if (
+            type(self.temporal_event_population)
+            is not TimelineHistoryEventOccurrencePopulation
+        ):
+            raise TypeError(
+                "temporal_event_population must be an exact "
+                "TimelineHistoryEventOccurrencePopulation"
+            )
+        if (
+            type(self.authority_selection_population)
+            is not StandaloneEventAuthoritySelectionPopulation
+        ):
+            raise TypeError(
+                "authority_selection_population must be an exact "
+                "StandaloneEventAuthoritySelectionPopulation"
+            )
+        authority_population = self.authority_selection_population
+        if authority_population.temporal_event_population is not (
+            self.temporal_event_population
+        ):
+            raise ValueError(
+                "authority selections must retain the exact ordered event "
+                "population carrier"
+            )
+        legacy_account = (
+            authority_population.complete_history_input_account.legacy_input_account
+        )
+        if legacy_account.base_statute_id != self.base_statute_id:
+            raise ValueError(
+                "complete input account base statute does not match the "
+                "standalone-event input population"
+            )
+        if legacy_account.operation_count != len(self.operations):
+            raise ValueError(
+                "complete input account operation count does not match the exact "
+                "operation population"
+            )
+        projected_operations = tuple(
+            _without_scope_confidence(operation) for operation in self.operations
+        )
+        if (
+            self.operation_identity_population.input_operations
+            != projected_operations
+        ):
+            raise ValueError(
+                "operation identity population must bind the exact input operation "
+                "coordinates"
+            )
+        for event, selection in zip(
+            self.temporal_event_population.events,
+            authority_population.selections,
+            strict=True,
+        ):
+            operation_coordinate = (
+                selection.selected_operation_occurrence_coordinate
+            )
+            if operation_coordinate is None:
+                if selection.authority_source != event.source:
+                    raise ValueError(
+                        "operationless authority selection must retain the event's "
+                        "exact authority source"
+                    )
+                continue
+            operation = self.operations[operation_coordinate]
+            if event.source is not None:
+                raise ValueError(
+                    "an event with its own authority source must be canonically "
+                    "operationless"
+                )
+            if selection.authority_source != operation.source:
+                raise ValueError(
+                    "selected-operation authority must retain the selected "
+                    "operation's exact source"
+                )
+
+
 def _full_provision_version_projection(
     version: ProvisionVersion,
     _version_type: type[ProvisionVersion] = ProvisionVersion,
@@ -6278,6 +6484,7 @@ class StandaloneEventPlanPreflightContradictionKind(Enum):
     PRODUCER_POPULATION = "producer_population"
     INPUT_POPULATION = "input_population"
     EVENT_OCCURRENCE = "event_occurrence"
+    AUTHORITY_SELECTION = "authority_selection"
     EVENT_ALREADY_APPLIED = "event_already_applied"
     TARGET_STATUTE = "target_statute"
     SELECTED_OPERATION = "selected_operation"
@@ -6779,6 +6986,10 @@ type StandaloneEventPlanningOutcome = (
     | StandaloneEventUnavailable
     | StandaloneEventContradicted
 )
+
+type StandaloneEventPlanner = Callable[
+    [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
+]
 
 
 def _standalone_event_planning_outcome_projection(
@@ -7821,7 +8032,7 @@ class TimelineMapWorkspace:
         "_next_handle",
         "_handle_by_version_id",
         "_declared_producers",
-        "_standalone_event_input_population",
+        "_standalone_event_input_binding",
         "_join_index_by_producer_root",
         "_standalone_event_applications",
         "_transformation_receipts",
@@ -7851,9 +8062,10 @@ class TimelineMapWorkspace:
         self._next_handle = 0
         self._handle_by_version_id: dict[int, int] = {}
         self._declared_producers: TimelineDeclaredProducerPopulation | None = None
-        self._standalone_event_input_population: (
-            StandaloneEventPlanningInputPopulation | None
-        ) = None
+        self._standalone_event_input_binding: tuple[
+            StandaloneEventPlanningInputPopulation,
+            StandaloneEventPlanner,
+        ] | None = None
         self._join_index_by_producer_root: dict[str, int] = {}
         self._standalone_event_applications: list[StandaloneEventPlanApplied] = []
         self._transformation_receipts: list[
@@ -7948,8 +8160,10 @@ class TimelineMapWorkspace:
     def bind_standalone_event_input_population(
         self,
         population: StandaloneEventPlanningInputPopulation,
+        *,
+        planner: StandaloneEventPlanner,
     ) -> None:
-        """Bind the exact compile input rows used by standalone-event preflight."""
+        """Bind exact compile inputs and their definition-time planner once."""
 
         if type(population) is not StandaloneEventPlanningInputPopulation:
             raise TypeError(
@@ -7959,8 +8173,10 @@ class TimelineMapWorkspace:
             raise ValueError(
                 "standalone-event input population cannot bind a finished workspace"
             )
-        if self._standalone_event_input_population is not None:
+        if self._standalone_event_input_binding is not None:
             raise ValueError("standalone-event input population is already bound")
+        if type(planner) is not FunctionType:
+            raise TypeError("planner must be an exact Python function")
         if not self._base_statute_id:
             raise ValueError(
                 "standalone-event input population requires a workspace base statute"
@@ -7973,15 +8189,17 @@ class TimelineMapWorkspace:
         population_input_root = (
             population.temporal_event_population.input_account_root
         )
-        if (
-            self._legacy_input_account_root
-            and population_input_root != self._legacy_input_account_root
-        ):
+        if not self._legacy_input_account_root:
+            raise ValueError(
+                "standalone-event input population requires the workspace's "
+                "exact input account"
+            )
+        if population_input_root != self._legacy_input_account_root:
             raise ValueError(
                 "standalone-event input population does not match the workspace "
                 "input account"
             )
-        self._standalone_event_input_population = population
+        self._standalone_event_input_binding = (population, planner)
 
     def _declared_join_index_for_producer(
         self,
@@ -8071,11 +8289,12 @@ class TimelineMapWorkspace:
             StandaloneEventSelectedOperationWriterSubject,
         }:
             raise TypeError("subject must be a closed standalone-event subject")
-        input_population = self._standalone_event_input_population
-        if input_population is None:
+        input_binding = self._standalone_event_input_binding
+        if input_binding is None:
             raise ValueError(
                 "standalone-event planning requires its exact input population"
             )
+        input_population, _planner = input_binding
         snapshots: list[StandaloneEventTimelineSnapshot] = []
         for address, timeline in self._timelines.items():
             slots = self._slots.get(address)
@@ -8259,20 +8478,21 @@ class TimelineMapWorkspace:
         request = outcome.request
         subject = request.subject
         event_producer = subject.event_producer
-        bound_input_population = self._standalone_event_input_population
-        if (
-            bound_input_population is None
-            or request.input_population is not bound_input_population
-        ):
+        input_binding = self._standalone_event_input_binding
+        if input_binding is None:
             return self._standalone_event_preflight_contradiction(
                 outcome,
                 kind=StandaloneEventPlanPreflightContradictionKind.INPUT_POPULATION,
                 expected="workspace-bound exact input population",
-                observed=(
-                    "unbound"
-                    if bound_input_population is None
-                    else "foreign population carrier"
-                ),
+                observed="unbound",
+            )
+        bound_input_population, standalone_event_planner = input_binding
+        if request.input_population is not bound_input_population:
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=StandaloneEventPlanPreflightContradictionKind.INPUT_POPULATION,
+                expected="workspace-bound exact input population",
+                observed="foreign population carrier",
             )
         if (
             subject.target_statute != self._base_statute_id
@@ -8303,6 +8523,29 @@ class TimelineMapWorkspace:
                     "committed occurrence root"
                 ),
                 observed=subject.event.event_id,
+            )
+        authority_selection = (
+            bound_input_population.authority_selection_population.selections[
+                event_coordinate
+            ]
+        )
+        selected_authority_coordinate = (
+            authority_selection.selected_operation_occurrence_coordinate
+        )
+        if type(subject) is StandaloneEventOperationlessWriterSubject and (
+            selected_authority_coordinate is not None
+            or subject.authority_source != authority_selection.authority_source
+        ):
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=(
+                    StandaloneEventPlanPreflightContradictionKind.AUTHORITY_SELECTION
+                ),
+                expected=(
+                    "canonical operationless authority selection for event "
+                    f"coordinate {event_coordinate}"
+                ),
+                observed=type(subject).__name__,
             )
         if self._declared_producers is None:
             return self._standalone_event_preflight_contradiction(
@@ -8339,6 +8582,24 @@ class TimelineMapWorkspace:
             selected_producer = subject.selected_operation_producer
             operation_ref = selected_producer.input_occurrence_ref
             operation_coordinate = operation_ref.occurrence_coordinate
+            if (
+                selected_authority_coordinate is None
+                or operation_coordinate != selected_authority_coordinate
+                or subject.authority_source
+                != authority_selection.authority_source
+            ):
+                return self._standalone_event_preflight_contradiction(
+                    outcome,
+                    kind=(
+                        StandaloneEventPlanPreflightContradictionKind.AUTHORITY_SELECTION
+                    ),
+                    expected=(
+                        "selected operation coordinate "
+                        f"{selected_authority_coordinate} for event coordinate "
+                        f"{event_coordinate}"
+                    ),
+                    observed=str(operation_coordinate),
+                )
             operations = bound_input_population.operations
             identity_population = (
                 bound_input_population.operation_identity_population
@@ -8436,10 +8697,6 @@ class TimelineMapWorkspace:
                 ),
             )
         from lawvm.core.timeline_results import TimelineIssue
-        from lawvm.core.timeline_temporal_events import (
-            plan_standalone_temporal_event,
-        )
-
         if any(type(diagnostic) is not TimelineIssue for diagnostic in outcome.diagnostics):
             return self._standalone_event_preflight_contradiction(
                 outcome,
@@ -8447,7 +8704,7 @@ class TimelineMapWorkspace:
                 expected="exact canonical TimelineIssue diagnostics",
                 observed="non-canonical diagnostic carrier",
             )
-        canonical_outcome = plan_standalone_temporal_event(request)
+        canonical_outcome = standalone_event_planner(request)
         canonical_projection = _project_outcome(
             canonical_outcome,
             timeline_issue_type=TimelineIssue,
@@ -8469,6 +8726,7 @@ class TimelineMapWorkspace:
                 expected=type(canonical_outcome).__name__,
                 observed=type(outcome).__name__,
             )
+        outcome = canonical_outcome
         if type(outcome) is not StandaloneEventWriteBatch:
             applied = StandaloneEventPlanApplied(
                 planning_outcome=outcome,
@@ -10259,16 +10517,6 @@ def _validate_retained_enrichment_transition_claims(
             "every retained enrichment claim must join exactly one produced "
             "row transition chain"
         )
-
-
-# This module is already definition-complete for every symbol imported by
-# timeline_results at this point.  The staged module-level import lets both
-# modules capture the exact complete-history carrier without a per-call import.
-from lawvm.core.timeline_results import (  # noqa: E402
-    TimelineCompilationInputAccount,
-    TimelineCompleteHistoryInputAccount,
-    _timeline_complete_history_input_account_from_legacy,
-)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)

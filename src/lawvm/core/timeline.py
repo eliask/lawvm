@@ -103,8 +103,11 @@ from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
     StandaloneEventOperationlessWriterSubject,
     StandaloneEventPlanApplicationContradicted,
+    StandaloneEventAuthoritySelection,
+    StandaloneEventAuthoritySelectionPopulation,
     StandaloneEventPlanningInputPopulation,
     StandaloneEventPlanningOutcome,
+    StandaloneEventPlanningRequest,
     StandaloneEventSelectedOperationWriterSubject,
     TemporalEventVersionProducer,
     TimelineBindingSeedInput,
@@ -289,27 +292,6 @@ class _OperationProductionRoots(NamedTuple):
     candidate_occurrence_root: str
     operation_occurrence_root: str
     execution_terminal_receipt_root: str
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _TemporalEventAuthorityBinding:
-    """Exact authority source and optional operation occurrence for an event."""
-
-    authority_source: OperationSource | None
-    selected_operation_occurrence_coordinate: int | None
-
-    def __post_init__(self) -> None:
-        if self.authority_source is not None and type(
-            self.authority_source
-        ) is not OperationSource:
-            raise TypeError("authority_source must be OperationSource or None")
-        coordinate = self.selected_operation_occurrence_coordinate
-        if coordinate is not None and (type(coordinate) is not int or coordinate < 0):
-            raise ValueError(
-                "selected operation occurrence coordinate must be non-negative or None"
-            )
-        if coordinate is not None and self.authority_source is None:
-            raise ValueError("a selected operation occurrence requires an authority source")
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -974,7 +956,9 @@ def _build_timeline_compilation_input_account(
 def _temporal_event_authority_binding(
     event: TemporalEvent,
     ops: list[LegalOperation],
-) -> _TemporalEventAuthorityBinding:
+    *,
+    event_occurrence_coordinate: int = 0,
+) -> StandaloneEventAuthoritySelection:
     """Resolve exact authority provenance for a temporal event.
 
     Callers often pair an operation-group commencement with the lowering op
@@ -983,7 +967,8 @@ def _temporal_event_authority_binding(
     """
 
     if event.source is not None:
-        return _TemporalEventAuthorityBinding(
+        return StandaloneEventAuthoritySelection(
+            event_occurrence_coordinate=event_occurrence_coordinate,
             authority_source=event.source,
             selected_operation_occurrence_coordinate=None,
         )
@@ -1002,22 +987,26 @@ def _temporal_event_authority_binding(
             # after the selector identifies one operation; unmatched and
             # ambiguous selectors remain unbound and are withheld.
             coordinate, operation = selected_operations[0]
-            return _TemporalEventAuthorityBinding(
+            return StandaloneEventAuthoritySelection(
+                event_occurrence_coordinate=event_occurrence_coordinate,
                 authority_source=operation.source,
                 selected_operation_occurrence_coordinate=coordinate,
             )
     if not event.group_id:
-        return _TemporalEventAuthorityBinding(
+        return StandaloneEventAuthoritySelection(
+            event_occurrence_coordinate=event_occurrence_coordinate,
             authority_source=None,
             selected_operation_occurrence_coordinate=None,
         )
     for coordinate, op in enumerate(ops):
         if op.group_id == event.group_id and op.source is not None:
-            return _TemporalEventAuthorityBinding(
+            return StandaloneEventAuthoritySelection(
+                event_occurrence_coordinate=event_occurrence_coordinate,
                 authority_source=op.source,
                 selected_operation_occurrence_coordinate=coordinate,
             )
-    return _TemporalEventAuthorityBinding(
+    return StandaloneEventAuthoritySelection(
+        event_occurrence_coordinate=event_occurrence_coordinate,
         authority_source=None,
         selected_operation_occurrence_coordinate=None,
     )
@@ -1241,6 +1230,9 @@ def compile_timelines(
     _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
         _absence_operation_population_root
     ),
+    _standalone_event_planner: Callable[
+        [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
+    ] = plan_standalone_temporal_event,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1331,7 +1323,7 @@ def compile_timelines(
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
     temporal_event_authority_bindings: tuple[
-        _TemporalEventAuthorityBinding, ...
+        StandaloneEventAuthoritySelection, ...
     ] = ()
     core_identity_operations = tuple(
         build_legal_operation_without_scope_confidence(operation)
@@ -1537,17 +1529,18 @@ def compile_timelines(
                 ),
             )
         request = map_workspace.build_standalone_event_planning_request(subject)
-        outcome = plan_standalone_temporal_event(request)
+        outcome = _standalone_event_planner(request)
         application = map_workspace.apply_standalone_event_plan(outcome)
         if type(application) is StandaloneEventPlanApplicationContradicted:
             raise RuntimeError(
                 "standalone-event plan was contradicted during workspace preflight: "
                 f"{application.contradiction.kind.value}"
             )
+        canonical_outcome = application.planning_outcome
         if issue_sink is not None:
-            issue_sink.extend(outcome.diagnostics)
+            issue_sink.extend(canonical_outcome.diagnostics)
         if standalone_event_planning_out is not None:
-            standalone_event_planning_out.append(outcome)
+            standalone_event_planning_out.append(canonical_outcome)
 
     # Step 1: seed from base statute
     effective_base = (
@@ -2397,8 +2390,12 @@ def compile_timelines(
         )
 
     temporal_event_authority_bindings = tuple(
-        _temporal_event_authority_binding(event, ops)
-        for event in temporal_events
+        _temporal_event_authority_binding(
+            event,
+            ops,
+            event_occurrence_coordinate=event_coordinate,
+        )
+        for event_coordinate, event in enumerate(temporal_events)
     )
     executable_temporal_events: list[TemporalEvent] = []
     for event, authority_binding in zip(
@@ -2568,22 +2565,34 @@ def compile_timelines(
         occurrence_account_root = _input_account_root(
             legacy_input_account_for_roots
         )
+    standalone_event_population = TimelineHistoryEventOccurrencePopulation.build(
+        events=tuple(temporal_events),
+        complete_history_input_root=(
+            _complete_history_account_root(
+                bound_complete_history_input_account
+            )
+        ),
+        input_account_root=occurrence_account_root,
+    )
+    authority_selection_population = (
+        StandaloneEventAuthoritySelectionPopulation(
+            selections=temporal_event_authority_bindings,
+            temporal_event_population=standalone_event_population,
+            complete_history_input_account=(
+                bound_complete_history_input_account
+            ),
+        )
+    )
     standalone_event_input_population = StandaloneEventPlanningInputPopulation(
         base_statute_id=base.statute_id,
         operations=tuple(ops),
         operation_identity_population=operation_identity_population,
-        temporal_event_population=TimelineHistoryEventOccurrencePopulation.build(
-            events=tuple(temporal_events),
-            complete_history_input_root=(
-                _complete_history_account_root(
-                    bound_complete_history_input_account
-                )
-            ),
-            input_account_root=occurrence_account_root,
-        ),
+        temporal_event_population=standalone_event_population,
+        authority_selection_population=authority_selection_population,
     )
     map_workspace.bind_standalone_event_input_population(
-        standalone_event_input_population
+        standalone_event_input_population,
+        planner=_standalone_event_planner,
     )
 
     def _event_occurrence_ref(event: TemporalEvent) -> TimelineInputOccurrenceRef:

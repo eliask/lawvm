@@ -2048,6 +2048,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_validate_output_subject_for_producer",
             "_validate_output_subject_for_producer_with_types",
             "_validate_reconciliation_receipts_against_timelines",
+            "_validate_standalone_event_planning_subject",
             "_validate_retained_enrichment_transition_claims",
             "absence_write_bindings_from_timelines",
             "admit_replay_bound_absences",
@@ -2059,6 +2060,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "closed_source_anchor_projection",
             "finalize_timeline_version_index",
             "join_timeline_history_producer_identity",
+            "plan_standalone_temporal_event",
             "project_timeline_history_candidate_occurrence",
             "require_exact_timeline_identity_projection",
             "timeline_identity_hash",
@@ -2109,9 +2111,6 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "_validate_query_date": "PIT selection query validation",
         "_validate_query_type": "PIT selection query validation",
         "_validate_selection_query": "PIT selection query validation",
-        "_validate_standalone_event_planning_subject": (
-            "step-4 immutable event-plan validation before timeline output"
-        ),
         "_validate_temporary_expiry_selector": (
             "materialization selector validation after timeline output"
         ),
