@@ -1015,10 +1015,14 @@ def _temporal_event_authority_binding(
 def _temporal_event_authority_source(
     event: TemporalEvent,
     ops: list[LegalOperation],
+    *,
+    _authority_binding: Callable[
+        ..., StandaloneEventAuthoritySelection
+    ] = _temporal_event_authority_binding,
 ) -> OperationSource | None:
     """Compatibility accessor for the exact event authority binding."""
 
-    return _temporal_event_authority_binding(event, ops).authority_source
+    return _authority_binding(event, ops).authority_source
 
 
 def _build_timeline_base_seed_account(
@@ -1230,6 +1234,9 @@ def compile_timelines(
     _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
         _absence_operation_population_root
     ),
+    _select_temporal_event_authority: Callable[
+        ..., StandaloneEventAuthoritySelection
+    ] = _temporal_event_authority_binding,
     _standalone_event_planner: Callable[
         [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
     ] = plan_standalone_temporal_event,
@@ -2390,7 +2397,7 @@ def compile_timelines(
         )
 
     temporal_event_authority_bindings = tuple(
-        _temporal_event_authority_binding(
+        _select_temporal_event_authority(
             event,
             ops,
             event_occurrence_coordinate=event_coordinate,

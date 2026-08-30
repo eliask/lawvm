@@ -2042,6 +2042,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_history_order_policy_root",
             "_timeline_preexecution_observation_root",
             "_timeline_versions_at",
+            "_temporal_event_authority_binding",
+            "_temporal_event_authority_source",
             "timeline_snapshot_ownership_key",
             "_validate_final_version_carrier",
             "_validate_output_key_against_row_fields",

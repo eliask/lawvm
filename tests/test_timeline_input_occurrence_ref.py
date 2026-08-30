@@ -9744,6 +9744,10 @@ class TestDeclaredProducerPopulation:
         import lawvm.core.timeline_temporal_events as event_module
         from lawvm.core.ir import IRNode, IRNodeKind, IRStatute, OperationSource
         from lawvm.core.temporal import TemporalEvent, TemporalScope
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventAuthoritySelection,
+            StandaloneEventPlanningOutcome,
+        )
 
         address = LegalAddress(path=(("section", "1"),))
         section = IRNode(
@@ -9771,12 +9775,35 @@ class TestDeclaredProducerPopulation:
             ),
             source=source,
         )
-        replacement_calls = 0
+        baseline_planning: list[StandaloneEventPlanningOutcome] = []
+        baseline_timelines = timeline_module.compile_timelines(
+            base,
+            [],
+            base_date="1990-01-01",
+            temporal_events=(event,),
+            standalone_event_planning_out=baseline_planning,
+        )
+        planner_replacement_calls = 0
+        authority_replacement_calls = 0
 
         def replacement_planner(_request: object) -> Never:
-            nonlocal replacement_calls
-            replacement_calls += 1
+            nonlocal planner_replacement_calls
+            planner_replacement_calls += 1
             raise AssertionError("replacement planner binding was traversed")
+
+        def suppressing_authority_binding(
+            _event: object,
+            _operations: object,
+            *,
+            event_occurrence_coordinate: int = 0,
+        ) -> StandaloneEventAuthoritySelection:
+            nonlocal authority_replacement_calls
+            authority_replacement_calls += 1
+            return StandaloneEventAuthoritySelection(
+                event_occurrence_coordinate=event_occurrence_coordinate,
+                authority_source=None,
+                selected_operation_occurrence_coordinate=None,
+            )
 
         monkeypatch.setattr(
             event_module,
@@ -9788,18 +9815,171 @@ class TestDeclaredProducerPopulation:
             "plan_standalone_temporal_event",
             replacement_planner,
         )
+        monkeypatch.setattr(
+            timeline_module,
+            "_temporal_event_authority_binding",
+            suppressing_authority_binding,
+        )
 
+        observed_planning: list[StandaloneEventPlanningOutcome] = []
         timelines = timeline_module.compile_timelines(
             base,
             [],
             base_date="1990-01-01",
             temporal_events=(event,),
+            standalone_event_planning_out=observed_planning,
         )
 
-        assert replacement_calls == 0
+        assert planner_replacement_calls == 0
+        assert authority_replacement_calls == 0
+        assert observed_planning == baseline_planning
+        assert timelines == baseline_timelines
+        assert len(observed_planning) == 1
         (version,) = timelines[address].versions
         assert version.expires == "2000-01-01"
         assert version.variant_kind == "temporary"
+
+    def test_serving_same_group_authority_uses_definition_time_binding(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import lawvm.core.timeline as timeline_module
+        from lawvm.core.ir import (
+            IRNode,
+            IRNodeKind,
+            IRStatute,
+            LegalOperation,
+            OperationSource,
+            StructuralAction,
+        )
+        from lawvm.core.temporal import (
+            TemporalEvent,
+            TemporalEventBindingMode,
+            TemporalScope,
+        )
+        from lawvm.core.timeline_occurrence import (
+            StandaloneEventAuthoritySelection,
+            StandaloneEventPlanningOutcome,
+            StandaloneEventSelectedOperationWriterSubject,
+            StandaloneEventWriteBatch,
+        )
+
+        address = LegalAddress(path=(("section", "1"),))
+        base = IRStatute(
+            statute_id="test/definition-time-authority-selection",
+            title="Definition-time authority selection",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        text="base",
+                    ),
+                ),
+            ),
+        )
+        source_a = OperationSource(
+            statute_id="test/definition-time-authority-a",
+            enacted="2019-01-01",
+        )
+        source_b = OperationSource(
+            statute_id="test/definition-time-authority-b",
+            enacted="2019-06-01",
+        )
+        operation_a = LegalOperation(
+            op_id="operation:a",
+            action=StructuralAction.REPLACE,
+            target=address,
+            sequence=0,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                text="operation a",
+            ),
+            source=source_a,
+            group_id="group:definition-time-authority",
+        )
+        operation_b = LegalOperation(
+            op_id="operation:b",
+            action=StructuralAction.REPLACE,
+            target=address,
+            sequence=1,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                text="operation b",
+            ),
+            source=source_b,
+            group_id="group:definition-time-authority",
+        )
+        event = TemporalEvent(
+            event_id="event:definition-time-authority",
+            kind="expire",
+            expires="2020-01-01",
+            group_id="group:definition-time-authority",
+            binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+            scope=TemporalScope(
+                target_statute=base.statute_id,
+                exact_addresses=(address,),
+            ),
+        )
+        baseline_planning: list[StandaloneEventPlanningOutcome] = []
+        baseline_timelines = timeline_module.compile_timelines(
+            base,
+            [operation_a, operation_b],
+            base_date="2018-01-01",
+            temporal_events=(event,),
+            standalone_event_planning_out=baseline_planning,
+        )
+        replacement_calls = 0
+
+        def redirecting_authority_binding(
+            _event: object,
+            _operations: object,
+            *,
+            event_occurrence_coordinate: int = 0,
+        ) -> StandaloneEventAuthoritySelection:
+            nonlocal replacement_calls
+            replacement_calls += 1
+            return StandaloneEventAuthoritySelection(
+                event_occurrence_coordinate=event_occurrence_coordinate,
+                authority_source=source_b,
+                selected_operation_occurrence_coordinate=1,
+            )
+
+        monkeypatch.setattr(
+            timeline_module,
+            "_temporal_event_authority_binding",
+            redirecting_authority_binding,
+        )
+        observed_planning: list[StandaloneEventPlanningOutcome] = []
+        timelines = timeline_module.compile_timelines(
+            base,
+            [operation_a, operation_b],
+            base_date="2018-01-01",
+            temporal_events=(event,),
+            standalone_event_planning_out=observed_planning,
+        )
+
+        assert replacement_calls == 0
+        assert observed_planning == baseline_planning
+        assert timelines == baseline_timelines
+        assert len(observed_planning) == 1
+        outcome = observed_planning[0]
+        assert type(outcome) is StandaloneEventWriteBatch
+        subject = outcome.request.subject
+        assert type(subject) is StandaloneEventSelectedOperationWriterSubject
+        assert subject.selected_operation is operation_a
+        assert subject.authority_source is source_a
+        assert (
+            subject.selected_operation_producer.input_occurrence_ref.occurrence_coordinate
+            == 0
+        )
+        assert all(
+            version.expires == "2020-01-01"
+            for version in timelines[address].versions
+        )
 
     def test_serving_standalone_event_route_has_no_mutable_map_or_callback(self) -> None:
         import ast
