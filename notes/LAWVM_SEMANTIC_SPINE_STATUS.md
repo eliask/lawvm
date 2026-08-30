@@ -431,13 +431,21 @@ closed waist: it captures its schema and identity-hash owner, requires an exact
 `ProvisionVersion`, and captures the content, source, expiry-override, source-
 anchor, scope-predicate, replay-origin, and address projectors. Those projectors
 require their exact carrier types and either read primitive fields directly or,
-for content, reach the already captured underlying IR function. The compile-
-owned `TimelineAbsenceWriteBinding.from_version` producer and the
+for content, reach the already captured underlying IR function. The
+compile-owned `TimelineAbsenceWriteBinding.from_version` producer and the
 `admit_replay_bound_absences` materialization consumer both capture that same
-root function. The binding collector captures the producer's underlying
-function. Replacing any of those audited function or projector bindings between
-compilation and materialization therefore cannot split the committed
-comparison.
+root function, and the binding collector captures the producer's underlying
+function. At the serving boundary, `compile_timelines_ex` captures
+`absence_write_bindings_from_timelines`, while `materialize_pit_ex` captures
+the timeline module's `_admit_replay_bound_absences` import of
+`admit_replay_bound_absences`. The compile-to-materialize absence chain is
+therefore captured end to end at those two named call sites against subsequent
+replacement of the audited module bindings: collector, producer, comparison
+root, consumer, and their audited projectors. This boundary does not cover an
+explicit replacement passed through a private capture parameter or mutation of
+an already captured function object. Within that boundary, replacing an
+audited function or projector binding between compilation and materialization
+cannot split the committed comparison.
 The compilation-input operation/authorization and materialization operation-
 comparison routes likewise capture their corresponding out-of-module builders
 and projectors. These are the audited-to-primitives waists for this step-3
@@ -451,24 +459,31 @@ module name and qualified member name must be either in the corresponding
 closed set or in an explicit per-name exclusion with a non-step-3 rationale;
 stale exclusions fail the ratchet. The same ratchet refuses call-time loads and
 imports of closed helpers, call-time instance-member resolution, nested-time
-resolution, renamed imports, module-scope helper aliases, wrapped or
-container-valued helper defaults, and dynamic `getattr`/namespace lookups. A
-same-name import re-export and a bare name, method function, property `fget`,
-or classmethod `__func__` as the complete default value remain permitted
-definition-time bindings. It also derives the uppercase semantic
+resolution, unclassified renamed imports, module-scope helper aliases, wrapped
+or container-valued helper defaults, and dynamic `getattr`/namespace lookups.
+A renamed route-owner import is permitted only when its bound name is
+independently in the closed helper set, so call-time use of that alias remains
+subject to the same refusal. Other renamed closed-helper imports remain
+refused. A same-name import re-export and a bare name, method function,
+property `fget`, or classmethod `__func__` as the complete default value remain
+permitted definition-time bindings. It also derives the uppercase semantic
 schema/constant surface of each step-3 module and refuses a closed function or
 member body that reads one of those module bindings unless the value is bound
 as a definition-time parameter default. Thus schemas, rule identifiers,
 residual tuples, and disposition maps that enter step-3 identity or wire bytes
 are captured rather than read through the live module namespace. The ratchet
 also enumerates the closed projection-sweep route owners across the timeline
-modules and the execution-subject projector module. It refuses a closed route
-or closed delegate that directly calls, or captures as a default, an excluded
-module-helper name or excluded qualified member, including through a simple
-alias or renamed import. A route cannot therefore be reported closed while
-such a direct dependency remains in the exclusion ledger. This source check
-does not claim type inference for an instance expression or transitive
-interpreter closure.
+modules and the execution-subject projector module. Every declared module
+route, every imported binding of such a route in the scanned modules, and every
+declared qualified-member route must structurally belong to its corresponding
+closed set. Declaring a route or importing it under a new name therefore also
+enables caller-side call-time-load enforcement. The ratchet refuses a closed
+route or closed delegate that directly calls, or captures as a default, an
+excluded module-helper name or excluded qualified member, including through a
+simple alias or renamed import. A route cannot therefore be reported closed
+while its caller remains live or a direct dependency remains in the exclusion
+ledger. This source check does not claim type inference for an instance
+expression or transitive interpreter closure.
 
 The corrected exclusion ledger retains thirteen module names limited to
 PIT/materialization, absence-state integrity, lineage decoding, post-output

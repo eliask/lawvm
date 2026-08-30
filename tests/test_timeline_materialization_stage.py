@@ -20,6 +20,7 @@ The real-corpus dossier tests are skipped when ``data/finlex.farchive`` is absen
 """
 
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import replace as dc_replace
 from pathlib import Path
 from typing import Any, cast
@@ -60,6 +61,8 @@ from lawvm.core.timeline_results import (
     MaterializationResult,
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     TimelineCompilationResult,
+    TimelineAbsenceAdmissionContext,
+    TimelineAbsenceWriteBinding,
     TimelineIssue,
     materialization_result_to_stage_account,
     require_materialized_statute,
@@ -347,6 +350,146 @@ def test_version_state_root_binding_replacement_does_not_cross_absence_waist(
     assert consumer_binding_calls == 0
     assert _absence_binding_roots(candidate_compiled) == baseline_roots
     assert candidate_compiled.timelines == baseline_compiled.timelines
+    _assert_unchanged_anchored_absence(
+        baseline=baseline_materialized,
+        candidate=candidate_materialized,
+        address=address,
+    )
+
+
+def test_absence_binding_collector_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline as timeline_module
+
+    base, address, operation, event = _anchored_absence_subject()
+    baseline_compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    baseline_context = baseline_compiled.absence_admission_context
+    assert baseline_context is not None
+    baseline_roots = _absence_binding_roots(baseline_compiled)
+    assert len(baseline_context.write_bindings) == 1
+    baseline_materialized = materialize_pit_ex(
+        baseline_compiled.timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=baseline_context,
+    )
+    original = timeline_module.absence_write_bindings_from_timelines
+    replacement_calls = 0
+
+    def changed_collector(
+        timelines: Mapping[LegalAddress, ProvisionTimeline],
+    ) -> tuple[TimelineAbsenceWriteBinding, ...]:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        return tuple(
+            dc_replace(
+                binding,
+                version_state_root="sha256:" + ("d" * 64),
+            )
+            for binding in original(timelines)
+        )
+
+    monkeypatch.setattr(
+        timeline_module,
+        "absence_write_bindings_from_timelines",
+        changed_collector,
+    )
+    candidate_compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    candidate_context = candidate_compiled.absence_admission_context
+    assert candidate_context is not None
+    candidate_materialized = materialize_pit_ex(
+        candidate_compiled.timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=candidate_context,
+    )
+
+    assert replacement_calls == 0
+    assert len(candidate_context.write_bindings) == 1
+    assert _absence_binding_roots(candidate_compiled) == baseline_roots
+    assert candidate_compiled.timelines == baseline_compiled.timelines
+    _assert_unchanged_anchored_absence(
+        baseline=baseline_materialized,
+        candidate=candidate_materialized,
+        address=address,
+    )
+
+
+def test_absence_admission_owner_replacement_is_not_traversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline as timeline_module
+
+    base, address, operation, event = _anchored_absence_subject()
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    context = compiled.absence_admission_context
+    assert context is not None
+    assert len(context.write_bindings) == 1
+    baseline_roots = _absence_binding_roots(compiled)
+    baseline_materialized = materialize_pit_ex(
+        compiled.timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=context,
+    )
+    original = timeline_module._admit_replay_bound_absences
+    replacement_calls = 0
+    replacement_root_calls = 0
+
+    def changed_root(_version: ProvisionVersion) -> str:
+        nonlocal replacement_root_calls
+        replacement_root_calls += 1
+        return "sha256:" + ("e" * 64)
+
+    def changed_admission(
+        active: dict[LegalAddress, IRNode | None],
+        active_versions: dict[LegalAddress, ProvisionVersion],
+        *,
+        as_of: str,
+        migration_events: Sequence[MigrationEvent],
+        admission_context: TimelineAbsenceAdmissionContext | None,
+        timeline_issue_sink: list[TimelineIssue] | None,
+    ) -> None:
+        nonlocal replacement_calls
+        replacement_calls += 1
+        original(
+            active,
+            active_versions,
+            as_of=as_of,
+            migration_events=migration_events,
+            admission_context=admission_context,
+            timeline_issue_sink=timeline_issue_sink,
+            _version_state_root=changed_root,
+        )
+
+    monkeypatch.setattr(
+        timeline_module,
+        "_admit_replay_bound_absences",
+        changed_admission,
+    )
+    candidate_materialized = materialize_pit_ex(
+        compiled.timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=context,
+    )
+
+    assert replacement_calls == 0
+    assert replacement_root_calls == 0
+    assert _absence_binding_roots(compiled) == baseline_roots
     _assert_unchanged_anchored_absence(
         baseline=baseline_materialized,
         candidate=candidate_materialized,

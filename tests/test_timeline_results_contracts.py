@@ -1954,6 +1954,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "TimelineVersionIndexItem",
             "_absence_address_wire",
             "_absence_operation_population_root",
+            "_admit_replay_bound_absences",
             "_address_wire",
             "_address_structural_identity",
             "_applicability_projection",
@@ -2048,6 +2049,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_validate_output_subject_for_producer_with_types",
             "_validate_reconciliation_receipts_against_timelines",
             "_validate_retained_enrichment_transition_claims",
+            "absence_write_bindings_from_timelines",
+            "admit_replay_bound_absences",
             "assemble_timeline_version_index",
             "classify_timeline_snapshot_ownership",
             "closed_address_projection",
@@ -2167,6 +2170,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "project_timeline_history_candidate_occurrence",
             "timeline_version_state_root",
         }
+    )
+    module_projection_sweep_route_owners = frozenset(
+        route_name
+        for route_name in closed_projection_sweep_routes
+        if "." not in route_name
+    )
+    member_projection_sweep_route_owners = (
+        closed_projection_sweep_routes - module_projection_sweep_route_owners
     )
     semantic_member_leaf_names = frozenset(
         member_name.rsplit(".", maxsplit=1)[1]
@@ -2429,7 +2440,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
                     if alias.name not in closed_semantic_helpers:
                         continue
                     bound_name = alias.asname or alias.name
-                    if bound_name != alias.name:
+                    if (
+                        bound_name != alias.name
+                        and (
+                            alias.name
+                            not in module_projection_sweep_route_owners
+                            or bound_name not in closed_semantic_helpers
+                        )
+                    ):
                         diagnostics.append(
                             f"{source_name}:{node.lineno}: renamed import of "
                             f"{alias.name} as {bound_name}"
@@ -2459,6 +2477,17 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
                     f"module alias value contains {helper_name}"
                 )
         return diagnostics
+
+    def _projection_sweep_route_import_bindings(
+        tree: ast.Module,
+    ) -> frozenset[str]:
+        return frozenset(
+            imported.asname or imported.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom)
+            for imported in node.names
+            if imported.name in module_projection_sweep_route_owners
+        )
 
     def _indirect_default_diagnostics(
         tree: ast.Module,
@@ -2920,9 +2949,13 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     constant_capture_bypasses: list[str] = []
     direct_excluded_dependency_bypasses: list[str] = []
     swept_route_owner_surface: set[str] = set()
+    swept_route_import_binding_surface: set[str] = set()
     for path in identity_modules:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         swept_route_owner_surface.update(_callable_owner_surface(tree))
+        swept_route_import_binding_surface.update(
+            _projection_sweep_route_import_bindings(tree)
+        )
         semantic_surface.update(_module_level_semantic_surface(tree))
         semantic_member_surface.update(_class_member_semantic_surface(tree))
         completeness_bypasses.extend(
@@ -2964,6 +2997,39 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     swept_route_owner_surface.update(
         _callable_owner_surface(projection_waist_tree)
     )
+    swept_route_import_binding_surface.update(
+        _projection_sweep_route_import_bindings(projection_waist_tree)
+    )
+    alias_bypasses.extend(
+        _module_alias_diagnostics(
+            projection_waist_tree,
+            source_name=projection_waist_path.name,
+        )
+    )
+    indirect_default_bypasses.extend(
+        _indirect_default_diagnostics(
+            projection_waist_tree,
+            source_name=projection_waist_path.name,
+        )
+    )
+    dynamic_lookup_bypasses.extend(
+        _dynamic_lookup_diagnostics(
+            projection_waist_tree,
+            source_name=projection_waist_path.name,
+        )
+    )
+    closure_bypasses.extend(
+        _closure_diagnostics(
+            projection_waist_tree,
+            source_name=projection_waist_path.name,
+        )
+    )
+    constant_capture_bypasses.extend(
+        _constant_capture_diagnostics(
+            projection_waist_tree,
+            source_name=projection_waist_path.name,
+        )
+    )
     direct_excluded_dependency_bypasses.extend(
         _direct_excluded_dependency_diagnostics(
             projection_waist_tree,
@@ -2979,11 +3045,23 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     missing_swept_routes = sorted(
         closed_projection_sweep_routes - swept_route_owner_surface
     )
+    missing_closed_route_helpers = sorted(
+        (
+            module_projection_sweep_route_owners
+            | swept_route_import_binding_surface
+        )
+        - closed_semantic_helpers
+    )
+    missing_closed_route_members = sorted(
+        member_projection_sweep_route_owners - closed_semantic_members
+    )
     assert completeness_bypasses == []
     assert member_completeness_bypasses == []
     assert stale_exclusions == []
     assert stale_member_exclusions == []
     assert missing_swept_routes == []
+    assert missing_closed_route_helpers == []
+    assert missing_closed_route_members == []
     assert alias_bypasses == []
     assert indirect_default_bypasses == []
     assert dynamic_lookup_bypasses == []
@@ -3066,6 +3144,31 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     )
     assert len(renamed_import_diagnostics) == 1
     assert "renamed import of _finalized_map_root" in renamed_import_diagnostics[0]
+    closed_route_alias_probe = ast.parse(
+        "from example import admit_replay_bound_absences as "
+        "_admit_replay_bound_absences\n"
+        "def serve():\n"
+        "    return _admit_replay_bound_absences()\n"
+    )
+    assert (
+        _projection_sweep_route_import_bindings(closed_route_alias_probe)
+        == frozenset({"_admit_replay_bound_absences"})
+    )
+    assert (
+        _module_alias_diagnostics(
+            closed_route_alias_probe,
+            source_name="closed_route_alias_probe.py",
+        )
+        == []
+    )
+    closed_route_alias_diagnostics = _closure_diagnostics(
+        closed_route_alias_probe,
+        source_name="closed_route_alias_probe.py",
+    )
+    assert len(closed_route_alias_diagnostics) == 1
+    assert "call-time _admit_replay_bound_absences" in (
+        closed_route_alias_diagnostics[0]
+    )
     same_name_reexport_probe = ast.parse(
         "from example import _finalized_map_root as _finalized_map_root\n"
     )

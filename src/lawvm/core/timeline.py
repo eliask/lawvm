@@ -157,6 +157,7 @@ from lawvm.core.timeline_results import (
     MaterializationStatus,
     TimelineBaseSeedAccount,
     TimelineAbsenceAdmissionContext,
+    TimelineAbsenceWriteBinding,
     TimelineCompilationResult,
     TimelineCompilationInputAccount,
     TimelineCompilationInputResidual,
@@ -5024,6 +5025,9 @@ def compile_timelines_ex(
     _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
         _absence_operation_population_root
     ),
+    _collect_absence_write_bindings: Callable[
+        [Timelines], tuple[TimelineAbsenceWriteBinding, ...]
+    ] = absence_write_bindings_from_timelines,
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues.
 
@@ -5126,7 +5130,7 @@ def compile_timelines_ex(
             "compile_timelines did not return its compile-owned absence context "
             "coordinates"
         )
-    write_bindings = absence_write_bindings_from_timelines(timelines)
+    write_bindings = _collect_absence_write_bindings(timelines)
     absence_admission_context = TimelineAbsenceAdmissionContext._from_compile(
         input_account=input_account,
         operations=accepted_operations_out[0],
@@ -5352,6 +5356,7 @@ def materialize_pit_ex(
     _iter_seed_nodes: Callable[
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
     ] = _iter_timeline_base_seed_nodes,
+    _admit_absences: Callable[..., None] = _admit_replay_bound_absences,
 ) -> MaterializationResult:
     """Reconstruct an IRStatute at a specific point in time.
 
@@ -5735,7 +5740,7 @@ def materialize_pit_ex(
     # Projection owns frozen maps; enrichment owns mutable working copies.
     active = dict(materialization_projection.active)
     active_versions = dict(materialization_projection.active_versions)
-    _admit_replay_bound_absences(
+    _admit_absences(
         active,
         active_versions,
         as_of=as_of,
