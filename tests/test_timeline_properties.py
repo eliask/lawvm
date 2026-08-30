@@ -58,6 +58,9 @@ from lawvm.core.duplicate_child_classification import (
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.statute_facets import is_statute_title_address
 from lawvm.core.timeline_occurrence import (
+    StandaloneEventPlanningOutcome,
+    StandaloneEventSelectedOperationWriterSubject,
+    StandaloneEventWriteBatch,
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
@@ -105,6 +108,7 @@ from lawvm.core.timeline_results import (
 from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
+    TemporalEventBindingMode,
     TemporalOperationSelector,
     TemporalScope,
 )
@@ -14851,6 +14855,171 @@ def test_unclaimed_grouped_expiry_is_withheld_not_widened() -> None:
         (version.effective, version.expires)
         for version in result.timelines[target].versions
     ] == [("2018-01-01", "")]
+
+
+def test_serving_standalone_event_binds_exact_selected_operation_occurrence() -> None:
+    base = IRStatute(
+        statute_id="test/standalone-operation-provenance",
+        title="Standalone operation provenance",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),),
+        ),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="replace-section-1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        group_id="group:provenance",
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="updated"),
+        source=OperationSource(statute_id="2020/1", enacted="2019-01-01"),
+    )
+    commencement = TemporalEvent(
+        event_id="2020/1:commence",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id),
+        effective="2019-01-01",
+        group_id="group:provenance",
+    )
+    standalone_expiry = TemporalEvent(
+        event_id="2020/1:standalone-expiry",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(target,),
+        ),
+        expires="2020-01-01",
+        group_id="group:provenance",
+        binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+    )
+    planning_outcomes: list[StandaloneEventPlanningOutcome] = []
+
+    timelines = compile_timelines(
+        base,
+        [operation],
+        base_date="2018-01-01",
+        temporal_events=(commencement, standalone_expiry),
+        standalone_event_planning_out=planning_outcomes,
+    )
+
+    assert len(planning_outcomes) == 1
+    outcome = planning_outcomes[0]
+    assert type(outcome) is StandaloneEventWriteBatch
+    subject = outcome.request.subject
+    assert type(subject) is StandaloneEventSelectedOperationWriterSubject
+    assert subject.event is standalone_expiry
+    assert subject.selected_operation is operation
+    assert (
+        subject.selected_operation_producer.input_occurrence_ref.occurrence_coordinate
+        == 0
+    )
+    assert subject.event_producer.event_occurrence_ref.occurrence_coordinate == 1
+    assert all(
+        version.expires == "2020-01-01"
+        for version in timelines[target].versions
+    )
+
+
+def test_serving_standalone_event_preflight_failure_is_side_effect_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.timeline_occurrence import (
+        StandaloneEventPlanApplicationContradicted,
+        StandaloneEventReplaceVersion,
+        TimelineMapWorkspace,
+    )
+
+    base = IRStatute(
+        statute_id="test/standalone-atomic-preflight",
+        title="Standalone atomic preflight",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),),
+        ),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    event = TemporalEvent(
+        event_id="standalone-atomic-preflight",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(target,),
+        ),
+        expires="2020-01-01",
+        source=OperationSource(statute_id="2020/1", enacted="2020-01-01"),
+    )
+    original_apply = TimelineMapWorkspace.apply_standalone_event_plan
+    observed_states: list[tuple[object, object]] = []
+
+    def workspace_state(workspace: TimelineMapWorkspace) -> object:
+        private = cast(Any, workspace)
+        return (
+            workspace.read_timelines(),
+            {
+                address: tuple(slots)
+                for address, slots in private._slots.items()
+            },
+            tuple(private._row_drafts),
+            tuple(private._production_joins),
+            tuple(private._enrichment_joins),
+            dict(private._draft_by_output_key_root),
+            private._next_handle,
+            dict(private._handle_by_version_id),
+            tuple(private._standalone_event_applications),
+            tuple(private._transformation_receipts),
+        )
+
+    def contradict_preflight(
+        workspace: TimelineMapWorkspace,
+        outcome: StandaloneEventPlanningOutcome,
+    ) -> StandaloneEventPlanApplicationContradicted:
+        assert type(outcome) is StandaloneEventWriteBatch
+        assert outcome.diagnostics
+        assert len(outcome.writes) == 1
+        write = outcome.writes[0]
+        assert type(write) is StandaloneEventReplaceVersion
+        contradicted_outcome = dc_replace(
+            outcome,
+            writes=(
+                dc_replace(
+                    write,
+                    expected_predecessor_version_commitment=(
+                        "sha256:" + "0" * 64
+                    ),
+                ),
+            ),
+        )
+        before = workspace_state(workspace)
+        application = original_apply(workspace, contradicted_outcome)
+        after = workspace_state(workspace)
+        assert type(application) is StandaloneEventPlanApplicationContradicted
+        observed_states.append((before, after))
+        return application
+
+    monkeypatch.setattr(
+        TimelineMapWorkspace,
+        "apply_standalone_event_plan",
+        contradict_preflight,
+    )
+    issues: list[TimelineIssue] = []
+    planning_outcomes: list[StandaloneEventPlanningOutcome] = []
+
+    with pytest.raises(RuntimeError, match="contradicted during workspace preflight"):
+        compile_timelines(
+            base,
+            [],
+            base_date="2020-01-01",
+            temporal_events=(event,),
+            issue_sink=issues,
+            standalone_event_planning_out=planning_outcomes,
+        )
+
+    assert len(observed_states) == 1
+    assert observed_states[0][1] == observed_states[0][0]
+    assert issues == []
+    assert planning_outcomes == []
 
 
 def test_exact_temporal_selector_rejects_false_group_supersession_claim() -> None:

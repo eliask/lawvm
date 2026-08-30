@@ -2063,6 +2063,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "require_exact_timeline_identity_projection",
             "timeline_identity_hash",
             "timeline_identity_projection_error",
+            "timeline_temporal_event_occurrence_root",
             "timeline_version_state_root",
         }
     )
@@ -2089,6 +2090,9 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "_same_source_descendant_shadow_violations": (
             "timeline-invariant diagnostics after timeline output"
         ),
+        "_standalone_event_snapshot_population_root": (
+            "step-4 transient event-plan preflight comparison; not a retained root"
+        ),
         "_temporary_expiry_account_wire_full": (
             "materialization artifact temporary-expiry projection"
         ),
@@ -2102,6 +2106,9 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "_validate_query_date": "PIT selection query validation",
         "_validate_query_type": "PIT selection query validation",
         "_validate_selection_query": "PIT selection query validation",
+        "_validate_standalone_event_planning_subject": (
+            "step-4 immutable event-plan validation before timeline output"
+        ),
         "_validate_temporary_expiry_selector": (
             "materialization selector validation after timeline output"
         ),

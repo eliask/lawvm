@@ -16,13 +16,13 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.ir import (
     IRNode,
     IRNodeKind,
     LegalAddress,
     LegalOperation,
     OperationSource,
-    ProvisionTimeline,
     ProvisionVersion,
     StructuralAction,
 )
@@ -36,15 +36,29 @@ from lawvm.core.temporal import (
     project_temporal_status,
 )
 from lawvm.core.temporal import ActivationRule, ResolutionFact, TemporalEvent, TemporalScope
+from lawvm.core.branch_authority import branch_context_from_source
+from lawvm.core.timeline_occurrence import (
+    STANDALONE_EVENT_PLANNING_POLICY_ID,
+    StandaloneEventAppendVersion,
+    StandaloneEventCurrentOutput,
+    StandaloneEventOperationlessWriterSubject,
+    StandaloneEventPlanningRequest,
+    StandaloneEventTimelineSnapshot,
+    StandaloneEventWriteBatch,
+    TemporalEventVersionProducer,
+    TimelineInputOccurrenceRef,
+    TimelineInputPopulationKind,
+    TimelineProducedVersionOutputRole,
+    _provision_version_root,
+    timeline_temporal_event_occurrence_root,
+)
 from lawvm.core.timeline_temporal_events import (
     apply_standalone_temporal_event,
     matching_temporal_events_for_op,
     op_sort_date,
-    scope_target_addresses_for_event,
     temporal_event_execution_date,
     temporal_overrides_for_op,
 )
-from lawvm.core.timeline_selection import VersionSelectionResult
 
 def _set_runtime_attr(obj: object, name: str, value: object) -> None:
     setattr(obj, name, value)
@@ -223,17 +237,16 @@ def test_timeline_temporal_event_helpers_match_group_and_scope() -> None:
     assert overrides.effective == "2026-02-01"
 
 
-def test_apply_standalone_temporal_event_commence_reuses_prior_substantive_content() -> None:
+def test_plan_standalone_temporal_event_commence_reuses_prior_content() -> None:
     address = LegalAddress(path=(("section", "5"),))
+    content = IRNode(kind=IRNodeKind.SECTION, label="5", text="content")
     prior = ProvisionVersion(
         effective="2020-01-01",
         enacted="2020-01-01",
         expires="2025-01-01",
-        content=IRNode(kind=IRNodeKind.SECTION, label="5", text="content"),
+        content=content,
+        content_hash=irnode_content_hash(content),
     )
-    timelines = {
-        address: ProvisionTimeline(address=address, versions=[prior]),
-    }
     event = TemporalEvent(
         event_id="ev-commence",
         kind="commence",
@@ -244,44 +257,50 @@ def test_apply_standalone_temporal_event_commence_reuses_prior_substantive_conte
         ),
         source=OperationSource(statute_id="2026/1", enacted="2026-02-01"),
     )
-    issues: list[tuple[str, str, LegalAddress | None, str]] = []
-
-    def _record_issue(issue_sink, *, kind, message, address=None, source_statute="", emit_warnings=True) -> None:
-        del emit_warnings
-        issue_sink.append((kind, message, address, source_statute))
-
-    def _latest_eligible(timeline: ProvisionTimeline, as_of: str) -> VersionSelectionResult:
-        for version in reversed(timeline.versions):
-            if version.effective <= as_of and (not version.expires or version.expires > as_of):
-                return VersionSelectionResult(selection_status="selected", version=version)
-        return VersionSelectionResult(selection_status="absent")
-
-    def _latest_substantive(timeline: ProvisionTimeline, as_of: str) -> VersionSelectionResult:
-        for version in reversed(timeline.versions):
-            if version.effective <= as_of and version.content is not None:
-                return VersionSelectionResult(selection_status="selected", version=version)
-        return VersionSelectionResult(selection_status="absent")
-
-    assert scope_target_addresses_for_event(
-        event,
-        target_statute="1991/1",
-        timelines=timelines,
-    ) == (address,)
-
-    apply_standalone_temporal_event(
-        event,
-        timelines,
-        target_statute="1991/1",
-        issue_sink=cast(Any, issues),
-        emit_warnings=False,
-        record_issue=_record_issue,
-        latest_eligible_version_without_scope=_latest_eligible,
-        latest_substantive_version_at_or_before=_latest_substantive,
+    input_root = "sha256:" + "1" * 64
+    producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=timeline_temporal_event_occurrence_root(event),
     )
+    source = event.source
+    assert source is not None
+    request = StandaloneEventPlanningRequest(
+        subject=StandaloneEventOperationlessWriterSubject(
+            event=event,
+            event_producer=producer,
+            target_statute="1991/1",
+            authority_source=source,
+            branch_context=branch_context_from_source(source),
+            planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+        ),
+        timeline_snapshots=(
+            StandaloneEventTimelineSnapshot(
+                address=address,
+                outputs=(
+                    StandaloneEventCurrentOutput(
+                        output_occurrence_id="sha256:" + "2" * 64,
+                        version_commitment=_provision_version_root(prior),
+                        output_role=(
+                            TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+                        ),
+                        version=prior,
+                    ),
+                ),
+            ),
+        ),
+    )
+    outcome = apply_standalone_temporal_event(request)
 
-    assert issues == []
-    assert len(timelines[address].versions) == 2
-    commenced = timelines[address].versions[-1]
+    assert type(outcome) is StandaloneEventWriteBatch
+    assert outcome.diagnostics == ()
+    assert len(outcome.writes) == 1
+    write = outcome.writes[0]
+    assert type(write) is StandaloneEventAppendVersion
+    commenced = write.successor_version
     assert commenced.effective == "2026-02-01"
     assert commenced.enacted == "2026-02-01"
     assert commenced.content is prior.content

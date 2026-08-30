@@ -6,12 +6,16 @@ remain in ``timeline.py``; callers provide selection and issue-recording
 callbacks so this module stays cycle-free.
 """
 
-from dataclasses import dataclass, field, replace as dc_replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from collections.abc import Callable
 from typing import NamedTuple
 
-from lawvm.core.branch_authority import BranchContext, branch_context_from_source
+from lawvm.core.branch_authority import (
+    BranchContext,
+    branch_context_from_source,
+    source_matches_overlay_context,
+)
 from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
@@ -35,7 +39,39 @@ from lawvm.core.temporal import (
 )
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_results import TimelineIssue
-from lawvm.core.timeline_selection import VersionSelectionResult
+from lawvm.core.timeline_selection import (
+    VersionSelectionResult,
+    eligible,
+    resolve_latest_candidates_ex,
+)
+from lawvm.core.timeline_occurrence import (
+    STANDALONE_EVENT_PLANNING_POLICY_ID,
+    StandaloneEventAddressNoWrite,
+    StandaloneEventAddressOutcome,
+    StandaloneEventAddressUnavailable,
+    StandaloneEventAddressWithheld,
+    StandaloneEventAddressWrites,
+    StandaloneEventAppendVersion,
+    StandaloneEventBatchAtomicity,
+    StandaloneEventContradicted,
+    StandaloneEventNoWrite,
+    StandaloneEventOperationlessWriterSubject,
+    StandaloneEventPlanningContradiction,
+    StandaloneEventPlanningContradictionKind,
+    StandaloneEventPlanningOutcome,
+    StandaloneEventPlanningReason,
+    StandaloneEventPlanningRequest,
+    StandaloneEventReplaceVersion,
+    StandaloneEventSelectedOperationWriterSubject,
+    StandaloneEventTimelineSnapshot,
+    StandaloneEventUnavailable,
+    StandaloneEventWithheld,
+    StandaloneEventWrite,
+    StandaloneEventWriteBatch,
+    TimelineProducedVersionOutputRole,
+    _provision_version_root,
+    timeline_temporal_event_occurrence_root,
+)
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_address_projection,
 )
@@ -1481,64 +1517,55 @@ def scope_target_addresses_for_event(
     event: TemporalEvent,
     *,
     target_statute: str,
-    timelines: dict[LegalAddress, ProvisionTimeline],
+    timeline_snapshots: tuple[StandaloneEventTimelineSnapshot, ...],
 ) -> tuple[LegalAddress, ...]:
-    if target_statute and event.scope.target_statute and event.scope.target_statute != target_statute:
+    """Select addresses from an immutable planner snapshot."""
+
+    if (
+        target_statute
+        and event.scope.target_statute
+        and event.scope.target_statute != target_statute
+    ):
         return ()
     if not event.scope.exact_addresses and not event.scope.address_prefixes:
-        return tuple(timelines.keys())
+        return tuple(snapshot.address for snapshot in timeline_snapshots)
     return tuple(
-        address
-        for address in timelines
-        if matches_scope_addresses(event.scope, (address,))
+        snapshot.address
+        for snapshot in timeline_snapshots
+        if matches_scope_addresses(event.scope, (snapshot.address,))
     )
 
 
-def _cap_substantive_versions_at(
-    timeline: ProvisionTimeline,
+def _standalone_event_expiry_successor(
+    version: ProvisionVersion,
     event_date: str,
-) -> tuple[ProvisionTimeline, int]:
-    """End a scoped legal unit without allowing older background text to revive.
+) -> ProvisionVersion:
+    """Construct the exact capped successor for one substantive version."""
 
-    Returns the (possibly new) timeline with the matching versions capped via
-    ``dataclasses.replace`` along with the count of capped versions. When no
-    version needed capping, the input timeline is returned unchanged so the
-    caller may bind ``timelines[address]`` unconditionally.
-    """
-    capped = 0
-    new_versions: list[ProvisionVersion] = []
-    for version in timeline.versions:
-        if version.content is None or version.effective > event_date:
-            new_versions.append(version)
-            continue
-        if version.expires and version.expires <= event_date:
-            new_versions.append(version)
-            continue
-        capped_version: ProvisionVersion = version
-        new_versions.append(
-            dc_replace(
-                capped_version, expires=event_date, variant_kind="temporary"
-            )
-        )
-        capped += 1
-    if capped == 0:
-        return timeline, 0
-    capped_timeline: ProvisionTimeline = timeline
-    return dc_replace(capped_timeline, versions=tuple(new_versions)), capped
+    return ProvisionVersion(
+        effective=version.effective,
+        enacted=version.enacted,
+        expires=event_date,
+        variant_kind="temporary",
+        content=version.content,
+        source=version.source,
+        operation_sequence=version.operation_sequence,
+        applicability=version.applicability,
+        content_hash=version.content_hash,
+        replay_origin=version.replay_origin,
+        snapshot_ownership=version.snapshot_ownership,
+    )
 
 
-def _record_standalone_selection_conflicts(
+def _standalone_selection_conflict_diagnostics(
     selection: VersionSelectionResult,
     *,
     event: TemporalEvent,
     address: LegalAddress,
-    issue_sink: list[TimelineIssue] | None,
-    emit_warnings: bool,
-    record_issue: IssueRecorder,
-) -> bool:
-    """Record and withhold a standalone event whose source state is ambiguous."""
-    if not selection.precedence_conflicts:
-        return False
+ ) -> tuple[TimelineIssue, ...]:
+    """Return staged diagnostics for an ambiguous standalone source state."""
+
+    diagnostics: list[TimelineIssue] = []
     for conflict in selection.precedence_conflicts:
         if conflict.conflict_kind == "same_source_equal_rank":
             issue_kind = "equal_rank_same_source_selection_conflict"
@@ -1548,260 +1575,728 @@ def _record_standalone_selection_conflicts(
             issue_kind = "cross_source_same_moment_selection_conflict"
             conflict_summary = "cross-source same-moment"
             source_statute = ""
-        record_issue(
-            issue_sink,
-            kind=issue_kind,
-            message=(
-                f"compile_timelines: withholding standalone temporal event "
-                f"{event.event_id!r} at {address}; its source state has "
-                f"{conflict.candidate_count} {conflict_summary} candidates from "
-                f"{conflict.source_statutes!r} at sequences "
-                f"{conflict.operation_sequences!r}, with no precedence proof"
-            ),
-            address=address,
-            source_statute=source_statute,
-            witness_event_ids=(event.event_id,),
-            witness_source_statutes=conflict.source_statutes,
-            witness_execution_dates=(conflict.effective, conflict.enacted),
-            emit_warnings=emit_warnings,
+        diagnostics.append(
+            TimelineIssue(
+                kind=issue_kind,
+                message=(
+                    "compile_timelines: withholding standalone temporal event "
+                    f"{event.event_id!r} at {address}; its source state has "
+                    f"{conflict.candidate_count} {conflict_summary} candidates from "
+                    f"{conflict.source_statutes!r} at sequences "
+                    f"{conflict.operation_sequences!r}, with no precedence proof"
+                ),
+                address=address,
+                source_statute=source_statute,
+                witness_event_ids=(event.event_id,),
+                witness_source_statutes=conflict.source_statutes,
+                witness_execution_dates=(conflict.effective, conflict.enacted),
+            )
         )
-    return True
+    return tuple(diagnostics)
 
 
-def apply_standalone_temporal_event(
-    event: TemporalEvent,
-    timelines: dict[LegalAddress, ProvisionTimeline],
+def _latest_eligible_standalone_version(
+    timeline: ProvisionTimeline,
+    as_of: str,
+    _eligible: Callable[[ProvisionVersion, str, str], bool] = eligible,
+    _resolve: Callable[..., VersionSelectionResult] = resolve_latest_candidates_ex,
+) -> VersionSelectionResult:
+    return _resolve(
+        timeline.address,
+        tuple(
+            version
+            for version in timeline.versions
+            if _eligible(version, as_of, "governing")
+        ),
+    )
+
+
+def _latest_substantive_standalone_version(
+    timeline: ProvisionTimeline,
+    as_of: str,
+    _resolve: Callable[..., VersionSelectionResult] = resolve_latest_candidates_ex,
+) -> VersionSelectionResult:
+    return _resolve(
+        timeline.address,
+        tuple(
+            version
+            for version in timeline.versions
+            if version.effective <= as_of and version.content is not None
+        ),
+    )
+
+
+def _standalone_event_contradiction(
+    request: StandaloneEventPlanningRequest,
     *,
-    target_statute: str,
-    issue_sink: list[TimelineIssue] | None,
-    emit_warnings: bool,
-    record_issue: IssueRecorder,
-    latest_eligible_version_without_scope: LatestEligibleVersionPicker,
-    latest_substantive_version_at_or_before: LatestSubstantiveVersionPicker,
-) -> None:
+    kind: StandaloneEventPlanningContradictionKind,
+    expected: str,
+    observed: str,
+) -> StandaloneEventContradicted:
+    event = request.subject.event
+    return StandaloneEventContradicted(
+        request=request,
+        contradiction=StandaloneEventPlanningContradiction(
+            kind=kind,
+            expected=expected,
+            observed=observed,
+        ),
+        diagnostics=(
+            TimelineIssue(
+                kind="temporal_event_not_matched",
+                message=(
+                    "compile_timelines: standalone TemporalEvent planning subject "
+                    f"was contradicted (event_id={event.event_id!r}, "
+                    f"field={kind.value!r}, expected={expected!r}, "
+                    f"observed={observed!r})"
+                ),
+                source_statute=(
+                    event.source.statute_id if event.source is not None else ""
+                ),
+                witness_event_ids=(event.event_id,),
+            ),
+        ),
+    )
+
+
+def _validate_standalone_event_planning_subject(
+    request: StandaloneEventPlanningRequest,
+    _event_root: Callable[[TemporalEvent], str] = (
+        timeline_temporal_event_occurrence_root
+    ),
+    _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+) -> StandaloneEventContradicted | None:
+    subject = request.subject
+    event = subject.event
+    expected_event_root = _event_root(event)
+    if subject.event_producer.event_occurrence_root != expected_event_root:
+        return _standalone_event_contradiction(
+            request,
+            kind=StandaloneEventPlanningContradictionKind.EVENT_OCCURRENCE,
+            expected=expected_event_root,
+            observed=subject.event_producer.event_occurrence_root,
+        )
+    if event.binding_mode is not TemporalEventBindingMode.SCOPE_STANDALONE:
+        return _standalone_event_contradiction(
+            request,
+            kind=StandaloneEventPlanningContradictionKind.BINDING_MODE,
+            expected=TemporalEventBindingMode.SCOPE_STANDALONE.value,
+            observed=(
+                event.binding_mode.value
+                if type(event.binding_mode) is TemporalEventBindingMode
+                else ""
+            ),
+        )
+    if subject.planning_policy_id != STANDALONE_EVENT_PLANNING_POLICY_ID:
+        return _standalone_event_contradiction(
+            request,
+            kind=StandaloneEventPlanningContradictionKind.POLICY,
+            expected=STANDALONE_EVENT_PLANNING_POLICY_ID,
+            observed=subject.planning_policy_id,
+        )
+    if (
+        event.scope.target_statute
+        and event.scope.target_statute != subject.target_statute
+    ):
+        return _standalone_event_contradiction(
+            request,
+            kind=StandaloneEventPlanningContradictionKind.TARGET_STATUTE,
+            expected=event.scope.target_statute,
+            observed=subject.target_statute,
+        )
+    if not source_matches_overlay_context(
+        subject.authority_source,
+        subject.branch_context,
+    ):
+        return _standalone_event_contradiction(
+            request,
+            kind=StandaloneEventPlanningContradictionKind.BRANCH_CONTEXT,
+            expected=str(branch_context_from_source(subject.authority_source)),
+            observed=str(subject.branch_context),
+        )
+    if type(subject) is StandaloneEventOperationlessWriterSubject:
+        if subject.authority_source != event.source:
+            return _standalone_event_contradiction(
+                request,
+                kind=StandaloneEventPlanningContradictionKind.AUTHORITY_SOURCE,
+                expected=(
+                    event.source.statute_id if event.source is not None else ""
+                ),
+                observed=(
+                    subject.authority_source.statute_id
+                    if subject.authority_source is not None
+                    else ""
+                ),
+            )
+    elif type(subject) is StandaloneEventSelectedOperationWriterSubject:
+        operation = subject.selected_operation
+        if event.source is not None:
+            return _standalone_event_contradiction(
+                request,
+                kind=StandaloneEventPlanningContradictionKind.SELECTED_OPERATION,
+                expected="source-less standalone event",
+                observed=event.event_id,
+            )
+        selector = event.target_operation
+        if selector is not None and (
+            operation.op_id != selector.operation_id
+            or operation.source is None
+            or operation.source.statute_id != selector.source_statute
+        ):
+            return _standalone_event_contradiction(
+                request,
+                kind=StandaloneEventPlanningContradictionKind.SELECTED_OPERATION,
+                expected=(
+                    f"{selector.source_statute}:{selector.operation_id}"
+                ),
+                observed=(
+                    f"{operation.source.statute_id if operation.source else ''}:"
+                    f"{operation.op_id}"
+                ),
+            )
+        if selector is None and (
+            not event.group_id or operation.group_id != event.group_id
+        ):
+            return _standalone_event_contradiction(
+                request,
+                kind=StandaloneEventPlanningContradictionKind.SELECTED_OPERATION,
+                expected=event.group_id or "non-empty event group",
+                observed=operation.group_id or "",
+            )
+        if operation.source != subject.authority_source:
+            return _standalone_event_contradiction(
+                request,
+                kind=StandaloneEventPlanningContradictionKind.AUTHORITY_SOURCE,
+                expected=(
+                    operation.source.statute_id
+                    if operation.source is not None
+                    else ""
+                ),
+                observed=subject.authority_source.statute_id,
+            )
+    for snapshot in request.timeline_snapshots:
+        for output in snapshot.outputs:
+            recomputed = _version_root(output.version)
+            if output.version_commitment != recomputed:
+                return _standalone_event_contradiction(
+                    request,
+                    kind=(
+                        StandaloneEventPlanningContradictionKind.SNAPSHOT_COMMITMENT
+                    ),
+                    expected=recomputed,
+                    observed=output.version_commitment,
+                )
+    return None
+
+
+def _standalone_event_terminal_without_writes(
+    request: StandaloneEventPlanningRequest,
+    *,
+    address_outcomes: tuple[StandaloneEventAddressOutcome, ...],
+    diagnostics: tuple[TimelineIssue, ...],
+) -> StandaloneEventNoWrite | StandaloneEventWithheld | StandaloneEventUnavailable:
+    withheld = tuple(
+        outcome
+        for outcome in address_outcomes
+        if type(outcome) is StandaloneEventAddressWithheld
+    )
+    if withheld:
+        return StandaloneEventWithheld(
+            request=request,
+            address_outcomes=address_outcomes,
+            diagnostics=diagnostics,
+            reason=withheld[0].reason,
+        )
+    unavailable = tuple(
+        outcome
+        for outcome in address_outcomes
+        if type(outcome) is StandaloneEventAddressUnavailable
+    )
+    if unavailable:
+        return StandaloneEventUnavailable(
+            request=request,
+            address_outcomes=address_outcomes,
+            diagnostics=diagnostics,
+            reason=unavailable[0].reason,
+        )
+    no_writes = tuple(
+        outcome
+        for outcome in address_outcomes
+        if type(outcome) is StandaloneEventAddressNoWrite
+    )
+    return StandaloneEventNoWrite(
+        request=request,
+        address_outcomes=address_outcomes,
+        diagnostics=diagnostics,
+        reason=(
+            no_writes[0].reason
+            if no_writes
+            else StandaloneEventPlanningReason.NO_STATE_CHANGE
+        ),
+    )
+
+
+def plan_standalone_temporal_event(
+    request: StandaloneEventPlanningRequest,
+) -> StandaloneEventPlanningOutcome:
+    """Plan one standalone temporal event without mutation or callbacks."""
+
+    if type(request) is not StandaloneEventPlanningRequest:
+        raise TypeError("request must be an exact StandaloneEventPlanningRequest")
+    contradiction = _validate_standalone_event_planning_subject(request)
+    if contradiction is not None:
+        return contradiction
+    subject = request.subject
+    event = subject.event
     event_date = temporal_event_execution_date(event)
     target_addresses = scope_target_addresses_for_event(
         event,
-        target_statute=target_statute,
-        timelines=timelines,
+        target_statute=subject.target_statute,
+        timeline_snapshots=request.timeline_snapshots,
     )
     if not target_addresses:
-        record_issue(
-            issue_sink,
-            kind="temporal_event_not_matched",
-            message=(
-                "compile_timelines: standalone TemporalEvent did not match any "
-                f"timeline address (event_id={event.event_id!r}, kind={event.kind!r})"
+        return StandaloneEventUnavailable(
+            request=request,
+            address_outcomes=(),
+            diagnostics=(
+                TimelineIssue(
+                    kind="temporal_event_not_matched",
+                    message=(
+                        "compile_timelines: standalone TemporalEvent did not match any "
+                        "timeline address "
+                        f"(event_id={event.event_id!r}, kind={event.kind!r})"
+                    ),
+                    source_statute=(
+                        event.source.statute_id if event.source is not None else ""
+                    ),
+                ),
             ),
-            source_statute=event.source.statute_id if event.source else "",
-            emit_warnings=emit_warnings,
+            reason=StandaloneEventPlanningReason.NO_MATCHING_ADDRESS,
         )
-        return
+    snapshot_by_address = {
+        snapshot.address: snapshot for snapshot in request.timeline_snapshots
+    }
+    target_snapshots = tuple(
+        snapshot_by_address[address] for address in target_addresses
+    )
+    if not event_date:
+        if event.kind == "set_applicability":
+            message = (
+                "compile_timelines: skipping standalone set_applicability "
+                f"event {event.event_id!r} — no explicit effective date available"
+            )
+        else:
+            message = (
+                "compile_timelines: skipping standalone TemporalEvent "
+                f"{event.event_id!r} — no explicit executable date available"
+            )
+        return StandaloneEventUnavailable(
+            request=request,
+            address_outcomes=tuple(
+                StandaloneEventAddressUnavailable(
+                    address=snapshot.address,
+                    reason=StandaloneEventPlanningReason.MISSING_EXECUTION_DATE,
+                )
+                for snapshot in target_snapshots
+            ),
+            diagnostics=(
+                TimelineIssue(
+                    kind="missing_operation_date",
+                    message=message,
+                    source_statute=(
+                        event.source.statute_id if event.source is not None else ""
+                    ),
+                ),
+            ),
+            reason=StandaloneEventPlanningReason.MISSING_EXECUTION_DATE,
+        )
+
+    writes: list[StandaloneEventWrite] = []
+    address_outcomes: list[StandaloneEventAddressOutcome] = []
+    diagnostics: list[TimelineIssue] = []
+    supported_predicates = tuple(
+        predicate
+        for predicate in event.scope.predicates
+        if predicate.dimension == "territory"
+    )
     if event.kind == "set_applicability":
-        if not event_date:
-            record_issue(
-                issue_sink,
-                kind="missing_operation_date",
-                message=(
-                    "compile_timelines: skipping standalone set_applicability "
-                    f"event {event.event_id!r} — no explicit effective date available"
-                ),
-                source_statute=event.source.statute_id if event.source else "",
-                emit_warnings=emit_warnings,
+        unsupported_dimensions = tuple(
+            sorted(
+                {
+                    predicate.dimension
+                    for predicate in event.scope.predicates
+                    if predicate.dimension != "territory"
+                }
             )
-            return
-        supported_preds = tuple(pred for pred in event.scope.predicates if pred.dimension == "territory")
-        unsupported_dims = tuple(
-            sorted({pred.dimension for pred in event.scope.predicates if pred.dimension != "territory"})
         )
-        if unsupported_dims:
-            record_issue(
-                issue_sink,
-                kind="unsupported_applicability_dimension",
-                message=(
-                    "compile_timelines: ignoring unsupported standalone applicability "
-                    f"predicates {unsupported_dims!r} for event_id={event.event_id!r}; "
-                    "only territory applicability is executable in core"
-                ),
-                source_statute=event.source.statute_id if event.source else "",
-                emit_warnings=emit_warnings,
+        if unsupported_dimensions:
+            diagnostics.append(
+                TimelineIssue(
+                    kind="unsupported_applicability_dimension",
+                    message=(
+                        "compile_timelines: ignoring unsupported standalone "
+                        "applicability predicates "
+                        f"{unsupported_dimensions!r} for event_id={event.event_id!r}; "
+                        "only territory applicability is executable in core"
+                    ),
+                    source_statute=(
+                        event.source.statute_id if event.source is not None else ""
+                    ),
+                )
             )
-        if not supported_preds:
-            return
-        for address in target_addresses:
-            timeline = timelines[address]
-            active_selection = latest_eligible_version_without_scope(timeline, event_date)
-            if _record_standalone_selection_conflicts(
+        if not supported_predicates:
+            return StandaloneEventNoWrite(
+                request=request,
+                address_outcomes=tuple(
+                    StandaloneEventAddressNoWrite(
+                        address=snapshot.address,
+                        reason=(
+                            StandaloneEventPlanningReason.NO_SUPPORTED_APPLICABILITY
+                        ),
+                    )
+                    for snapshot in target_snapshots
+                ),
+                diagnostics=tuple(diagnostics),
+                reason=StandaloneEventPlanningReason.NO_SUPPORTED_APPLICABILITY,
+            )
+
+    for snapshot in target_snapshots:
+        timeline = ProvisionTimeline(
+            address=snapshot.address,
+            versions=tuple(output.version for output in snapshot.outputs),
+        )
+        if event.kind == "set_applicability":
+            active_selection = _latest_eligible_standalone_version(
+                timeline,
+                event_date,
+            )
+            conflict_diagnostics = _standalone_selection_conflict_diagnostics(
                 active_selection,
                 event=event,
-                address=address,
-                issue_sink=issue_sink,
-                emit_warnings=emit_warnings,
-                record_issue=record_issue,
-            ):
+                address=snapshot.address,
+            )
+            if conflict_diagnostics:
+                diagnostics.extend(conflict_diagnostics)
+                address_outcomes.append(
+                    StandaloneEventAddressWithheld(
+                        address=snapshot.address,
+                        reason=StandaloneEventPlanningReason.SELECTION_CONFLICT,
+                    )
+                )
                 continue
             active = active_selection.version
             if active is None or active.content is None:
-                record_issue(
-                    issue_sink,
-                    kind="temporal_event_not_matched",
-                    message=(
-                        "compile_timelines: standalone set_applicability event "
-                        f"{event.event_id!r} found no active content for {address}"
-                    ),
-                    address=address,
-                    source_statute=event.source.statute_id if event.source else "",
-                    emit_warnings=emit_warnings,
+                diagnostics.append(
+                    TimelineIssue(
+                        kind="temporal_event_not_matched",
+                        message=(
+                            "compile_timelines: standalone set_applicability event "
+                            f"{event.event_id!r} found no active content for "
+                            f"{snapshot.address}"
+                        ),
+                        address=snapshot.address,
+                        source_statute=(
+                            event.source.statute_id
+                            if event.source is not None
+                            else ""
+                        ),
+                    )
+                )
+                address_outcomes.append(
+                    StandaloneEventAddressUnavailable(
+                        address=snapshot.address,
+                        reason=StandaloneEventPlanningReason.NO_ACTIVE_CONTENT,
+                    )
                 )
                 continue
             if active.expires and active.expires == event_date:
-                record_issue(
-                    issue_sink,
-                    kind="empty_same_day_interval",
-                    message=(
-                        "compile_timelines: standalone set_applicability event would "
-                        f"carry an empty same-day interval at {event_date}"
-                    ),
-                    address=address,
-                    source_statute=event.source.statute_id if event.source else "",
-                    emit_warnings=emit_warnings,
+                diagnostics.append(
+                    TimelineIssue(
+                        kind="empty_same_day_interval",
+                        message=(
+                            "compile_timelines: standalone set_applicability event "
+                            "would carry an empty same-day interval at "
+                            f"{event_date}"
+                        ),
+                        address=snapshot.address,
+                        source_statute=(
+                            event.source.statute_id
+                            if event.source is not None
+                            else ""
+                        ),
+                    )
                 )
-            appended_version = ProvisionVersion(
+            successor = ProvisionVersion(
                 effective=event_date,
                 enacted=active.enacted,
                 expires=active.expires,
                 variant_kind=active.variant_kind,
                 content=active.content,
                 source=event.source,
-                applicability=list(supported_preds),
+                applicability=supported_predicates,
                 content_hash=irnode_content_hash(active.content),
             )
-            event_timeline: ProvisionTimeline = timeline
-            timelines[address] = dc_replace(
-                event_timeline,
-                versions=(*event_timeline.versions, appended_version),
+            writes.append(
+                StandaloneEventAppendVersion(
+                    address=snapshot.address,
+                    output_role=(
+                        TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT
+                    ),
+                    successor_version=successor,
+                    event_subject=subject,
+                )
             )
-        return
-    if not event_date:
-        record_issue(
-            issue_sink,
-            kind="missing_operation_date",
-            message=(
-                "compile_timelines: skipping standalone TemporalEvent "
-                f"{event.event_id!r} — no explicit executable date available"
-            ),
-            source_statute=event.source.statute_id if event.source else "",
-            emit_warnings=emit_warnings,
-        )
-        return
-    for address in target_addresses:
-        timeline = timelines[address]
+            address_outcomes.append(
+                StandaloneEventAddressWrites(
+                    address=snapshot.address,
+                    write_count=1,
+                )
+            )
+            continue
+
         if event.kind in {"expire", "suspend"}:
-            active_selection = latest_eligible_version_without_scope(timeline, event_date)
-            if _record_standalone_selection_conflicts(
+            active_selection = _latest_eligible_standalone_version(
+                timeline,
+                event_date,
+            )
+            conflict_diagnostics = _standalone_selection_conflict_diagnostics(
                 active_selection,
                 event=event,
-                address=address,
-                issue_sink=issue_sink,
-                emit_warnings=emit_warnings,
-                record_issue=record_issue,
-            ):
+                address=snapshot.address,
+            )
+            if conflict_diagnostics:
+                diagnostics.extend(conflict_diagnostics)
+                address_outcomes.append(
+                    StandaloneEventAddressWithheld(
+                        address=snapshot.address,
+                        reason=StandaloneEventPlanningReason.SELECTION_CONFLICT,
+                    )
+                )
                 continue
             active = active_selection.version
             if active is None or active.content is None:
-                record_issue(
-                    issue_sink,
-                    kind="temporal_event_not_matched",
-                    message=(
-                        "compile_timelines: standalone temporal end event "
-                        f"{event.event_id!r} found no active content for {address}"
-                    ),
-                    address=address,
-                    source_statute=event.source.statute_id if event.source else "",
-                    emit_warnings=emit_warnings,
+                diagnostics.append(
+                    TimelineIssue(
+                        kind="temporal_event_not_matched",
+                        message=(
+                            "compile_timelines: standalone temporal end event "
+                            f"{event.event_id!r} found no active content for "
+                            f"{snapshot.address}"
+                        ),
+                        address=snapshot.address,
+                        source_statute=(
+                            event.source.statute_id
+                            if event.source is not None
+                            else ""
+                        ),
+                    )
+                )
+                address_outcomes.append(
+                    StandaloneEventAddressUnavailable(
+                        address=snapshot.address,
+                        reason=StandaloneEventPlanningReason.NO_ACTIVE_CONTENT,
+                    )
                 )
                 continue
             if active.effective == event_date:
-                record_issue(
-                    issue_sink,
-                    kind="empty_same_day_interval",
-                    message=(
-                        "compile_timelines: standalone temporal end event creates "
-                        f"an empty same-day interval at {event_date}"
-                    ),
-                    address=address,
-                    source_statute=event.source.statute_id if event.source else "",
-                    emit_warnings=emit_warnings,
+                diagnostics.append(
+                    TimelineIssue(
+                        kind="empty_same_day_interval",
+                        message=(
+                            "compile_timelines: standalone temporal end event creates "
+                            f"an empty same-day interval at {event_date}"
+                        ),
+                        address=snapshot.address,
+                        source_statute=(
+                            event.source.statute_id
+                            if event.source is not None
+                            else ""
+                        ),
+                    )
                 )
-            timelines[address], _capped = _cap_substantive_versions_at(timeline, event_date)
+            address_write_count = 0
+            for output in snapshot.outputs:
+                version = output.version
+                if version.content is None or version.effective > event_date:
+                    continue
+                if version.expires and version.expires <= event_date:
+                    continue
+                writes.append(
+                    StandaloneEventReplaceVersion(
+                        address=snapshot.address,
+                        expected_predecessor_output_id=(
+                            output.output_occurrence_id
+                        ),
+                        expected_predecessor_version_commitment=(
+                            output.version_commitment
+                        ),
+                        output_role=output.output_role,
+                        successor_version=_standalone_event_expiry_successor(
+                            version,
+                            event_date,
+                        ),
+                        event_subject=subject,
+                    )
+                )
+                address_write_count += 1
+            if address_write_count == 0:
+                address_outcomes.append(
+                    StandaloneEventAddressNoWrite(
+                        address=snapshot.address,
+                        reason=StandaloneEventPlanningReason.NO_STATE_CHANGE,
+                    )
+                )
+            else:
+                address_outcomes.append(
+                    StandaloneEventAddressWrites(
+                        address=snapshot.address,
+                        write_count=address_write_count,
+                    )
+                )
             continue
-        if event.kind in {"commence", "revive"}:
-            active_selection = latest_eligible_version_without_scope(timeline, event_date)
-            if _record_standalone_selection_conflicts(
-                active_selection,
-                event=event,
-                address=address,
-                issue_sink=issue_sink,
-                emit_warnings=emit_warnings,
-                record_issue=record_issue,
-            ):
-                continue
-            active = active_selection.version
-            if active is not None and active.content is not None:
-                continue
-            if event.kind == "commence" and any(
-                version.content is not None
-                and version.effective < event_date
-                and version.expires == event_date
-                for version in timeline.versions
-            ):
-                record_issue(
-                    issue_sink,
+
+        active_selection = _latest_eligible_standalone_version(
+            timeline,
+            event_date,
+        )
+        conflict_diagnostics = _standalone_selection_conflict_diagnostics(
+            active_selection,
+            event=event,
+            address=snapshot.address,
+        )
+        if conflict_diagnostics:
+            diagnostics.extend(conflict_diagnostics)
+            address_outcomes.append(
+                StandaloneEventAddressWithheld(
+                    address=snapshot.address,
+                    reason=StandaloneEventPlanningReason.SELECTION_CONFLICT,
+                )
+            )
+            continue
+        active = active_selection.version
+        if active is not None and active.content is not None:
+            address_outcomes.append(
+                StandaloneEventAddressNoWrite(
+                    address=snapshot.address,
+                    reason=StandaloneEventPlanningReason.ALREADY_ACTIVE,
+                )
+            )
+            continue
+        if event.kind == "commence" and any(
+            version.content is not None
+            and version.effective < event_date
+            and version.expires == event_date
+            for version in timeline.versions
+        ):
+            diagnostics.append(
+                TimelineIssue(
                     kind="empty_same_day_interval",
                     message=(
                         "compile_timelines: standalone temporal commence event "
                         f"{event.event_id!r} would revive content ended at the same "
                         f"boundary {event_date}"
                     ),
-                    address=address,
-                    source_statute=event.source.statute_id if event.source else "",
-                    emit_warnings=emit_warnings,
+                    address=snapshot.address,
+                    source_statute=(
+                        event.source.statute_id if event.source is not None else ""
+                    ),
                 )
-                continue
-            source_selection = latest_substantive_version_at_or_before(timeline, event_date)
-            if _record_standalone_selection_conflicts(
-                source_selection,
-                event=event,
-                address=address,
-                issue_sink=issue_sink,
-                emit_warnings=emit_warnings,
-                record_issue=record_issue,
-            ):
-                continue
-            source_version = source_selection.version
-            if source_version is None or source_version.content is None:
-                record_issue(
-                    issue_sink,
+            )
+            address_outcomes.append(
+                StandaloneEventAddressWithheld(
+                    address=snapshot.address,
+                    reason=StandaloneEventPlanningReason.EMPTY_SAME_DAY_INTERVAL,
+                )
+            )
+            continue
+        source_selection = _latest_substantive_standalone_version(
+            timeline,
+            event_date,
+        )
+        conflict_diagnostics = _standalone_selection_conflict_diagnostics(
+            source_selection,
+            event=event,
+            address=snapshot.address,
+        )
+        if conflict_diagnostics:
+            diagnostics.extend(conflict_diagnostics)
+            address_outcomes.append(
+                StandaloneEventAddressWithheld(
+                    address=snapshot.address,
+                    reason=StandaloneEventPlanningReason.SELECTION_CONFLICT,
+                )
+            )
+            continue
+        source_version = source_selection.version
+        if source_version is None or source_version.content is None:
+            diagnostics.append(
+                TimelineIssue(
                     kind="temporal_event_not_matched",
                     message=(
                         "compile_timelines: standalone temporal start event "
-                        f"{event.event_id!r} found no prior substantive content for {address}"
+                        f"{event.event_id!r} found no prior substantive content "
+                        f"for {snapshot.address}"
                     ),
-                    address=address,
-                    source_statute=event.source.statute_id if event.source else "",
-                    emit_warnings=emit_warnings,
+                    address=snapshot.address,
+                    source_statute=(
+                        event.source.statute_id if event.source is not None else ""
+                    ),
                 )
-                continue
-            appended_version = ProvisionVersion(
-                effective=event_date,
-                enacted=event.source.enacted if event.source and event.source.enacted else source_version.enacted,
-                content=source_version.content,
-                source=event.source,
-                applicability=list(source_version.applicability),
-                content_hash=irnode_content_hash(source_version.content),
             )
-            event_timeline: ProvisionTimeline = timeline
-            timelines[address] = dc_replace(
-                event_timeline,
-                versions=(*event_timeline.versions, appended_version),
+            address_outcomes.append(
+                StandaloneEventAddressUnavailable(
+                    address=snapshot.address,
+                    reason=(
+                        StandaloneEventPlanningReason.NO_PRIOR_SUBSTANTIVE_CONTENT
+                    ),
+                )
             )
+            continue
+        successor = ProvisionVersion(
+            effective=event_date,
+            enacted=(
+                event.source.enacted
+                if event.source is not None and event.source.enacted
+                else source_version.enacted
+            ),
+            content=source_version.content,
+            source=event.source,
+            applicability=source_version.applicability,
+            content_hash=irnode_content_hash(source_version.content),
+        )
+        writes.append(
+            StandaloneEventAppendVersion(
+                address=snapshot.address,
+                output_role=TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT,
+                successor_version=successor,
+                event_subject=subject,
+            )
+        )
+        address_outcomes.append(
+            StandaloneEventAddressWrites(
+                address=snapshot.address,
+                write_count=1,
+            )
+        )
+
+    if writes:
+        return StandaloneEventWriteBatch(
+            request=request,
+            writes=tuple(writes),
+            address_outcomes=tuple(address_outcomes),
+            diagnostics=tuple(diagnostics),
+            atomicity=StandaloneEventBatchAtomicity.ALL_WRITES,
+        )
+    return _standalone_event_terminal_without_writes(
+        request,
+        address_outcomes=tuple(address_outcomes),
+        diagnostics=tuple(diagnostics),
+    )
+
+
+def apply_standalone_temporal_event(
+    request: StandaloneEventPlanningRequest,
+) -> StandaloneEventPlanningOutcome:
+    """Non-mutating predecessor alias retained until the deletion stage."""
+
+    return plan_standalone_temporal_event(request)
