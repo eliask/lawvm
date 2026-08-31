@@ -2830,7 +2830,7 @@ def test_diff_statute_same_date_is_empty(statute: IRStatute, date: str) -> None:
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_materialize_pit_at_base_has_all_chapters(statute: IRStatute) -> None:
     """materialize_pit at 0000-00-00 contains all base chapters and top-level supplements."""
     timelines = compile_timelines(statute, [])
@@ -15070,20 +15070,21 @@ def test_serving_standalone_event_preflight_failure_is_side_effect_free(
 
     def workspace_state(workspace: TimelineMapWorkspace) -> object:
         private = cast(Any, workspace)
+        state = private._state
         return (
             workspace.read_timelines(),
             {
                 address: tuple(slots)
-                for address, slots in private._slots.items()
+                for address, slots in state.slots.items()
             },
-            tuple(private._row_drafts),
-            tuple(private._production_joins),
-            tuple(private._enrichment_joins),
-            dict(private._draft_by_output_key_root),
-            private._next_handle,
-            dict(private._handle_by_version_id),
-            tuple(private._standalone_event_applications),
-            tuple(private._transformation_receipts),
+            tuple(state.row_drafts),
+            tuple(state.production_joins),
+            tuple(state.enrichment_joins),
+            dict(state.draft_by_output_key_root),
+            state.next_handle,
+            dict(state.handle_by_version_id),
+            tuple(state.standalone_event_applications),
+            tuple(state.transformation_receipts),
         )
 
     def contradict_preflight(

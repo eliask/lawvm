@@ -2,6 +2,7 @@
 
 import copy
 import os
+import pickle
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Literal, Any, Never, cast
@@ -7360,31 +7361,33 @@ class TestDeclaredProducerPopulation:
     @staticmethod
     def _standalone_workspace_state(workspace: Any) -> dict[str, object]:
         private = workspace
+        state = private._state
         return {
-            "timelines_id": id(private._timelines),
-            "timelines": dict(private._timelines),
-            "slots_id": id(private._slots),
+            "state_id": id(state),
+            "timelines_id": id(state.timelines),
+            "timelines": dict(state.timelines),
+            "slots_id": id(state.slots),
             "slots": {
                 address: (id(slots), tuple(slots))
-                for address, slots in private._slots.items()
+                for address, slots in state.slots.items()
             },
-            "row_drafts_id": id(private._row_drafts),
-            "row_drafts": tuple(private._row_drafts),
-            "production_joins_id": id(private._production_joins),
-            "production_joins": tuple(private._production_joins),
-            "enrichment_joins_id": id(private._enrichment_joins),
-            "enrichment_joins": tuple(private._enrichment_joins),
-            "draft_index_id": id(private._draft_by_output_key_root),
-            "draft_index": dict(private._draft_by_output_key_root),
-            "next_handle": private._next_handle,
-            "handle_index_id": id(private._handle_by_version_id),
-            "handle_index": dict(private._handle_by_version_id),
-            "join_index_id": id(private._join_index_by_producer_root),
-            "join_index": dict(private._join_index_by_producer_root),
-            "application_ledger_id": id(private._standalone_event_applications),
-            "application_ledger": tuple(private._standalone_event_applications),
-            "receipt_ledger_id": id(private._transformation_receipts),
-            "receipt_ledger": tuple(private._transformation_receipts),
+            "row_drafts_id": id(state.row_drafts),
+            "row_drafts": tuple(state.row_drafts),
+            "production_joins_id": id(state.production_joins),
+            "production_joins": tuple(state.production_joins),
+            "enrichment_joins_id": id(state.enrichment_joins),
+            "enrichment_joins": tuple(state.enrichment_joins),
+            "draft_index_id": id(state.draft_by_output_key_root),
+            "draft_index": dict(state.draft_by_output_key_root),
+            "next_handle": state.next_handle,
+            "handle_index_id": id(state.handle_by_version_id),
+            "handle_index": dict(state.handle_by_version_id),
+            "join_index_id": id(state.join_index_by_producer_root),
+            "join_index": dict(state.join_index_by_producer_root),
+            "application_ledger_id": id(state.standalone_event_applications),
+            "application_ledger": tuple(state.standalone_event_applications),
+            "receipt_ledger_id": id(state.transformation_receipts),
+            "receipt_ledger": tuple(state.transformation_receipts),
         }
 
     @classmethod
@@ -7559,7 +7562,7 @@ class TestDeclaredProducerPopulation:
             version=self._version(),
             producer=producer,
         )
-        cast(Any, workspace)._timelines[address] = ProvisionTimeline(
+        cast(Any, workspace)._state.timelines[address] = ProvisionTimeline(
             address=LegalAddress(path=(("section", "999"),)),
             versions=workspace.read_timelines()[address].versions,
         )
@@ -8172,13 +8175,13 @@ class TestDeclaredProducerPopulation:
             workspace.read_timelines(),
             {
                 address: tuple(slots)
-                for address, slots in cast(Any, workspace)._slots.items()
+                for address, slots in cast(Any, workspace)._state.slots.items()
             },
-            tuple(cast(Any, workspace)._row_drafts),
-            tuple(cast(Any, workspace)._production_joins),
-            tuple(cast(Any, workspace)._enrichment_joins),
-            tuple(cast(Any, workspace)._standalone_event_applications),
-            tuple(cast(Any, workspace)._transformation_receipts),
+            tuple(cast(Any, workspace)._state.row_drafts),
+            tuple(cast(Any, workspace)._state.production_joins),
+            tuple(cast(Any, workspace)._state.enrichment_joins),
+            tuple(cast(Any, workspace)._state.standalone_event_applications),
+            tuple(cast(Any, workspace)._state.transformation_receipts),
         )
         issue_product: list[object] = []
 
@@ -8196,13 +8199,13 @@ class TestDeclaredProducerPopulation:
             workspace.read_timelines(),
             {
                 address: tuple(slots)
-                for address, slots in cast(Any, workspace)._slots.items()
+                for address, slots in cast(Any, workspace)._state.slots.items()
             },
-            tuple(cast(Any, workspace)._row_drafts),
-            tuple(cast(Any, workspace)._production_joins),
-            tuple(cast(Any, workspace)._enrichment_joins),
-            tuple(cast(Any, workspace)._standalone_event_applications),
-            tuple(cast(Any, workspace)._transformation_receipts),
+            tuple(cast(Any, workspace)._state.row_drafts),
+            tuple(cast(Any, workspace)._state.production_joins),
+            tuple(cast(Any, workspace)._state.enrichment_joins),
+            tuple(cast(Any, workspace)._state.standalone_event_applications),
+            tuple(cast(Any, workspace)._state.transformation_receipts),
         )
         assert after_state == before_state
         bundle = workspace.finish()
@@ -8258,7 +8261,7 @@ class TestDeclaredProducerPopulation:
         assert type(outcome) is StandaloneEventWriteBatch
         (canonical_write,) = outcome.writes
         assert type(canonical_write) is StandaloneEventReplaceVersion
-        second_slot = workspace._slots[second_address][0]
+        second_slot = workspace._state.slots[second_address][0]
         redirected_write = replace(
             canonical_write,
             address=second_address,
@@ -8654,9 +8657,9 @@ class TestDeclaredProducerPopulation:
 
     @pytest.mark.parametrize(
         "failure_point",
-        ("application_ledger", "receipt_ledger"),
+        ("changed_fields", "row_account"),
     )
-    def test_standalone_event_publication_failure_restores_exact_workspace_state(
+    def test_standalone_event_staging_failure_preserves_exact_workspace_state(
         self,
         failure_point: str,
     ) -> None:
@@ -8665,16 +8668,6 @@ class TestDeclaredProducerPopulation:
         from lawvm.core.timeline_occurrence import (
             StandaloneEventWriteBatch,
         )
-
-        class RaiseAfterAppend(list[Any]):
-            def append(self, value: Any) -> None:
-                super().append(value)
-                raise RuntimeError("application-ledger append failure")
-
-        class RaiseAfterExtend(list[Any]):
-            def extend(self, values: Any) -> None:
-                super().extend(values)
-                raise RuntimeError("receipt-ledger extension failure")
 
         address = LegalAddress(path=(("section", "1"),))
         source = OperationSource(
@@ -8697,18 +8690,28 @@ class TestDeclaredProducerPopulation:
             seeded_versions=((address, self._version()),),
         )
         assert type(outcome) is StandaloneEventWriteBatch
-        private = workspace
-        if failure_point == "application_ledger":
-            private._standalone_event_applications = RaiseAfterAppend()
-        else:
-            private._transformation_receipts = RaiseAfterExtend()
         before = self._standalone_workspace_state(workspace)
 
-        with pytest.raises(
-            RuntimeError,
-            match="ledger",
-        ):
-            workspace.apply_standalone_event_plan(outcome)
+        def fail_changed_fields(
+            _before: ProvisionVersion,
+            _after: ProvisionVersion,
+        ) -> tuple[str, ...]:
+            raise RuntimeError("changed-fields staging failure")
+
+        def fail_row_account(**_values: object) -> str:
+            raise RuntimeError("row-account staging failure")
+
+        with pytest.raises(RuntimeError, match="staging failure"):
+            if failure_point == "changed_fields":
+                workspace.apply_standalone_event_plan(
+                    outcome,
+                    _derive_changed_fields=fail_changed_fields,
+                )
+            else:
+                workspace.apply_standalone_event_plan(
+                    outcome,
+                    _row_root=fail_row_account,
+                )
 
         assert self._standalone_workspace_state(workspace) == before
         timeline = workspace.get_timeline(address)
@@ -8851,11 +8854,11 @@ class TestDeclaredProducerPopulation:
         )
         before = (
             workspace.read_timelines(),
-            tuple(cast(Any, workspace)._row_drafts),
-            tuple(cast(Any, workspace)._production_joins),
-            tuple(cast(Any, workspace)._enrichment_joins),
-            tuple(cast(Any, workspace)._standalone_event_applications),
-            tuple(cast(Any, workspace)._transformation_receipts),
+            tuple(cast(Any, workspace)._state.row_drafts),
+            tuple(cast(Any, workspace)._state.production_joins),
+            tuple(cast(Any, workspace)._state.enrichment_joins),
+            tuple(cast(Any, workspace)._state.standalone_event_applications),
+            tuple(cast(Any, workspace)._state.transformation_receipts),
         )
         issue_product: list[object] = []
 
@@ -8872,11 +8875,11 @@ class TestDeclaredProducerPopulation:
 
         after = (
             workspace.read_timelines(),
-            tuple(cast(Any, workspace)._row_drafts),
-            tuple(cast(Any, workspace)._production_joins),
-            tuple(cast(Any, workspace)._enrichment_joins),
-            tuple(cast(Any, workspace)._standalone_event_applications),
-            tuple(cast(Any, workspace)._transformation_receipts),
+            tuple(cast(Any, workspace)._state.row_drafts),
+            tuple(cast(Any, workspace)._state.production_joins),
+            tuple(cast(Any, workspace)._state.enrichment_joins),
+            tuple(cast(Any, workspace)._state.standalone_event_applications),
+            tuple(cast(Any, workspace)._state.transformation_receipts),
         )
         assert after == before
         assert issue_product == []
@@ -9708,11 +9711,11 @@ class TestDeclaredProducerPopulation:
             event_occurrence_ref=event_producer.event_occurrence_ref,
             event_occurrence_root=event_producer.event_occurrence_root,
         )
-        before_slots = tuple(cast(Any, workspace)._slots[address])
+        before_slots = tuple(cast(Any, workspace)._state.slots[address])
 
         workspace.reseal_chronological_order(address)
 
-        after_slots = tuple(cast(Any, workspace)._slots[address])
+        after_slots = tuple(cast(Any, workspace)._state.slots[address])
         assert tuple(slot.version for slot in after_slots) == (earlier, later)
         bundle = workspace.finish()
         assert len(bundle.transformation_receipts) == 1
@@ -10075,36 +10078,195 @@ class TestDeclaredProducerPopulation:
             if isinstance(node, ast.FunctionDef)
             and node.name == "_publish_standalone_event_workspace"
         )
-        application_handle_index_assignments = tuple(
+        application_state_assignments = tuple(
             node
             for node in ast.walk(plan_application)
             if isinstance(node, ast.Assign)
             and any(
                 isinstance(target, ast.Attribute)
-                and target.attr == "_handle_by_version_id"
+                and target.attr == "_state"
                 for target in node.targets
             )
         )
-        assert application_handle_index_assignments == ()
-        publication_handle_index_assignments = tuple(
+        assert application_state_assignments == ()
+        publication_state_assignments = tuple(
             node
             for node in ast.walk(publication)
             if isinstance(node, ast.Assign)
             and any(
                 isinstance(target, ast.Attribute)
-                and target.attr == "_handle_by_version_id"
+                and target.attr == "_state"
                 for target in node.targets
             )
         )
-        assert len(publication_handle_index_assignments) == 2
-        assert {
-            assignment.value.id
-            for assignment in publication_handle_index_assignments
-            if isinstance(assignment.value, ast.Name)
-        } == {
-            "handle_by_version_id",
-            "rollback_handle_by_version_id",
+        assert publication_state_assignments == ()
+        assert sum(
+            1
+            for node in ast.walk(publication)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "_publish_candidate"
+        ) == 1
+        state_publication = next(
+            node
+            for node in workspace_class.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_publish_candidate"
+        )
+        state_assignments = tuple(
+            node
+            for node in ast.walk(state_publication)
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Attribute)
+                and target.attr == "_state"
+                for target in node.targets
+            )
+        )
+        assert len(state_assignments) == 1
+        assert isinstance(state_assignments[0].value, ast.Name)
+        assert state_assignments[0].value.id == "candidate"
+
+    def test_ops_first_serving_map_has_one_workspace_writer_owner(self) -> None:
+        import ast
+        from pathlib import Path
+
+        core = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "core"
+        timeline_tree = ast.parse(
+            (core / "timeline.py").read_text(encoding="utf-8")
+        )
+        occurrence_tree = ast.parse(
+            (core / "timeline_occurrence.py").read_text(encoding="utf-8")
+        )
+        serving_calls = {
+            node.func.attr
+            for node in ast.walk(timeline_tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "map_workspace"
         }
+        assert serving_calls == {
+            "apply_legacy_temporal_event_without_produced_rows",
+            "apply_standalone_event_plan",
+            "bind_standalone_event_input_population",
+            "build_standalone_event_planning_request",
+            "contains_address",
+            "declare_producer_population",
+            "finish",
+            "get_timeline",
+            "install_empty_timeline",
+            "iter_timeline_items",
+            "land_ancestor_derived_descendant",
+            "land_operation_primary",
+            "land_payload_descendant",
+            "land_renumber_destination",
+            "land_renumber_source",
+            "read_timelines",
+            "reseal_all_chronological_orders",
+            "seed_base_structural_version",
+            "seed_base_title_or_facet_version",
+        }
+
+        def rooted_name(node: ast.expr) -> str | None:
+            current = node
+            while isinstance(current, (ast.Attribute, ast.Subscript)):
+                current = current.value
+            return current.id if isinstance(current, ast.Name) else None
+
+        serving_target_mutations: list[str] = []
+        for node in ast.walk(timeline_tree):
+            targets: tuple[ast.expr, ...] = ()
+            if isinstance(node, ast.Assign):
+                targets = tuple(node.targets)
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+                targets = (node.target,)
+            elif isinstance(node, ast.Delete):
+                targets = tuple(node.targets)
+            for target in targets:
+                if not isinstance(target, (ast.Attribute, ast.Subscript)):
+                    continue
+                if rooted_name(target) == "map_workspace":
+                    if isinstance(target, ast.Attribute):
+                        serving_target_mutations.append(target.attr)
+                    else:
+                        serving_target_mutations.append(
+                            f"subscript:{cast(ast.stmt, node).lineno}"
+                        )
+        assert serving_target_mutations == ["_legacy_input_account_root"]
+
+        workspace_class = next(
+            node
+            for node in occurrence_tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name == "TimelineMapWorkspace"
+        )
+        state_assignments_by_method: dict[str, int] = {}
+        for method in workspace_class.body:
+            if not isinstance(method, ast.FunctionDef):
+                continue
+            assignments = tuple(
+                node
+                for node in ast.walk(method)
+                if isinstance(node, ast.Assign)
+                and any(
+                    isinstance(target, ast.Attribute)
+                    and isinstance(target.value, ast.Name)
+                    and target.value.id == "self"
+                    and target.attr == "_state"
+                    for target in node.targets
+                )
+            )
+            if assignments:
+                state_assignments_by_method[method.name] = len(assignments)
+        assert state_assignments_by_method == {
+            "__init__": 1,
+            "_publish_candidate": 1,
+        }
+        direct_active_collection_stores = tuple(
+            node.lineno
+            for node in ast.walk(workspace_class)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.ctx, ast.Store)
+            and isinstance(node.value, ast.Attribute)
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "self"
+            and node.value.attr == "_state"
+        )
+        assert direct_active_collection_stores == ()
+
+        predecessor_methods = {
+            "apply_legacy_temporal_event_without_produced_rows",
+            "sync_slots_after_external_timeline_mutation",
+            "_sync_timeline_from_slots",
+            "_sync_all_timelines_from_slots",
+            "_replace_slot_version",
+        }
+        by_name = {
+            method.name: method
+            for method in workspace_class.body
+            if isinstance(method, ast.FunctionDef)
+        }
+        for method_name in predecessor_methods:
+            method = by_name[method_name]
+            assert not any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "_publish_candidate"
+                for node in ast.walk(method)
+            )
+        forbidden_predecessor_calls = {
+            "sync_slots_after_external_timeline_mutation",
+            "_sync_timeline_from_slots",
+            "_sync_all_timelines_from_slots",
+            "_replace_slot_version",
+        }
+        assert not any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in forbidden_predecessor_calls
+            for node in ast.walk(timeline_tree)
+        )
 
     def test_finish_without_declared_population_is_refused(self) -> None:
         from lawvm.core.timeline_occurrence import TimelineMapWorkspace
@@ -10232,6 +10394,597 @@ class TestDeclaredProducerPopulation:
         assert by_root[operation_producer.producer_root].enrichment_count == 0
         assert by_root[base_producer.producer_root].output_count == 1
         assert len(bundle.join_populations.reconciliation_receipts) == 1
+
+    def test_workspace_refuses_copy_serialization_and_shared_state_writers(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        first = TimelineMapWorkspace()
+        with pytest.raises(copy.Error, match="shallow"):
+            copy.copy(first)
+        with pytest.raises(copy.Error, match="deep"):
+            copy.deepcopy(first)
+        with pytest.raises(TypeError):
+            pickle.dumps(first)
+        with pytest.raises(TypeError):
+            cast(Any, TimelineMapWorkspace)(timelines={})
+
+        second = TimelineMapWorkspace()
+        first_private = cast(Any, first)
+        second_private = cast(Any, second)
+        assert first_private._state is not second_private._state
+        assert first_private._owner is not second_private._owner
+        second_private._state = first_private._state
+        with pytest.raises(RuntimeError, match="does not own"):
+            second.install_empty_timeline(
+                LegalAddress(path=(("section", "2"),))
+            )
+
+        address = LegalAddress(path=(("section", "1"),))
+        first.install_empty_timeline(address)
+        assert first.contains_address(address)
+
+    @pytest.mark.parametrize(
+        "pathology",
+        ("missing", "duplicate", "extra_locally_valid"),
+    )
+    def test_finish_refuses_non_total_zero_output_join_population(
+        self,
+        pathology: str,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(base=(producer,))
+        )
+        state = cast(Any, workspace)._state
+        if pathology == "missing":
+            state.production_joins.pop()
+        elif pathology == "duplicate":
+            state.production_joins.append(state.production_joins[0])
+        else:
+            other_workspace = TimelineMapWorkspace()
+            other_workspace.declare_producer_population(
+                self._population(base=(self._base_producer(_ROOT_B),))
+            )
+            other_join = cast(Any, other_workspace)._state.production_joins[0]
+            state.production_joins.append(other_join)
+        before = self._standalone_workspace_state(workspace)
+
+        with pytest.raises(
+            ValueError,
+            match="exactly one production join",
+        ):
+            workspace.finish()
+
+        assert self._standalone_workspace_state(workspace) == before
+        assert not cast(Any, workspace)._finished
+
+    def test_finish_failure_does_not_close_the_workspace(self) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        producer = self._base_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(base=(producer,))
+        )
+        before = self._standalone_workspace_state(workspace)
+
+        def fail_totality(**_values: object) -> None:
+            raise RuntimeError("finish totality failure")
+
+        with pytest.raises(RuntimeError, match="totality failure"):
+            workspace.finish(_require_totality=fail_totality)
+
+        assert self._standalone_workspace_state(workspace) == before
+        assert not cast(Any, workspace)._finished
+        workspace.seed_base_structural_version(
+            address=address,
+            version=self._version(),
+            producer=producer,
+        )
+        assert workspace.finish().produced_version_population.row_count == 1
+
+    @pytest.mark.parametrize(
+        "failure_point",
+        ("subject", "row_account", "map_landing", "producer_join"),
+    )
+    def test_base_landing_preflight_failure_is_atomic(
+        self,
+        failure_point: str,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            TimelineProducedVersionOutputRole,
+        )
+
+        producer = self._base_producer(_ROOT_A)
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(base=(producer,))
+        )
+        before = self._standalone_workspace_state(workspace)
+
+        def fail_stage(
+            *_values: object,
+            **_named_values: object,
+        ) -> Never:
+            raise RuntimeError(f"{failure_point} preflight failure")
+
+        with pytest.raises(RuntimeError, match="preflight failure"):
+            if failure_point == "subject":
+                workspace._seed_base_version(
+                    address=address,
+                    version=version,
+                    producer=producer,
+                    seed_kind="structural",
+                    output_role=(
+                        TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+                    ),
+                    _build_subject=fail_stage,
+                )
+            elif failure_point == "row_account":
+                workspace._seed_base_version(
+                    address=address,
+                    version=version,
+                    producer=producer,
+                    seed_kind="structural",
+                    output_role=(
+                        TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+                    ),
+                    _row_root=fail_stage,
+                )
+            elif failure_point == "map_landing":
+                workspace._seed_base_version(
+                    address=address,
+                    version=version,
+                    producer=producer,
+                    seed_kind="structural",
+                    output_role=(
+                        TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+                    ),
+                    _prepare_landing=fail_stage,
+                )
+            else:
+                workspace._seed_base_version(
+                    address=address,
+                    version=version,
+                    producer=producer,
+                    seed_kind="structural",
+                    output_role=(
+                        TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+                    ),
+                    _add_base_row=fail_stage,
+                )
+
+        assert self._standalone_workspace_state(workspace) == before
+        workspace.seed_base_structural_version(
+            address=address,
+            version=version,
+            producer=producer,
+        )
+        assert workspace.finish().produced_version_population.row_count == 1
+
+    def test_operation_landing_join_failure_is_atomic(self) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            TimelineProducedVersionOutputRole,
+        )
+
+        producer = self._operation_producer(
+            _ROOT_B,
+            input_root=_ROOT_A,
+        )
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(operation=(producer,))
+        )
+        before = self._standalone_workspace_state(workspace)
+
+        def fail_join(
+            *_values: object,
+            **_named_values: object,
+        ) -> Never:
+            raise RuntimeError("operation join failure")
+
+        with pytest.raises(RuntimeError, match="operation join failure"):
+            workspace._land_operation_role(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_B,
+                operation_occurrence_root=_ROOT_B,
+                execution_terminal_receipt_root=_ROOT_B,
+                output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+                _add_output_row=fail_join,
+            )
+
+        assert self._standalone_workspace_state(workspace) == before
+        workspace.land_operation_primary(
+            address=address,
+            version=version,
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_B,
+            operation_occurrence_root=_ROOT_B,
+            execution_terminal_receipt_root=_ROOT_B,
+        )
+        assert workspace.finish().produced_version_population.row_count == 1
+
+    @pytest.mark.parametrize(
+        "failure_point",
+        ("carrier", "row_account", "creator_join", "event_join"),
+    )
+    def test_enrichment_preflight_failure_is_atomic(
+        self,
+        failure_point: str,
+    ) -> None:
+        base_producer = self._base_producer(_ROOT_A)
+        event_producer = self._temporal_producer(_ROOT_B)
+        address = LegalAddress(path=(("section", "1"),))
+        before_version = self._version()
+        after_version = replace(before_version, expires="2000-01-01")
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                temporal_event=(event_producer,),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=address,
+            version=before_version,
+            producer=base_producer,
+        )
+        before = self._standalone_workspace_state(workspace)
+
+        def fail_stage(
+            *_values: object,
+            **_named_values: object,
+        ) -> Never:
+            raise RuntimeError(f"{failure_point} enrichment failure")
+
+        with pytest.raises(RuntimeError, match="enrichment failure"):
+            if failure_point == "carrier":
+                workspace.enrich_landed_version(
+                    address=address,
+                    occurrence_handle=0,
+                    before_version=before_version,
+                    after_version=after_version,
+                    temporal_event_producer=event_producer,
+                    creator_producer_root=base_producer.producer_root,
+                    _enrichment_join_type=cast(Any, fail_stage),
+                )
+            elif failure_point == "row_account":
+                workspace.enrich_landed_version(
+                    address=address,
+                    occurrence_handle=0,
+                    before_version=before_version,
+                    after_version=after_version,
+                    temporal_event_producer=event_producer,
+                    creator_producer_root=base_producer.producer_root,
+                    _row_root=fail_stage,
+                )
+            elif failure_point == "creator_join":
+                workspace.enrich_landed_version(
+                    address=address,
+                    occurrence_handle=0,
+                    before_version=before_version,
+                    after_version=after_version,
+                    temporal_event_producer=event_producer,
+                    creator_producer_root=base_producer.producer_root,
+                    _replace_output_row=fail_stage,
+                )
+            else:
+                workspace.enrich_landed_version(
+                    address=address,
+                    occurrence_handle=0,
+                    before_version=before_version,
+                    after_version=after_version,
+                    temporal_event_producer=event_producer,
+                    creator_producer_root=base_producer.producer_root,
+                    _add_enrichment=fail_stage,
+                )
+
+        assert self._standalone_workspace_state(workspace) == before
+        workspace.enrich_landed_version(
+            address=address,
+            occurrence_handle=0,
+            before_version=before_version,
+            after_version=after_version,
+            temporal_event_producer=event_producer,
+            creator_producer_root=base_producer.producer_root,
+        )
+        assert len(workspace.finish().join_populations.enrichment_joins) == 1
+
+    def test_reseal_all_preflight_failure_preserves_multi_address_batch(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            _provision_version_root,
+        )
+
+        first_address = LegalAddress(path=(("section", "1"),))
+        second_address = LegalAddress(path=(("section", "2"),))
+        first_base = self._base_producer(_ROOT_A, coordinate=0)
+        second_base = self._base_producer(_ROOT_B, coordinate=1)
+        first_operation = self._operation_producer(
+            _ROOT_A,
+            input_root=_ROOT_A,
+            coordinate=0,
+        )
+        second_operation = self._operation_producer(
+            _ROOT_B,
+            input_root=_ROOT_A,
+            coordinate=1,
+        )
+        first_later = self._version()
+        second_later = self._version()
+        first_earlier = replace(
+            self._version(),
+            effective="1980-01-01",
+            enacted="1980-01-01",
+        )
+        second_earlier = replace(
+            self._version(),
+            effective="1981-01-01",
+            enacted="1981-01-01",
+        )
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(
+                base=(first_base, second_base),
+                operation=(first_operation, second_operation),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=first_address,
+            version=first_later,
+            producer=first_base,
+        )
+        workspace.seed_base_structural_version(
+            address=second_address,
+            version=second_later,
+            producer=second_base,
+        )
+        workspace.land_operation_primary(
+            address=first_address,
+            version=first_earlier,
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_A,
+            operation_occurrence_root=_ROOT_A,
+            execution_terminal_receipt_root=_ROOT_A,
+        )
+        workspace.land_operation_primary(
+            address=second_address,
+            version=second_earlier,
+            occurrence_coordinate=1,
+            candidate_occurrence_root=_ROOT_B,
+            operation_occurrence_root=_ROOT_B,
+            execution_terminal_receipt_root=_ROOT_B,
+        )
+        before = self._standalone_workspace_state(workspace)
+
+        def fail_second_address(version: ProvisionVersion) -> str:
+            if version is second_earlier:
+                raise RuntimeError("second-address reseal failure")
+            return _provision_version_root(version)
+
+        with pytest.raises(RuntimeError, match="second-address reseal failure"):
+            workspace.reseal_all_chronological_orders(
+                _version_root=fail_second_address
+            )
+
+        assert self._standalone_workspace_state(workspace) == before
+        workspace.reseal_all_chronological_orders()
+        first_timeline = workspace.get_timeline(first_address)
+        second_timeline = workspace.get_timeline(second_address)
+        assert first_timeline is not None
+        assert second_timeline is not None
+        assert first_timeline.versions == (
+            first_earlier,
+            first_later,
+        )
+        assert second_timeline.versions == (
+            second_earlier,
+            second_later,
+        )
+        bundle = workspace.finish()
+        assert len(bundle.transformation_receipts) == 2
+
+    def test_finished_workspace_closes_every_writer_before_argument_reads(
+        self,
+    ) -> None:
+        import ast
+        from pathlib import Path
+
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspace,
+            TimelineProducedVersionOutputRole,
+        )
+
+        producer = self._base_producer(_ROOT_A)
+        event_producer = self._temporal_producer(_ROOT_B)
+        population = self._population(base=(producer,))
+        address = LegalAddress(path=(("section", "1"),))
+        version = self._version()
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(population)
+        state = cast(Any, workspace)._state
+        candidate = state.detached()
+        bundle = workspace.finish()
+
+        calls: dict[str, Callable[[], object]] = {
+            "_publish_candidate": lambda: workspace._publish_candidate(
+                expected_state=state,
+                candidate=candidate,
+            ),
+            "declare_producer_population": lambda: workspace.declare_producer_population(
+                population
+            ),
+            "bind_standalone_event_input_population": lambda: workspace.bind_standalone_event_input_population(
+                cast(Any, None),
+                planner=cast(Any, None),
+            ),
+            "install_empty_timeline": lambda: workspace.install_empty_timeline(
+                address
+            ),
+            "_publish_standalone_event_workspace": lambda: workspace._publish_standalone_event_workspace(
+                expected_state=state,
+                candidate=candidate,
+                application=cast(Any, None),
+                transformation_receipts=(),
+            ),
+            "apply_standalone_event_plan": lambda: workspace.apply_standalone_event_plan(
+                cast(Any, None)
+            ),
+            "_sync_timeline_from_slots": lambda: workspace._sync_timeline_from_slots(
+                address
+            ),
+            "_sync_all_timelines_from_slots": lambda: workspace._sync_all_timelines_from_slots(),
+            "_replace_slot_version": lambda: workspace._replace_slot_version(
+                address,
+                handle=0,
+                version=version,
+                output_key=cast(Any, None),
+            ),
+            "_seed_base_version": lambda: workspace._seed_base_version(
+                address=address,
+                version=version,
+                producer=producer,
+                seed_kind="structural",
+                output_role=(
+                    TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+                ),
+            ),
+            "seed_base_structural_version": lambda: workspace.seed_base_structural_version(
+                address=address,
+                version=version,
+                producer=producer,
+            ),
+            "seed_base_title_or_facet_version": lambda: workspace.seed_base_title_or_facet_version(
+                address=address,
+                version=version,
+                producer=producer,
+            ),
+            "_land_operation_role": lambda: workspace._land_operation_role(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+                output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            ),
+            "land_operation_primary": lambda: workspace.land_operation_primary(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            ),
+            "land_payload_descendant": lambda: workspace.land_payload_descendant(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            ),
+            "land_renumber_source": lambda: workspace.land_renumber_source(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            ),
+            "land_renumber_destination": lambda: workspace.land_renumber_destination(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            ),
+            "land_ancestor_derived_descendant": lambda: workspace.land_ancestor_derived_descendant(
+                address=address,
+                version=version,
+                occurrence_coordinate=0,
+                candidate_occurrence_root=_ROOT_A,
+                operation_occurrence_root=_ROOT_A,
+                execution_terminal_receipt_root=_ROOT_A,
+            ),
+            "land_temporal_event_output": lambda: workspace.land_temporal_event_output(
+                address=address,
+                version=version,
+                event_occurrence_ref=event_producer.event_occurrence_ref,
+                event_occurrence_root=event_producer.event_occurrence_root,
+            ),
+            "enrich_landed_version": lambda: workspace.enrich_landed_version(
+                address=address,
+                occurrence_handle=0,
+                before_version=version,
+                after_version=version,
+                temporal_event_producer=event_producer,
+                creator_producer_root=producer.producer_root,
+            ),
+            "sync_slots_after_external_timeline_mutation": lambda: workspace.sync_slots_after_external_timeline_mutation(
+                {}
+            ),
+            "reseal_chronological_order": lambda: workspace.reseal_chronological_order(
+                address
+            ),
+            "reseal_all_chronological_orders": lambda: workspace.reseal_all_chronological_orders(),
+            "finish": lambda: workspace.finish(),
+        }
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "src"
+            / "lawvm"
+            / "core"
+            / "timeline_occurrence.py"
+        ).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        workspace_class = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name == "TimelineMapWorkspace"
+        )
+        observed_writers = {
+            method.name
+            for method in workspace_class.body
+            if isinstance(method, ast.FunctionDef)
+            and any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "_writable_state"
+                for node in ast.walk(method)
+            )
+        }
+        assert set(calls) == observed_writers
+        for call in calls.values():
+            with pytest.raises(RuntimeError, match="finish"):
+                call()
+
+        assert workspace.read_timelines() == bundle.timelines
+        assert workspace.iter_timeline_items() == ()
+        assert not workspace.contains_address(address)
+        frozen_read = workspace.read_timelines()
+        with pytest.raises(TypeError):
+            cast(Any, frozen_read)[address] = ProvisionTimeline(address=address)
 
 
 class TestIntrinsicTimelineOutputSubjects:
@@ -10742,7 +11495,7 @@ class TestIntrinsicTimelineOutputSubjects:
         def _finish_with_handle_start(handle_start: int):
             workspace = TimelineMapWorkspace()
             workspace.declare_producer_population(population)
-            workspace._next_handle = handle_start
+            workspace._state.next_handle = handle_start
             workspace.seed_base_structural_version(
                 address=address,
                 version=version,

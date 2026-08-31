@@ -2013,6 +2013,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_require_sha256_root",
             "_require_timeline_map_key_address_join",
             "_require_version_execution_issue_kind",
+            "_require_workspace_production_join_totality",
             "_same_enrichment_version_projection",
             "_same_identity_address",
             "_same_output_key_identity",

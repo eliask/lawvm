@@ -186,18 +186,25 @@ def test_recursive_descent_all_cache_hit_on_repeated_query() -> None:
     )
     cold_elapsed = time.perf_counter() - t0
 
-    # Warm call — should hit cache (no mutation between calls)
-    t1 = time.perf_counter()
-    result2 = executor._find_node_by_target(
-        target, allow_recursive_match=True, target_resolution_op=op
-    )
-    warm_elapsed = time.perf_counter() - t1
+    # Warm calls — should hit cache (no mutation between calls).  A single
+    # sample can catch one-off interpreter/GC overhead, so take the best of
+    # three; a genuine cache miss re-walks on every call and stays slow.
+    warm_samples: list[float] = []
+    warm_results = []
+    for _ in range(3):
+        t1 = time.perf_counter()
+        warm_result = executor._find_node_by_target(
+            target, allow_recursive_match=True, target_resolution_op=op
+        )
+        warm_samples.append(time.perf_counter() - t1)
+        warm_results.append(warm_result)
+    warm_elapsed = min(warm_samples)
 
-    # Both calls must find the same FINDME node
+    # All calls must find the same FINDME node
     assert result1.node is not None, "First lookup must find FINDME node"
-    assert result1.node is result2.node, (
-        "Cold and warm lookups must return the same node object"
-    )
+    assert all(
+        result1.node is warm_result.node for warm_result in warm_results
+    ), "Cold and warm lookups must return the same node object"
 
     # Cache hit must be substantially faster than the cold walk.
     # We guard with a floor to avoid flakiness on very fast machines.

@@ -8016,28 +8016,351 @@ def _build_reconciliation_receipts(
     return tuple(sorted(receipts, key=lambda receipt: receipt.receipt_root))
 
 
+def _require_workspace_production_join_totality(
+    *,
+    declared_population: TimelineDeclaredProducerPopulation,
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    slots: Mapping[LegalAddress, Sequence[_MapVersionSlot]],
+    row_drafts: Sequence[_TimelineProducedRowDraft],
+    production_joins: Sequence[TimelineVersionProductionJoin],
+    enrichment_joins: Sequence[TimelineVersionEnrichmentJoin],
+    draft_by_output_key_root: Mapping[str, _TimelineProducedRowDraft],
+    next_handle: int,
+    handle_by_version_id: Mapping[int, tuple[int, ...]],
+    join_index_by_producer_root: Mapping[str, int],
+    _input_root: Callable[
+        [
+            BaseVersionProducer
+            | OperationVersionProducer
+            | TemporalEventVersionProducer
+        ],
+        str,
+    ] = _production_join_input_root_from_producer,
+    _terminal_root: Callable[
+        [
+            BaseVersionProducer
+            | OperationVersionProducer
+            | TemporalEventVersionProducer
+        ],
+        str,
+    ] = _production_join_terminal_root_from_producer,
+    _row_root: Callable[..., str] = _compute_row_root,
+    _same_output_key: Callable[
+        [OutputKey, OutputKey], bool
+    ] = _same_output_key_identity,
+) -> None:
+    """Require exact final accounting for every declared writable producer."""
+
+    if type(declared_population) is not TimelineDeclaredProducerPopulation:
+        raise TypeError("declared producer population must be exact")
+    declared = declared_population.writable_members()
+    declared_by_root = {
+        producer.producer_root: producer for producer in declared
+    }
+    declared_roots = tuple(producer.producer_root for producer in declared)
+    if len(declared_by_root) != len(declared):
+        raise ValueError("declared writable producer roots must be unique")
+    if len(production_joins) != len(declared):
+        raise ValueError(
+            "declared writable producers require exactly one production join"
+        )
+    if (
+        set(join_index_by_producer_root) != set(declared_roots)
+        or len(set(join_index_by_producer_root.values())) != len(declared)
+        or set(join_index_by_producer_root.values()) != set(range(len(declared)))
+    ):
+        raise ValueError(
+            "production join index does not match declared writable producers"
+        )
+
+    if set(timelines) != set(slots):
+        raise ValueError("timeline map and private slot population must align")
+    observed_slots = tuple(
+        slot for address_slots in slots.values() for slot in address_slots
+    )
+    if any(type(slot) is not _MapVersionSlot for slot in observed_slots):
+        raise TypeError("private slot population must contain exact map slots")
+    for address, timeline in timelines.items():
+        address_slots = tuple(slots[address])
+        if len(address_slots) != len(timeline.versions) or any(
+            slot.version is not timeline.versions[coordinate]
+            for coordinate, slot in enumerate(address_slots)
+        ):
+            raise ValueError(
+                "timeline map versions must retain exact private slot predecessors"
+            )
+    slot_handles = tuple(slot.handle for slot in observed_slots)
+    if len(slot_handles) != len(set(slot_handles)):
+        raise ValueError("private map occurrence handles must be unique")
+    expected_handle_lists: dict[int, list[int]] = {}
+    for slot in observed_slots:
+        version_id = id(slot.version)
+        if version_id not in expected_handle_lists:
+            expected_handle_lists[version_id] = []
+        expected_handle_lists[version_id].append(slot.handle)
+    expected_handle_index = {
+        version_id: tuple(sorted(handles))
+        for version_id, handles in expected_handle_lists.items()
+    }
+    if dict(handle_by_version_id) != expected_handle_index:
+        raise ValueError("active version handle index is stale")
+    if type(next_handle) is not int or next_handle < 0 or (
+        slot_handles and next_handle <= max(slot_handles)
+    ):
+        raise ValueError("next private map occurrence handle is stale")
+
+    if any(type(draft) is not _TimelineProducedRowDraft for draft in row_drafts):
+        raise TypeError("workspace row drafts must contain exact private drafts")
+    draft_roots = tuple(draft.output_key.key_root for draft in row_drafts)
+    if len(draft_roots) != len(set(draft_roots)):
+        raise TimelineOutputKeyCollisionError(
+            output_key_root=next(
+                root for root in draft_roots if draft_roots.count(root) > 1
+            )
+        )
+    expected_draft_index = {
+        draft.output_key.key_root: draft for draft in row_drafts
+    }
+    if dict(draft_by_output_key_root) != expected_draft_index:
+        raise ValueError("workspace output-key draft index is stale")
+    drafts_by_handle = {
+        draft.occurrence_handle: draft for draft in row_drafts
+    }
+    if len(drafts_by_handle) != len(row_drafts):
+        raise ValueError("workspace row drafts must have unique occurrence handles")
+    if set(drafts_by_handle) != set(slot_handles):
+        raise ValueError("workspace rows and map occurrences must be bijective")
+    for slot in observed_slots:
+        draft = drafts_by_handle[slot.handle]
+        if (
+            not _same_output_key(draft.output_key, slot.output_key)
+            or draft.final_version is not slot.version
+        ):
+            raise ValueError(
+                "workspace row does not match its exact active map occurrence"
+            )
+    for draft in row_drafts:
+        producer_root = draft.producer.producer_root
+        if (
+            producer_root not in declared_by_root
+            or declared_by_root[producer_root] != draft.producer
+        ):
+            raise ValueError(
+                "workspace row producer is outside the declared population"
+            )
+
+    enrichment_roots = tuple(
+        enrichment.enrichment_join_root for enrichment in enrichment_joins
+    )
+    if len(enrichment_roots) != len(set(enrichment_roots)):
+        raise ValueError("workspace enrichment joins must be unique")
+    for enrichment in enrichment_joins:
+        if type(enrichment) is not TimelineVersionEnrichmentJoin:
+            raise TypeError("workspace enrichment joins must be exact")
+        event_root = enrichment.temporal_event_producer_root
+        creator_root = enrichment.creator_producer_root
+        if (
+            event_root not in declared_by_root
+            or type(declared_by_root[event_root])
+            is not TemporalEventVersionProducer
+        ):
+            raise ValueError(
+                "workspace enrichment producer is outside the declared event "
+                "population"
+            )
+        if creator_root not in declared_by_root:
+            raise ValueError(
+                "workspace enrichment creator is outside the declared population"
+            )
+
+    for producer in declared:
+        producer_root = producer.producer_root
+        join_index = join_index_by_producer_root[producer_root]
+        join = production_joins[join_index]
+        if (
+            type(join) is not TimelineVersionProductionJoin
+            or join.producer != producer
+            or join.producer.producer_root != producer_root
+        ):
+            raise ValueError(
+                "production join does not match its exact declared producer"
+            )
+        if (
+            join.input_occurrence_root != _input_root(producer)
+            or join.terminal_receipt_root != _terminal_root(producer)
+        ):
+            raise ValueError(
+                "production join predecessor roots do not match its producer"
+            )
+        producer_drafts = tuple(
+            draft
+            for draft in row_drafts
+            if draft.producer.producer_root == producer_root
+        )
+        produced_pairs = tuple(
+            sorted(
+                (
+                    (
+                        draft.row_identity,
+                        _row_root(
+                            row_identity=draft.row_identity,
+                            output_key=draft.output_key,
+                            producer=draft.producer,
+                            output_role=draft.output_role,
+                            output_subject=draft.output_subject,
+                            address=draft.address,
+                            initial_version=draft.initial_version,
+                            final_version=draft.final_version,
+                            enrichment_chain_root=draft.enrichment_chain_root,
+                        ),
+                    )
+                    for draft in producer_drafts
+                ),
+                key=lambda pair: pair[0],
+            )
+        )
+        if (
+            join.produced_row_identities
+            != tuple(identity for identity, _root in produced_pairs)
+            or join.produced_row_roots
+            != tuple(root for _identity, root in produced_pairs)
+            or join.output_count != len(produced_pairs)
+        ):
+            raise ValueError(
+                "production join output account does not match workspace rows"
+            )
+        producer_enrichment_roots = tuple(
+            sorted(
+                enrichment.enrichment_join_root
+                for enrichment in enrichment_joins
+                if enrichment.temporal_event_producer_root == producer_root
+            )
+        )
+        if (
+            join.enrichment_join_roots != producer_enrichment_roots
+            or join.enrichment_count != len(producer_enrichment_roots)
+        ):
+            raise ValueError(
+                "production join enrichment account does not match workspace "
+                "enrichments"
+            )
+
+
+@final
+class _TimelineMapWorkspaceOwnership:
+    """Unique identity proving which workspace may publish one private state."""
+
+    __slots__ = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _PreparedChronologicalReseal:
+    address: LegalAddress
+    slots: tuple[_MapVersionSlot, ...]
+    timeline: ProvisionTimeline
+    receipt: TimelineTransformationWriterReceipt
+
+
+@final
+class _TimelineMapWorkspaceState:
+    """Private mutable transaction state; only detached instances are staged."""
+
+    __slots__ = (
+        "owner",
+        "timelines",
+        "slots",
+        "row_drafts",
+        "production_joins",
+        "enrichment_joins",
+        "draft_by_output_key_root",
+        "next_handle",
+        "handle_by_version_id",
+        "declared_producers",
+        "standalone_event_input_binding",
+        "join_index_by_producer_root",
+        "standalone_event_applications",
+        "transformation_receipts",
+    )
+
+    def __init__(
+        self,
+        *,
+        owner: _TimelineMapWorkspaceOwnership,
+        timelines: dict[LegalAddress, ProvisionTimeline],
+        slots: dict[LegalAddress, list[_MapVersionSlot]],
+        row_drafts: list[_TimelineProducedRowDraft],
+        production_joins: list[TimelineVersionProductionJoin],
+        enrichment_joins: list[TimelineVersionEnrichmentJoin],
+        draft_by_output_key_root: dict[str, _TimelineProducedRowDraft],
+        next_handle: int,
+        handle_by_version_id: dict[int, tuple[int, ...]],
+        declared_producers: TimelineDeclaredProducerPopulation | None,
+        standalone_event_input_binding: tuple[
+            StandaloneEventPlanningInputPopulation,
+            StandaloneEventPlanner,
+        ]
+        | None,
+        join_index_by_producer_root: dict[str, int],
+        standalone_event_applications: list[StandaloneEventPlanApplied],
+        transformation_receipts: list[TimelineTransformationWriterReceipt],
+    ) -> None:
+        self.owner = owner
+        self.timelines = timelines
+        self.slots = slots
+        self.row_drafts = row_drafts
+        self.production_joins = production_joins
+        self.enrichment_joins = enrichment_joins
+        self.draft_by_output_key_root = draft_by_output_key_root
+        self.next_handle = next_handle
+        self.handle_by_version_id = handle_by_version_id
+        self.declared_producers = declared_producers
+        self.standalone_event_input_binding = standalone_event_input_binding
+        self.join_index_by_producer_root = join_index_by_producer_root
+        self.standalone_event_applications = standalone_event_applications
+        self.transformation_receipts = transformation_receipts
+
+    def detached(self) -> _TimelineMapWorkspaceState:
+        """Return a collection-detached candidate owned by the same workspace."""
+
+        return _TimelineMapWorkspaceState(
+            owner=self.owner,
+            timelines=dict(self.timelines),
+            slots={
+                address: list(address_slots)
+                for address, address_slots in self.slots.items()
+            },
+            row_drafts=list(self.row_drafts),
+            production_joins=list(self.production_joins),
+            enrichment_joins=list(self.enrichment_joins),
+            draft_by_output_key_root=dict(self.draft_by_output_key_root),
+            next_handle=self.next_handle,
+            handle_by_version_id=dict(self.handle_by_version_id),
+            declared_producers=self.declared_producers,
+            standalone_event_input_binding=self.standalone_event_input_binding,
+            join_index_by_producer_root=dict(
+                self.join_index_by_producer_root
+            ),
+            standalone_event_applications=list(
+                self.standalone_event_applications
+            ),
+            transformation_receipts=list(self.transformation_receipts),
+        )
+
+
 @final
 class TimelineMapWorkspace:
     """Private one-shot map workspace; freezes once via :meth:`finish`."""
 
     __slots__ = (
-        "_timelines",
-        "_slots",
-        "_row_drafts",
-        "_production_joins",
-        "_enrichment_joins",
-        "_draft_by_output_key_root",
+        "_owner",
+        "_state",
         "_base_statute_id",
         "_legacy_input_account_root",
-        "_next_handle",
-        "_handle_by_version_id",
-        "_declared_producers",
-        "_standalone_event_input_binding",
-        "_join_index_by_producer_root",
-        "_standalone_event_applications",
-        "_transformation_receipts",
         "_finished",
     )
+
+    __reduce__: None = None
+    __reduce_ex__: None = None
 
     def __init_subclass__(cls, **kwargs: Never) -> None:
         del cls, kwargs
@@ -8049,29 +8372,59 @@ class TimelineMapWorkspace:
         base_statute_id: str = "",
         legacy_input_account_root: str = "",
     ) -> None:
-        self._timelines: dict[LegalAddress, ProvisionTimeline] = {}
-        self._slots: dict[LegalAddress, list[_MapVersionSlot]] = {}
-        self._row_drafts: list[_TimelineProducedRowDraft] = []
-        self._production_joins: list[TimelineVersionProductionJoin] = []
-        self._enrichment_joins: list[TimelineVersionEnrichmentJoin] = []
-        self._draft_by_output_key_root: dict[str, _TimelineProducedRowDraft] = {}
         if type(base_statute_id) is not str:
             raise TypeError("base_statute_id must be an exact str")
+        if type(legacy_input_account_root) is not str:
+            raise TypeError("legacy_input_account_root must be an exact str")
+        self._owner = _TimelineMapWorkspaceOwnership()
+        self._state = _TimelineMapWorkspaceState(
+            owner=self._owner,
+            timelines={},
+            slots={},
+            row_drafts=[],
+            production_joins=[],
+            enrichment_joins=[],
+            draft_by_output_key_root={},
+            next_handle=0,
+            handle_by_version_id={},
+            declared_producers=None,
+            standalone_event_input_binding=None,
+            join_index_by_producer_root={},
+            standalone_event_applications=[],
+            transformation_receipts=[],
+        )
         self._base_statute_id = base_statute_id
         self._legacy_input_account_root = legacy_input_account_root
-        self._next_handle = 0
-        self._handle_by_version_id: dict[int, int] = {}
-        self._declared_producers: TimelineDeclaredProducerPopulation | None = None
-        self._standalone_event_input_binding: tuple[
-            StandaloneEventPlanningInputPopulation,
-            StandaloneEventPlanner,
-        ] | None = None
-        self._join_index_by_producer_root: dict[str, int] = {}
-        self._standalone_event_applications: list[StandaloneEventPlanApplied] = []
-        self._transformation_receipts: list[
-            TimelineTransformationWriterReceipt
-        ] = []
         self._finished = False
+
+    def _writable_state(self) -> _TimelineMapWorkspaceState:
+        if self._finished:
+            raise RuntimeError(
+                "TimelineMapWorkspace is finished and closed to writes"
+            )
+        state = self._state
+        if state.owner is not self._owner:
+            raise RuntimeError(
+                "TimelineMapWorkspace does not own its current private state"
+            )
+        return state
+
+    def _publish_candidate(
+        self,
+        *,
+        expected_state: _TimelineMapWorkspaceState,
+        candidate: _TimelineMapWorkspaceState,
+    ) -> None:
+        state = self._writable_state()
+        if state is not expected_state:
+            raise RuntimeError(
+                "timeline transaction candidate has a stale predecessor state"
+            )
+        if candidate is state or candidate.owner is not self._owner:
+            raise RuntimeError(
+                "timeline transaction publication requires a detached owned state"
+            )
+        self._state = candidate
 
     def declare_producer_population(
         self,
@@ -8101,30 +8454,27 @@ class TimelineMapWorkspace:
         predeclared rather than discovered from writes. Declaration is
         accounting only; it authorizes nothing.
         """
+        state = self._writable_state()
         if type(population) is not TimelineDeclaredProducerPopulation:
             raise TypeError(
                 "population must be an exact TimelineDeclaredProducerPopulation"
             )
-        if self._finished:
-            raise ValueError(
-                "producer population cannot be declared on a finished workspace"
-            )
-        if self._declared_producers is not None:
+        if state.declared_producers is not None:
             raise ValueError("producer population is already declared")
         if (
-            self._next_handle != 0
-            or self._row_drafts
-            or self._production_joins
-            or self._enrichment_joins
-            or self._standalone_event_applications
-            or self._transformation_receipts
-            or self._slots
-            or self._timelines
+            state.next_handle != 0
+            or state.row_drafts
+            or state.production_joins
+            or state.enrichment_joins
+            or state.standalone_event_applications
+            or state.transformation_receipts
+            or state.slots
+            or state.timelines
         ):
             raise ValueError(
                 "producer population must be declared before any timeline write"
             )
-        self._declared_producers = population
+        candidate = state.detached()
         for producer in population.writable_members():
             input_root = _input_root(producer)
             terminal_root = _terminal_root(producer)
@@ -8146,16 +8496,18 @@ class TimelineMapWorkspace:
                     enrichment_join_roots=(),
                 ),
             )
-            self._join_index_by_producer_root[producer.producer_root] = len(
-                self._production_joins
+            candidate.join_index_by_producer_root[producer.producer_root] = len(
+                candidate.production_joins
             )
-            self._production_joins.append(join)
+            candidate.production_joins.append(join)
+        candidate.declared_producers = population
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     @property
     def declared_producer_population(
         self,
     ) -> TimelineDeclaredProducerPopulation | None:
-        return self._declared_producers
+        return self._state.declared_producers
 
     def bind_standalone_event_input_population(
         self,
@@ -8165,15 +8517,12 @@ class TimelineMapWorkspace:
     ) -> None:
         """Bind exact compile inputs and their definition-time planner once."""
 
+        state = self._writable_state()
         if type(population) is not StandaloneEventPlanningInputPopulation:
             raise TypeError(
                 "population must be an exact StandaloneEventPlanningInputPopulation"
             )
-        if self._finished:
-            raise ValueError(
-                "standalone-event input population cannot bind a finished workspace"
-            )
-        if self._standalone_event_input_binding is not None:
+        if state.standalone_event_input_binding is not None:
             raise ValueError("standalone-event input population is already bound")
         if type(planner) is not FunctionType:
             raise TypeError("planner must be an exact Python function")
@@ -8199,24 +8548,33 @@ class TimelineMapWorkspace:
                 "standalone-event input population does not match the workspace "
                 "input account"
             )
-        self._standalone_event_input_binding = (population, planner)
+        candidate = state.detached()
+        candidate.standalone_event_input_binding = (population, planner)
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def _declared_join_index_for_producer(
         self,
         producer: BaseVersionProducer
         | OperationVersionProducer
         | TemporalEventVersionProducer,
+        *,
+        state: _TimelineMapWorkspaceState | None = None,
     ) -> int:
-        if self._declared_producers is None:
+        current = self._state if state is None else state
+        if current.declared_producers is None:
             raise ValueError(
                 "timeline write requires a declared producer population"
             )
-        if producer.producer_root not in self._join_index_by_producer_root:
+        if producer.producer_root not in current.join_index_by_producer_root:
             raise ValueError(
                 "timeline write producer is not in the declared producer population"
             )
-        join_index = self._join_index_by_producer_root[producer.producer_root]
-        declared_join = self._production_joins[join_index]
+        join_index = current.join_index_by_producer_root[producer.producer_root]
+        if join_index < 0 or join_index >= len(current.production_joins):
+            raise ValueError(
+                "timeline write producer has a stale declared production join index"
+            )
+        declared_join = current.production_joins[join_index]
         if (
             declared_join.producer.producer_root != producer.producer_root
             or declared_join.producer != producer
@@ -8228,23 +8586,37 @@ class TimelineMapWorkspace:
         return join_index
 
     def read_timelines(self) -> Mapping[LegalAddress, ProvisionTimeline]:
-        return MappingProxyType(dict(self._timelines))
+        return MappingProxyType(dict(self._state.timelines))
 
     def contains_address(self, address: LegalAddress) -> bool:
-        return address in self._timelines
+        return address in self._state.timelines
 
     def get_timeline(self, address: LegalAddress) -> ProvisionTimeline | None:
-        return self._timelines.get(address)
+        return self._state.timelines.get(address)
 
     def iter_timeline_items(
         self,
     ) -> tuple[tuple[LegalAddress, ProvisionTimeline], ...]:
-        return tuple(self._timelines.items())
+        return tuple(self._state.timelines.items())
 
     def install_empty_timeline(self, address: LegalAddress) -> None:
-        if address not in self._timelines:
-            self._timelines[address] = ProvisionTimeline(address=address)
-            self._slots[address] = []
+        state = self._writable_state()
+        require_exact_legal_address_projection(address)
+        if address in state.timelines:
+            if address not in state.slots:
+                raise ValueError(
+                    "empty timeline installation found no aligned slot population"
+                )
+            return
+        if address in state.slots:
+            raise ValueError(
+                "empty timeline installation found detached existing slots"
+            )
+        timeline = ProvisionTimeline(address=address)
+        candidate = state.detached()
+        candidate.timelines[address] = timeline
+        candidate.slots[address] = []
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def apply_legacy_temporal_event_without_produced_rows(
         self,
@@ -8284,20 +8656,21 @@ class TimelineMapWorkspace:
     ) -> StandaloneEventPlanningRequest:
         """Snapshot the complete current map for a capability-free planner."""
 
+        state = self._state
         if type(subject) not in {
             StandaloneEventOperationlessWriterSubject,
             StandaloneEventSelectedOperationWriterSubject,
         }:
             raise TypeError("subject must be a closed standalone-event subject")
-        input_binding = self._standalone_event_input_binding
+        input_binding = state.standalone_event_input_binding
         if input_binding is None:
             raise ValueError(
                 "standalone-event planning requires its exact input population"
             )
         input_population, _planner = input_binding
         snapshots: list[StandaloneEventTimelineSnapshot] = []
-        for address, timeline in self._timelines.items():
-            slots = self._slots.get(address)
+        for address, timeline in state.timelines.items():
+            slots = state.slots.get(address)
             if slots is None or len(slots) != len(timeline.versions):
                 raise ValueError(
                     "timeline snapshot requires exact slot/version alignment"
@@ -8348,84 +8721,31 @@ class TimelineMapWorkspace:
     def _publish_standalone_event_workspace(
         self,
         *,
-        timelines: dict[LegalAddress, ProvisionTimeline],
-        slots: dict[LegalAddress, list[_MapVersionSlot]],
-        row_drafts: list[_TimelineProducedRowDraft],
-        production_joins: list[TimelineVersionProductionJoin],
-        enrichment_joins: list[TimelineVersionEnrichmentJoin],
-        draft_by_output_key_root: dict[str, _TimelineProducedRowDraft],
-        next_handle: int,
-        handle_by_version_id: dict[int, int],
-        join_index_by_producer_root: dict[str, int],
+        expected_state: _TimelineMapWorkspaceState,
+        candidate: _TimelineMapWorkspaceState,
         application: StandaloneEventPlanApplied,
         transformation_receipts: tuple[
             TimelineTransformationWriterReceipt, ...
         ],
     ) -> None:
-        """Publish staged event state with exact rollback on a write failure."""
+        """Publish one fully detached event candidate through one assignment."""
 
-        rollback_timelines = self._timelines
-        rollback_slots = self._slots
-        rollback_row_drafts = self._row_drafts
-        rollback_production_joins = self._production_joins
-        rollback_enrichment_joins = self._enrichment_joins
-        rollback_draft_by_output_key_root = self._draft_by_output_key_root
-        rollback_next_handle = self._next_handle
-        rollback_handle_by_version_id = self._handle_by_version_id
-        rollback_join_index_by_producer_root = (
-            self._join_index_by_producer_root
-        )
-        rollback_applications = self._standalone_event_applications
-        rollback_application_values = tuple(
-            self._standalone_event_applications
-        )
-        rollback_transformation_receipts = self._transformation_receipts
-        rollback_transformation_receipt_values = tuple(
-            self._transformation_receipts
-        )
-        published = False
-        try:
-            self._timelines = timelines
-            self._slots = slots
-            self._row_drafts = row_drafts
-            self._production_joins = production_joins
-            self._enrichment_joins = enrichment_joins
-            self._draft_by_output_key_root = draft_by_output_key_root
-            self._next_handle = next_handle
-            self._handle_by_version_id = handle_by_version_id
-            self._join_index_by_producer_root = join_index_by_producer_root
-            self._standalone_event_applications.append(application)
-            self._transformation_receipts.extend(transformation_receipts)
-            published = True
-        finally:
-            if not published:
-                self._timelines = rollback_timelines
-                self._slots = rollback_slots
-                self._row_drafts = rollback_row_drafts
-                self._production_joins = rollback_production_joins
-                self._enrichment_joins = rollback_enrichment_joins
-                self._draft_by_output_key_root = (
-                    rollback_draft_by_output_key_root
-                )
-                self._next_handle = rollback_next_handle
-                self._handle_by_version_id = rollback_handle_by_version_id
-                self._join_index_by_producer_root = (
-                    rollback_join_index_by_producer_root
-                )
-                list.__setitem__(
-                    rollback_applications,
-                    slice(None),
-                    rollback_application_values,
-                )
-                list.__setitem__(
-                    rollback_transformation_receipts,
-                    slice(None),
-                    rollback_transformation_receipt_values,
-                )
-                self._standalone_event_applications = rollback_applications
-                self._transformation_receipts = (
-                    rollback_transformation_receipts
-                )
+        state = self._writable_state()
+        if state is not expected_state:
+            raise RuntimeError(
+                "standalone-event publication candidate has a stale predecessor"
+            )
+        if candidate is state or candidate.owner is not self._owner:
+            raise RuntimeError(
+                "standalone-event publication requires a detached owned candidate"
+            )
+        if type(candidate.standalone_event_applications) is not list:
+            raise TypeError("event application ledger must be an exact list")
+        if type(candidate.transformation_receipts) is not list:
+            raise TypeError("transformation receipt ledger must be an exact list")
+        candidate.standalone_event_applications.append(application)
+        candidate.transformation_receipts.extend(transformation_receipts)
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def apply_standalone_event_plan(
         self,
@@ -8467,6 +8787,7 @@ class TimelineMapWorkspace:
     ) -> StandaloneEventPlanApplicationOutcome:
         """Preflight and atomically publish one complete standalone-event plan."""
 
+        state = self._writable_state()
         if type(outcome) not in {
             StandaloneEventWriteBatch,
             StandaloneEventNoWrite,
@@ -8478,7 +8799,7 @@ class TimelineMapWorkspace:
         request = outcome.request
         subject = request.subject
         event_producer = subject.event_producer
-        input_binding = self._standalone_event_input_binding
+        input_binding = state.standalone_event_input_binding
         if input_binding is None:
             return self._standalone_event_preflight_contradiction(
                 outcome,
@@ -8547,7 +8868,7 @@ class TimelineMapWorkspace:
                 ),
                 observed=type(subject).__name__,
             )
-        if self._declared_producers is None:
+        if state.declared_producers is None:
             return self._standalone_event_preflight_contradiction(
                 outcome,
                 kind=(
@@ -8556,7 +8877,7 @@ class TimelineMapWorkspace:
                 expected=event_producer.producer_root,
                 observed="undeclared",
             )
-        if event_producer.producer_root not in self._join_index_by_producer_root:
+        if event_producer.producer_root not in state.join_index_by_producer_root:
             return self._standalone_event_preflight_contradiction(
                 outcome,
                 kind=(
@@ -8565,10 +8886,19 @@ class TimelineMapWorkspace:
                 expected=event_producer.producer_root,
                 observed="missing",
             )
-        join_index = self._join_index_by_producer_root[
+        join_index = state.join_index_by_producer_root[
             event_producer.producer_root
         ]
-        declared_join = self._production_joins[join_index]
+        if join_index < 0 or join_index >= len(state.production_joins):
+            return self._standalone_event_preflight_contradiction(
+                outcome,
+                kind=(
+                    StandaloneEventPlanPreflightContradictionKind.PRODUCER_POPULATION
+                ),
+                expected=event_producer.producer_root,
+                observed="stale join index",
+            )
+        declared_join = state.production_joins[join_index]
         if declared_join.producer != event_producer:
             return self._standalone_event_preflight_contradiction(
                 outcome,
@@ -8651,7 +8981,7 @@ class TimelineMapWorkspace:
                 )
             selected_producer_matches = tuple(
                 producer
-                for producer in self._declared_producers.operation
+                for producer in state.declared_producers.operation
                 if producer.input_occurrence_ref == operation_ref
             )
             if len(selected_producer_matches) == 1:
@@ -8669,7 +8999,7 @@ class TimelineMapWorkspace:
                 )
         already_applied = tuple(
             application
-            for application in self._standalone_event_applications
+            for application in state.standalone_event_applications
             if (
                 application.planning_outcome.request.subject.event_producer.event_occurrence_ref
                 == event_ref
@@ -8733,22 +9063,8 @@ class TimelineMapWorkspace:
                 transformation_receipts=(),
             )
             self._publish_standalone_event_workspace(
-                timelines=dict(self._timelines),
-                slots={
-                    address: list(slots)
-                    for address, slots in self._slots.items()
-                },
-                row_drafts=list(self._row_drafts),
-                production_joins=list(self._production_joins),
-                enrichment_joins=list(self._enrichment_joins),
-                draft_by_output_key_root=dict(
-                    self._draft_by_output_key_root
-                ),
-                next_handle=self._next_handle,
-                handle_by_version_id=dict(self._handle_by_version_id),
-                join_index_by_producer_root=dict(
-                    self._join_index_by_producer_root
-                ),
+                expected_state=state,
+                candidate=state.detached(),
                 application=applied,
                 transformation_receipts=(),
             )
@@ -8776,8 +9092,8 @@ class TimelineMapWorkspace:
                 )
             predecessor_ids.add(write.expected_predecessor_output_id)
             slots = (
-                self._slots[write.address]
-                if write.address in self._slots
+                state.slots[write.address]
+                if write.address in state.slots
                 else ()
             )
             matches = tuple(
@@ -8811,15 +9127,15 @@ class TimelineMapWorkspace:
                 )
 
         staged_slots = {
-            address: list(slots) for address, slots in self._slots.items()
+            address: list(slots) for address, slots in state.slots.items()
         }
-        staged_timelines = dict(self._timelines)
-        staged_row_drafts = list(self._row_drafts)
-        staged_production_joins = list(self._production_joins)
-        staged_enrichment_joins = list(self._enrichment_joins)
-        staged_drafts_by_key = dict(self._draft_by_output_key_root)
-        staged_next_handle = self._next_handle
-        staged_handle_by_version_id = dict(self._handle_by_version_id)
+        staged_timelines = dict(state.timelines)
+        staged_row_drafts = list(state.row_drafts)
+        staged_production_joins = list(state.production_joins)
+        staged_enrichment_joins = list(state.enrichment_joins)
+        staged_drafts_by_key = dict(state.draft_by_output_key_root)
+        staged_next_handle = state.next_handle
+        staged_handle_by_version_id = dict(state.handle_by_version_id)
         staged_receipts: list[TimelineTransformationWriterReceipt] = []
         snapshot_by_address = {
             snapshot.address: snapshot for snapshot in request.timeline_snapshots
@@ -8904,12 +9220,17 @@ class TimelineMapWorkspace:
                 staged_drafts_by_key[draft.output_key.key_root] = draft
                 staged_row_drafts.append(draft)
                 successor_version_id = id(write.successor_version)
-                if successor_version_id in staged_handle_by_version_id:
+                successor_handles = (
+                    staged_handle_by_version_id[successor_version_id]
+                    if successor_version_id in staged_handle_by_version_id
+                    else ()
+                )
+                if draft.occurrence_handle in successor_handles:
                     raise ValueError(
-                        "standalone-event append reused an existing version object"
+                        "standalone-event append reused an occurrence handle"
                     )
-                staged_handle_by_version_id[successor_version_id] = (
-                    draft.occurrence_handle
+                staged_handle_by_version_id[successor_version_id] = tuple(
+                    sorted((*successor_handles, draft.occurrence_handle))
                 )
                 staged_next_handle += 1
                 continue
@@ -9017,7 +9338,7 @@ class TimelineMapWorkspace:
                 final_version=updated_draft.final_version,
                 enrichment_chain_root=updated_draft.enrichment_chain_root,
             )
-            creator_join_index = self._join_index_by_producer_root[
+            creator_join_index = state.join_index_by_producer_root[
                 predecessor_draft.producer.producer_root
             ]
             updated_creator_join = _replace_output_row(
@@ -9043,21 +9364,38 @@ class TimelineMapWorkspace:
             del staged_drafts_by_key[predecessor_draft.output_key.key_root]
             staged_drafts_by_key[updated_draft.output_key.key_root] = updated_draft
             predecessor_version_id = id(predecessor_slot.version)
-            if (
-                staged_handle_by_version_id.get(predecessor_version_id)
-                != predecessor_slot.handle
-            ):
+            predecessor_handles = (
+                staged_handle_by_version_id[predecessor_version_id]
+                if predecessor_version_id in staged_handle_by_version_id
+                else ()
+            )
+            if predecessor_handles.count(predecessor_slot.handle) != 1:
                 raise ValueError(
                     "preflighted predecessor lost its exact occurrence handle"
                 )
             successor_version_id = id(write.successor_version)
-            if successor_version_id in staged_handle_by_version_id:
-                raise ValueError(
-                    "standalone-event replacement reused an existing version object"
+            remaining_predecessor_handles = tuple(
+                handle
+                for handle in predecessor_handles
+                if handle != predecessor_slot.handle
+            )
+            if remaining_predecessor_handles:
+                staged_handle_by_version_id[predecessor_version_id] = (
+                    remaining_predecessor_handles
                 )
-            del staged_handle_by_version_id[predecessor_version_id]
-            staged_handle_by_version_id[successor_version_id] = (
-                predecessor_slot.handle
+            else:
+                del staged_handle_by_version_id[predecessor_version_id]
+            successor_handles = (
+                staged_handle_by_version_id[successor_version_id]
+                if successor_version_id in staged_handle_by_version_id
+                else ()
+            )
+            if predecessor_slot.handle in successor_handles:
+                raise ValueError(
+                    "standalone-event replacement reused an occurrence handle"
+                )
+            staged_handle_by_version_id[successor_version_id] = tuple(
+                sorted((*successor_handles, predecessor_slot.handle))
             )
             slots[coordinate] = _MapVersionSlot(
                 handle=predecessor_slot.handle,
@@ -9113,7 +9451,8 @@ class TimelineMapWorkspace:
             planning_outcome=outcome,
             transformation_receipts=tuple(staged_receipts),
         )
-        self._publish_standalone_event_workspace(
+        candidate = _TimelineMapWorkspaceState(
+            owner=state.owner,
             timelines=staged_timelines,
             slots=staged_slots,
             row_drafts=staged_row_drafts,
@@ -9122,9 +9461,21 @@ class TimelineMapWorkspace:
             draft_by_output_key_root=staged_drafts_by_key,
             next_handle=staged_next_handle,
             handle_by_version_id=staged_handle_by_version_id,
-            join_index_by_producer_root=dict(
-                self._join_index_by_producer_root
+            declared_producers=state.declared_producers,
+            standalone_event_input_binding=(
+                state.standalone_event_input_binding
             ),
+            join_index_by_producer_root=dict(
+                state.join_index_by_producer_root
+            ),
+            standalone_event_applications=list(
+                state.standalone_event_applications
+            ),
+            transformation_receipts=list(state.transformation_receipts),
+        )
+        self._publish_standalone_event_workspace(
+            expected_state=state,
+            candidate=candidate,
             application=applied,
             transformation_receipts=tuple(staged_receipts),
         )
@@ -9134,24 +9485,25 @@ class TimelineMapWorkspace:
         self,
         handle: int,
     ) -> BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer:
-        for draft in self._row_drafts:
+        for draft in self._state.row_drafts:
             if draft.occurrence_handle == handle:
                 return draft.producer
         raise ValueError("temporal enrichment could not locate creator producer")
 
     def _sync_timeline_from_slots(self, address: LegalAddress) -> None:
-        slots = self._slots[address] if address in self._slots else []
-        if not slots:
-            self._timelines.pop(address, None)
-            return
-        self._timelines[address] = ProvisionTimeline(
-            address=address,
-            versions=tuple(slot.version for slot in slots),
+        self._writable_state()
+        del address
+        raise RuntimeError(
+            "direct slot-to-timeline synchronization is unavailable; publish a "
+            "detached workspace transaction"
         )
 
     def _sync_all_timelines_from_slots(self) -> None:
-        for address in set(self._timelines) | set(self._slots):
-            self._sync_timeline_from_slots(address)
+        self._writable_state()
+        raise RuntimeError(
+            "direct slot-to-timeline synchronization is unavailable; publish a "
+            "detached workspace transaction"
+        )
 
     def _replace_slot_version(
         self,
@@ -9164,30 +9516,22 @@ class TimelineMapWorkspace:
             _same_identity_address
         ),
     ) -> None:
-        if not _same_address(output_key.address, address):
-            raise ValueError("map slot address does not match its OutputKey")
-        slots = self._slots.get(address)
-        if slots is None:
-            raise ValueError("enrichment could not locate map occurrence handle")
-        for index, slot in enumerate(slots):
-            if slot.handle == handle:
-                self._handle_by_version_id.pop(id(slot.version), None)
-                self._handle_by_version_id[id(version)] = handle
-                slots[index] = _MapVersionSlot(
-                    handle=handle,
-                    output_key=output_key,
-                    version=version,
-                )
-                self._sync_timeline_from_slots(address)
-                return
-        raise ValueError("enrichment could not locate map occurrence handle")
+        self._writable_state()
+        del address, handle, version, output_key, _same_address
+        raise RuntimeError(
+            "direct slot replacement is unavailable; publish a detached "
+            "workspace transaction"
+        )
 
     def _slot_for_handle(
         self,
         address: LegalAddress,
         handle: int,
+        *,
+        state: _TimelineMapWorkspaceState | None = None,
     ) -> _MapVersionSlot:
-        slots = self._slots.get(address)
+        current = self._state if state is None else state
+        slots = current.slots.get(address)
         if slots is None:
             raise ValueError("map occurrence handle has no current address")
         matches = tuple(slot for slot in slots if slot.handle == handle)
@@ -9195,6 +9539,50 @@ class TimelineMapWorkspace:
             raise ValueError("map occurrence handle does not resolve exactly once")
         (resolved_slot,) = matches
         return resolved_slot
+
+    def _aligned_prior_slots(
+        self,
+        state: _TimelineMapWorkspaceState,
+        address: LegalAddress,
+    ) -> tuple[_MapVersionSlot, ...]:
+        has_timeline = address in state.timelines
+        has_slots = address in state.slots
+        if has_timeline != has_slots:
+            raise ValueError(
+                "timeline landing requires an aligned map and slot population"
+            )
+        if not has_timeline:
+            return ()
+        timeline = state.timelines[address]
+        slots = tuple(state.slots[address])
+        if len(slots) != len(timeline.versions) or any(
+            slot.version is not timeline.versions[coordinate]
+            for coordinate, slot in enumerate(slots)
+        ):
+            raise ValueError(
+                "timeline landing requires exact slot/version predecessors"
+            )
+        return slots
+
+    def _fresh_landing_handle(
+        self,
+        state: _TimelineMapWorkspaceState,
+        version: ProvisionVersion,
+        _validate_version: Callable[[ProvisionVersion], None] = (
+            _validate_final_version_carrier
+        ),
+    ) -> int:
+        _validate_version(version)
+        handle = state.next_handle
+        if type(handle) is not int or handle < 0:
+            raise ValueError("timeline landing requires a non-negative next handle")
+        if any(
+            slot.handle == handle
+            for address_slots in state.slots.values()
+            for slot in address_slots
+        ) or any(draft.occurrence_handle == handle for draft in state.row_drafts):
+            raise ValueError("timeline landing next handle is stale")
+        return handle
 
     def _seed_base_version(
         self,
@@ -9215,17 +9603,28 @@ class TimelineMapWorkspace:
             _production_join_with_base_row
         ),
     ) -> None:
+        state = self._writable_state()
+        require_exact_legal_address_projection(address)
         if type(producer) is not BaseVersionProducer:
             raise TypeError("producer must be an exact BaseVersionProducer")
         if producer.seed_kind != seed_kind:
             raise ValueError(
                 f"base seed producer must have seed_kind {seed_kind!r}"
             )
-        join_index = self._declared_join_index_for_producer(producer)
-        if self._production_joins[join_index].output_count != 0:
+        join_index = self._declared_join_index_for_producer(
+            producer,
+            state=state,
+        )
+        if state.production_joins[join_index].output_count != 0:
             raise ValueError(
                 "a declared base producer seeds exactly one timeline version"
             )
+        prior_slots = self._aligned_prior_slots(state, address)
+        if prior_slots:
+            raise ValueError(
+                "base landing requires an empty timeline predecessor"
+            )
+        occurrence_handle = self._fresh_landing_handle(state, version)
         subject = _build_subject(
             output_role=output_role,
             address=address,
@@ -9238,10 +9637,10 @@ class TimelineMapWorkspace:
             address=address,
             initial_version=version,
             final_version=version,
-            occurrence_handle=self._next_handle,
+            occurrence_handle=occurrence_handle,
         )
         output_key_root = draft.output_key.key_root
-        if output_key_root in self._draft_by_output_key_root:
+        if output_key_root in state.draft_by_output_key_root:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
@@ -9261,27 +9660,31 @@ class TimelineMapWorkspace:
             version=version,
             output_key=draft.output_key,
             handle=draft.occurrence_handle,
-            prior_slots=(
-                tuple(self._slots[address]) if address in self._slots else ()
-            ),
+            prior_slots=prior_slots,
             replace_prior_slots=True,
         )
         updated_join = _add_base_row(
-            self._production_joins[join_index],
+            state.production_joins[join_index],
             row_identity=draft.row_identity,
             row_root=row_root,
         )
-
-        # Commit only prevalidated values.  No method dispatch occurs after
-        # this first mutation, so subclass/override behavior cannot interpose
-        # between the serving slot and its row/join account.
-        self._next_handle += 1
-        self._slots[address] = list(prepared.slots)
-        self._handle_by_version_id[id(version)] = prepared.slot.handle
-        self._timelines[address] = prepared.timeline
-        self._draft_by_output_key_root[output_key_root] = draft
-        self._row_drafts.append(draft)
-        self._production_joins[join_index] = updated_join
+        candidate = state.detached()
+        candidate.next_handle = occurrence_handle + 1
+        candidate.slots[address] = list(prepared.slots)
+        version_id = id(version)
+        version_handles = (
+            candidate.handle_by_version_id[version_id]
+            if version_id in candidate.handle_by_version_id
+            else ()
+        )
+        candidate.handle_by_version_id[version_id] = tuple(
+            sorted((*version_handles, prepared.slot.handle))
+        )
+        candidate.timelines[address] = prepared.timeline
+        candidate.draft_by_output_key_root[output_key_root] = draft
+        candidate.row_drafts.append(draft)
+        candidate.production_joins[join_index] = updated_join
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def seed_base_structural_version(
         self,
@@ -9290,6 +9693,7 @@ class TimelineMapWorkspace:
         version: ProvisionVersion,
         producer: BaseVersionProducer,
     ) -> None:
+        self._writable_state()
         self._seed_base_version(
             address=address,
             version=version,
@@ -9305,6 +9709,7 @@ class TimelineMapWorkspace:
         version: ProvisionVersion,
         producer: BaseVersionProducer,
     ) -> None:
+        self._writable_state()
         self._seed_base_version(
             address=address,
             version=version,
@@ -9353,13 +9758,28 @@ class TimelineMapWorkspace:
             _production_join_with_output_row
         ),
     ) -> None:
+        state = self._writable_state()
+        require_exact_legal_address_projection(address)
+        if output_role not in {
+            TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT,
+            TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+            TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
+            TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
+        }:
+            raise ValueError("operation landing received a non-operation output role")
         producer = self._operation_producer(
             occurrence_coordinate=occurrence_coordinate,
             candidate_occurrence_root=candidate_occurrence_root,
             operation_occurrence_root=operation_occurrence_root,
             execution_terminal_receipt_root=execution_terminal_receipt_root,
         )
-        join_index = self._declared_join_index_for_producer(producer)
+        join_index = self._declared_join_index_for_producer(
+            producer,
+            state=state,
+        )
+        prior_slots = self._aligned_prior_slots(state, address)
+        occurrence_handle = self._fresh_landing_handle(state, version)
         subject = _build_subject(
             output_role=output_role,
             address=address,
@@ -9372,10 +9792,10 @@ class TimelineMapWorkspace:
             address=address,
             initial_version=version,
             final_version=version,
-            occurrence_handle=self._next_handle,
+            occurrence_handle=occurrence_handle,
         )
         output_key_root = draft.output_key.key_root
-        if output_key_root in self._draft_by_output_key_root:
+        if output_key_root in state.draft_by_output_key_root:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
@@ -9395,24 +9815,31 @@ class TimelineMapWorkspace:
             version=version,
             output_key=draft.output_key,
             handle=draft.occurrence_handle,
-            prior_slots=(
-                tuple(self._slots[address]) if address in self._slots else ()
-            ),
+            prior_slots=prior_slots,
             replace_prior_slots=False,
         )
         updated_join = _add_output_row(
-            self._production_joins[join_index],
+            state.production_joins[join_index],
             row_identity=draft.row_identity,
             row_root=row_root,
         )
-
-        self._next_handle += 1
-        self._slots[address] = list(prepared.slots)
-        self._handle_by_version_id[id(version)] = prepared.slot.handle
-        self._timelines[address] = prepared.timeline
-        self._draft_by_output_key_root[output_key_root] = draft
-        self._row_drafts.append(draft)
-        self._production_joins[join_index] = updated_join
+        candidate = state.detached()
+        candidate.next_handle = occurrence_handle + 1
+        candidate.slots[address] = list(prepared.slots)
+        version_id = id(version)
+        version_handles = (
+            candidate.handle_by_version_id[version_id]
+            if version_id in candidate.handle_by_version_id
+            else ()
+        )
+        candidate.handle_by_version_id[version_id] = tuple(
+            sorted((*version_handles, prepared.slot.handle))
+        )
+        candidate.timelines[address] = prepared.timeline
+        candidate.draft_by_output_key_root[output_key_root] = draft
+        candidate.row_drafts.append(draft)
+        candidate.production_joins[join_index] = updated_join
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def land_operation_primary(
         self,
@@ -9424,6 +9851,7 @@ class TimelineMapWorkspace:
         operation_occurrence_root: str,
         execution_terminal_receipt_root: str,
     ) -> None:
+        self._writable_state()
         self._land_operation_role(
             address=address,
             version=version,
@@ -9444,6 +9872,7 @@ class TimelineMapWorkspace:
         operation_occurrence_root: str,
         execution_terminal_receipt_root: str,
     ) -> None:
+        self._writable_state()
         self._land_operation_role(
             address=address,
             version=version,
@@ -9464,6 +9893,7 @@ class TimelineMapWorkspace:
         operation_occurrence_root: str,
         execution_terminal_receipt_root: str,
     ) -> None:
+        self._writable_state()
         self._land_operation_role(
             address=address,
             version=version,
@@ -9484,6 +9914,7 @@ class TimelineMapWorkspace:
         operation_occurrence_root: str,
         execution_terminal_receipt_root: str,
     ) -> None:
+        self._writable_state()
         self._land_operation_role(
             address=address,
             version=version,
@@ -9504,6 +9935,7 @@ class TimelineMapWorkspace:
         operation_occurrence_root: str,
         execution_terminal_receipt_root: str,
     ) -> None:
+        self._writable_state()
         self._land_operation_role(
             address=address,
             version=version,
@@ -9532,13 +9964,20 @@ class TimelineMapWorkspace:
             _production_join_with_output_row
         ),
     ) -> None:
+        state = self._writable_state()
+        require_exact_legal_address_projection(address)
         if type(event_occurrence_ref) is not TimelineInputOccurrenceRef:
             raise TypeError("event_occurrence_ref must be TimelineInputOccurrenceRef")
         producer = TemporalEventVersionProducer(
             event_occurrence_ref=event_occurrence_ref,
             event_occurrence_root=event_occurrence_root,
         )
-        join_index = self._declared_join_index_for_producer(producer)
+        join_index = self._declared_join_index_for_producer(
+            producer,
+            state=state,
+        )
+        prior_slots = self._aligned_prior_slots(state, address)
+        occurrence_handle = self._fresh_landing_handle(state, version)
         subject = _build_subject(
             output_role=TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT,
             address=address,
@@ -9551,10 +9990,10 @@ class TimelineMapWorkspace:
             address=address,
             initial_version=version,
             final_version=version,
-            occurrence_handle=self._next_handle,
+            occurrence_handle=occurrence_handle,
         )
         output_key_root = draft.output_key.key_root
-        if output_key_root in self._draft_by_output_key_root:
+        if output_key_root in state.draft_by_output_key_root:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
@@ -9574,24 +10013,31 @@ class TimelineMapWorkspace:
             version=version,
             output_key=draft.output_key,
             handle=draft.occurrence_handle,
-            prior_slots=(
-                tuple(self._slots[address]) if address in self._slots else ()
-            ),
+            prior_slots=prior_slots,
             replace_prior_slots=False,
         )
         updated_join = _add_output_row(
-            self._production_joins[join_index],
+            state.production_joins[join_index],
             row_identity=draft.row_identity,
             row_root=row_root,
         )
-
-        self._next_handle += 1
-        self._slots[address] = list(prepared.slots)
-        self._handle_by_version_id[id(version)] = prepared.slot.handle
-        self._timelines[address] = prepared.timeline
-        self._draft_by_output_key_root[output_key_root] = draft
-        self._row_drafts.append(draft)
-        self._production_joins[join_index] = updated_join
+        candidate = state.detached()
+        candidate.next_handle = occurrence_handle + 1
+        candidate.slots[address] = list(prepared.slots)
+        version_id = id(version)
+        version_handles = (
+            candidate.handle_by_version_id[version_id]
+            if version_id in candidate.handle_by_version_id
+            else ()
+        )
+        candidate.handle_by_version_id[version_id] = tuple(
+            sorted((*version_handles, prepared.slot.handle))
+        )
+        candidate.timelines[address] = prepared.timeline
+        candidate.draft_by_output_key_root[output_key_root] = draft
+        candidate.row_drafts.append(draft)
+        candidate.production_joins[join_index] = updated_join
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def enrich_landed_version(
         self,
@@ -9640,16 +10086,19 @@ class TimelineMapWorkspace:
         ),
         _enrichment_schema: str = _ENRICHMENT_JOIN_SCHEMA,
     ) -> None:
+        state = self._writable_state()
+        require_exact_legal_address_projection(address)
         if type(temporal_event_producer) is not TemporalEventVersionProducer:
             raise TypeError(
                 "temporal enrichment requires an exact TemporalEventVersionProducer"
             )
         join_index = self._declared_join_index_for_producer(
-            temporal_event_producer
+            temporal_event_producer,
+            state=state,
         )
         matching_drafts = tuple(
             existing
-            for existing in self._row_drafts
+            for existing in state.row_drafts
             if existing.occurrence_handle == occurrence_handle
         )
         if len(matching_drafts) != 1:
@@ -9660,7 +10109,11 @@ class TimelineMapWorkspace:
         _require_root(creator_producer_root)
         if draft.producer.producer_root != creator_producer_root:
             raise ValueError("enrichment creator root does not match its creator draft")
-        current_slot = self._slot_for_handle(address, occurrence_handle)
+        current_slot = self._slot_for_handle(
+            address,
+            occurrence_handle,
+            state=state,
+        )
         if not _same_output_key(current_slot.output_key, draft.output_key):
             raise ValueError("enrichment current slot does not join its creator draft")
         _validate_version(before_version)
@@ -9676,6 +10129,17 @@ class TimelineMapWorkspace:
                 "enrichment before_version does not match the exact current slot "
                 "version under canonical projection"
             )
+        predecessor_version_id = id(current_slot.version)
+        predecessor_handles = (
+            state.handle_by_version_id[predecessor_version_id]
+            if predecessor_version_id in state.handle_by_version_id
+            else ()
+        )
+        if predecessor_handles.count(occurrence_handle) != 1:
+            raise ValueError(
+                "enrichment before_version has a stale occurrence handle"
+            )
+        successor_version_id = id(after_version)
         changed_fields = _derive_changed_fields(before_version, after_version)
         before_root = _version_root(before_version)
         enrichment = _enrichment_join_type(
@@ -9715,8 +10179,8 @@ class TimelineMapWorkspace:
             enrichment_chain_root=enrichment.enrichment_join_root,
         )
         updated_key_root = updated.output_key.key_root
-        if updated_key_root in self._draft_by_output_key_root:
-            existing = self._draft_by_output_key_root[updated_key_root]
+        if updated_key_root in state.draft_by_output_key_root:
+            existing = state.draft_by_output_key_root[updated_key_root]
             if existing is not draft:
                 raise TimelineOutputKeyCollisionError(
                     output_key_root=updated_key_root
@@ -9744,10 +10208,11 @@ class TimelineMapWorkspace:
             enrichment_chain_root=updated.enrichment_chain_root,
         )
         creator_join_index = self._declared_join_index_for_producer(
-            draft.producer
+            draft.producer,
+            state=state,
         )
         updated_creator_join = _replace_output_row(
-            self._production_joins[creator_join_index],
+            state.production_joins[creator_join_index],
             old_row_identity=draft.row_identity,
             old_row_root=old_row_root,
             new_row_identity=updated.row_identity,
@@ -9756,7 +10221,7 @@ class TimelineMapWorkspace:
         temporal_join = (
             updated_creator_join
             if creator_join_index == join_index
-            else self._production_joins[join_index]
+            else state.production_joins[join_index]
         )
         updated_temporal_join = _add_enrichment(
             temporal_join,
@@ -9764,7 +10229,7 @@ class TimelineMapWorkspace:
         )
         slot_coordinates = tuple(
             coordinate
-            for coordinate, slot in enumerate(self._slots[address])
+            for coordinate, slot in enumerate(state.slots[address])
             if slot.handle == occurrence_handle
         )
         if len(slot_coordinates) != 1:
@@ -9805,76 +10270,95 @@ class TimelineMapWorkspace:
                 ),
             ),
         )
-        draft_index = self._row_drafts.index(draft)
-        self._replace_slot_version(
-            address,
+        draft_index = state.row_drafts.index(draft)
+        replacement_slot = _MapVersionSlot(
             handle=occurrence_handle,
-            version=after_version,
             output_key=updated.output_key,
+            version=after_version,
         )
-        self._enrichment_joins.append(enrichment)
-        del self._draft_by_output_key_root[draft.output_key.key_root]
-        self._draft_by_output_key_root[updated_key_root] = updated
-        self._row_drafts[draft_index] = updated
-        self._production_joins[creator_join_index] = updated_creator_join
-        self._production_joins[join_index] = updated_temporal_join
-        self._transformation_receipts.append(transformation_receipt)
+        replacement_slots = list(state.slots[address])
+        replacement_slots[slot_coordinate] = replacement_slot
+        replacement_timeline = ProvisionTimeline(
+            address=address,
+            versions=tuple(slot.version for slot in replacement_slots),
+        )
+        candidate = state.detached()
+        candidate.slots[address] = replacement_slots
+        remaining_predecessor_handles = tuple(
+            handle for handle in predecessor_handles if handle != occurrence_handle
+        )
+        if remaining_predecessor_handles:
+            candidate.handle_by_version_id[predecessor_version_id] = (
+                remaining_predecessor_handles
+            )
+        else:
+            del candidate.handle_by_version_id[predecessor_version_id]
+        successor_handles = (
+            candidate.handle_by_version_id[successor_version_id]
+            if successor_version_id in candidate.handle_by_version_id
+            else ()
+        )
+        if occurrence_handle in successor_handles:
+            raise ValueError(
+                "enrichment successor reused the current occurrence handle"
+            )
+        candidate.handle_by_version_id[successor_version_id] = tuple(
+            sorted((*successor_handles, occurrence_handle))
+        )
+        candidate.timelines[address] = replacement_timeline
+        candidate.enrichment_joins.append(enrichment)
+        del candidate.draft_by_output_key_root[draft.output_key.key_root]
+        candidate.draft_by_output_key_root[updated_key_root] = updated
+        candidate.row_drafts[draft_index] = updated
+        candidate.production_joins[creator_join_index] = updated_creator_join
+        candidate.production_joins[join_index] = updated_temporal_join
+        candidate.transformation_receipts.append(transformation_receipt)
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def sync_slots_after_external_timeline_mutation(
         self,
         before_timelines: Mapping[LegalAddress, ProvisionTimeline],
     ) -> None:
-        """Preserve private occurrence handles after legacy timeline mutators run."""
+        """Refuse the predecessor route that synchronized an external mutation."""
 
-        for address in set(before_timelines) | set(self._timelines):
-            timeline = self._timelines.get(address)
-            if timeline is None:
-                self._slots.pop(address, None)
-                continue
-            old_slots = self._slots[address] if address in self._slots else []
-            old_by_version_id = {id(slot.version): slot for slot in old_slots}
-            new_slots: list[_MapVersionSlot] = []
-            for version in timeline.versions:
-                existing = old_by_version_id.get(id(version))
-                if existing is not None:
-                    new_slots.append(existing)
-                    self._handle_by_version_id[id(version)] = existing.handle
-                    continue
-                raise ValueError(
-                    "external timeline mutation introduced a version without an "
-                    "intrinsic OutputKey"
-                )
-            self._slots[address] = new_slots
-            self._sync_timeline_from_slots(address)
+        self._writable_state()
+        del before_timelines
+        raise RuntimeError(
+            "external timeline mutation synchronization is unavailable; all map "
+            "writes must publish through the workspace"
+        )
 
-    def reseal_chronological_order(
+    def _prepare_chronological_reseal(
         self,
+        state: _TimelineMapWorkspaceState,
         address: LegalAddress,
         *,
-        _version_root: Callable[[ProvisionVersion], str] = (
-            _provision_version_root
-        ),
-    ) -> None:
-        timeline = self._timelines.get(address)
+        version_root: Callable[[ProvisionVersion], str],
+    ) -> _PreparedChronologicalReseal | None:
+        timeline = state.timelines.get(address)
         if timeline is None:
-            return
-        if self._declared_producers is None:
+            return None
+        if state.declared_producers is None:
             raise ValueError(
                 "chronological resealing requires a declared producer population"
             )
         from lawvm.core.ir import reseal_provision_timeline_chronological_order
 
+        slots = self._aligned_prior_slots(state, address)
         resealed = reseal_provision_timeline_chronological_order(timeline)
-        slots = self._slots[address] if address in self._slots else []
         slot_by_version_id = {id(slot.version): slot for slot in slots}
+        if len(slot_by_version_id) != len(slots):
+            raise ValueError(
+                "chronological reorder requires unique version objects"
+            )
         reordered: list[_MapVersionSlot] = []
         for version in resealed.versions:
-            slot = slot_by_version_id.get(id(version))
-            if slot is None:
+            version_id = id(version)
+            if version_id not in slot_by_version_id:
                 raise ValueError(
                     "chronological reorder lost a private map occurrence handle"
                 )
-            reordered.append(slot)
+            reordered.append(slot_by_version_id[version_id])
         if len(reordered) != len(slots):
             raise ValueError(
                 "chronological reorder does not biject to map occurrence handles"
@@ -9882,12 +10366,10 @@ class TimelineMapWorkspace:
         before_output_ids = tuple(slot.output_key.key_root for slot in slots)
         after_output_ids = tuple(slot.output_key.key_root for slot in reordered)
         if before_output_ids == after_output_ids:
-            return
-        before_commitments = tuple(
-            _version_root(slot.version) for slot in slots
-        )
+            return None
+        before_commitments = tuple(version_root(slot.version) for slot in slots)
         after_commitments = tuple(
-            _version_root(slot.version) for slot in reordered
+            version_root(slot.version) for slot in reordered
         )
         before_coordinate_by_output = {
             slot.output_key.key_root: coordinate
@@ -9896,7 +10378,7 @@ class TimelineMapWorkspace:
         transformation = TimelineChronologicalResealingTransformation(
             writer_subject=TimelineChronologicalResealWriterSubject(
                 declared_producer_population_root=(
-                    self._declared_producers.population_root
+                    state.declared_producers.population_root
                 )
             ),
             address=address,
@@ -9911,7 +10393,7 @@ class TimelineMapWorkspace:
                 TimelineMapCoordinateReceipt(
                     address=address,
                     output_occurrence_id=slot.output_key.key_root,
-                    version_commitment=_version_root(slot.version),
+                    version_commitment=version_root(slot.version),
                     before_coordinate=before_coordinate_by_output[
                         slot.output_key.key_root
                     ],
@@ -9920,13 +10402,63 @@ class TimelineMapWorkspace:
                 for coordinate, slot in enumerate(reordered)
             ),
         )
-        self._slots[address] = reordered
-        self._sync_timeline_from_slots(address)
-        self._transformation_receipts.append(receipt)
+        return _PreparedChronologicalReseal(
+            address=address,
+            slots=tuple(reordered),
+            timeline=resealed,
+            receipt=receipt,
+        )
 
-    def reseal_all_chronological_orders(self) -> None:
-        for address in list(self._timelines):
-            self.reseal_chronological_order(address)
+    def reseal_chronological_order(
+        self,
+        address: LegalAddress,
+        *,
+        _version_root: Callable[[ProvisionVersion], str] = (
+            _provision_version_root
+        ),
+    ) -> None:
+        state = self._writable_state()
+        require_exact_legal_address_projection(address)
+        prepared = self._prepare_chronological_reseal(
+            state,
+            address,
+            version_root=_version_root,
+        )
+        if prepared is None:
+            return
+        candidate = state.detached()
+        candidate.slots[address] = list(prepared.slots)
+        candidate.timelines[address] = prepared.timeline
+        candidate.transformation_receipts.append(prepared.receipt)
+        self._publish_candidate(expected_state=state, candidate=candidate)
+
+    def reseal_all_chronological_orders(
+        self,
+        _version_root: Callable[[ProvisionVersion], str] = (
+            _provision_version_root
+        ),
+    ) -> None:
+        state = self._writable_state()
+        prepared_rows = tuple(
+            prepared
+            for address in tuple(state.timelines)
+            if (
+                prepared := self._prepare_chronological_reseal(
+                    state,
+                    address,
+                    version_root=_version_root,
+                )
+            )
+            is not None
+        )
+        if not prepared_rows:
+            return
+        candidate = state.detached()
+        for prepared in prepared_rows:
+            candidate.slots[prepared.address] = list(prepared.slots)
+            candidate.timelines[prepared.address] = prepared.timeline
+            candidate.transformation_receipts.append(prepared.receipt)
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def finish(
         self,
@@ -9938,6 +10470,9 @@ class TimelineMapWorkspace:
         _reconcile: Callable[..., tuple[TimelineVersionReconciliationReceipt, ...]] = (
             _build_reconciliation_receipts
         ),
+        _require_totality: Callable[..., None] = (
+            _require_workspace_production_join_totality
+        ),
         _produced_population_schema: str = _PRODUCED_VERSION_POPULATION_SCHEMA,
         _production_schema: str = _PRODUCTION_JOIN_SCHEMA,
         _enrichment_schema: str = _ENRICHMENT_JOIN_SCHEMA,
@@ -9945,15 +10480,29 @@ class TimelineMapWorkspace:
     ) -> TimelineMapWorkspaceFinishBundle:
         if self._finished:
             raise RuntimeError("TimelineMapWorkspace.finish is one-shot")
-        if self._declared_producers is None:
+        state = self._writable_state()
+        declared_producers = state.declared_producers
+        if declared_producers is None:
             raise ValueError(
                 "TimelineMapWorkspace.finish requires a declared producer population"
             )
-        _validate_timeline_map(self._timelines)
-        self._finished = True
+        _validate_timeline_map(state.timelines)
+        _require_totality(
+            declared_population=declared_producers,
+            timelines=state.timelines,
+            slots=state.slots,
+            row_drafts=state.row_drafts,
+            production_joins=state.production_joins,
+            enrichment_joins=state.enrichment_joins,
+            draft_by_output_key_root=state.draft_by_output_key_root,
+            next_handle=state.next_handle,
+            handle_by_version_id=state.handle_by_version_id,
+            join_index_by_producer_root=state.join_index_by_producer_root,
+            _row_root=_row_root,
+        )
         canonical_drafts = tuple(
             sorted(
-                self._row_drafts,
+                state.row_drafts,
                 key=lambda draft: _row_root(
                     row_identity=draft.row_identity,
                     output_key=draft.output_key,
@@ -10003,13 +10552,13 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        reconciliation = _reconcile(self._slots, population)
+        reconciliation = _reconcile(state.slots, population)
         production_joins = tuple(
-            sorted(self._production_joins, key=lambda join: join.join_root)
+            sorted(state.production_joins, key=lambda join: join.join_root)
         )
         enrichment_joins = tuple(
             sorted(
-                self._enrichment_joins,
+                state.enrichment_joins,
                 key=lambda join: join.enrichment_join_root,
             )
         )
@@ -10042,15 +10591,21 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        return TimelineMapWorkspaceFinishBundle(
-            timelines=MappingProxyType(dict(self._timelines)),
+        bundle = TimelineMapWorkspaceFinishBundle(
+            timelines=MappingProxyType(dict(state.timelines)),
             produced_version_population=population,
             join_populations=joins,
             standalone_event_applications=tuple(
-                self._standalone_event_applications
+                state.standalone_event_applications
             ),
-            transformation_receipts=tuple(self._transformation_receipts),
+            transformation_receipts=tuple(state.transformation_receipts),
         )
+        if self._state is not state or self._finished:
+            raise RuntimeError(
+                "TimelineMapWorkspace.finish observed a stale predecessor state"
+            )
+        self._finished = True
+        return bundle
 
 
 def _indexed_version_joins_enrichment_chain(
