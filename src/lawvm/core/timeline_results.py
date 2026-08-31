@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, final, get_args
 
@@ -2095,6 +2096,137 @@ def _materialization_residual_wire(residual: Residual) -> dict[str, JsonValue]:
     }
 
 
+class TimelineIssueEventFact(StrEnum):
+    """Closed semantic facts for one standalone temporal-event subject."""
+
+    NO_MATCHING_ADDRESS = "no_matching_address"
+    MISSING_EXECUTION_DATE = "missing_execution_date"
+    UNSUPPORTED_APPLICABILITY_DIMENSION = (
+        "unsupported_applicability_dimension"
+    )
+    NO_ACTIVE_CONTENT = "no_active_content"
+    EMPTY_SAME_DAY_INTERVAL = "empty_same_day_interval"
+    NO_PRIOR_SUBSTANTIVE_CONTENT = "no_prior_substantive_content"
+
+
+class TimelineIssueSelectionConflictKind(StrEnum):
+    """Closed selection-conflict families retained by the output account."""
+
+    SAME_SOURCE_EQUAL_RANK = "same_source_equal_rank"
+    CROSS_SOURCE_SAME_MOMENT = "cross_source_same_moment"
+
+
+class TimelineIssueExpectedObservedFact(StrEnum):
+    """Closed planner facts that carry an expected/observed comparison."""
+
+    EVENT_OCCURRENCE = "event_occurrence"
+    BINDING_MODE = "binding_mode"
+    TARGET_STATUTE = "target_statute"
+    AUTHORITY_SOURCE = "authority_source"
+    SELECTED_OPERATION = "selected_operation"
+    BRANCH_CONTEXT = "branch_context"
+    POLICY = "policy"
+    SNAPSHOT_COMMITMENT = "snapshot_commitment"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineIssueEventSemanticDetail:
+    """One event subject and a closed event-state fact."""
+
+    event_id: str
+    fact: TimelineIssueEventFact
+    values: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.event_id) is not str or not self.event_id:
+            raise ValueError("event semantic detail requires a non-empty event_id")
+        if type(self.fact) is not TimelineIssueEventFact:
+            raise TypeError("event semantic detail fact must use the closed enum")
+        if type(self.values) is not tuple or any(
+            type(value) is not str for value in self.values
+        ):
+            raise TypeError("event semantic detail values must be exact strings")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineIssueCandidateSelectionSemanticDetail:
+    """Complete semantic detail for one unresolved candidate population."""
+
+    event_id: str
+    conflict_kind: TimelineIssueSelectionConflictKind
+    candidate_count: int
+    source_statutes: tuple[str, ...]
+    operation_sequences: tuple[int, ...]
+    effective: str
+    enacted: str
+
+    def __post_init__(self) -> None:
+        if type(self.event_id) is not str or not self.event_id:
+            raise ValueError(
+                "candidate-selection detail requires a non-empty event_id"
+            )
+        if type(self.conflict_kind) is not TimelineIssueSelectionConflictKind:
+            raise TypeError(
+                "candidate-selection conflict_kind must use the closed enum"
+            )
+        if type(self.candidate_count) is not int or self.candidate_count < 2:
+            raise ValueError(
+                "candidate-selection candidate_count must be at least two"
+            )
+        if type(self.source_statutes) is not tuple or not self.source_statutes or any(
+            type(value) is not str or not value
+            for value in self.source_statutes
+        ):
+            raise TypeError(
+                "candidate-selection source_statutes must be non-empty exact strings"
+            )
+        if type(self.operation_sequences) is not tuple or any(
+            type(value) is not int or value < 0
+            for value in self.operation_sequences
+        ):
+            raise TypeError(
+                "candidate-selection operation_sequences must be non-negative exact ints"
+            )
+        if type(self.effective) is not str or type(self.enacted) is not str:
+            raise TypeError(
+                "candidate-selection dates must be exact strings"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineIssueExpectedObservedSemanticDetail:
+    """One planner subject and its exact expected/observed fact."""
+
+    event_id: str
+    fact: TimelineIssueExpectedObservedFact
+    expected: str
+    observed: str
+
+    def __post_init__(self) -> None:
+        if type(self.event_id) is not str or not self.event_id:
+            raise ValueError(
+                "expected/observed detail requires a non-empty event_id"
+            )
+        if type(self.fact) is not TimelineIssueExpectedObservedFact:
+            raise TypeError(
+                "expected/observed detail fact must use the closed enum"
+            )
+        if type(self.expected) is not str or type(self.observed) is not str:
+            raise TypeError(
+                "expected/observed detail values must be exact strings"
+            )
+
+
+type TimelineIssueSemanticDetail = (
+    TimelineIssueEventSemanticDetail
+    | TimelineIssueCandidateSelectionSemanticDetail
+    | TimelineIssueExpectedObservedSemanticDetail
+)
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineIssue:
@@ -2107,6 +2239,7 @@ class TimelineIssue:
     witness_event_ids: tuple[str, ...] = ()
     witness_source_statutes: tuple[str, ...] = ()
     witness_execution_dates: tuple[str, ...] = ()
+    semantic_detail: TimelineIssueSemanticDetail | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in _TIMELINE_ISSUE_KINDS:
@@ -2117,6 +2250,14 @@ class TimelineIssue:
             raise TypeError("TimelineIssue.address must be LegalAddress or None")
         if not isinstance(self.source_statute, str):
             raise TypeError("TimelineIssue.source_statute must be a string")
+        if self.semantic_detail is not None and type(self.semantic_detail) not in {
+            TimelineIssueEventSemanticDetail,
+            TimelineIssueCandidateSelectionSemanticDetail,
+            TimelineIssueExpectedObservedSemanticDetail,
+        }:
+            raise TypeError(
+                "TimelineIssue.semantic_detail must use a closed detail variant or None"
+            )
         object.__setattr__(
             self,
             "witness_event_ids",

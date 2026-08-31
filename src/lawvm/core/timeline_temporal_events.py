@@ -38,7 +38,15 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.core.timeline_addresses import legal_address_identity_token
-from lawvm.core.timeline_results import TimelineIssue
+from lawvm.core.timeline_results import (
+    TimelineIssue,
+    TimelineIssueCandidateSelectionSemanticDetail,
+    TimelineIssueEventFact,
+    TimelineIssueEventSemanticDetail,
+    TimelineIssueExpectedObservedFact,
+    TimelineIssueExpectedObservedSemanticDetail,
+    TimelineIssueSelectionConflictKind,
+)
 from lawvm.core.timeline_selection import (
     VersionSelectionResult,
     eligible,
@@ -1590,6 +1598,17 @@ def _standalone_selection_conflict_diagnostics(
                 witness_event_ids=(event.event_id,),
                 witness_source_statutes=conflict.source_statutes,
                 witness_execution_dates=(conflict.effective, conflict.enacted),
+                semantic_detail=TimelineIssueCandidateSelectionSemanticDetail(
+                    event_id=event.event_id,
+                    conflict_kind=TimelineIssueSelectionConflictKind(
+                        conflict.conflict_kind
+                    ),
+                    candidate_count=conflict.candidate_count,
+                    source_statutes=conflict.source_statutes,
+                    operation_sequences=conflict.operation_sequences,
+                    effective=conflict.effective,
+                    enacted=conflict.enacted,
+                ),
             )
         )
     return tuple(diagnostics)
@@ -1654,6 +1673,12 @@ def _standalone_event_contradiction(
                     event.source.statute_id if event.source is not None else ""
                 ),
                 witness_event_ids=(event.event_id,),
+                semantic_detail=TimelineIssueExpectedObservedSemanticDetail(
+                    event_id=event.event_id,
+                    fact=TimelineIssueExpectedObservedFact(kind.value),
+                    expected=expected,
+                    observed=observed,
+                ),
             ),
         ),
     )
@@ -1874,6 +1899,10 @@ def plan_standalone_temporal_event(
                     source_statute=(
                         event.source.statute_id if event.source is not None else ""
                     ),
+                    semantic_detail=TimelineIssueEventSemanticDetail(
+                        event_id=event.event_id,
+                        fact=TimelineIssueEventFact.NO_MATCHING_ADDRESS,
+                    ),
                 ),
             ),
             reason=StandaloneEventPlanningReason.NO_MATCHING_ADDRESS,
@@ -1911,6 +1940,10 @@ def plan_standalone_temporal_event(
                     source_statute=(
                         event.source.statute_id if event.source is not None else ""
                     ),
+                    semantic_detail=TimelineIssueEventSemanticDetail(
+                        event_id=event.event_id,
+                        fact=TimelineIssueEventFact.MISSING_EXECUTION_DATE,
+                    ),
                 ),
             ),
             reason=StandaloneEventPlanningReason.MISSING_EXECUTION_DATE,
@@ -1946,6 +1979,13 @@ def plan_standalone_temporal_event(
                     ),
                     source_statute=(
                         event.source.statute_id if event.source is not None else ""
+                    ),
+                    semantic_detail=TimelineIssueEventSemanticDetail(
+                        event_id=event.event_id,
+                        fact=(
+                            TimelineIssueEventFact.UNSUPPORTED_APPLICABILITY_DIMENSION
+                        ),
+                        values=unsupported_dimensions,
                     ),
                 )
             )
@@ -2005,6 +2045,10 @@ def plan_standalone_temporal_event(
                             if event.source is not None
                             else ""
                         ),
+                        semantic_detail=TimelineIssueEventSemanticDetail(
+                            event_id=event.event_id,
+                            fact=TimelineIssueEventFact.NO_ACTIVE_CONTENT,
+                        ),
                     )
                 )
                 address_outcomes.append(
@@ -2028,6 +2072,11 @@ def plan_standalone_temporal_event(
                             event.source.statute_id
                             if event.source is not None
                             else ""
+                        ),
+                        semantic_detail=TimelineIssueEventSemanticDetail(
+                            event_id=event.event_id,
+                            fact=TimelineIssueEventFact.EMPTY_SAME_DAY_INTERVAL,
+                            values=(event_date,),
                         ),
                     )
                 )
@@ -2094,6 +2143,10 @@ def plan_standalone_temporal_event(
                             if event.source is not None
                             else ""
                         ),
+                        semantic_detail=TimelineIssueEventSemanticDetail(
+                            event_id=event.event_id,
+                            fact=TimelineIssueEventFact.NO_ACTIVE_CONTENT,
+                        ),
                     )
                 )
                 address_outcomes.append(
@@ -2116,6 +2169,11 @@ def plan_standalone_temporal_event(
                             event.source.statute_id
                             if event.source is not None
                             else ""
+                        ),
+                        semantic_detail=TimelineIssueEventSemanticDetail(
+                            event_id=event.event_id,
+                            fact=TimelineIssueEventFact.EMPTY_SAME_DAY_INTERVAL,
+                            values=(event_date,),
                         ),
                     )
                 )
@@ -2205,6 +2263,11 @@ def plan_standalone_temporal_event(
                     source_statute=(
                         event.source.statute_id if event.source is not None else ""
                     ),
+                    semantic_detail=TimelineIssueEventSemanticDetail(
+                        event_id=event.event_id,
+                        fact=TimelineIssueEventFact.EMPTY_SAME_DAY_INTERVAL,
+                        values=(event_date,),
+                    ),
                 )
             )
             address_outcomes.append(
@@ -2245,6 +2308,12 @@ def plan_standalone_temporal_event(
                     address=snapshot.address,
                     source_statute=(
                         event.source.statute_id if event.source is not None else ""
+                    ),
+                    semantic_detail=TimelineIssueEventSemanticDetail(
+                        event_id=event.event_id,
+                        fact=(
+                            TimelineIssueEventFact.NO_PRIOR_SUBSTANTIVE_CONTENT
+                        ),
                     ),
                 )
             )

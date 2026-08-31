@@ -9785,7 +9785,7 @@ class TestDeclaredProducerPopulation:
             for item in receipt.coordinate_receipts
         ) == ((1, 0), (0, 1))
 
-    def test_serving_reseal_and_finish_preserve_shared_version_occurrences(
+    def test_serving_finish_detaches_shared_version_occurrences_once(
         self,
     ) -> None:
         from lawvm.core.timeline_occurrence import TimelineMapWorkspace
@@ -9828,9 +9828,9 @@ class TestDeclaredProducerPopulation:
 
         timeline = bundle.timelines[address]
         assert len(timeline.versions) == 2
-        assert all(
-            version is shared_version for version in timeline.versions
-        )
+        assert all(version == shared_version for version in timeline.versions)
+        assert timeline.versions[0] is timeline.versions[1]
+        assert timeline.versions[0] is not shared_version
         assert bundle.produced_version_population.row_count == 2
         assert (
             len(bundle.join_populations.reconciliation_receipts) == 2

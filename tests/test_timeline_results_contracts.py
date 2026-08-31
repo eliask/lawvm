@@ -546,7 +546,14 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert indexed.snapshot_ownership is not None
     assert indexed.snapshot_ownership is not TimelineSnapshotOwnership.UNRESOLVED
     assert index_account.names_snapshot_ownership is True
-    assert any(version is indexed.version for version in result.timelines[address].versions)
+    assert any(
+        version == indexed.version
+        for version in result.timelines[address].versions
+    )
+    assert all(
+        version is not indexed.version
+        for version in result.timelines[address].versions
+    )
     content = result.timelines[address].versions[-1].content
     assert content is not None
     assert content.text == "new"
@@ -1971,6 +1978,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_compute_row_identity",
             "_compute_row_root",
             "_decode_timeline_canonical_preimage",
+            "_detach_timeline_serving_map",
             "_enrichment_changed_fields",
             "_enrichment_provision_version_projection",
             "_expiry_override_projection",
@@ -2014,6 +2022,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_require_text",
             "_require_sha256_root",
             "_require_timeline_map_key_address_join",
+            "_require_timeline_frozen_output_product",
+            "_require_timeline_issue_semantic_detail_kind",
             "_require_timeline_output_root_inventory",
             "_require_version_execution_issue_kind",
             "_require_workspace_production_join_totality",
@@ -2040,6 +2050,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_declared_population_primitive",
             "_timeline_declared_producer_primitive",
             "_timeline_diagnostic_primitive",
+            "_timeline_issue_semantic_detail_primitive",
             "_timeline_enrichment_join_primitive",
             "_timeline_occurrence_mapping_root",
             "_timeline_output_account_root",
@@ -2048,6 +2059,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_reconciliation_receipt_primitive",
             "_timeline_root_from_canonical_preimage",
             "_timeline_snapshot_primitive",
+            "_timeline_serving_value_map_primitive",
             "_timeline_standalone_application_primitive",
             "_timeline_transformation_primitive",
             "_timeline_value_map_root",

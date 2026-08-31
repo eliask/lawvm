@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, final
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
     from lawvm.core.timeline_results import TimelineIssue
+    from lawvm.core.timeline_results import TimelineIssueKind
+    from lawvm.core.timeline_results import TimelineIssueSemanticDetail
 
 from lawvm.substrate.canonical_json import (
     JsonValue,
@@ -2558,10 +2560,10 @@ TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA = (
-    "timeline.output_account_root.internal.v1"
+    "timeline.output_account_root.internal.v2"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v1"
+    "timeline.output_account.complete_declared_output_account.v2"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
@@ -2582,10 +2584,10 @@ _TIMELINE_FROZEN_RECONCILIATION_SCHEMA = (
     "timeline.frozen_reconciliation_receipt_population.internal.v1"
 )
 _TIMELINE_FROZEN_APPLICATION_SCHEMA = (
-    "timeline.frozen_standalone_event_terminal_population.internal.v1"
+    "timeline.frozen_standalone_event_terminal_population.internal.v2"
 )
 _TIMELINE_FROZEN_RESIDUAL_SCHEMA = (
-    "timeline.frozen_output_residual_population.internal.v1"
+    "timeline.frozen_output_residual_population.internal.v2"
 )
 _TIMELINE_FROZEN_COVERAGE_SCHEMA = (
     "timeline.frozen_output_account_coverage.internal.v1"
@@ -6705,8 +6707,11 @@ def _standalone_event_snapshot_population_root(
     _project_address: Callable[[LegalAddress], JsonValue] = (
         _closed_address_projection_value
     ),
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
 ) -> str:
-    """Commit the ordered planner preimage without adding a public root."""
+    """Commit the address-canonical planner preimage without a public root."""
 
     if type(snapshots) is not tuple or any(
         type(snapshot) is not StandaloneEventTimelineSnapshot
@@ -6728,7 +6733,10 @@ def _standalone_event_snapshot_population_root(
                         for output in snapshot.outputs
                     ],
                 }
-                for snapshot in snapshots
+                for snapshot in sorted(
+                    snapshots,
+                    key=lambda row: _address_key(row.address),
+                )
             ],
         }
     )
@@ -7044,6 +7052,10 @@ def _standalone_event_planning_outcome_projection(
     _project_address: Callable[[LegalAddress], JsonValue] = (
         _closed_address_projection_value
     ),
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
 ) -> JsonValue:
     """Project every planner-owned outcome field for exact preflight equality."""
 
@@ -7110,7 +7122,10 @@ def _standalone_event_planning_outcome_projection(
         if type(outcome) is StandaloneEventContradicted
         else outcome.address_outcomes
     )
-    for address_outcome in outcome_address_rows:
+    for address_outcome in sorted(
+        outcome_address_rows,
+        key=lambda row: _address_key(row.address),
+    ):
         projected: dict[str, JsonValue] = {
             "variant": type(address_outcome).__name__,
             "address": _project_address(address_outcome.address),
@@ -7144,6 +7159,7 @@ def _standalone_event_planning_outcome_projection(
                 ),
             }
         )
+    diagnostics.sort(key=_canonical_bytes)
 
     projection: dict[str, JsonValue] = {
         "variant": type(outcome).__name__,
@@ -7929,6 +7945,211 @@ class TimelineFrozenOutputAccount:
             _decode(value)
 
 
+def _require_timeline_frozen_output_product(
+    product: "TimelineFrozenOutputProduct",  # pep649-forward-ref: validator precedes carrier
+    _require_inventory: Callable[[TimelineOutputRootInventory], None] = (
+        _require_timeline_output_root_inventory
+    ),
+    _decode: Callable[[bytes], JsonValue] = (
+        _decode_timeline_canonical_preimage
+    ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _require_root: Callable[[JsonValue], str] = _require_account_root,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
+    _intrinsic_version_schema: str = _INTRINSIC_FINAL_VERSION_SCHEMA,
+) -> None:
+    """Validate one detached product and join serving values to both roots."""
+
+    if type(product) is not TimelineFrozenOutputProduct:
+        raise TypeError("frozen output product must use the exact carrier")
+    if type(product.serving_value_map_projection) is not bytes:
+        raise TypeError("serving value-map projection must be exact bytes")
+    if type(product.placement_relation_projection) is not bytes:
+        raise TypeError("placement relation projection must be exact bytes")
+    if type(product.output_account) is not TimelineFrozenOutputAccount:
+        raise TypeError("output_account must be TimelineFrozenOutputAccount")
+    if type(product.root_inventory) is not TimelineOutputRootInventory:
+        raise TypeError("root_inventory must be TimelineOutputRootInventory")
+    _require_inventory(product.root_inventory)
+
+    serving_projection = _decode(product.serving_value_map_projection)
+    value_preimage = _decode(
+        product.root_inventory.value_map.canonical_preimage
+    )
+    occurrence_preimage = _decode(
+        product.root_inventory.occurrence_mapping.canonical_preimage
+    )
+    if (
+        type(serving_projection) is not dict
+        or set(serving_projection) != {"schema", "timelines"}
+        or serving_projection["schema"] != _serving_schema
+    ):
+        raise ValueError("serving projection schema or fields are incorrect")
+    if (
+        type(value_preimage) is not dict
+        or set(value_preimage) != {"schema", "profile", "timelines"}
+    ):
+        raise ValueError("value-map preimage fields are incorrect")
+    if (
+        type(occurrence_preimage) is not dict
+        or set(occurrence_preimage) != {"schema", "profile", "placements"}
+    ):
+        raise ValueError("occurrence-mapping preimage fields are incorrect")
+    serving_timelines = serving_projection["timelines"]
+    value_timelines = value_preimage["timelines"]
+    placements = occurrence_preimage["placements"]
+    if type(serving_timelines) is not list:
+        raise TypeError("serving timelines must be an exact list")
+    if type(value_timelines) is not list:
+        raise TypeError("value-map timelines must be an exact list")
+    if type(placements) is not list:
+        raise TypeError("occurrence placements must be an exact list")
+
+    address_keys: list[bytes] = []
+    address_key_population: set[bytes] = set()
+    expected_value_timelines: list[JsonValue] = []
+    expected_placement_join: list[JsonValue] = []
+    for serving_row in serving_timelines:
+        if type(serving_row) is not dict or set(serving_row) != {
+            "address",
+            "versions",
+        }:
+            raise ValueError("serving timeline row fields are incorrect")
+        address = serving_row["address"]
+        versions = serving_row["versions"]
+        if type(address) is not dict:
+            raise TypeError("serving timeline address must be an exact object")
+        if type(versions) is not list:
+            raise TypeError("serving timeline versions must be an exact list")
+        address_key = _canonical_bytes(address)
+        if address_key in address_key_population:
+            raise ValueError("serving timeline addresses must be unique")
+        address_keys.append(address_key)
+        address_key_population.add(address_key)
+        commitments: list[str] = []
+        for coordinate, version_item in enumerate(versions):
+            version: JsonValue = version_item
+            if type(version) is not dict:
+                raise ValueError(
+                    "serving versions must use the intrinsic final-version schema"
+                )
+            if (
+                "schema" not in version
+                or version["schema"] != _intrinsic_version_schema
+            ):
+                raise ValueError(
+                    "serving versions must use the intrinsic final-version schema"
+                )
+            commitment = _identity_hash(version)
+            commitments.append(commitment)
+            expected_placement_join.append(
+                {
+                    "address": address,
+                    "coordinate": coordinate,
+                    "final_version_commitment": commitment,
+                }
+            )
+        expected_value_timelines.append(
+            {
+                "address": address,
+                "final_version_commitments": commitments,
+            }
+        )
+    if address_keys != sorted(address_keys):
+        raise ValueError("serving timelines must use canonical address order")
+    if value_timelines != expected_value_timelines:
+        raise ValueError(
+            "serving values do not join the value-map commitment preimage"
+        )
+
+    observed_placement_join: list[JsonValue] = []
+    output_occurrence_ids: set[str] = set()
+    for placement in placements:
+        if type(placement) is not dict or set(placement) != {
+            "address",
+            "coordinate",
+            "output_occurrence_id",
+            "final_version_commitment",
+        }:
+            raise ValueError("occurrence placement row fields are incorrect")
+        coordinate = placement["coordinate"]
+        if type(coordinate) is not int or coordinate < 0:
+            raise ValueError(
+                "occurrence placement coordinate must be a non-negative exact int"
+            )
+        output_occurrence_id = _require_root(
+            placement["output_occurrence_id"]
+        )
+        _require_root(placement["final_version_commitment"])
+        if output_occurrence_id in output_occurrence_ids:
+            raise ValueError(
+                "occurrence placement output IDs must be unique"
+            )
+        output_occurrence_ids.add(output_occurrence_id)
+        observed_placement_join.append(
+            {
+                "address": placement["address"],
+                "coordinate": coordinate,
+                "final_version_commitment": placement[
+                    "final_version_commitment"
+                ],
+            }
+        )
+    if observed_placement_join != expected_placement_join:
+        raise ValueError(
+            "serving values do not join the occurrence-mapping address/coordinate preimage"
+        )
+
+    if (
+        product.placement_relation_projection
+        != product.root_inventory.occurrence_mapping.canonical_preimage
+    ):
+        raise ValueError(
+            "placement projection must be the occurrence root preimage"
+        )
+    if (
+        product.output_account.canonical_preimage
+        != product.root_inventory.output_account.canonical_preimage
+    ):
+        raise ValueError("output account must retain its exact root preimage")
+    account_preimage = _decode(product.output_account.canonical_preimage)
+    if type(account_preimage) is not dict:
+        raise TypeError("output account preimage must decode to an exact object")
+    account_sections = (
+        ("declared_population", product.output_account.declared_population),
+        ("production_joins", product.output_account.production_joins),
+        ("produced_outputs", product.output_account.produced_outputs),
+        ("transformations", product.output_account.transformations),
+        (
+            "writer_coordinate_receipts",
+            product.output_account.writer_coordinate_receipts,
+        ),
+        (
+            "reconciliation_receipts",
+            product.output_account.reconciliation_receipts,
+        ),
+        (
+            "standalone_event_terminals",
+            product.output_account.standalone_event_terminals,
+        ),
+        (
+            "residual_commitments",
+            product.output_account.residual_commitments,
+        ),
+        ("coverage", product.output_account.coverage),
+    )
+    for section_name, section_bytes in account_sections:
+        if section_name not in account_preimage:
+            raise ValueError(
+                "output account preimage is missing a frozen account section"
+            )
+        if _decode(section_bytes) != account_preimage[section_name]:
+            raise ValueError(
+                "frozen account section does not match its root preimage"
+            )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineFrozenOutputProduct:
@@ -7941,77 +8162,11 @@ class TimelineFrozenOutputProduct:
 
     def __post_init__(
         self,
-        _decode: Callable[[bytes], JsonValue] = (
-            _decode_timeline_canonical_preimage
+        _require_product: Callable[[TimelineFrozenOutputProduct], None] = (
+            _require_timeline_frozen_output_product
         ),
-        _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
     ) -> None:
-        if type(self.serving_value_map_projection) is not bytes:
-            raise TypeError("serving value-map projection must be exact bytes")
-        if type(self.placement_relation_projection) is not bytes:
-            raise TypeError("placement relation projection must be exact bytes")
-        if type(self.output_account) is not TimelineFrozenOutputAccount:
-            raise TypeError("output_account must be TimelineFrozenOutputAccount")
-        if type(self.root_inventory) is not TimelineOutputRootInventory:
-            raise TypeError("root_inventory must be TimelineOutputRootInventory")
-        serving_projection = _decode(self.serving_value_map_projection)
-        if (
-            type(serving_projection) is not dict
-            or "schema" not in serving_projection
-            or serving_projection["schema"] != _serving_schema
-        ):
-            raise ValueError("serving projection schema identity is incorrect")
-        _decode(self.placement_relation_projection)
-        if (
-            self.placement_relation_projection
-            != self.root_inventory.occurrence_mapping.canonical_preimage
-        ):
-            raise ValueError(
-                "placement projection must be the occurrence root preimage"
-            )
-        if (
-            self.output_account.canonical_preimage
-            != self.root_inventory.output_account.canonical_preimage
-        ):
-            raise ValueError("output account must retain its exact root preimage")
-        account_preimage = _decode(self.output_account.canonical_preimage)
-        if type(account_preimage) is not dict:
-            raise TypeError("output account preimage must decode to an exact object")
-        account_sections = (
-            (
-                "declared_population",
-                self.output_account.declared_population,
-            ),
-            ("production_joins", self.output_account.production_joins),
-            ("produced_outputs", self.output_account.produced_outputs),
-            ("transformations", self.output_account.transformations),
-            (
-                "writer_coordinate_receipts",
-                self.output_account.writer_coordinate_receipts,
-            ),
-            (
-                "reconciliation_receipts",
-                self.output_account.reconciliation_receipts,
-            ),
-            (
-                "standalone_event_terminals",
-                self.output_account.standalone_event_terminals,
-            ),
-            (
-                "residual_commitments",
-                self.output_account.residual_commitments,
-            ),
-            ("coverage", self.output_account.coverage),
-        )
-        for section_name, section_bytes in account_sections:
-            if section_name not in account_preimage:
-                raise ValueError(
-                    "output account preimage is missing a frozen account section"
-                )
-            if _decode(section_bytes) != account_preimage[section_name]:
-                raise ValueError(
-                    "frozen account section does not match its root preimage"
-                )
+        _require_product(self)
 
 
 def _timeline_input_occurrence_ref_primitive(
@@ -8478,11 +8633,120 @@ def _timeline_writer_receipt_primitive(
     }
 
 
+def _timeline_issue_semantic_detail_primitive(
+    detail: TimelineIssueSemanticDetail | None,
+) -> JsonValue:
+    """Project one closed diagnostic fact without presentation wording."""
+
+    from lawvm.core.timeline_results import (
+        TimelineIssueCandidateSelectionSemanticDetail,
+        TimelineIssueEventSemanticDetail,
+        TimelineIssueExpectedObservedSemanticDetail,
+    )
+
+    if type(detail) is TimelineIssueEventSemanticDetail:
+        return {
+            "variant": "event_fact",
+            "event_id": detail.event_id,
+            "fact": detail.fact.value,
+            "values": sorted(detail.values),
+        }
+    if type(detail) is TimelineIssueCandidateSelectionSemanticDetail:
+        return {
+            "variant": "candidate_selection_conflict",
+            "event_id": detail.event_id,
+            "conflict_kind": detail.conflict_kind.value,
+            "candidate_count": detail.candidate_count,
+            "source_statutes": sorted(detail.source_statutes),
+            "operation_sequences": sorted(detail.operation_sequences),
+            "effective": detail.effective,
+            "enacted": detail.enacted,
+        }
+    if type(detail) is TimelineIssueExpectedObservedSemanticDetail:
+        return {
+            "variant": "expected_observed",
+            "event_id": detail.event_id,
+            "fact": detail.fact.value,
+            "expected": detail.expected,
+            "observed": detail.observed,
+        }
+    if detail is None:
+        raise ValueError(
+            "committed timeline diagnostics require typed semantic detail"
+        )
+    raise TypeError("diagnostic semantic detail must use a closed variant")
+
+
+def _require_timeline_issue_semantic_detail_kind(
+    kind: TimelineIssueKind,
+    detail: TimelineIssueSemanticDetail | None,
+) -> None:
+    """Require each committed issue kind to use its supported detail family."""
+
+    from lawvm.core.timeline_results import (
+        TimelineIssueCandidateSelectionSemanticDetail,
+        TimelineIssueEventFact,
+        TimelineIssueEventSemanticDetail,
+        TimelineIssueExpectedObservedSemanticDetail,
+        TimelineIssueSelectionConflictKind,
+    )
+
+    if type(detail) is TimelineIssueCandidateSelectionSemanticDetail:
+        expected_kind = (
+            "equal_rank_same_source_selection_conflict"
+            if detail.conflict_kind
+            is TimelineIssueSelectionConflictKind.SAME_SOURCE_EQUAL_RANK
+            else "cross_source_same_moment_selection_conflict"
+        )
+    elif type(detail) is TimelineIssueExpectedObservedSemanticDetail:
+        expected_kind = "temporal_event_not_matched"
+    elif type(detail) is TimelineIssueEventSemanticDetail:
+        expected_kind_by_fact = {
+            TimelineIssueEventFact.NO_MATCHING_ADDRESS: (
+                "temporal_event_not_matched"
+            ),
+            TimelineIssueEventFact.MISSING_EXECUTION_DATE: (
+                "missing_operation_date"
+            ),
+            TimelineIssueEventFact.UNSUPPORTED_APPLICABILITY_DIMENSION: (
+                "unsupported_applicability_dimension"
+            ),
+            TimelineIssueEventFact.NO_ACTIVE_CONTENT: (
+                "temporal_event_not_matched"
+            ),
+            TimelineIssueEventFact.EMPTY_SAME_DAY_INTERVAL: (
+                "empty_same_day_interval"
+            ),
+            TimelineIssueEventFact.NO_PRIOR_SUBSTANTIVE_CONTENT: (
+                "temporal_event_not_matched"
+            ),
+        }
+        expected_kind = expected_kind_by_fact[detail.fact]
+    elif detail is None:
+        raise ValueError(
+            "committed timeline diagnostics require typed semantic detail"
+        )
+    else:
+        raise TypeError("diagnostic semantic detail must use a closed variant")
+    if kind != expected_kind:
+        raise ValueError(
+            "timeline diagnostic kind does not match its semantic-detail family"
+        )
+
+
 def _timeline_diagnostic_primitive(
     diagnostic: "TimelineIssue",  # pep649-forward-ref: avoid runtime import cycle
     _project_address: Callable[[LegalAddress], JsonValue] = (
         _closed_address_projection_value
     ),
+    _project_semantic_detail: Callable[
+        ["TimelineIssueSemanticDetail | None"], JsonValue
+    ] = (
+        _timeline_issue_semantic_detail_primitive
+    ),
+    _require_detail_kind: Callable[
+        ["TimelineIssueKind", "TimelineIssueSemanticDetail | None"], None
+    ] = _require_timeline_issue_semantic_detail_kind,
 ) -> JsonValue:
     """Detach diagnostic identity while leaving presentation wording inert."""
 
@@ -8490,6 +8754,7 @@ def _timeline_diagnostic_primitive(
 
     if type(diagnostic) is not TimelineIssue:
         raise TypeError("diagnostic must be an exact TimelineIssue")
+    _require_detail_kind(diagnostic.kind, diagnostic.semantic_detail)
     return {
         "kind": diagnostic.kind,
         "address": (
@@ -8501,6 +8766,9 @@ def _timeline_diagnostic_primitive(
         "witness_event_ids": list(diagnostic.witness_event_ids),
         "witness_source_statutes": list(diagnostic.witness_source_statutes),
         "witness_execution_dates": list(diagnostic.witness_execution_dates),
+        "semantic_detail": _project_semantic_detail(
+            diagnostic.semantic_detail
+        ),
     }
 
 
@@ -8525,6 +8793,10 @@ def _timeline_standalone_application_primitive(
     _project_receipt: Callable[[TimelineTransformationWriterReceipt], JsonValue] = (
         _timeline_writer_receipt_primitive
     ),
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
 ) -> JsonValue:
     """Detach one standalone-event terminal and its successful writes."""
 
@@ -8551,12 +8823,19 @@ def _timeline_standalone_application_primitive(
             ),
             "timeline_snapshots": [
                 _project_snapshot(snapshot)
-                for snapshot in request.timeline_snapshots
+                for snapshot in sorted(
+                    request.timeline_snapshots,
+                    key=lambda row: _address_key(row.address),
+                )
             ],
         },
-        "diagnostics": [
-            _project_diagnostic(diagnostic) for diagnostic in outcome.diagnostics
-        ],
+        "diagnostics": sorted(
+            (
+                _project_diagnostic(diagnostic)
+                for diagnostic in outcome.diagnostics
+            ),
+            key=_canonical_bytes,
+        ),
     }
     if type(outcome) is StandaloneEventContradicted:
         projection["address_outcomes"] = []
@@ -8576,7 +8855,10 @@ def _timeline_standalone_application_primitive(
                     else {"reason": address_outcome.reason.value}
                 ),
             }
-            for address_outcome in outcome.address_outcomes
+            for address_outcome in sorted(
+                outcome.address_outcomes,
+                key=lambda row: _address_key(row.address),
+            )
         ]
         if type(outcome) is StandaloneEventWriteBatch:
             writes: list[JsonValue] = []
@@ -8613,6 +8895,95 @@ def _timeline_standalone_application_primitive(
     }
 
 
+def _timeline_serving_value_map_primitive(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _validate_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
+    _project_address: Callable[[LegalAddress], JsonValue] = (
+        _closed_address_projection_value
+    ),
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _intrinsic_final_version_projection
+    ),
+    _schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
+) -> JsonValue:
+    """Project the sole serving-value primitive paired with output roots."""
+
+    _validate_map(timelines)
+    return {
+        "schema": _schema,
+        "timelines": [
+            {
+                "address": _project_address(address),
+                "versions": [
+                    _project_version(version)
+                    for version in timelines[address].versions
+                ],
+            }
+            for address in sorted(timelines, key=_address_key)
+        ],
+    }
+
+
+def _detach_timeline_serving_map(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _validate_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
+) -> Mapping[LegalAddress, ProvisionTimeline]:
+    """Copy every address, timeline, and version carrier served after finish."""
+
+    _validate_map(timelines)
+    detached: dict[LegalAddress, ProvisionTimeline] = {}
+    detached_version_by_source_id: dict[int, ProvisionVersion] = {}
+    for address in sorted(timelines, key=_address_key):
+        detached_address = LegalAddress(
+            path=tuple((kind, label) for kind, label in address.path),
+            special=address.special,
+            ordinals=tuple(address.ordinals),
+            root=address.root,
+        )
+        detached_versions_list: list[ProvisionVersion] = []
+        for version in timelines[address].versions:
+            source_id = id(version)
+            if source_id in detached_version_by_source_id:
+                detached_version = detached_version_by_source_id[source_id]
+            else:
+                detached_version = ProvisionVersion(
+                    effective=version.effective,
+                    enacted=version.enacted,
+                    expires=version.expires,
+                    variant_kind=version.variant_kind,
+                    content=version.content,
+                    source=version.source,
+                    operation_sequence=version.operation_sequence,
+                    applicability=tuple(
+                        ScopePredicate(
+                            dimension=predicate.dimension,
+                            includes=frozenset(predicate.includes),
+                        )
+                        for predicate in version.applicability
+                    ),
+                    content_hash=version.content_hash,
+                    replay_origin=version.replay_origin,
+                    snapshot_ownership=version.snapshot_ownership,
+                )
+                detached_version_by_source_id[source_id] = detached_version
+            detached_versions_list.append(detached_version)
+        detached[detached_address] = ProvisionTimeline(
+            address=detached_address,
+            versions=tuple(detached_versions_list),
+        )
+    return MappingProxyType(detached)
+
+
 def _freeze_timeline_output_product(
     *,
     timelines: Mapping[LegalAddress, ProvisionTimeline],
@@ -8631,9 +9002,9 @@ def _freeze_timeline_output_product(
     _project_address: Callable[[LegalAddress], JsonValue] = (
         _closed_address_projection_value
     ),
-    _project_version: Callable[[ProvisionVersion], JsonValue] = (
-        _intrinsic_final_version_projection
-    ),
+    _project_serving: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], JsonValue
+    ] = _timeline_serving_value_map_primitive,
     _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
     _project_declared: Callable[..., JsonValue] = (
         _timeline_declared_population_primitive
@@ -8701,7 +9072,6 @@ def _freeze_timeline_output_product(
     ordered_addresses = tuple(sorted(timelines, key=_address_key))
     if set(ordered_addresses) != set(slots):
         raise ValueError("timeline and placement address populations must match")
-    serving_rows: list[JsonValue] = []
     value_rows: list[JsonValue] = []
     placement_rows: list[JsonValue] = []
     final_output_ids: set[str] = set()
@@ -8711,7 +9081,6 @@ def _freeze_timeline_output_product(
         address_slots = slots[address]
         if len(address_slots) != len(timeline.versions):
             raise ValueError("timeline versions and placement slots must align")
-        version_projections: list[JsonValue] = []
         version_commitments: list[str] = []
         for coordinate, (version, slot) in enumerate(
             zip(timeline.versions, address_slots, strict=True)
@@ -8726,7 +9095,6 @@ def _freeze_timeline_output_product(
                 raise ValueError("final placement output occurrence IDs must be unique")
             final_output_ids.add(output_occurrence_id)
             final_output_commitments[output_occurrence_id] = version_commitment
-            version_projections.append(_project_version(version))
             version_commitments.append(version_commitment)
             placement_rows.append(
                 {
@@ -8736,12 +9104,6 @@ def _freeze_timeline_output_product(
                     "final_version_commitment": version_commitment,
                 }
             )
-        serving_rows.append(
-            {
-                "address": _project_address(address),
-                "versions": version_projections,
-            }
-        )
         value_rows.append(
             {
                 "address": _project_address(address),
@@ -8749,10 +9111,13 @@ def _freeze_timeline_output_product(
             }
         )
 
-    serving_value_map = {
-        "schema": _serving_schema,
-        "timelines": serving_rows,
-    }
+    serving_value_map = _project_serving(timelines)
+    if (
+        type(serving_value_map) is not dict
+        or "schema" not in serving_value_map
+        or serving_value_map["schema"] != _serving_schema
+    ):
+        raise ValueError("serving primitive schema identity is incorrect")
     value_preimage = {
         "schema": _value_schema,
         "profile": _value_profile,
@@ -9062,10 +9427,24 @@ class TimelineMapWorkspaceFinishBundle:
         _validate_timeline_map: Callable[
             [Mapping[LegalAddress, ProvisionTimeline]], None
         ] = _require_timeline_map_key_address_join,
+        _project_serving: Callable[
+            [Mapping[LegalAddress, ProvisionTimeline]], JsonValue
+        ] = _timeline_serving_value_map_primitive,
+        _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+        _require_product: Callable[[TimelineFrozenOutputProduct], None] = (
+            _require_timeline_frozen_output_product
+        ),
     ) -> None:
         _validate_timeline_map(self.timelines)
         if type(self.frozen_product) is not TimelineFrozenOutputProduct:
             raise TypeError("frozen_product must be TimelineFrozenOutputProduct")
+        _require_product(self.frozen_product)
+        if _canonical_bytes(_project_serving(self.timelines)) != (
+            self.frozen_product.serving_value_map_projection
+        ):
+            raise ValueError(
+                "finish-bundle serving map must equal the frozen serving primitive"
+            )
         if type(self.standalone_event_applications) is not tuple or any(
             type(application) is not StandaloneEventPlanApplied
             for application in self.standalone_event_applications
@@ -10110,6 +10489,9 @@ class TimelineMapWorkspace:
         _version_root: Callable[[ProvisionVersion], str] = (
             _provision_version_root
         ),
+        _address_key: Callable[[LegalAddress], bytes] = (
+            _canonical_address_projection_key
+        ),
     ) -> StandaloneEventPlanningRequest:
         """Snapshot the complete current map for a capability-free planner."""
 
@@ -10126,7 +10508,8 @@ class TimelineMapWorkspace:
             )
         input_population, _planner = input_binding
         snapshots: list[StandaloneEventTimelineSnapshot] = []
-        for address, timeline in state.timelines.items():
+        for address in sorted(state.timelines, key=_address_key):
+            timeline = state.timelines[address]
             slots = state.slots.get(address)
             if slots is None or len(slots) != len(timeline.versions):
                 raise ValueError(
@@ -11950,6 +12333,10 @@ class TimelineMapWorkspace:
         _freeze_product: Callable[..., TimelineFrozenOutputProduct] = (
             _freeze_timeline_output_product
         ),
+        _detach_serving: Callable[
+            [Mapping[LegalAddress, ProvisionTimeline]],
+            Mapping[LegalAddress, ProvisionTimeline],
+        ] = _detach_timeline_serving_map,
         _produced_population_schema: str = _PRODUCED_VERSION_POPULATION_SCHEMA,
         _production_schema: str = _PRODUCTION_JOIN_SCHEMA,
         _enrichment_schema: str = _ENRICHMENT_JOIN_SCHEMA,
@@ -12076,8 +12463,9 @@ class TimelineMapWorkspace:
                 }
             ),
         )
+        serving_timelines = _detach_serving(candidate.timelines)
         frozen_product = _freeze_product(
-            timelines=candidate.timelines,
+            timelines=serving_timelines,
             slots=candidate.slots,
             declared_population=declared_producers,
             produced_population=population,
@@ -12088,7 +12476,7 @@ class TimelineMapWorkspace:
             transformation_receipts=tuple(candidate.transformation_receipts),
         )
         bundle = TimelineMapWorkspaceFinishBundle(
-            timelines=MappingProxyType(dict(candidate.timelines)),
+            timelines=serving_timelines,
             produced_version_population=population,
             join_populations=joins,
             frozen_product=frozen_product,

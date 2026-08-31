@@ -27,16 +27,28 @@ from lawvm.core.timeline_occurrence import (
     TimelineInputPopulationKind,
     TimelineMapWorkspace,
     TimelineMapWorkspaceFinishBundle,
+    StandaloneEventPlanningInputPopulation,
     TimelineOutputRootDomain,
     TimelineOutputRootInventory,
     TimelineOutputRootInventoryEntry,
+    _require_timeline_frozen_output_product,
     _require_timeline_output_root_inventory,
+    _timeline_serving_value_map_primitive,
     _timeline_diagnostic_primitive,
     _timeline_occurrence_mapping_root,
     _timeline_output_account_root,
     _timeline_value_map_root,
 )
-from lawvm.core.timeline_results import TimelineIssue
+from lawvm.core.temporal import TemporalEvent
+from lawvm.core.timeline_results import (
+    TimelineIssue,
+    TimelineIssueCandidateSelectionSemanticDetail,
+    TimelineIssueEventFact,
+    TimelineIssueEventSemanticDetail,
+    TimelineIssueExpectedObservedFact,
+    TimelineIssueExpectedObservedSemanticDetail,
+    TimelineIssueSelectionConflictKind,
+)
 from lawvm.core.timeline_identity import timeline_identity_hash
 
 
@@ -115,6 +127,177 @@ def _finish_one(
     return workspace.finish(), version
 
 
+def _standalone_input_population(
+    event: TemporalEvent,
+) -> StandaloneEventPlanningInputPopulation:
+    from lawvm.core.operation_calculus import (
+        project_operation_identity_population,
+    )
+    from lawvm.core.timeline import _temporal_event_authority_binding
+    from lawvm.core.timeline_occurrence import (
+        StandaloneEventAuthoritySelectionPopulation,
+        StandaloneEventPlanningInputPopulation,
+        TimelineHistoryEventOccurrencePopulation,
+        _ordered_temporal_event_root_from_tuple,
+        _temporal_event_root_from_ordered_events,
+    )
+    from lawvm.core.timeline_results import (
+        TimelineCompilationInputAccount,
+        TimelineCompleteHistoryInputAccount,
+    )
+    if type(event) is not TemporalEvent:
+        raise TypeError("standalone input fixture requires an exact event")
+    events = (event,)
+    legacy_account = TimelineCompilationInputAccount(
+        base_statute_id="test/statute",
+        base_date="",
+        base_enacted_date="",
+        base_root=_ROOT_A,
+        operation_root=_ROOT_A,
+        temporal_event_root=_temporal_event_root_from_ordered_events(events),
+        migration_event_root=_ROOT_A,
+        authorization_root=_ROOT_A,
+        authority_context_root=_ROOT_A,
+        label_normalization_root=_ROOT_A,
+        operation_count=0,
+        temporal_event_count=1,
+        migration_event_count=0,
+        authorization_count=0,
+    )
+    complete_account = TimelineCompleteHistoryInputAccount.from_legacy(
+        legacy_account,
+        ordered_temporal_event_root=(
+            _ordered_temporal_event_root_from_tuple(events)
+        ),
+    )
+    event_population = TimelineHistoryEventOccurrencePopulation.build(
+        events=events,
+        complete_history_input_root=complete_account.account_root,
+        input_account_root=legacy_account.account_root,
+    )
+    authority_population = StandaloneEventAuthoritySelectionPopulation(
+        selections=(
+            _temporal_event_authority_binding(
+                event,
+                [],
+                event_occurrence_coordinate=0,
+            ),
+        ),
+        temporal_event_population=event_population,
+        complete_history_input_account=complete_account,
+    )
+    return StandaloneEventPlanningInputPopulation(
+        base_statute_id="test/statute",
+        operations=(),
+        operation_identity_population=project_operation_identity_population(
+            ()
+        ),
+        temporal_event_population=event_population,
+        authority_selection_population=authority_population,
+    )
+
+
+def _finish_with_accepted_standalone_event(
+    insertion_order: tuple[int, int],
+) -> TimelineMapWorkspaceFinishBundle:
+    from lawvm.core.branch_authority import branch_context_from_source
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline_occurrence import (
+        STANDALONE_EVENT_PLANNING_POLICY_ID,
+        BaseVersionProducer,
+        StandaloneEventOperationlessWriterSubject,
+        StandaloneEventPlanApplied,
+        StandaloneEventWriteBatch,
+        TemporalEventVersionProducer,
+        timeline_temporal_event_occurrence_root,
+    )
+    from lawvm.core.timeline_temporal_events import (
+        plan_standalone_temporal_event,
+    )
+
+    addresses = (
+        LegalAddress(path=(("section", "1"),)),
+        LegalAddress(path=(("section", "2"),)),
+    )
+    source = OperationSource(
+        statute_id="test/event-source",
+        enacted="2000-01-01",
+    )
+    event = TemporalEvent(
+        event_id="event:accepted-order-witness",
+        kind="expire",
+        effective="2000-01-01",
+        expires="2000-01-01",
+        scope=TemporalScope(target_statute="test/statute"),
+        source=source,
+    )
+    input_population = _standalone_input_population(event)
+    input_root = input_population.temporal_event_population.input_account_root
+    base_producers = tuple(
+        BaseVersionProducer(
+            input_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=_ROOT_A,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=coordinate,
+            ),
+            base_occurrence_root=root,
+            terminal_receipt_root=root,
+            seed_kind="structural",
+        )
+        for coordinate, root in enumerate((_ROOT_A, _ROOT_B))
+    )
+    event_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=timeline_temporal_event_occurrence_root(event),
+    )
+    workspace = TimelineMapWorkspace(
+        base_statute_id="test/statute",
+        legacy_input_account_root=input_root,
+    )
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=base_producers,
+            operation=(),
+            temporal_event=(event_producer,),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    versions = (_version("first"), _version("second"))
+    for coordinate in insertion_order:
+        workspace.seed_base_structural_version(
+            address=addresses[coordinate],
+            version=versions[coordinate],
+            producer=base_producers[coordinate],
+        )
+    subject = StandaloneEventOperationlessWriterSubject(
+        event=event,
+        event_producer=event_producer,
+        target_statute="test/statute",
+        authority_source=source,
+        branch_context=branch_context_from_source(source),
+        planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+    )
+    workspace.bind_standalone_event_input_population(
+        input_population,
+        planner=plan_standalone_temporal_event,
+    )
+    request = workspace.build_standalone_event_planning_request(subject)
+    assert tuple(snapshot.address for snapshot in request.timeline_snapshots) == (
+        addresses
+    )
+    outcome = plan_standalone_temporal_event(request)
+    assert type(outcome) is StandaloneEventWriteBatch
+    application = workspace.apply_standalone_event_plan(outcome)
+    assert type(application) is StandaloneEventPlanApplied
+    return workspace.finish()
+
+
 def _roots(
     bundle: TimelineMapWorkspaceFinishBundle,
 ) -> tuple[str, str, str]:
@@ -186,7 +369,7 @@ def test_frozen_root_inventory_has_exact_profiles_and_baseline_pins() -> None:
     assert _roots(bundle) == (
         "sha256:eb303221782f60a290fa5b94e8e6d14c483e21d0f7c1cebc0f5107374d9a3c0e",
         "sha256:52668d0a0ccec3a170dc359f39310c9dec64c8f7aecf130b5ebe4ccb2eb34099",
-        "sha256:3467d4c85efa7b0adfa6b5ada968ca8333e833e4c88811714b002a06c32e8032",
+        "sha256:b92cacc5c6f612c829eacaa0ad5fbf46611b8b834714389a9da2c05bc39e482a",
     )
 
 
@@ -293,6 +476,9 @@ def test_post_finish_carrier_mutation_is_isolated_and_inventory_drift_rejects(
 ) -> None:
     bundle, version = _finish_one()
     product = bundle.frozen_product
+    (served_timeline,) = bundle.timelines.values()
+    (served_version,) = served_timeline.versions
+    assert served_version is not version
     frozen_snapshot = (
         product.serving_value_map_projection,
         product.placement_relation_projection,
@@ -301,10 +487,15 @@ def test_post_finish_carrier_mutation_is_isolated_and_inventory_drift_rejects(
     )
 
     object.__setattr__(version, "effective", "2099-01-01")
+    object.__setattr__(version, "enacted", "2098-01-01")
     object.__setattr__(
         bundle.produced_version_population.rows[0],
         "row_root",
         _ROOT_C,
+    )
+    assert (served_version.effective, served_version.enacted) == (
+        "1990-01-01",
+        "1990-01-01",
     )
     assert (
         product.serving_value_map_projection,
@@ -312,6 +503,10 @@ def test_post_finish_carrier_mutation_is_isolated_and_inventory_drift_rejects(
         product.output_account.canonical_preimage,
         _roots(bundle),
     ) == frozen_snapshot
+    assert canonical_json_bytes(
+        _timeline_serving_value_map_primitive(bundle.timelines)
+    ) == product.serving_value_map_projection
+    _require_timeline_frozen_output_product(product)
     _require_timeline_output_root_inventory(product.root_inventory)
 
     object.__setattr__(
@@ -511,12 +706,20 @@ def test_diagnostic_wording_and_workspace_handle_are_root_inert() -> None:
         message="terse",
         address=None,
         source_statute="fixture",
+        semantic_detail=TimelineIssueEventSemanticDetail(
+            event_id="event:wording-inert",
+            fact=TimelineIssueEventFact.NO_MATCHING_ADDRESS,
+        ),
     )
     verbose = TimelineIssue(
         kind="temporal_event_not_matched",
         message="different presentation wording",
         address=None,
         source_statute="fixture",
+        semantic_detail=TimelineIssueEventSemanticDetail(
+            event_id="event:wording-inert",
+            fact=TimelineIssueEventFact.NO_MATCHING_ADDRESS,
+        ),
     )
     assert _timeline_diagnostic_primitive(terse) == (
         _timeline_diagnostic_primitive(verbose)
@@ -540,6 +743,103 @@ def test_diagnostic_wording_and_workspace_handle_are_root_inert() -> None:
         _timeline_output_account_root(canonical_json_bytes(verbose_account)),
     )
     assert terse_domains == verbose_domains
+
+
+def test_typed_residual_details_commit_counts_subjects_and_comparisons() -> None:
+    baseline, _ = _finish_one()
+
+    def account_root(issue: TimelineIssue) -> str:
+        account = _decoded(
+            baseline.frozen_product.output_account.canonical_preimage
+        )
+        account["residual_commitments"]["findings"] = [
+            _timeline_diagnostic_primitive(issue)
+        ]
+        return _timeline_output_account_root(canonical_json_bytes(account))
+
+    candidate_two = TimelineIssue(
+        kind="equal_rank_same_source_selection_conflict",
+        message="two candidates",
+        source_statute="fixture/source",
+        semantic_detail=TimelineIssueCandidateSelectionSemanticDetail(
+            event_id="event:candidate-population",
+            conflict_kind=(
+                TimelineIssueSelectionConflictKind.SAME_SOURCE_EQUAL_RANK
+            ),
+            candidate_count=2,
+            source_statutes=("fixture/source",),
+            operation_sequences=(1, 2),
+            effective="2000-01-01",
+            enacted="1999-01-01",
+        ),
+    )
+    candidate_three = replace(
+        candidate_two,
+        message="three candidates described differently",
+        semantic_detail=TimelineIssueCandidateSelectionSemanticDetail(
+            event_id="event:candidate-population",
+            conflict_kind=(
+                TimelineIssueSelectionConflictKind.SAME_SOURCE_EQUAL_RANK
+            ),
+            candidate_count=3,
+            source_statutes=("fixture/source",),
+            operation_sequences=(1, 2, 3),
+            effective="2000-01-01",
+            enacted="1999-01-01",
+        ),
+    )
+    assert account_root(candidate_two) != account_root(candidate_three)
+
+    subject_a = TimelineIssue(
+        kind="temporal_event_not_matched",
+        message="subject a",
+        semantic_detail=TimelineIssueEventSemanticDetail(
+            event_id="event:subject-a",
+            fact=TimelineIssueEventFact.NO_ACTIVE_CONTENT,
+        ),
+    )
+    subject_b = replace(
+        subject_a,
+        message="subject b",
+        semantic_detail=TimelineIssueEventSemanticDetail(
+            event_id="event:subject-b",
+            fact=TimelineIssueEventFact.NO_ACTIVE_CONTENT,
+        ),
+    )
+    assert account_root(subject_a) != account_root(subject_b)
+
+    comparison_a = TimelineIssue(
+        kind="temporal_event_not_matched",
+        message="comparison a",
+        semantic_detail=TimelineIssueExpectedObservedSemanticDetail(
+            event_id="event:comparison",
+            fact=TimelineIssueExpectedObservedFact.EVENT_OCCURRENCE,
+            expected=_ROOT_A,
+            observed=_ROOT_B,
+        ),
+    )
+    comparison_b = replace(
+        comparison_a,
+        message="comparison b",
+        semantic_detail=TimelineIssueExpectedObservedSemanticDetail(
+            event_id="event:comparison",
+            fact=TimelineIssueExpectedObservedFact.SNAPSHOT_COMMITMENT,
+            expected=_ROOT_A,
+            observed=_ROOT_C,
+        ),
+    )
+    assert account_root(comparison_a) != account_root(comparison_b)
+
+    with pytest.raises(
+        ValueError,
+        match="committed timeline diagnostics require typed semantic detail",
+    ):
+        _timeline_diagnostic_primitive(
+            TimelineIssue(
+                kind="temporal_event_not_matched",
+                message="missing semantic detail",
+            )
+        )
 
 
 def test_frozen_roots_are_hash_seed_stable() -> None:
@@ -625,6 +925,82 @@ def test_frozen_roots_are_hash_seed_stable() -> None:
     assert run("1") == run("999")
 
 
+def test_standalone_terminal_roots_are_address_order_and_hash_seed_stable(
+) -> None:
+    forward = _finish_with_accepted_standalone_event((0, 1))
+    reverse = _finish_with_accepted_standalone_event((1, 0))
+    assert _roots(forward) == _roots(reverse)
+    assert forward.timelines == reverse.timelines
+    assert (
+        forward.standalone_event_applications
+        == reverse.standalone_event_applications
+    )
+    assert (
+        forward.frozen_product.serving_value_map_projection
+        == reverse.frozen_product.serving_value_map_projection
+    )
+    assert (
+        forward.frozen_product.output_account.standalone_event_terminals
+        == reverse.frozen_product.output_account.standalone_event_terminals
+    )
+    assert tuple(
+        application.planning_outcome.request.subject.event.event_id
+        for application in forward.standalone_event_applications
+    ) == ("event:accepted-order-witness",)
+    assert tuple(
+        application.planning_outcome.request.subject.event.event_id
+        for application in reverse.standalone_event_applications
+    ) == ("event:accepted-order-witness",)
+
+    test_path = str(__file__)
+    program = textwrap.dedent(
+        f"""
+        import json
+        import runpy
+        import sys
+
+        namespace = runpy.run_path({test_path!r})
+        finish = namespace["_finish_with_accepted_standalone_event"]
+        order = (0, 1) if sys.argv[1] == "forward" else (1, 0)
+        bundle = finish(order)
+        inventory = bundle.frozen_product.root_inventory
+        print(json.dumps({{
+            "roots": [
+                inventory.value_map.baseline_root,
+                inventory.occurrence_mapping.baseline_root,
+                inventory.output_account.baseline_root,
+            ],
+            "serving": json.loads(
+                bundle.frozen_product.serving_value_map_projection
+            ),
+            "event_ids": [
+                application.planning_outcome.request.subject.event.event_id
+                for application in bundle.standalone_event_applications
+            ],
+        }}, sort_keys=True))
+        """
+    )
+
+    def run(seed: str, order: str) -> str:
+        environment = dict(os.environ)
+        environment["PYTHONHASHSEED"] = seed
+        completed = subprocess.run(
+            [sys.executable, "-c", program, order],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
+        return completed.stdout.strip()
+
+    matrix = {
+        run(seed, order)
+        for seed in ("1", "77", "999")
+        for order in ("forward", "reverse")
+    }
+    assert len(matrix) == 1
+
+
 def test_inventory_entry_rejects_noncanonical_preimage_under_old_root() -> None:
     bundle, _ = _finish_one()
     entry = bundle.frozen_product.root_inventory.value_map
@@ -643,6 +1019,63 @@ def test_inventory_entry_rejects_noncanonical_preimage_under_old_root() -> None:
             ),
             output_account=bundle.frozen_product.root_inventory.output_account,
         )
+
+
+def test_product_joins_own_serving_primitive_at_construction_and_revalidation(
+) -> None:
+    bundle, _ = _finish_one()
+    product = bundle.frozen_product
+    serving = _decoded(product.serving_value_map_projection)
+
+    empty_serving = canonical_json_bytes(
+        {
+            "schema": serving["schema"],
+            "timelines": [],
+        }
+    )
+    with pytest.raises(
+        ValueError,
+        match="serving values do not join the value-map commitment preimage",
+    ):
+        TimelineFrozenOutputProduct(
+            serving_value_map_projection=empty_serving,
+            placement_relation_projection=(
+                product.placement_relation_projection
+            ),
+            output_account=product.output_account,
+            root_inventory=product.root_inventory,
+        )
+
+    changed_serving = _decoded(product.serving_value_map_projection)
+    changed_serving["timelines"][0]["versions"][0]["effective"] = (
+        "1991-01-01"
+    )
+    changed_serving_bytes = canonical_json_bytes(changed_serving)
+    with pytest.raises(
+        ValueError,
+        match="serving values do not join the value-map commitment preimage",
+    ):
+        TimelineFrozenOutputProduct(
+            serving_value_map_projection=changed_serving_bytes,
+            placement_relation_projection=(
+                product.placement_relation_projection
+            ),
+            output_account=product.output_account,
+            root_inventory=product.root_inventory,
+        )
+
+    postconstruction_bundle, _ = _finish_one()
+    postconstruction_product = postconstruction_bundle.frozen_product
+    object.__setattr__(
+        postconstruction_product,
+        "serving_value_map_projection",
+        changed_serving_bytes,
+    )
+    with pytest.raises(
+        ValueError,
+        match="serving values do not join the value-map commitment preimage",
+    ):
+        _require_timeline_frozen_output_product(postconstruction_product)
 
 
 def test_frozen_account_section_mismatch_is_rejected() -> None:
