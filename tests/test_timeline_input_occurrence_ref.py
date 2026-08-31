@@ -7362,32 +7362,78 @@ class TestDeclaredProducerPopulation:
     def _standalone_workspace_state(workspace: Any) -> dict[str, object]:
         private = workspace
         state = private._state
+
+        def draft_state(draft: Any) -> tuple[object, ...]:
+            return (
+                id(draft),
+                draft.producer,
+                draft.output_role,
+                draft.output_subject,
+                draft.output_key,
+                draft.address,
+                draft.initial_version,
+                draft.final_version,
+                draft.enrichment_chain_root,
+                draft.row_identity,
+                draft.occurrence_handle,
+            )
+
         return {
+            "owner_id": id(state.owner),
             "state_id": id(state),
             "timelines_id": id(state.timelines),
             "timelines": dict(state.timelines),
+            "timeline_value_ids": {
+                address: id(timeline)
+                for address, timeline in state.timelines.items()
+            },
             "slots_id": id(state.slots),
             "slots": {
-                address: (id(slots), tuple(slots))
+                address: (
+                    id(slots),
+                    tuple((id(slot), slot) for slot in slots),
+                )
                 for address, slots in state.slots.items()
             },
             "row_drafts_id": id(state.row_drafts),
-            "row_drafts": tuple(state.row_drafts),
+            "row_drafts": tuple(
+                draft_state(draft) for draft in state.row_drafts
+            ),
             "production_joins_id": id(state.production_joins),
-            "production_joins": tuple(state.production_joins),
+            "production_joins": tuple(
+                (id(join), join) for join in state.production_joins
+            ),
             "enrichment_joins_id": id(state.enrichment_joins),
-            "enrichment_joins": tuple(state.enrichment_joins),
+            "enrichment_joins": tuple(
+                (id(join), join) for join in state.enrichment_joins
+            ),
             "draft_index_id": id(state.draft_by_output_key_root),
-            "draft_index": dict(state.draft_by_output_key_root),
+            "draft_index": {
+                key_root: draft_state(draft)
+                for key_root, draft in state.draft_by_output_key_root.items()
+            },
             "next_handle": state.next_handle,
             "handle_index_id": id(state.handle_by_version_id),
             "handle_index": dict(state.handle_by_version_id),
+            "declared_producers_id": id(state.declared_producers),
+            "declared_producers": state.declared_producers,
+            "standalone_binding_id": id(
+                state.standalone_event_input_binding
+            ),
+            "standalone_binding": state.standalone_event_input_binding,
             "join_index_id": id(state.join_index_by_producer_root),
             "join_index": dict(state.join_index_by_producer_root),
             "application_ledger_id": id(state.standalone_event_applications),
-            "application_ledger": tuple(state.standalone_event_applications),
+            "application_ledger": tuple(
+                (id(application), application)
+                for application in state.standalone_event_applications
+            ),
             "receipt_ledger_id": id(state.transformation_receipts),
-            "receipt_ledger": tuple(state.transformation_receipts),
+            "receipt_ledger": tuple(
+                (id(receipt), receipt)
+                for receipt in state.transformation_receipts
+            ),
+            "finished": private._finished,
         }
 
     @classmethod
@@ -9739,6 +9785,58 @@ class TestDeclaredProducerPopulation:
             for item in receipt.coordinate_receipts
         ) == ((1, 0), (0, 1))
 
+    def test_serving_reseal_and_finish_preserve_shared_version_occurrences(
+        self,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        address = LegalAddress(path=(("section", "1"),))
+        base_producer = self._base_producer(_ROOT_A)
+        operation_producer = self._operation_producer(
+            _ROOT_B,
+            input_root=_ROOT_A,
+        )
+        shared_version = self._version()
+        workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+        workspace.declare_producer_population(
+            self._population(
+                base=(base_producer,),
+                operation=(operation_producer,),
+            )
+        )
+        workspace.seed_base_structural_version(
+            address=address,
+            version=shared_version,
+            producer=base_producer,
+        )
+        workspace.land_operation_primary(
+            address=address,
+            version=shared_version,
+            occurrence_coordinate=0,
+            candidate_occurrence_root=_ROOT_B,
+            operation_occurrence_root=_ROOT_B,
+            execution_terminal_receipt_root=_ROOT_B,
+        )
+        state = cast(Any, workspace)._state
+        slots = tuple(state.slots[address])
+        assert len({slot.output_key.key_root for slot in slots}) == 2
+        assert all(slot.version is shared_version for slot in slots)
+        assert state.handle_by_version_id[id(shared_version)] == (0, 1)
+
+        workspace.reseal_all_chronological_orders()
+        bundle = workspace.finish()
+
+        timeline = bundle.timelines[address]
+        assert len(timeline.versions) == 2
+        assert all(
+            version is shared_version for version in timeline.versions
+        )
+        assert bundle.produced_version_population.row_count == 2
+        assert (
+            len(bundle.join_populations.reconciliation_receipts) == 2
+        )
+        assert bundle.transformation_receipts == ()
+
     def test_serving_standalone_event_uses_definition_time_planner_binding(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -10488,6 +10586,98 @@ class TestDeclaredProducerPopulation:
             producer=producer,
         )
         assert workspace.finish().produced_version_population.row_count == 1
+
+    @pytest.mark.parametrize(
+        "failure_stage",
+        ("timeline_validation", "totality", "reconciliation"),
+    )
+    def test_finish_stage_mutation_is_detached_and_workspace_remains_usable(
+        self,
+        failure_stage: str,
+    ) -> None:
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspace
+
+        first_producer = self._base_producer(_ROOT_A, coordinate=0)
+        second_producer = self._base_producer(_ROOT_B, coordinate=1)
+        first_address = LegalAddress(path=(("section", "1"),))
+        second_address = LegalAddress(path=(("section", "2"),))
+        workspace = TimelineMapWorkspace()
+        workspace.declare_producer_population(
+            self._population(base=(first_producer, second_producer))
+        )
+        workspace.seed_base_structural_version(
+            address=first_address,
+            version=self._version(),
+            producer=first_producer,
+        )
+        active_state = cast(Any, workspace)._state
+        before = self._standalone_workspace_state(workspace)
+
+        def mutate_timeline_validation_then_raise(
+            timelines: Mapping[LegalAddress, ProvisionTimeline],
+        ) -> Never:
+            assert timelines is not active_state.timelines
+            cast(dict[LegalAddress, ProvisionTimeline], timelines).clear()
+            raise RuntimeError("detached timeline-validation failure")
+
+        def mutate_totality_then_raise(**values: object) -> Never:
+            row_drafts = cast(list[object], values["row_drafts"])
+            assert row_drafts is not active_state.row_drafts
+            assert all(
+                detached is not active
+                for detached, active in zip(
+                    row_drafts,
+                    active_state.row_drafts,
+                    strict=True,
+                )
+            )
+            row_drafts.clear()
+            raise RuntimeError("detached totality failure")
+
+        def mutate_reconciliation_then_raise(
+            slots: object,
+            _population: object,
+        ) -> Never:
+            detached_slots = cast(
+                dict[LegalAddress, list[object]],
+                slots,
+            )
+            assert detached_slots is not active_state.slots
+            assert detached_slots[first_address] is not (
+                active_state.slots[first_address]
+            )
+            detached_slots[first_address].clear()
+            raise RuntimeError("detached reconciliation failure")
+
+        with pytest.raises(RuntimeError, match="detached .* failure"):
+            if failure_stage == "timeline_validation":
+                workspace.finish(
+                    _validate_timeline_map=(
+                        mutate_timeline_validation_then_raise
+                    )
+                )
+            elif failure_stage == "totality":
+                workspace.finish(
+                    _require_totality=mutate_totality_then_raise
+                )
+            else:
+                workspace.finish(
+                    _reconcile=mutate_reconciliation_then_raise
+                )
+
+        assert cast(Any, workspace)._state is active_state
+        assert self._standalone_workspace_state(workspace) == before
+        workspace.seed_base_structural_version(
+            address=second_address,
+            version=self._version(),
+            producer=second_producer,
+        )
+        state_before_successful_finish = cast(Any, workspace)._state
+        bundle = workspace.finish()
+        assert cast(Any, workspace)._state is not (
+            state_before_successful_finish
+        )
+        assert bundle.produced_version_population.row_count == 2
 
     @pytest.mark.parametrize(
         "failure_point",

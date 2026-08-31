@@ -7728,6 +7728,20 @@ class _TimelineProducedRowDraft:
         )
         self.row_identity = _compute_identity(output_key=self.output_key)
 
+    def detached(self) -> _TimelineProducedRowDraft:
+        """Return an independently writable draft with the same row facts."""
+
+        return _TimelineProducedRowDraft(
+            producer=self.producer,
+            output_role=self.output_role,
+            output_subject=self.output_subject,
+            address=self.address,
+            initial_version=self.initial_version,
+            final_version=self.final_version,
+            occurrence_handle=self.occurrence_handle,
+            enrichment_chain_root=self.enrichment_chain_root,
+        )
+
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PreparedMapVersionLanding:
@@ -8345,6 +8359,32 @@ class _TimelineMapWorkspaceState:
             ),
             transformation_receipts=list(self.transformation_receipts),
         )
+
+    def detached_for_finish(self) -> _TimelineMapWorkspaceState:
+        """Detach every writable object reachable by a finish-stage callback."""
+
+        candidate = self.detached()
+        detached_drafts = [draft.detached() for draft in self.row_drafts]
+        draft_pairs = tuple(
+            zip(self.row_drafts, detached_drafts, strict=True)
+        )
+        detached_draft_index: dict[str, _TimelineProducedRowDraft] = {}
+        for key_root, indexed_draft in self.draft_by_output_key_root.items():
+            matches = tuple(
+                detached_draft
+                for active_draft, detached_draft in draft_pairs
+                if active_draft is indexed_draft
+            )
+            if len(matches) != 1:
+                raise ValueError(
+                    "finish detachment requires each indexed draft to identify "
+                    "exactly one workspace row"
+                )
+            for detached_draft in matches:
+                detached_draft_index[key_root] = detached_draft
+        candidate.row_drafts = detached_drafts
+        candidate.draft_by_output_key_root = detached_draft_index
+        return candidate
 
 
 @final
@@ -10346,20 +10386,37 @@ class TimelineMapWorkspace:
 
         slots = self._aligned_prior_slots(state, address)
         resealed = reseal_provision_timeline_chronological_order(timeline)
-        slot_by_version_id = {id(slot.version): slot for slot in slots}
-        if len(slot_by_version_id) != len(slots):
-            raise ValueError(
-                "chronological reorder requires unique version objects"
-            )
+        slots_by_version_id: dict[int, list[_MapVersionSlot]] = {}
+        for slot in slots:
+            version_id = id(slot.version)
+            if version_id not in slots_by_version_id:
+                slots_by_version_id[version_id] = []
+            slots_by_version_id[version_id].append(slot)
+        consumed_by_version_id: dict[int, int] = {}
         reordered: list[_MapVersionSlot] = []
         for version in resealed.versions:
             version_id = id(version)
-            if version_id not in slot_by_version_id:
+            if version_id not in slots_by_version_id:
                 raise ValueError(
                     "chronological reorder lost a private map occurrence handle"
                 )
-            reordered.append(slot_by_version_id[version_id])
-        if len(reordered) != len(slots):
+            coordinate = (
+                consumed_by_version_id[version_id]
+                if version_id in consumed_by_version_id
+                else 0
+            )
+            version_slots = slots_by_version_id[version_id]
+            if coordinate >= len(version_slots):
+                raise ValueError(
+                    "chronological reorder duplicated a private map occurrence"
+                )
+            reordered.append(version_slots[coordinate])
+            consumed_by_version_id[version_id] = coordinate + 1
+        if len(reordered) != len(slots) or any(
+            version_id not in consumed_by_version_id
+            or consumed_by_version_id[version_id] != len(version_slots)
+            for version_id, version_slots in slots_by_version_id.items()
+        ):
             raise ValueError(
                 "chronological reorder does not biject to map occurrence handles"
             )
@@ -10486,23 +10543,30 @@ class TimelineMapWorkspace:
             raise ValueError(
                 "TimelineMapWorkspace.finish requires a declared producer population"
             )
-        _validate_timeline_map(state.timelines)
+        candidate = state.detached_for_finish()
+        validation_state = candidate.detached()
+        _validate_timeline_map(validation_state.timelines)
+        totality_state = candidate.detached_for_finish()
         _require_totality(
             declared_population=declared_producers,
-            timelines=state.timelines,
-            slots=state.slots,
-            row_drafts=state.row_drafts,
-            production_joins=state.production_joins,
-            enrichment_joins=state.enrichment_joins,
-            draft_by_output_key_root=state.draft_by_output_key_root,
-            next_handle=state.next_handle,
-            handle_by_version_id=state.handle_by_version_id,
-            join_index_by_producer_root=state.join_index_by_producer_root,
+            timelines=totality_state.timelines,
+            slots=totality_state.slots,
+            row_drafts=totality_state.row_drafts,
+            production_joins=totality_state.production_joins,
+            enrichment_joins=totality_state.enrichment_joins,
+            draft_by_output_key_root=(
+                totality_state.draft_by_output_key_root
+            ),
+            next_handle=totality_state.next_handle,
+            handle_by_version_id=totality_state.handle_by_version_id,
+            join_index_by_producer_root=(
+                totality_state.join_index_by_producer_root
+            ),
             _row_root=_row_root,
         )
         canonical_drafts = tuple(
             sorted(
-                state.row_drafts,
+                candidate.row_drafts,
                 key=lambda draft: _row_root(
                     row_identity=draft.row_identity,
                     output_key=draft.output_key,
@@ -10552,13 +10616,14 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        reconciliation = _reconcile(state.slots, population)
+        reconciliation_state = candidate.detached()
+        reconciliation = _reconcile(reconciliation_state.slots, population)
         production_joins = tuple(
-            sorted(state.production_joins, key=lambda join: join.join_root)
+            sorted(candidate.production_joins, key=lambda join: join.join_root)
         )
         enrichment_joins = tuple(
             sorted(
-                state.enrichment_joins,
+                candidate.enrichment_joins,
                 key=lambda join: join.enrichment_join_root,
             )
         )
@@ -10592,18 +10657,15 @@ class TimelineMapWorkspace:
             ),
         )
         bundle = TimelineMapWorkspaceFinishBundle(
-            timelines=MappingProxyType(dict(state.timelines)),
+            timelines=MappingProxyType(dict(candidate.timelines)),
             produced_version_population=population,
             join_populations=joins,
             standalone_event_applications=tuple(
-                state.standalone_event_applications
+                candidate.standalone_event_applications
             ),
-            transformation_receipts=tuple(state.transformation_receipts),
+            transformation_receipts=tuple(candidate.transformation_receipts),
         )
-        if self._state is not state or self._finished:
-            raise RuntimeError(
-                "TimelineMapWorkspace.finish observed a stale predecessor state"
-            )
+        self._publish_candidate(expected_state=state, candidate=candidate)
         self._finished = True
         return bundle
 
