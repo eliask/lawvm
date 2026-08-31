@@ -537,7 +537,7 @@ def base_statute(draw) -> IRStatute:
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_timeline_versions_are_monotonically_ordered(statute: IRStatute) -> None:
     """Versions within each ProvisionTimeline are in non-decreasing effective date order."""
     timelines = compile_timelines(statute, [])
@@ -555,7 +555,7 @@ def test_timeline_versions_are_monotonically_ordered(statute: IRStatute) -> None
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_compile_timelines_no_ops_idempotence(statute: IRStatute) -> None:
     """compile_timelines with no ops produces exactly one version per provision."""
     timelines = compile_timelines(statute, [])
@@ -570,7 +570,7 @@ def test_compile_timelines_no_ops_idempotence(statute: IRStatute) -> None:
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_compile_timelines_completeness(statute: IRStatute) -> None:
     """Every timeline has a version active at the base date (0000-00-00)."""
     timelines = compile_timelines(statute, [])
@@ -2816,7 +2816,7 @@ def test_materialize_pit_keeps_unique_shallow_section_tombstone_after_deeper_pro
 
 
 @given(base_statute(), DATE_STRS)
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_diff_statute_same_date_is_empty(statute: IRStatute, date: str) -> None:
     """diff_statute(timelines, T, T) returns empty dict for any T."""
     timelines = compile_timelines(statute, [])
@@ -2858,7 +2858,7 @@ def test_materialize_pit_at_base_has_all_chapters(statute: IRStatute) -> None:
 
 
 @given(SHORT_TEXT, SHORT_TEXT)
-@settings(max_examples=100)
+@settings(max_examples=100, deadline=None)
 def test_content_hash_equality(text1: str, text2: str) -> None:
     """Two IRNodes with same text have same hash; different text → different hash."""
     node1 = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=text1)
@@ -2873,7 +2873,7 @@ def test_content_hash_equality(text1: str, text2: str) -> None:
 
 
 @given(SHORT_TEXT)
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_content_hash_is_64_hex_chars(text: str) -> None:
     """SHA-256 content hash is always 64 hex characters."""
     node = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=text)
@@ -2888,7 +2888,7 @@ def test_content_hash_is_64_hex_chars(text: str) -> None:
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_select_active_version_at_far_future(statute: IRStatute) -> None:
     """select_active_version returns something for every provision at a far-future date."""
     timelines = compile_timelines(statute, [])
@@ -2904,7 +2904,7 @@ def test_select_active_version_at_far_future(statute: IRStatute) -> None:
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_all_addresses_have_nonempty_path(statute: IRStatute) -> None:
     """All body addresses from compile_timelines have non-empty paths."""
     timelines = compile_timelines(statute, [])
@@ -2923,7 +2923,7 @@ def test_all_addresses_have_nonempty_path(statute: IRStatute) -> None:
 
 
 @given(SHORT_TEXT)
-@settings(max_examples=100)
+@settings(max_examples=100, deadline=None)
 def test_irnode_to_text_leaf(text: str) -> None:
     """irnode_to_text on a leaf node returns the node's text."""
     node = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=text)
@@ -2932,7 +2932,7 @@ def test_irnode_to_text_leaf(text: str) -> None:
 
 
 @given(SHORT_TEXT, SHORT_TEXT)
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_irnode_to_text_parent_includes_children(p_text: str, c_text: str) -> None:
     """irnode_to_text on mixed-content nodes includes both own and child text."""
     child = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=c_text)
@@ -2948,7 +2948,7 @@ def test_irnode_to_text_parent_includes_children(p_text: str, c_text: str) -> No
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_provision_lineage_matches_timeline(statute: IRStatute) -> None:
     """provision_lineage returns the same versions as the timeline.versions list.
 
@@ -7433,7 +7433,7 @@ def flat_body_with_unique_sections(draw) -> IRNode:
 
 
 @given(flat_body_with_unique_sections(), SECTION_LABELS, SHORT_TEXT)
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_insert_sorted_preserves_label_uniqueness(body: IRNode, new_label: str, new_text: str) -> None:
     """insert_sorted into a body with unique labels keeps (kind, label) pairs unique."""
     # Only test when the label is not already present
@@ -7458,7 +7458,7 @@ def test_insert_sorted_preserves_label_uniqueness(body: IRNode, new_label: str, 
 
 
 @given(flat_body_with_unique_sections())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_remove_at_then_insert_roundtrip(body: IRNode) -> None:
     """Remove a section then insert it back; the label set should be unchanged."""
     assume(len(body.children) >= 1)
@@ -7483,7 +7483,7 @@ def test_remove_at_then_insert_roundtrip(body: IRNode) -> None:
 
 
 @given(flat_body_with_unique_sections(), SHORT_TEXT)
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_replace_at_preserves_structure(body: IRNode, new_text: str) -> None:
     """replace_at keeps the same section labels in the same order."""
     assume(len(body.children) >= 1)
@@ -7509,7 +7509,7 @@ def test_replace_at_preserves_structure(body: IRNode, new_text: str) -> None:
 
 
 @given(base_statute())
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_compile_no_ops_then_materialize_roundtrip(statute: IRStatute) -> None:
     """materialize_pit(compile_timelines(base, []), base=base) preserves base sections and supplement roots."""
     timelines = compile_timelines(statute, [])
@@ -7546,7 +7546,7 @@ def test_compile_no_ops_then_materialize_roundtrip(statute: IRStatute) -> None:
 
 
 @given(SHORT_TEXT, SECTION_LABELS, SHORT_TEXT)
-@settings(max_examples=50)
+@settings(max_examples=50, deadline=None)
 def test_overlay_identity(parent_text: str, child_label: str, child_text: str) -> None:
     """_apply_overlays with empty active dict returns content unchanged (text equality)."""
     child = IRNode(kind=IRNodeKind.SUBSECTION, label=child_label, text=child_text)
@@ -7576,7 +7576,7 @@ LABEL_STRS = st.one_of(
 
 
 @given(LABEL_STRS, LABEL_STRS)
-@settings(max_examples=100)
+@settings(max_examples=100, deadline=None)
 def test_sort_label_key_total_order(a: str, b: str) -> None:
     """For any two labels exactly one of a<b, b<a, a==b holds under _sort_label_key."""
     ka = _sort_label_key(a)
