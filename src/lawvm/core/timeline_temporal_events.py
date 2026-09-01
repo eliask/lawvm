@@ -41,11 +41,13 @@ from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_results import (
     TimelineIssue,
     TimelineIssueCandidateSelectionSemanticDetail,
+    TimelineIssueCandidateStateCommitment,
     TimelineIssueEventFact,
     TimelineIssueEventSemanticDetail,
     TimelineIssueExpectedObservedFact,
     TimelineIssueExpectedObservedSemanticDetail,
     TimelineIssueSelectionConflictKind,
+    build_timeline_issue_candidate_state_commitment,
 )
 from lawvm.core.timeline_selection import (
     VersionSelectionResult,
@@ -1570,7 +1572,10 @@ def _standalone_selection_conflict_diagnostics(
     *,
     event: TemporalEvent,
     address: LegalAddress,
- ) -> tuple[TimelineIssue, ...]:
+    _build_candidate_state: Callable[
+        ..., TimelineIssueCandidateStateCommitment
+    ] = build_timeline_issue_candidate_state_commitment,
+) -> tuple[TimelineIssue, ...]:
     """Return staged diagnostics for an ambiguous standalone source state."""
 
     diagnostics: list[TimelineIssue] = []
@@ -1608,6 +1613,21 @@ def _standalone_selection_conflict_diagnostics(
                     operation_sequences=conflict.operation_sequences,
                     effective=conflict.effective,
                     enacted=conflict.enacted,
+                    variant_kind=conflict.variant_kind,
+                    candidate_states=tuple(
+                        sorted(
+                            (
+                                _build_candidate_state(
+                                    state,
+                                    effective=conflict.effective,
+                                    enacted=conflict.enacted,
+                                    variant_kind=conflict.variant_kind,
+                                )
+                                for state in conflict.candidate_states
+                            ),
+                            key=lambda state: state.state_commitment,
+                        )
+                    ),
                 ),
             )
         )

@@ -39,7 +39,10 @@ from lawvm.core.provenance import (
     SourceAnchor,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-from lawvm.core.timeline_selection import validate_selection_query
+from lawvm.core.timeline_selection import (
+    VersionSelectionCandidateState,
+    validate_selection_query,
+)
 from lawvm.core.stage_result import (
     EMPTY_EVIDENCE,
     NEUTRAL_AUTHORITY,
@@ -86,6 +89,15 @@ TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_RULE_ID = (
     "timeline.complete_history_input_account.v1"
 )
 _TIMELINE_VERSION_STATE_ROOT_SCHEMA = "lawvm.timeline_version_state.v1"
+_TIMELINE_ISSUE_CANDIDATE_SOURCE_SCHEMA = (
+    "timeline.issue_candidate_source.internal.v1"
+)
+_TIMELINE_ISSUE_CANDIDATE_REPLAY_ORIGIN_SCHEMA = (
+    "timeline.issue_candidate_replay_origin.internal.v1"
+)
+_TIMELINE_ISSUE_CANDIDATE_STATE_SCHEMA = (
+    "timeline.issue_candidate_state.internal.v1"
+)
 # The complete-history policy admits exactly one closed, proved-empty policy
 # identity. Any additional policy must be added to this registry together
 # with its own validation; the set must never silently widen to admit a policy
@@ -2096,6 +2108,103 @@ def _materialization_residual_wire(residual: Residual) -> dict[str, JsonValue]:
     }
 
 
+def _timeline_issue_candidate_source_commitment(
+    source: OperationSource | None,
+    _project_source: Callable[[OperationSource | None], WireValue] = (
+        _operation_source_projection
+    ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_ISSUE_CANDIDATE_SOURCE_SCHEMA,
+) -> str:
+    """Commit the complete source carrier owned by one candidate state."""
+
+    return _identity_hash(
+        {
+            "schema": _schema,
+            "source": _project_source(source),
+        }
+    )
+
+
+def _timeline_issue_candidate_replay_origin_commitment(
+    origin: ProvisionWriteOrigin | None,
+    _origin_type: type[ProvisionWriteOrigin] = ProvisionWriteOrigin,
+    _action_type: type[StructuralAction] = StructuralAction,
+    _project_address: Callable[
+        [LegalAddress], dict[str, WireValue]
+    ] = _absence_address_wire,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_ISSUE_CANDIDATE_REPLAY_ORIGIN_SCHEMA,
+) -> str:
+    """Commit the exact visible replay-origin relation for one candidate."""
+
+    origin_projection: WireValue = None
+    if origin is not None:
+        if type(origin) is not _origin_type:
+            raise TypeError(
+                "candidate replay origin must be an exact ProvisionWriteOrigin"
+            )
+        if type(origin.action) is not _action_type:
+            raise TypeError(
+                "candidate replay-origin action must be exactly StructuralAction"
+            )
+        origin_projection = {
+            "op_id": origin.op_id,
+            "action": origin.action.value,
+            "original_target": _project_address(origin.original_target),
+            "landed_target": _project_address(origin.landed_target),
+            "declared_destination": (
+                _project_address(origin.declared_destination)
+                if origin.declared_destination is not None
+                else None
+            ),
+            "resolved_effective": origin.resolved_effective,
+        }
+    return _identity_hash(
+        {
+            "schema": _schema,
+            "replay_origin": origin_projection,
+        }
+    )
+
+
+def _timeline_issue_candidate_state_root(
+    *,
+    source_statute: str,
+    source_commitment: str,
+    content_commitment: str,
+    operation_sequence: int,
+    expires: str,
+    applicability: tuple[tuple[str, tuple[str, ...]], ...],
+    replay_origin_commitment: str,
+    effective: str,
+    enacted: str,
+    variant_kind: str,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_ISSUE_CANDIDATE_STATE_SCHEMA,
+) -> str:
+    """Commit one candidate row without separating its state dimensions."""
+
+    return _identity_hash(
+        {
+            "schema": _schema,
+            "source_statute": source_statute,
+            "source_commitment": source_commitment,
+            "content_commitment": content_commitment,
+            "operation_sequence": operation_sequence,
+            "expires": expires,
+            "applicability": [
+                [dimension, list(includes)]
+                for dimension, includes in applicability
+            ],
+            "replay_origin_commitment": replay_origin_commitment,
+            "effective": effective,
+            "enacted": enacted,
+            "variant_kind": variant_kind,
+        }
+    )
+
+
 class TimelineIssueEventFact(StrEnum):
     """Closed semantic facts for one standalone temporal-event subject."""
 
@@ -2151,6 +2260,170 @@ class TimelineIssueEventSemanticDetail:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineIssueCandidateStateCommitment:
+    """Canonical commitment preserving one candidate's exact state pairing."""
+
+    source_statute: str
+    source_commitment: str
+    content_commitment: str
+    operation_sequence: int
+    expires: str
+    applicability: tuple[tuple[str, tuple[str, ...]], ...]
+    replay_origin_commitment: str
+    effective: str
+    enacted: str
+    variant_kind: str
+    state_commitment: str
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _resolve_root: Callable[..., str] = _timeline_issue_candidate_state_root,
+    ) -> None:
+        for field_name, value in (
+            ("source_statute", self.source_statute),
+            ("content_commitment", self.content_commitment),
+            ("expires", self.expires),
+            ("effective", self.effective),
+            ("enacted", self.enacted),
+            ("variant_kind", self.variant_kind),
+        ):
+            if type(value) is not str:
+                raise TypeError(
+                    f"candidate-state {field_name} must be an exact string"
+                )
+        if not self.content_commitment:
+            raise ValueError(
+                "candidate-state content_commitment must be non-empty"
+            )
+        if not self.effective or not self.variant_kind:
+            raise ValueError(
+                "candidate-state effective and variant_kind must be non-empty"
+            )
+        if type(self.operation_sequence) is not int or self.operation_sequence < 0:
+            raise TypeError(
+                "candidate-state operation_sequence must be a non-negative exact int"
+            )
+        _require_root(
+            self.source_commitment,
+            "TimelineIssueCandidateStateCommitment.source_commitment",
+        )
+        _require_root(
+            self.replay_origin_commitment,
+            "TimelineIssueCandidateStateCommitment.replay_origin_commitment",
+        )
+        _require_root(
+            self.state_commitment,
+            "TimelineIssueCandidateStateCommitment.state_commitment",
+        )
+        if type(self.applicability) is not tuple:
+            raise TypeError("candidate-state applicability must be an exact tuple")
+        for index, row in enumerate(self.applicability):
+            if type(row) is not tuple or len(row) != 2:
+                raise TypeError(
+                    f"candidate-state applicability[{index}] must be an exact pair"
+                )
+            dimension, includes = row
+            if type(dimension) is not str or not dimension:
+                raise TypeError(
+                    "candidate-state applicability dimensions must be non-empty strings"
+                )
+            if type(includes) is not tuple or any(
+                type(value) is not str for value in includes
+            ):
+                raise TypeError(
+                    "candidate-state applicability includes must be exact string tuples"
+                )
+            if includes != tuple(sorted(set(includes))):
+                raise ValueError(
+                    "candidate-state applicability includes must be canonical"
+                )
+        if self.applicability != tuple(sorted(self.applicability)):
+            raise ValueError(
+                "candidate-state applicability rows must be in canonical order"
+            )
+        expected_root = _resolve_root(
+            source_statute=self.source_statute,
+            source_commitment=self.source_commitment,
+            content_commitment=self.content_commitment,
+            operation_sequence=self.operation_sequence,
+            expires=self.expires,
+            applicability=self.applicability,
+            replay_origin_commitment=self.replay_origin_commitment,
+            effective=self.effective,
+            enacted=self.enacted,
+            variant_kind=self.variant_kind,
+        )
+        if self.state_commitment != expected_root:
+            raise ValueError(
+                "candidate-state commitment does not recompute from its paired facts"
+            )
+
+
+def build_timeline_issue_candidate_state_commitment(
+    state: VersionSelectionCandidateState,
+    *,
+    effective: str,
+    enacted: str,
+    variant_kind: str,
+    _state_type: type[VersionSelectionCandidateState] = (
+        VersionSelectionCandidateState
+    ),
+    _source_commitment: Callable[[OperationSource | None], str] = (
+        _timeline_issue_candidate_source_commitment
+    ),
+    _origin_commitment: Callable[[ProvisionWriteOrigin | None], str] = (
+        _timeline_issue_candidate_replay_origin_commitment
+    ),
+    _state_root: Callable[..., str] = _timeline_issue_candidate_state_root,
+) -> TimelineIssueCandidateStateCommitment:
+    """Build the canonical paired commitment for one selection candidate."""
+
+    if type(state) is not _state_type:
+        raise TypeError(
+            "candidate-state commitment builder requires an exact selection state"
+        )
+    applicability = tuple(
+        sorted(
+            (
+                predicate.dimension,
+                tuple(sorted(predicate.includes)),
+            )
+            for predicate in state.applicability
+        )
+    )
+    source_statute = state.source_statute
+    source_commitment = _source_commitment(state.source)
+    replay_origin_commitment = _origin_commitment(state.replay_origin)
+    state_commitment = _state_root(
+        source_statute=source_statute,
+        source_commitment=source_commitment,
+        content_commitment=state.content_hash,
+        operation_sequence=state.operation_sequence,
+        expires=state.expires,
+        applicability=applicability,
+        replay_origin_commitment=replay_origin_commitment,
+        effective=effective,
+        enacted=enacted,
+        variant_kind=variant_kind,
+    )
+    return TimelineIssueCandidateStateCommitment(
+        source_statute=source_statute,
+        source_commitment=source_commitment,
+        content_commitment=state.content_hash,
+        operation_sequence=state.operation_sequence,
+        expires=state.expires,
+        applicability=applicability,
+        replay_origin_commitment=replay_origin_commitment,
+        effective=effective,
+        enacted=enacted,
+        variant_kind=variant_kind,
+        state_commitment=state_commitment,
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineIssueCandidateSelectionSemanticDetail:
     """Complete semantic detail for one unresolved candidate population."""
 
@@ -2161,6 +2434,8 @@ class TimelineIssueCandidateSelectionSemanticDetail:
     operation_sequences: tuple[int, ...]
     effective: str
     enacted: str
+    variant_kind: str
+    candidate_states: tuple[TimelineIssueCandidateStateCommitment, ...]
 
     def __post_init__(self) -> None:
         if type(self.event_id) is not str or not self.event_id:
@@ -2192,6 +2467,68 @@ class TimelineIssueCandidateSelectionSemanticDetail:
         if type(self.effective) is not str or type(self.enacted) is not str:
             raise TypeError(
                 "candidate-selection dates must be exact strings"
+            )
+        if type(self.variant_kind) is not str or not self.variant_kind:
+            raise ValueError(
+                "candidate-selection variant_kind must be a non-empty exact string"
+            )
+        if type(self.candidate_states) is not tuple or any(
+            type(state) is not TimelineIssueCandidateStateCommitment
+            for state in self.candidate_states
+        ):
+            raise TypeError(
+                "candidate-selection candidate_states must contain exact commitments"
+            )
+        canonical_states = tuple(
+            sorted(
+                self.candidate_states,
+                key=lambda state: state.state_commitment,
+            )
+        )
+        if len(canonical_states) != self.candidate_count:
+            raise ValueError(
+                "candidate-selection count must equal its committed state population"
+            )
+        if len({state.state_commitment for state in canonical_states}) != len(
+            canonical_states
+        ):
+            raise ValueError(
+                "candidate-selection state commitments must be unique"
+            )
+        if self.source_statutes != tuple(sorted(set(self.source_statutes))):
+            raise ValueError(
+                "candidate-selection source_statutes must be canonical"
+            )
+        if self.operation_sequences != tuple(
+            sorted(set(self.operation_sequences))
+        ):
+            raise ValueError(
+                "candidate-selection operation_sequences must be canonical"
+            )
+        if self.source_statutes != tuple(
+            sorted({state.source_statute for state in canonical_states})
+        ):
+            raise ValueError(
+                "candidate-selection source marginals must match committed states"
+            )
+        if self.operation_sequences != tuple(
+            sorted({state.operation_sequence for state in canonical_states})
+        ):
+            raise ValueError(
+                "candidate-selection sequence marginals must match committed states"
+            )
+        if any(
+            state.effective != self.effective
+            or state.enacted != self.enacted
+            or state.variant_kind != self.variant_kind
+            for state in canonical_states
+        ):
+            raise ValueError(
+                "candidate-selection variant facts must match every committed state"
+            )
+        if self.candidate_states != canonical_states:
+            raise ValueError(
+                "candidate-selection states must be in canonical commitment order"
             )
 
 

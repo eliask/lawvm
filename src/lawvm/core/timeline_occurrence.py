@@ -59,6 +59,9 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
+from lawvm.core.timeline_frozen_detachment import (
+    detach_timeline_frozen_provision_version,
+)
 from lawvm.core.timeline_identity import (
     TimelineIdentityProjectionError,
     require_exact_timeline_identity_projection,
@@ -2560,10 +2563,10 @@ TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA = (
-    "timeline.output_account_root.internal.v2"
+    "timeline.output_account_root.internal.v3"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v2"
+    "timeline.output_account.complete_declared_output_account.v3"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
@@ -2578,16 +2581,16 @@ _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA = (
     "timeline.frozen_transformation_population.internal.v1"
 )
 _TIMELINE_FROZEN_WRITER_RECEIPT_SCHEMA = (
-    "timeline.frozen_writer_coordinate_receipt_population.internal.v1"
+    "timeline.frozen_writer_coordinate_receipt_population.internal.v2"
 )
 _TIMELINE_FROZEN_RECONCILIATION_SCHEMA = (
     "timeline.frozen_reconciliation_receipt_population.internal.v1"
 )
 _TIMELINE_FROZEN_APPLICATION_SCHEMA = (
-    "timeline.frozen_standalone_event_terminal_population.internal.v2"
+    "timeline.frozen_standalone_event_terminal_population.internal.v3"
 )
 _TIMELINE_FROZEN_RESIDUAL_SCHEMA = (
-    "timeline.frozen_output_residual_population.internal.v2"
+    "timeline.frozen_output_residual_population.internal.v3"
 )
 _TIMELINE_FROZEN_COVERAGE_SCHEMA = (
     "timeline.frozen_output_account_coverage.internal.v1"
@@ -5729,6 +5732,15 @@ class TimelineVersionEnrichmentJoin:
             )
         if len(self.changed_fields) != len(set(self.changed_fields)):
             raise ValueError("changed_fields must not repeat fields")
+        canonical_changed_fields = tuple(
+            field
+            for field in ("expires", "variant_kind")
+            if field in self.changed_fields
+        )
+        if self.changed_fields != canonical_changed_fields:
+            raise ValueError(
+                "changed_fields must use canonical enrichment-field order"
+            )
         if self.before_version_root != _version_root(self.before_version):
             raise ValueError(
                 "before_version_root does not recompute from before_version"
@@ -8619,6 +8631,7 @@ def _timeline_writer_receipt_primitive(
     _project_coordinate: Callable[[TimelineMapCoordinateReceipt], JsonValue] = (
         _timeline_coordinate_receipt_primitive
     ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
 ) -> JsonValue:
     """Detach a transformation together with every coordinate receipt."""
 
@@ -8626,10 +8639,13 @@ def _timeline_writer_receipt_primitive(
         raise TypeError("receipt must be an exact transformation writer receipt")
     return {
         "transformation": _project_transformation(receipt.transformation),
-        "coordinate_receipts": [
-            _project_coordinate(coordinate)
-            for coordinate in receipt.coordinate_receipts
-        ],
+        "coordinate_receipts": sorted(
+            (
+                _project_coordinate(coordinate)
+                for coordinate in receipt.coordinate_receipts
+            ),
+            key=_canonical_bytes,
+        ),
     }
 
 
@@ -8661,6 +8677,31 @@ def _timeline_issue_semantic_detail_primitive(
             "operation_sequences": sorted(detail.operation_sequences),
             "effective": detail.effective,
             "enacted": detail.enacted,
+            "variant_kind": detail.variant_kind,
+            "candidate_states": [
+                {
+                    "source_statute": state.source_statute,
+                    "source_commitment": state.source_commitment,
+                    "content_commitment": state.content_commitment,
+                    "operation_sequence": state.operation_sequence,
+                    "expires": state.expires,
+                    "applicability": [
+                        [dimension, list(includes)]
+                        for dimension, includes in state.applicability
+                    ],
+                    "replay_origin_commitment": (
+                        state.replay_origin_commitment
+                    ),
+                    "effective": state.effective,
+                    "enacted": state.enacted,
+                    "variant_kind": state.variant_kind,
+                    "state_commitment": state.state_commitment,
+                }
+                for state in sorted(
+                    detail.candidate_states,
+                    key=lambda candidate: candidate.state_commitment,
+                )
+            ],
         }
     if type(detail) is TimelineIssueExpectedObservedSemanticDetail:
         return {
@@ -8937,8 +8978,11 @@ def _detach_timeline_serving_map(
     _address_key: Callable[[LegalAddress], bytes] = (
         _canonical_address_projection_key
     ),
+    _detach_version: Callable[[ProvisionVersion], ProvisionVersion] = (
+        detach_timeline_frozen_provision_version
+    ),
 ) -> Mapping[LegalAddress, ProvisionTimeline]:
-    """Copy every address, timeline, and version carrier served after finish."""
+    """Reconstruct every carrier graph served after workspace finish."""
 
     _validate_map(timelines)
     detached: dict[LegalAddress, ProvisionTimeline] = {}
@@ -8956,25 +9000,7 @@ def _detach_timeline_serving_map(
             if source_id in detached_version_by_source_id:
                 detached_version = detached_version_by_source_id[source_id]
             else:
-                detached_version = ProvisionVersion(
-                    effective=version.effective,
-                    enacted=version.enacted,
-                    expires=version.expires,
-                    variant_kind=version.variant_kind,
-                    content=version.content,
-                    source=version.source,
-                    operation_sequence=version.operation_sequence,
-                    applicability=tuple(
-                        ScopePredicate(
-                            dimension=predicate.dimension,
-                            includes=frozenset(predicate.includes),
-                        )
-                        for predicate in version.applicability
-                    ),
-                    content_hash=version.content_hash,
-                    replay_origin=version.replay_origin,
-                    snapshot_ownership=version.snapshot_ownership,
-                )
+                detached_version = _detach_version(version)
                 detached_version_by_source_id[source_id] = detached_version
             detached_versions_list.append(detached_version)
         detached[detached_address] = ProvisionTimeline(
@@ -9412,6 +9438,33 @@ def _freeze_timeline_output_product(
     )
 
 
+def _require_timeline_finish_bundle_frozen_consistency(
+    bundle: TimelineMapWorkspaceFinishBundle,
+    _validate_timeline_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
+    _project_serving: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], JsonValue
+    ] = _timeline_serving_value_map_primitive,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _require_product: Callable[[TimelineFrozenOutputProduct], None] = (
+        _require_timeline_frozen_output_product
+    ),
+) -> None:
+    """Re-run one finish bundle's serving/frozen equality."""
+
+    _validate_timeline_map(bundle.timelines)
+    if type(bundle.frozen_product) is not TimelineFrozenOutputProduct:
+        raise TypeError("frozen_product must be TimelineFrozenOutputProduct")
+    _require_product(bundle.frozen_product)
+    if _canonical_bytes(_project_serving(bundle.timelines)) != (
+        bundle.frozen_product.serving_value_map_projection
+    ):
+        raise ValueError(
+            "finish-bundle serving map must equal the frozen serving primitive"
+        )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineMapWorkspaceFinishBundle:
@@ -9422,29 +9475,23 @@ class TimelineMapWorkspaceFinishBundle:
     standalone_event_applications: tuple[StandaloneEventPlanApplied, ...] = ()
     transformation_receipts: tuple[TimelineTransformationWriterReceipt, ...] = ()
 
+    def require_frozen_consistency(
+        self,
+        _require_consistency: Callable[
+            [TimelineMapWorkspaceFinishBundle], None
+        ] = _require_timeline_finish_bundle_frozen_consistency,
+    ) -> None:
+        """Re-run the serving-map/frozen-product equality on demand."""
+
+        _require_consistency(self)
+
     def __post_init__(
         self,
-        _validate_timeline_map: Callable[
-            [Mapping[LegalAddress, ProvisionTimeline]], None
-        ] = _require_timeline_map_key_address_join,
-        _project_serving: Callable[
-            [Mapping[LegalAddress, ProvisionTimeline]], JsonValue
-        ] = _timeline_serving_value_map_primitive,
-        _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
-        _require_product: Callable[[TimelineFrozenOutputProduct], None] = (
-            _require_timeline_frozen_output_product
-        ),
+        _require_consistency: Callable[
+            [TimelineMapWorkspaceFinishBundle], None
+        ] = _require_timeline_finish_bundle_frozen_consistency,
     ) -> None:
-        _validate_timeline_map(self.timelines)
-        if type(self.frozen_product) is not TimelineFrozenOutputProduct:
-            raise TypeError("frozen_product must be TimelineFrozenOutputProduct")
-        _require_product(self.frozen_product)
-        if _canonical_bytes(_project_serving(self.timelines)) != (
-            self.frozen_product.serving_value_map_projection
-        ):
-            raise ValueError(
-                "finish-bundle serving map must equal the frozen serving primitive"
-            )
+        _require_consistency(self)
         if type(self.standalone_event_applications) is not tuple or any(
             type(application) is not StandaloneEventPlanApplied
             for application in self.standalone_event_applications

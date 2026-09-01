@@ -8087,7 +8087,8 @@ class TestDeclaredProducerPopulation:
             assert versions[0].effective == initial.effective
             assert versions[0].expires == "2000-01-01"
             assert versions[0].variant_kind == "temporary"
-            assert versions[0].content is initial.content
+            assert versions[0].content == initial.content
+            assert versions[0].content is not initial.content
             predecessor_coordinate, successor_coordinate = (
                 receipt.coordinate_receipts
             )
@@ -8110,7 +8111,8 @@ class TestDeclaredProducerPopulation:
             assert len(versions) == 2
             successor = versions[1]
             assert successor.effective == "2000-01-01"
-            assert successor.content is initial.content
+            assert successor.content == initial.content
+            assert successor.content is not initial.content
             assert successor.source == source
             coordinate = receipt.coordinate_receipts[0]
             assert coordinate.before_coordinate is None

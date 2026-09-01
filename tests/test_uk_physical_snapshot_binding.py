@@ -324,7 +324,7 @@ def test_timeline_binds_child_replace_through_anonymous_active_parent() -> None:
 
     address = operations[1].target
     assert address in timelines
-    assert timelines[address].versions[-1].content is operations[1].payload
+    assert timelines[address].versions[-1].content == operations[1].payload
     assert any(
         issue.kind == "target_bound_from_active_ancestor"
         and issue.address == address

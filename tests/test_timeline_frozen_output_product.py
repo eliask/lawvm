@@ -9,9 +9,17 @@ from typing import Any, Literal
 import pytest
 
 from lawvm.substrate.canonical_json import canonical_json_bytes
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    ProvisionVersion,
+    ProvisionWriteOrigin,
+    ScopePredicate,
+)
 from lawvm.core.ir_helpers import irnode_content_hash
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.provenance import ExpiryOverride, OperationSource, SourceAnchor
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE,
     TIMELINE_OCCURRENCE_MAPPING_ROOT_SCHEMA,
@@ -31,15 +39,19 @@ from lawvm.core.timeline_occurrence import (
     TimelineOutputRootDomain,
     TimelineOutputRootInventory,
     TimelineOutputRootInventoryEntry,
+    TimelineVersionEnrichmentJoin,
+    _provision_version_root,
     _require_timeline_frozen_output_product,
     _require_timeline_output_root_inventory,
     _timeline_serving_value_map_primitive,
     _timeline_diagnostic_primitive,
     _timeline_occurrence_mapping_root,
     _timeline_output_account_root,
+    _timeline_standalone_application_primitive,
     _timeline_value_map_root,
+    _timeline_writer_receipt_primitive,
 )
-from lawvm.core.temporal import TemporalEvent
+from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.timeline_results import (
     TimelineIssue,
     TimelineIssueCandidateSelectionSemanticDetail,
@@ -48,8 +60,17 @@ from lawvm.core.timeline_results import (
     TimelineIssueExpectedObservedFact,
     TimelineIssueExpectedObservedSemanticDetail,
     TimelineIssueSelectionConflictKind,
+    build_timeline_issue_candidate_state_commitment,
 )
 from lawvm.core.timeline_identity import timeline_identity_hash
+from lawvm.core.timeline_selection import (
+    VersionSelectionCandidateState,
+    VersionSelectionConflict,
+    VersionSelectionResult,
+)
+from lawvm.core.timeline_temporal_events import (
+    _standalone_selection_conflict_diagnostics,
+)
 
 
 _ROOT_A = "sha256:" + ("ab" * 32)
@@ -106,9 +127,10 @@ def _finish_one(
     role: Literal["primary", "payload"] = "primary",
     address_label: str = "1",
     text: str = "frozen",
+    version: ProvisionVersion | None = None,
 ) -> tuple[TimelineMapWorkspaceFinishBundle, ProvisionVersion]:
     producer = _operation_producer(producer_root)
-    version = _version(text)
+    source_version = _version(text) if version is None else version
     workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
     workspace.declare_producer_population(_population(producer))
     landing = (
@@ -118,13 +140,13 @@ def _finish_one(
     )
     landing(
         address=LegalAddress(path=(("section", address_label),)),
-        version=version,
+        version=source_version,
         occurrence_coordinate=0,
         candidate_occurrence_root=producer_root,
         operation_occurrence_root=producer_root,
         execution_terminal_receipt_root=producer_root,
     )
-    return workspace.finish(), version
+    return workspace.finish(), source_version
 
 
 def _standalone_input_population(
@@ -369,8 +391,61 @@ def test_frozen_root_inventory_has_exact_profiles_and_baseline_pins() -> None:
     assert _roots(bundle) == (
         "sha256:eb303221782f60a290fa5b94e8e6d14c483e21d0f7c1cebc0f5107374d9a3c0e",
         "sha256:52668d0a0ccec3a170dc359f39310c9dec64c8f7aecf130b5ebe4ccb2eb34099",
-        "sha256:b92cacc5c6f612c829eacaa0ad5fbf46611b8b834714389a9da2c05bc39e482a",
+        "sha256:b12293dbce00b962b77e1c2041bc34ec5d0678ba22179981219491a6d295f4b4",
     )
+
+
+def test_output_account_v3_schema_advance_is_exact() -> None:
+    bundle, _ = _finish_one()
+    account = _decoded(
+        bundle.frozen_product.output_account.canonical_preimage
+    )
+    account["schema"] = "timeline.output_account_root.internal.v2"
+    account["profile"] = (
+        "timeline.output_account.complete_declared_output_account.v2"
+    )
+    account["writer_coordinate_receipts"]["schema"] = (
+        "timeline.frozen_writer_coordinate_receipt_population.internal.v1"
+    )
+    account["standalone_event_terminals"]["schema"] = (
+        "timeline.frozen_standalone_event_terminal_population.internal.v2"
+    )
+    account["residual_commitments"]["schema"] = (
+        "timeline.frozen_output_residual_population.internal.v2"
+    )
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v2",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v2"
+        ),
+    ) == (
+        "sha256:b92cacc5c6f612c829eacaa0ad5fbf46611b8b834714389a9da2c05bc39e482a"
+    )
+
+
+def test_enrichment_changed_field_relation_requires_canonical_order() -> None:
+    before = _version()
+    after = replace(
+        before,
+        expires="2099-12-31",
+        variant_kind="temporary",
+    )
+    with pytest.raises(
+        ValueError,
+        match="canonical enrichment-field order",
+    ):
+        TimelineVersionEnrichmentJoin(
+            temporal_event_producer_root=_ROOT_A,
+            creator_producer_root=_ROOT_B,
+            address=LegalAddress(path=(("section", "1"),)),
+            before_version=before,
+            after_version=after,
+            before_version_root=_provision_version_root(before),
+            after_version_root=_provision_version_root(after),
+            changed_fields=("variant_kind", "expires"),
+            enrichment_join_root=_ROOT_C,
+        )
 
 
 def test_frozen_product_is_detached_bijective_and_accounts_zero_terminals() -> None:
@@ -516,6 +591,185 @@ def test_post_finish_carrier_mutation_is_isolated_and_inventory_drift_rejects(
     )
     with pytest.raises(ValueError, match="baseline does not recompute"):
         _require_timeline_output_root_inventory(product.root_inventory)
+
+
+def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
+) -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(
+        statute_id="fixture/deep-source",
+        title="Deep source",
+        enacted="1989-01-01",
+        effective="1990-01-01",
+        expiry_chain=(
+            ExpiryOverride(
+                source_statute_id="fixture/extension",
+                new_expires="2030-01-01",
+                section_labels=frozenset({"1"}),
+            ),
+        ),
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:deep-source",
+            byte_offset=4,
+            byte_len=8,
+            quote_hash=_ROOT_A,
+        ),
+    )
+    operation_payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"nested": {"values": ["payload"]}},
+        children=(
+            IRNode(kind=IRNodeKind.CONTENT, text="sealed payload child"),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="fixture:deep-operation",
+        sequence=7,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=operation_payload,
+        source=source,
+        applicability=(
+            ScopePredicate(
+                dimension="territory",
+                includes=frozenset({"FI"}),
+            ),
+        ),
+    )
+    origin = ProvisionWriteOrigin._from_compilation(
+        operation,
+        address,
+        resolved_effective="1990-01-01",
+        compile_context_root=_ROOT_A,
+        accepted_operation_root=_ROOT_B,
+    )
+    content = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"nested": {"values": ["served"]}},
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="original child"),),
+    )
+    version = ProvisionVersion(
+        effective="1990-01-01",
+        enacted="1989-01-01",
+        content=content,
+        source=source,
+        operation_sequence=7,
+        applicability=operation.applicability,
+        content_hash=irnode_content_hash(content),
+        replay_origin=origin,
+    )
+    first = _operation_producer(_ROOT_A, coordinate=0)
+    second = _operation_producer(_ROOT_B, coordinate=1)
+    workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    workspace.declare_producer_population(_population(first, second))
+    for producer in (first, second):
+        workspace.land_operation_primary(
+            address=address,
+            version=version,
+            occurrence_coordinate=(
+                producer.input_occurrence_ref.occurrence_coordinate
+            ),
+            candidate_occurrence_root=producer.candidate_occurrence_root,
+            operation_occurrence_root=producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(
+                producer.execution_terminal_receipt_root
+            ),
+        )
+    bundle = workspace.finish()
+    product = bundle.frozen_product
+    served_timeline = bundle.timelines[next(iter(bundle.timelines))]
+    served_first, served_second = served_timeline.versions
+    assert served_first is served_second
+    assert served_first is not version
+    assert served_first.content is not version.content
+    assert served_first.content is not None
+    assert version.content is not None
+    assert served_first.content.children[0] is not version.content.children[0]
+    assert served_first.content.attrs is not version.content.attrs
+    assert served_first.content.attrs["nested"] is not version.content.attrs[
+        "nested"
+    ]
+    assert served_first.source is not source
+    assert served_first.source is not None
+    assert served_first.source.expiry_chain[0] is not source.expiry_chain[0]
+    assert served_first.source.source_anchor is not source.source_anchor
+    assert served_first.applicability[0] is not version.applicability[0]
+    assert served_first.replay_origin is not origin
+    assert served_first.replay_origin is not None
+    assert served_first.replay_origin.original_target is not origin.original_target
+    source_seal = origin._seal
+    served_seal = served_first.replay_origin._seal
+    assert source_seal is not None
+    assert served_seal is not None
+    assert served_seal is not source_seal
+    assert served_seal.operation is not source_seal.operation
+    assert served_seal.operation.payload is not source_seal.operation.payload
+    assert served_seal.operation.source is not source_seal.operation.source
+    assert (
+        served_seal.operation.applicability[0]
+        is not source_seal.operation.applicability[0]
+    )
+
+    frozen_snapshot = (
+        product.serving_value_map_projection,
+        product.placement_relation_projection,
+        product.output_account.declared_population,
+        product.output_account.production_joins,
+        product.output_account.produced_outputs,
+        product.output_account.transformations,
+        product.output_account.writer_coordinate_receipts,
+        product.output_account.reconciliation_receipts,
+        product.output_account.standalone_event_terminals,
+        product.output_account.residual_commitments,
+        product.output_account.coverage,
+        product.output_account.canonical_preimage,
+        _roots(bundle),
+    )
+    object.__setattr__(version.content.children[0], "text", "source drift")
+    assert served_first.content.children[0].text == "original child"
+    assert canonical_json_bytes(
+        _timeline_serving_value_map_primitive(bundle.timelines)
+    ) == product.serving_value_map_projection
+    bundle.require_frozen_consistency()
+    assert (
+        product.serving_value_map_projection,
+        product.placement_relation_projection,
+        product.output_account.declared_population,
+        product.output_account.production_joins,
+        product.output_account.produced_outputs,
+        product.output_account.transformations,
+        product.output_account.writer_coordinate_receipts,
+        product.output_account.reconciliation_receipts,
+        product.output_account.standalone_event_terminals,
+        product.output_account.residual_commitments,
+        product.output_account.coverage,
+        product.output_account.canonical_preimage,
+        _roots(bundle),
+    ) == frozen_snapshot
+
+    object.__setattr__(served_first.content.children[0], "text", "served drift")
+    assert (
+        product.serving_value_map_projection,
+        product.placement_relation_projection,
+        product.output_account.declared_population,
+        product.output_account.production_joins,
+        product.output_account.produced_outputs,
+        product.output_account.transformations,
+        product.output_account.writer_coordinate_receipts,
+        product.output_account.reconciliation_receipts,
+        product.output_account.standalone_event_terminals,
+        product.output_account.residual_commitments,
+        product.output_account.coverage,
+        product.output_account.canonical_preimage,
+        _roots(bundle),
+    ) == frozen_snapshot
+    with pytest.raises(
+        ValueError,
+        match="serving map must equal the frozen serving primitive",
+    ):
+        bundle.require_frozen_consistency()
 
 
 def test_root_domain_perturbation_matrix() -> None:
@@ -757,6 +1011,23 @@ def test_typed_residual_details_commit_counts_subjects_and_comparisons() -> None
         ]
         return _timeline_output_account_root(canonical_json_bytes(account))
 
+    def candidate_state(
+        content_commitment: str,
+        operation_sequence: int,
+    ):
+        return build_timeline_issue_candidate_state_commitment(
+            VersionSelectionCandidateState(
+                source=OperationSource(statute_id="fixture/source"),
+                operation_sequence=operation_sequence,
+                content_hash=content_commitment,
+                expires="",
+                applicability=(),
+            ),
+            effective="2000-01-01",
+            enacted="1999-01-01",
+            variant_kind="permanent",
+        )
+
     candidate_two = TimelineIssue(
         kind="equal_rank_same_source_selection_conflict",
         message="two candidates",
@@ -771,6 +1042,16 @@ def test_typed_residual_details_commit_counts_subjects_and_comparisons() -> None
             operation_sequences=(1, 2),
             effective="2000-01-01",
             enacted="1999-01-01",
+            variant_kind="permanent",
+            candidate_states=tuple(
+                sorted(
+                    (
+                        candidate_state("first", 1),
+                        candidate_state("second", 2),
+                    ),
+                    key=lambda state: state.state_commitment,
+                )
+            ),
         ),
     )
     candidate_three = replace(
@@ -786,6 +1067,17 @@ def test_typed_residual_details_commit_counts_subjects_and_comparisons() -> None
             operation_sequences=(1, 2, 3),
             effective="2000-01-01",
             enacted="1999-01-01",
+            variant_kind="permanent",
+            candidate_states=tuple(
+                sorted(
+                    (
+                        candidate_state("first", 1),
+                        candidate_state("second", 2),
+                        candidate_state("third", 3),
+                    ),
+                    key=lambda state: state.state_commitment,
+                )
+            ),
         ),
     )
     assert account_root(candidate_two) != account_root(candidate_three)
@@ -840,6 +1132,79 @@ def test_typed_residual_details_commit_counts_subjects_and_comparisons() -> None
                 message="missing semantic detail",
             )
         )
+
+
+def test_candidate_state_pairing_changes_account_root_but_wording_does_not(
+) -> None:
+    baseline, _ = _finish_one()
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(statute_id="fixture/candidate-source")
+    event = TemporalEvent(
+        event_id="event:candidate-pairing",
+        kind="expire",
+        effective="2000-01-01",
+        expires="2000-01-01",
+        scope=TemporalScope(target_statute="fixture/statute"),
+        source=source,
+    )
+
+    def issue_for(
+        pairs: tuple[tuple[str, int], ...],
+    ) -> tuple[TimelineIssue, VersionSelectionConflict]:
+        states = tuple(
+            VersionSelectionCandidateState(
+                source=source,
+                operation_sequence=operation_sequence,
+                content_hash=irnode_content_hash(
+                    IRNode(kind=IRNodeKind.SECTION, text=content)
+                ),
+                expires="",
+                applicability=(),
+            )
+            for content, operation_sequence in pairs
+        )
+        conflict = VersionSelectionConflict(
+            address=address,
+            conflict_kind="same_source_equal_rank",
+            effective="2000-01-01",
+            enacted="1999-01-01",
+            variant_kind="permanent",
+            candidate_states=states,
+        )
+        selection = VersionSelectionResult(
+            selection_status="ambiguous_equal_rank",
+            precedence_conflicts=(conflict,),
+        )
+        (issue,) = _standalone_selection_conflict_diagnostics(
+            selection,
+            event=event,
+            address=address,
+        )
+        return issue, conflict
+
+    issue_a, conflict_a = issue_for((("alpha", 1), ("beta", 2)))
+    issue_b, conflict_b = issue_for((("alpha", 2), ("beta", 1)))
+    assert conflict_a.source_statutes == conflict_b.source_statutes
+    assert conflict_a.operation_sequences == conflict_b.operation_sequences
+    assert conflict_a.content_hashes == conflict_b.content_hashes
+    assert conflict_a.candidate_states != conflict_b.candidate_states
+    assert _timeline_diagnostic_primitive(issue_a) != (
+        _timeline_diagnostic_primitive(issue_b)
+    )
+
+    def account_root(issue: TimelineIssue) -> str:
+        account = _decoded(
+            baseline.frozen_product.output_account.canonical_preimage
+        )
+        account["residual_commitments"]["findings"] = [
+            _timeline_diagnostic_primitive(issue)
+        ]
+        return _timeline_output_account_root(canonical_json_bytes(account))
+
+    assert account_root(issue_a) != account_root(issue_b)
+    assert account_root(issue_a) == account_root(
+        replace(issue_a, message="synonym-only presentation wording")
+    )
 
 
 def test_frozen_roots_are_hash_seed_stable() -> None:
@@ -999,6 +1364,80 @@ def test_standalone_terminal_roots_are_address_order_and_hash_seed_stable(
         for order in ("forward", "reverse")
     }
     assert len(matrix) == 1
+
+
+def test_coordinate_receipt_population_is_canonical_but_writes_remain_ordered(
+) -> None:
+    from lawvm.core.timeline_occurrence import StandaloneEventWriteBatch
+
+    bundle = _finish_with_accepted_standalone_event((0, 1))
+    (application,) = bundle.standalone_event_applications
+    outcome = application.planning_outcome
+    assert type(outcome) is StandaloneEventWriteBatch
+    target_receipt = next(
+        receipt
+        for receipt in application.transformation_receipts
+        if len(receipt.coordinate_receipts) == 2
+    )
+    assert any(
+        receipt is target_receipt
+        for receipt in bundle.transformation_receipts
+    )
+    reversed_receipt = replace(
+        target_receipt,
+        coordinate_receipts=tuple(reversed(target_receipt.coordinate_receipts)),
+    )
+    assert _timeline_writer_receipt_primitive(reversed_receipt) == (
+        _timeline_writer_receipt_primitive(target_receipt)
+    )
+
+    reversed_application = replace(
+        application,
+        transformation_receipts=tuple(
+            reversed_receipt if receipt is target_receipt else receipt
+            for receipt in application.transformation_receipts
+        ),
+    )
+    assert _timeline_standalone_application_primitive(
+        reversed_application
+    ) == _timeline_standalone_application_primitive(application)
+
+    reversed_bundle_receipts = tuple(
+        reversed_receipt if receipt is target_receipt else receipt
+        for receipt in bundle.transformation_receipts
+    )
+    account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
+    reversed_account = _decoded(
+        bundle.frozen_product.output_account.canonical_preimage
+    )
+    reversed_account["writer_coordinate_receipts"]["receipts"] = sorted(
+        (
+            _timeline_writer_receipt_primitive(receipt)
+            for receipt in reversed_bundle_receipts
+        ),
+        key=canonical_json_bytes,
+    )
+    reversed_account["standalone_event_terminals"]["terminals"] = [
+        _timeline_standalone_application_primitive(reversed_application)
+    ]
+    assert _timeline_output_account_root(canonical_json_bytes(account)) == (
+        _timeline_output_account_root(canonical_json_bytes(reversed_account))
+    )
+
+    reordered_outcome = replace(
+        outcome,
+        writes=tuple(reversed(outcome.writes)),
+    )
+    reordered_application = replace(
+        application,
+        planning_outcome=reordered_outcome,
+        transformation_receipts=tuple(
+            reversed(application.transformation_receipts)
+        ),
+    )
+    assert _timeline_standalone_application_primitive(
+        reordered_application
+    ) != _timeline_standalone_application_primitive(application)
 
 
 def test_inventory_entry_rejects_noncanonical_preimage_under_old_root() -> None:

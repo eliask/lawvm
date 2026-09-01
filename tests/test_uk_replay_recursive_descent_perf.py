@@ -172,7 +172,9 @@ def test_recursive_descent_all_cache_hit_on_repeated_query() -> None:
     without any intervening mutation.  The second call must be measurably
     faster than the first (cold walk vs cache hit).
     """
-    statute = _statute_unique_wide(n_plain_subsections=500)
+    # Wide enough that the cold walk dwarfs scheduler/GC noise on a loaded
+    # machine; the cache hit stays near-constant so the ratio margin is wide.
+    statute = _statute_unique_wide(n_plain_subsections=2000)
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(statute, adjudications_out=adjudications)
 
