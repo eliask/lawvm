@@ -1,6 +1,7 @@
 """Pins for ``lawvm.canonical_json.v1`` (OBJECT_MODEL_AND_PACK_V0.md §1).
 
-Determinism, ensure_ascii escaping, NFC-at-construction, the
+Determinism, historical BMP escaping, scalar-string admission,
+NFC-at-construction, the
 ``{object_hash, object}`` wrapper round-trip + tamper detection, the
 forbidden-type guard (§1.4), **byte-for-byte equality with the verified
 cert-bundle ``canonical_json_bytes``** — the trust-spine drift guard — and the
@@ -39,6 +40,26 @@ def test_ensure_ascii_escapes_non_ascii() -> None:
     assert b"\\u00a7" in raw
     # No raw non-ASCII byte survives.
     assert all(byte < 0x80 for byte in raw)
+
+
+def test_astral_scalars_are_literal_utf8_and_round_trip() -> None:
+    raw = canonical_json_bytes({"t": "😀"})
+
+    assert raw == b'{"t":"\xf0\x9f\x98\x80"}'
+    assert canonical_json_bytes(json.loads(raw)) == raw
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"nested": ["safe", "\ud83d\ude00"]},
+        {"\ud800": "mapping key"},
+        "\udfff",
+    ],
+)
+def test_surrogate_code_points_are_typed_refusals(value: JsonValue) -> None:
+    with pytest.raises(CanonicalJsonError, match="surrogate code point"):
+        canonical_json_bytes(value)
 
 
 def test_semantic_hash_shape_and_value() -> None:
@@ -136,6 +157,7 @@ def test_non_string_builtin_mapping_key_retains_typed_diagnostic() -> None:
 
 def test_equality_with_cert_bundle_canonical_json_bytes() -> None:
     """Trust-spine drift guard: substrate bytes == cert-bundle bytes (§1.1)."""
+    from lawvm.core.certificate_hashing import canonical_json_bytes as core_cjson
     from lawvm.tools.certificate_bundle import canonical_json_bytes as cert_cjson
 
     cases = [
@@ -146,9 +168,11 @@ def test_equality_with_cert_bundle_canonical_json_bytes() -> None:
         42,
         True,
         None,
+        {"astral": "😀"},
     ]
     for case in cases:
         assert canonical_json_bytes(case) == cert_cjson(case), case
+        assert canonical_json_bytes(case) == core_cjson(case), case
 
 
 def test_retained_bytes_round_trip_preserves_hash_domain() -> None:

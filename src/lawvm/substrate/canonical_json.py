@@ -1,22 +1,27 @@
 """``lawvm.canonical_json.v1`` — the substrate identity encoding.
 
-Frozen profile (OBJECT_MODEL_AND_PACK_V0.md §1.1; design §21.1):
+Profile (OBJECT_MODEL_AND_PACK_V0.md §1.1; design §21.1):
 
-    canonical_json_bytes(obj) = json.dumps(
-        obj, ensure_ascii=True, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
+    encoded = json.dumps(
+        obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    canonical_json_bytes(obj) = escape_non_ascii_bmp(encoded).encode("utf-8")
     semantic_hash = "sha256:" + sha256(canonical_json_bytes(obj)).hexdigest()
 
-This is a byte-for-byte re-implementation of the verified-on-disk trust spine
-(``lawvm.tools.certificate_bundle.canonical_json_bytes``). ``tests/substrate/
-test_canonical_json.py`` pins equality with that source so the two cannot
-drift. It is kept local here to keep the substrate package import-light (the
-cert-bundle module pulls in the whole replay/export stack).
+This module owns the verified-on-disk trust-spine encoding. The certificate
+and promotion-chain wrappers delegate to this owner; ``tests/substrate/
+test_canonical_json.py`` pins their byte equality so the wrappers cannot drift.
 
 NFC handling (§1.2): semantic-text string fields are normalized with
 ``unicodedata.normalize("NFC", s)`` **at object construction** — never at hash
 time. The hasher is a pure byte function and does no normalization. Use
 :func:`nfc` when building objects whose profile declares ``semantic_text``.
+
+Strings and mapping keys must contain Unicode scalar values: surrogate code
+points U+D800..U+DFFF are rejected before encoding.  Non-ASCII BMP scalars
+retain the historical lowercase ``\\uXXXX`` spelling; astral scalars remain
+literal UTF-8.  This makes the encoding injective over admitted Python strings
+without changing preimages that contain no astral scalar.
 
 The hash is **never** a member of the object it hashes (§1.3). Every semantic
 object is transported as a two-field JSONL row ``{"object_hash": …,
@@ -44,6 +49,30 @@ class CanonicalJsonError(ValueError):
     """A value cannot be encoded under ``lawvm.canonical_json.v1`` (§1.4)."""
 
 
+def _require_scalar_string(value: str, *, path: str) -> None:
+    """Reject Python strings containing a Unicode surrogate code point."""
+
+    for index, character in enumerate(value):
+        code_point = ord(character)
+        if 0xD800 <= code_point <= 0xDFFF:
+            raise CanonicalJsonError(
+                "Unicode surrogate code point "
+                f"U+{code_point:04X} is forbidden at {path}[{index}]; "
+                "canonical JSON admits Unicode scalar values only"
+            )
+
+
+def _escape_non_ascii_bmp(value: str) -> str:
+    """Retain historical BMP escapes while leaving astral scalars literal."""
+
+    return "".join(
+        f"\\u{ord(character):04x}"
+        if 0x80 <= ord(character) <= 0xFFFF
+        else character
+        for character in value
+    )
+
+
 def nfc(s: str) -> str:
     """NFC-normalize a semantic-text string (§1.2, normalize-at-construction).
 
@@ -66,7 +95,10 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
     # the broad isinstance fallbacks below preserve the original contract for
     # subclasses and third-party mappings.
     obj_type = type(obj)
-    if obj is None or obj_type is str or obj_type is bool:
+    if obj_type is str:
+        _require_scalar_string(cast(str, obj), path=path)
+        return
+    if obj is None or obj_type is bool:
         return
     if obj_type is float:
         raise CanonicalJsonError(
@@ -85,6 +117,7 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
                     f"non-string mapping key of type {type(key).__name__} at {path}; "
                     "§1.4 requires string keys"
                 )
+            _require_scalar_string(key, path=f"{path}.<key>")
             _reject_non_canonical(value, f"{path}.{key}")
         return
     if obj_type is list or obj_type is tuple:
@@ -94,7 +127,10 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
     # Preserve the original broad acceptance surface for subclasses and
     # Mapping implementations.  These branches are cold on canonical IR
     # projections but remain necessary for the typed substrate contract.
-    if isinstance(obj, (str, bool)):
+    if isinstance(obj, str):
+        _require_scalar_string(obj, path=path)
+        return
+    if isinstance(obj, bool):
         return
     if isinstance(obj, float):
         raise CanonicalJsonError(
@@ -113,6 +149,7 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
                     f"non-string mapping key of type {type(key).__name__} at {path}; "
                     "§1.4 requires string keys"
                 )
+            _require_scalar_string(key, path=f"{path}.<key>")
             _reject_non_canonical(value, f"{path}.{key}")
         return
     if isinstance(obj, (list, tuple)):
@@ -126,7 +163,7 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
 
 
 def canonical_json_bytes(obj: JsonValue) -> bytes:
-    """UTF-8 bytes of the ``lawvm.canonical_json.v1`` encoding (§1.1, frozen).
+    """UTF-8 bytes of the ``lawvm.canonical_json.v1`` encoding (§1.1).
 
     Byte-for-byte identical to ``certificate_bundle.canonical_json_bytes``.
     The forbidden-type guard runs first so a ``float``/``set``/``bytes`` never
@@ -158,7 +195,7 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
     try:
         encoded = json.dumps(
             _json_encoder_value(obj),
-            ensure_ascii=True,
+            ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
         )
@@ -168,7 +205,7 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
         # but non-representable value. Translate that raw encoder failure into the substrate-typed
         # error so callers get a typed rejection, never a bare ``builtins.ValueError``.
         raise CanonicalJsonError(f"value is not canonical-JSON (encoder rejected it): {exc}") from exc
-    return encoded.encode("utf-8")
+    return _escape_non_ascii_bmp(encoded).encode("utf-8")
 
 
 def semantic_hash(obj: JsonValue) -> str:

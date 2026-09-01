@@ -2167,6 +2167,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     independent_verifier_semantic_helpers = frozenset(
         {
             "_require_exact_primitive",
+            "_require_scalar_string",
             "_require_sorted",
             "_optional_root",
             "_root",

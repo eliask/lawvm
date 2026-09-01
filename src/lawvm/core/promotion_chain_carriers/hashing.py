@@ -1,11 +1,14 @@
 """Canonical JSON and content-address helpers for promotion-chain carriers."""
 
 import hashlib
-import json
 import re
 from enum import StrEnum
 from collections.abc import Mapping, Sequence
-from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.canonical_json import (
+    CanonicalJsonError as _SubstrateCanonicalJsonError,
+    JsonValue,
+    canonical_json_bytes as _substrate_canonical_json_bytes,
+)
 
 _HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -83,7 +86,17 @@ class CanonicalJsonError(ValueError):
 def _reject_non_canonical[T](value: T, path: str = "<root>") -> None:
     """Reject values whose JSON encoding is ambiguous or non-portable."""
 
-    if value is None or isinstance(value, (str, bool)):
+    if isinstance(value, str):
+        for index, character in enumerate(value):
+            code_point = ord(character)
+            if 0xD800 <= code_point <= 0xDFFF:
+                raise CanonicalJsonError(
+                    "Unicode surrogate code point "
+                    f"U+{code_point:04X} is forbidden at {path}[{index}]; "
+                    "canonical JSON admits Unicode scalar values only"
+                )
+        return
+    if value is None or isinstance(value, bool):
         return
     if isinstance(value, float):
         raise CanonicalJsonError(
@@ -98,6 +111,7 @@ def _reject_non_canonical[T](value: T, path: str = "<root>") -> None:
                     f"canonical JSON mapping key at {path} must be a string, "
                     f"got {type(key).__name__}"
                 )
+            _reject_non_canonical(key, f"{path}.<key>")
             _reject_non_canonical(inner, f"{path}.{key}")
         return
     if isinstance(value, list | tuple):
@@ -113,32 +127,17 @@ def canonical_json_bytes(value: JsonValue) -> bytes:
     """Return deterministic ``lawvm.canonical_json.v1`` UTF-8 bytes.
 
     The profile is deliberately identical to the substrate and certificate
-    canonicalization spine: ASCII escapes, sorted object keys, compact
-    separators, and no floating-point/set/bytes values.
+    canonicalization spine: historical BMP escapes, literal astral scalars,
+    sorted object keys, compact separators, and no surrogate/float/set/bytes
+    values.
     """
 
     _reject_non_canonical(value)
 
-    def _json_encoder_value(candidate: JsonValue) -> JsonValue:
-        """Materialize accepted read-only mappings for ``json.dumps``."""
-
-        if isinstance(candidate, Mapping):
-            return {
-                key: _json_encoder_value(inner)
-                for key, inner in candidate.items()
-            }
-        if type(candidate) is list:
-            return [_json_encoder_value(inner) for inner in candidate]
-        if type(candidate) is tuple:
-            return [_json_encoder_value(inner) for inner in candidate]
-        return candidate
-
-    return json.dumps(
-        _json_encoder_value(value),
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    try:
+        return _substrate_canonical_json_bytes(value)
+    except _SubstrateCanonicalJsonError as exc:
+        raise CanonicalJsonError(str(exc)) from exc
 
 
 def canonical_json_hash(value: JsonValue) -> str:

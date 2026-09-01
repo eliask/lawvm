@@ -391,13 +391,26 @@ def test_frozen_root_inventory_has_exact_profiles_and_baseline_pins() -> None:
     assert _roots(bundle) == (
         "sha256:eb303221782f60a290fa5b94e8e6d14c483e21d0f7c1cebc0f5107374d9a3c0e",
         "sha256:52668d0a0ccec3a170dc359f39310c9dec64c8f7aecf130b5ebe4ccb2eb34099",
-        "sha256:e739e70c3d5c037e147e3ea23dae6dbc7113ac9307da3339805260802425496b",
+        "sha256:d1ec41416aaf1bd01b4a186cf615d72fb8241bac0ee77e13c615e32b4513afc3",
     )
 
 
-def test_output_account_v4_schema_advance_has_exact_v3_rollback_witness() -> None:
+def test_output_account_v5_schema_advance_has_exact_v4_and_v3_rollback_witness() -> None:
     bundle, _ = _finish_one()
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
+    account["schema"] = "timeline.output_account_root.internal.v4"
+    account["profile"] = (
+        "timeline.output_account.complete_declared_output_account.v4"
+    )
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v4",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v4"
+        ),
+    ) == (
+        "sha256:e739e70c3d5c037e147e3ea23dae6dbc7113ac9307da3339805260802425496b"
+    )
     account["schema"] = "timeline.output_account_root.internal.v3"
     account["profile"] = (
         "timeline.output_account.complete_declared_output_account.v3"
@@ -421,11 +434,24 @@ def test_output_account_v4_schema_advance_has_exact_v3_rollback_witness() -> Non
     )
 
 
-def test_output_account_v4_standalone_subject_has_exact_v3_rollback_witness(
+def test_output_account_v5_standalone_subject_has_exact_v4_and_v3_rollback_witness(
 ) -> None:
     bundle = _finish_with_accepted_standalone_event((0, 1))
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
     assert bundle.frozen_product.root_inventory.output_account.baseline_root == (
+        "sha256:212dd91894950fcceb1d43d4961a3f30932ac294bc49a3abcc65d5b2b189ae6d"
+    )
+    account["schema"] = "timeline.output_account_root.internal.v4"
+    account["profile"] = (
+        "timeline.output_account.complete_declared_output_account.v4"
+    )
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v4",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v4"
+        ),
+    ) == (
         "sha256:7128628e1fbd1edf84eb63ee6ea66c64294ded8661da78eba00ef7f4da3d768a"
     )
     account["schema"] = "timeline.output_account_root.internal.v3"

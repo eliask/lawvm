@@ -336,8 +336,9 @@ def _sample_execution_permit() -> LegacyExecutionPermitV1:
 # ---------------------------------------------------------------------------
 
 
-def test_canonical_json_bytes_are_sorted_compact_and_ascii() -> None:
+def test_canonical_json_bytes_are_sorted_compact_and_preserve_bmp_escapes() -> None:
     assert canonical_json_bytes({"b": "é", "a": 1}) == b'{"a":1,"b":"\\u00e9"}'
+    assert canonical_json_bytes({"astral": "😀"}) == b'{"astral":"\xf0\x9f\x98\x80"}'
 
 
 def test_canonical_json_hash_is_mapping_order_independent() -> None:
@@ -351,6 +352,8 @@ def test_canonical_json_rejects_ambiguous_types() -> None:
         canonical_json_bytes({"ratio": 0.5})
     with pytest.raises(CanonicalJsonError, match="set"):
         canonical_json_bytes(cast(Any, {"items": {"a", "b"}}))
+    with pytest.raises(CanonicalJsonError, match="surrogate code point"):
+        canonical_json_bytes({"nested": ["\ud83d\ude00"]})
 
 
 def test_content_address_is_domain_separated() -> None:
@@ -365,7 +368,7 @@ def test_canonical_json_helpers_match_substrate_trust_spine() -> None:
     )
     from lawvm.substrate.roots import leaf_hash
 
-    body = {"z": ["§", 3], "a": {"enabled": True}}
+    body = {"z": ["§", "😀", 3], "a": {"enabled": True}}
     assert canonical_json_bytes(body) == substrate_canonical_json_bytes(body)
     assert content_address("promotion-test", body) == leaf_hash(
         "promotion-test", body

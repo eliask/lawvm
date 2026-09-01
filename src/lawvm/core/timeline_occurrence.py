@@ -2563,10 +2563,10 @@ TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA = (
-    "timeline.output_account_root.internal.v4"
+    "timeline.output_account_root.internal.v5"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v4"
+    "timeline.output_account.complete_declared_output_account.v5"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"

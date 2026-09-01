@@ -20,10 +20,10 @@ from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
 TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = (
-    "core.timeline.frozen_output_primitive_verifier.v2"
+    "core.timeline.frozen_output_primitive_verifier.v3"
 )
 TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = (
-    "frozen_product.canonical_primitives_and_root_inventory.v2"
+    "frozen_product.canonical_primitives_and_root_inventory.v3"
 )
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
@@ -34,9 +34,9 @@ _OCCURRENCE_MAPPING_SCHEMA = "timeline.occurrence_mapping_root.internal.v1"
 _OCCURRENCE_MAPPING_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
-_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v4"
+_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v5"
 _OUTPUT_ACCOUNT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v4"
+    "timeline.output_account.complete_declared_output_account.v5"
 )
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
@@ -91,6 +91,58 @@ _PARTITIONS = (
 )
 _WRITABLE_PARTITIONS = ("base", "operation", "temporal_event")
 _ROOT_HEX = frozenset("0123456789abcdef")
+_VERSION_VARIANT_KINDS = frozenset({"permanent", "temporary"})
+_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
+    {
+        "complete_subtree",
+        "sparse_overlay",
+        "node_only",
+        "tombstone",
+        "unresolved",
+    }
+)
+_REPLAY_ACTIONS = frozenset(
+    {
+        "replace",
+        "repeal",
+        "insert",
+        "renumber",
+        "move",
+        "heading_replace",
+        "meta",
+        "text_patch",
+    }
+)
+_APPLICABILITY_DIMENSIONS = frozenset({"territory"})
+_AUTHORITY_LAYERS = frozenset(
+    {"enacted", "proposal", "draft", "consultation", "editorial", "oracle", "unbound"}
+)
+_LEGAL_STATUSES = frozenset(
+    {
+        "commenced",
+        "uncommenced",
+        "pending_condition",
+        "withdrawn",
+        "failed",
+        "superseded",
+        "unknown",
+    }
+)
+_ADDRESS_SPECIALS = frozenset(
+    {
+        "",
+        "body",
+        "heading",
+        "intro",
+        "table",
+        "table_header",
+        "table_body",
+        "repeal_notice",
+        "editorial_notice",
+        "footnote",
+        "whole_act",
+    }
+)
 _STANDALONE_REASONS = frozenset(
     {
         "no_state_change",
@@ -346,12 +398,41 @@ def _pairs_to_mapping(
     return result
 
 
+def _require_scalar_string(value: str, *, path: str) -> None:
+    for index, character in enumerate(value):
+        code_point = ord(character)
+        if 0xD800 <= code_point <= 0xDFFF:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
+                f"{path}[{index}]",
+                f"Unicode surrogate code point U+{code_point:04X} is forbidden",
+            )
+
+
+def _escape_non_ascii_bmp(value: str) -> str:
+    return "".join(
+        f"\\u{ord(character):04x}"
+        if 0x80 <= ord(character) <= 0xFFFF
+        else character
+        for character in value
+    )
+
+
 def _require_exact_primitive(value: Primitive, *, path: str) -> None:
     pending: list[tuple[Primitive, str]] = [(value, path)]
     while pending:
         candidate, candidate_path = pending.pop()
         candidate_type = type(candidate)
-        if candidate is None or candidate_type in {str, int, bool}:
+        if isinstance(candidate, str):
+            if candidate_type is not str:
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                    candidate_path,
+                    "string primitives must use the exact builtin species",
+                )
+            _require_scalar_string(candidate, path=candidate_path)
+            continue
+        if candidate is None or candidate_type in {int, bool}:
             continue
         if _is_exact_list(candidate):
             candidate_list = candidate
@@ -369,6 +450,7 @@ def _require_exact_primitive(value: Primitive, *, path: str) -> None:
                         f"{candidate_path}.<key>",
                         "mapping keys must be exact strings",
                     )
+                _require_scalar_string(key, path=f"{candidate_path}.<key>")
                 pending.append((nested, f"{candidate_path}.{key}"))
             continue
         _fail(
@@ -381,18 +463,19 @@ def _require_exact_primitive(value: Primitive, *, path: str) -> None:
 def _canonical_bytes(value: Primitive) -> bytes:
     _require_exact_primitive(value, path="canonical_json")
     try:
-        return _checker_json.dumps(
+        encoded = _checker_json.dumps(
             value,
-            ensure_ascii=True,
+            ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
-        ).encode("utf-8")
+        )
     except (RecursionError, ValueError) as exc:
         _fail(
             TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
             "canonical_json",
             f"canonical encoding failed: {type(exc).__name__}",
         )
+    return _escape_non_ascii_bmp(encoded).encode("utf-8")
 
 
 def _identity_hash(value: Primitive) -> str:
@@ -487,6 +570,19 @@ def _text(
     if type(value) is not str:
         _fail(code, path, "value must be an exact string")
     result: str = value
+    return result
+
+
+def _closed_text(
+    value: Primitive,
+    *,
+    allowed: frozenset[str],
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    result = _text(value, path=path, code=code)
+    if result not in allowed:
+        _fail(code, path, "value is outside its closed vocabulary")
     return result
 
 
@@ -590,7 +686,12 @@ def _address(value: Primitive, *, path: str) -> dict[str, Primitive]:
         _text(label_value, path=f"{path}.path[{index}].label")
     special = row["special"]
     if special is not None:
-        _text(special, path=f"{path}.special")
+        _closed_text(
+            special,
+            allowed=_ADDRESS_SPECIALS - {""},
+            path=f"{path}.special",
+            code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+        )
     ordinals = _list(row["ordinals"], path=f"{path}.ordinals")
     for index, ordinal_value in enumerate(ordinals):
         ordinal = _list(ordinal_value, path=f"{path}.ordinals[{index}]")
@@ -650,14 +751,20 @@ def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
             f"{path}.schema",
             "intrinsic version schema is incorrect",
         )
-    for name in (
-        "effective",
-        "enacted",
-        "expires",
-        "variant_kind",
-        "snapshot_ownership",
-    ):
+    for name in ("effective", "enacted", "expires"):
         _text(row[name], path=f"{path}.{name}")
+    _closed_text(
+        row["variant_kind"],
+        allowed=_VERSION_VARIANT_KINDS,
+        path=f"{path}.variant_kind",
+        code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+    _closed_text(
+        row["snapshot_ownership"],
+        allowed=_SNAPSHOT_OWNERSHIP_VALUES,
+        path=f"{path}.snapshot_ownership",
+        code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
     _content_digest(row["content_root"], path=f"{path}.content_root")
     applicability = _list(row["applicability"], path=f"{path}.applicability")
     for index, predicate_value in enumerate(applicability):
@@ -672,7 +779,12 @@ def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
                 "applicability row must be an exact pair",
             )
         dimension_value, includes_value = predicate
-        _text(dimension_value, path=f"{path}.applicability[{index}].dimension")
+        _closed_text(
+            dimension_value,
+            allowed=_APPLICABILITY_DIMENSIONS,
+            path=f"{path}.applicability[{index}].dimension",
+            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        )
         includes = _list(
             includes_value,
             path=f"{path}.applicability[{index}].includes",
@@ -707,15 +819,20 @@ def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
                 }
             ),
         )
-        for name in (
-            "statute_id",
-            "effective",
-            "authority_layer",
-            "legal_status",
-            "branch_id",
-            "scenario_id",
-        ):
+        for name in ("statute_id", "effective", "branch_id", "scenario_id"):
             _text(source_row[name], path=f"{path}.source.{name}")
+        _closed_text(
+            source_row["authority_layer"],
+            allowed=_AUTHORITY_LAYERS,
+            path=f"{path}.source.authority_layer",
+            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        )
+        _closed_text(
+            source_row["legal_status"],
+            allowed=_LEGAL_STATUSES,
+            path=f"{path}.source.legal_status",
+            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        )
         anchor_value = source_row["source_anchor"]
         if anchor_value is not None:
             anchor = _mapping(
@@ -754,9 +871,19 @@ def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
             }
         ),
     )
-    for name in ("action", "resolved_effective"):
-        if replay[name] is not None:
-            _text(replay[name], path=f"{path}.replay_origin.{name}")
+    action = replay["action"]
+    if action is not None:
+        _closed_text(
+            action,
+            allowed=_REPLAY_ACTIONS,
+            path=f"{path}.replay_origin.action",
+            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        )
+    if replay["resolved_effective"] is not None:
+        _text(
+            replay["resolved_effective"],
+            path=f"{path}.replay_origin.resolved_effective",
+        )
     for name in ("original_target", "landed_target", "declared_destination"):
         if replay[name] is not None:
             _structural_address(
@@ -778,6 +905,14 @@ class _ProducerFact:
     primary_fact_root: str
     secondary_fact_root: str | None
     tertiary_fact_root: str | None
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _DeclaredPopulationFact:
+    producers: tuple[_ProducerFact, ...]
+    partition_counts: tuple[int, int, int, int, int]
+    population_root: str
 
 
 @final
@@ -827,6 +962,14 @@ class _CoordinateFact:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _SnapshotOutputFact:
+    output_occurrence_id: str
+    version_commitment: str
+    output_role: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TransformationFact:
     variant: str
     writer_subject_preimage: bytes
@@ -835,7 +978,9 @@ class _TransformationFact:
     predecessor_version_commitment: str | None
     successor_output_occurrence_id: str | None
     successor_version_commitment: str | None
-    additional_outputs: tuple[tuple[str, str], ...]
+    creator_producer_root: str | None
+    temporal_event_producer_root: str | None
+    additional_outputs: tuple[_SnapshotOutputFact, ...]
     before_sequence: tuple[tuple[str, str], ...]
     after_sequence: tuple[tuple[str, str], ...]
 
@@ -852,7 +997,7 @@ class _WriterReceiptFact:
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _SnapshotFact:
     address_preimage: bytes
-    outputs: tuple[tuple[str, str], ...]
+    outputs: tuple[_SnapshotOutputFact, ...]
 
 
 @final
@@ -919,6 +1064,7 @@ class _CandidateStateFact:
 class _ProductionJoinVerification:
     producer_terminal_count: int
     zero_output_producer_terminal_count: int
+    enrichments: tuple[_EnrichmentFact, ...]
 
 
 def _input_occurrence(
@@ -1181,7 +1327,7 @@ def _producer_fact(
 
 def _declared_population(
     value: Primitive,
-) -> tuple[tuple[_ProducerFact, ...], tuple[int, int, int, int, int]]:
+) -> _DeclaredPopulationFact:
     row = _mapping(
         value,
         path="account.declared_population",
@@ -1284,12 +1430,21 @@ def _declared_population(
     base_count, operation_count, event_count, migration_count, contribution_count = (
         counts
     )
-    return tuple(facts), (
-        base_count,
-        operation_count,
-        event_count,
-        migration_count,
-        contribution_count,
+    population_root = _root(
+        row["population_root"],
+        path="account.declared_population.population_root",
+        code=TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+    )
+    return _DeclaredPopulationFact(
+        producers=tuple(facts),
+        partition_counts=(
+            base_count,
+            operation_count,
+            event_count,
+            migration_count,
+            contribution_count,
+        ),
+        population_root=population_root,
     )
 
 
@@ -2086,10 +2241,19 @@ def _production_joins(
     return _ProductionJoinVerification(
         producer_terminal_count=len(joins),
         zero_output_producer_terminal_count=zero_count,
+        enrichments=tuple(enrichment_facts),
     )
 
 
-def _transformation_fact(value: Primitive, *, path: str) -> _TransformationFact:
+def _transformation_fact(
+    value: Primitive,
+    *,
+    path: str,
+    producers: tuple[_ProducerFact, ...],
+    declared_population_root: str,
+    produced: tuple[_ProducedFact, ...],
+    enrichments: tuple[_EnrichmentFact, ...],
+) -> _TransformationFact:
     row = _mapping(
         value,
         path=path,
@@ -2116,9 +2280,90 @@ def _transformation_fact(value: Primitive, *, path: str) -> _TransformationFact:
     predecessor_commitment: str | None = None
     successor_id: str | None = None
     successor_commitment: str | None = None
-    additional: list[tuple[str, str]] = []
+    creator_producer_root: str | None = None
+    temporal_event_producer_root: str | None = None
+    additional: list[_SnapshotOutputFact] = []
     before_sequence: tuple[tuple[str, str], ...] = ()
     after_sequence: tuple[tuple[str, str], ...] = ()
+    producer_by_root = {producer.producer_root: producer for producer in producers}
+    if variant == "chronological_resealing":
+        subject = _mapping(
+            writer_subject,
+            path=f"{path}.writer_subject",
+            fields=frozenset({"variant", "declared_producer_population_root"}),
+            code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+        )
+        if (
+            subject["variant"] != "chronological_reseal"
+            or subject["declared_producer_population_root"]
+            != declared_population_root
+        ):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+                f"{path}.writer_subject",
+                "chronological subject does not rejoin the declared producer population",
+            )
+    elif variant == "successor_enrichment":
+        if "variant" not in writer_subject:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+                f"{path}.writer_subject",
+                "enrichment writer subject omits its variant",
+            )
+        subject_variant = _text(
+            writer_subject["variant"],
+            path=f"{path}.writer_subject.variant",
+            code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+        )
+        if subject_variant == "non_standalone_enrichment":
+            subject = _mapping(
+                writer_subject,
+                path=f"{path}.writer_subject",
+                fields=frozenset(
+                    {
+                        "variant",
+                        "temporal_event_producer_root",
+                        "creator_producer_root",
+                    }
+                ),
+                code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+            )
+            temporal_event_producer_root = _root(
+                subject["temporal_event_producer_root"],
+                path=f"{path}.writer_subject.temporal_event_producer_root",
+                code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+            )
+            creator_producer_root = _root(
+                subject["creator_producer_root"],
+                path=f"{path}.writer_subject.creator_producer_root",
+                code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+            )
+        else:
+            subject_fact = _validate_writer_subject(
+                writer_subject,
+                path=f"{path}.writer_subject",
+                producers=producers,
+                code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+            )
+            temporal_event_producer_root = subject_fact.event_producer_root
+        if (
+            temporal_event_producer_root not in producer_by_root
+            or producer_by_root[temporal_event_producer_root].variant
+            != "temporal_event"
+        ):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+                f"{path}.writer_subject.temporal_event_producer_root",
+                "enrichment subject event producer is not declared",
+            )
+    elif variant in {"origin_installation", "successor_replacement"}:
+        subject_fact = _validate_writer_subject(
+            writer_subject,
+            path=f"{path}.writer_subject",
+            producers=producers,
+            code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+        )
+        temporal_event_producer_root = subject_fact.event_producer_root
     if variant == "origin_installation":
         expected = frozenset(
             {
@@ -2172,12 +2417,19 @@ def _transformation_fact(value: Primitive, *, path: str) -> _TransformationFact:
                 path=f"{path}.preimage.outputs[{index}].version_commitment",
                 code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             )
-            _text(
+            role = _closed_text(
                 output["output_role"],
+                allowed=frozenset(_ROLE_SUBJECT_VARIANT),
                 path=f"{path}.preimage.outputs[{index}].output_role",
                 code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             )
-            additional.append((output_id, commitment))
+            additional.append(
+                _SnapshotOutputFact(
+                    output_occurrence_id=output_id,
+                    version_commitment=commitment,
+                    output_role=role,
+                )
+            )
         successor_id = _root(
             row["successor_output_occurrence_id"],
             path=f"{path}.successor_output_occurrence_id",
@@ -2233,11 +2485,21 @@ def _transformation_fact(value: Primitive, *, path: str) -> _TransformationFact:
                 "successor transformation must change output occurrence identity",
             )
         if variant == "successor_enrichment":
-            _root(
+            transformation_creator_root = _root(
                 row["creator_producer_root"],
                 path=f"{path}.creator_producer_root",
                 code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             )
+            if (
+                creator_producer_root is not None
+                and transformation_creator_root != creator_producer_root
+            ):
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+                    f"{path}.creator_producer_root",
+                    "transformation creator differs from its writer subject",
+                )
+            creator_producer_root = transformation_creator_root
             changed = _list(
                 row["changed_fields"],
                 path=f"{path}.changed_fields",
@@ -2321,13 +2583,44 @@ def _transformation_fact(value: Primitive, *, path: str) -> _TransformationFact:
                 path,
                 "chronological resealing must conserve and reorder one sequence",
             )
-        additional.extend(after_sequence)
     else:
         _fail(
             TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             f"{path}.variant",
             "transformation variant is not closed",
         )
+    if variant == "successor_enrichment":
+        successor_rows = tuple(
+            produced_row
+            for produced_row in produced
+            if produced_row.output_occurrence_id == successor_id
+            and produced_row.address_preimage == _canonical_bytes(address)
+            and produced_row.final_version_commitment == successor_commitment
+        )
+        if (
+            len(successor_rows) != 1
+            or successor_rows[0].producer_root != creator_producer_root
+        ):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+                path,
+                "enrichment successor does not rejoin its produced creator output",
+            )
+        matching_edges = tuple(
+            edge
+            for edge in enrichments
+            if edge.temporal_event_producer_root == temporal_event_producer_root
+            and edge.creator_producer_root == creator_producer_root
+            and edge.address_preimage == _canonical_bytes(address)
+            and edge.before_version_root == predecessor_commitment
+            and edge.after_version_root == successor_commitment
+        )
+        if len(matching_edges) != 1:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+                path,
+                "enrichment transformation does not rejoin one enrichment edge",
+            )
     return _TransformationFact(
         variant=variant,
         writer_subject_preimage=_canonical_bytes(writer_subject),
@@ -2336,6 +2629,8 @@ def _transformation_fact(value: Primitive, *, path: str) -> _TransformationFact:
         predecessor_version_commitment=predecessor_commitment,
         successor_output_occurrence_id=successor_id,
         successor_version_commitment=successor_commitment,
+        creator_producer_root=creator_producer_root,
+        temporal_event_producer_root=temporal_event_producer_root,
         additional_outputs=tuple(additional),
         before_sequence=before_sequence,
         after_sequence=after_sequence,
@@ -2442,6 +2737,10 @@ def _transformations_and_receipts(
     writer_receipts_value: Primitive,
     *,
     placements: tuple[_PlacementFact, ...],
+    producers: tuple[_ProducerFact, ...],
+    declared_population_root: str,
+    produced: tuple[_ProducedFact, ...],
+    enrichments: tuple[_EnrichmentFact, ...],
 ) -> tuple[tuple[_TransformationFact, ...], tuple[_WriterReceiptFact, ...]]:
     transformations = _mapping(
         transformations_value,
@@ -2465,6 +2764,10 @@ def _transformations_and_receipts(
         _transformation_fact(
             value,
             path=f"account.transformations.transformations[{index}]",
+            producers=producers,
+            declared_population_root=declared_population_root,
+            produced=produced,
+            enrichments=enrichments,
         )
         for index, value in enumerate(rows)
     )
@@ -2499,6 +2802,10 @@ def _transformations_and_receipts(
         transformation_fact = _transformation_fact(
             receipt["transformation"],
             path=f"{path}.transformation",
+            producers=producers,
+            declared_population_root=declared_population_root,
+            produced=produced,
+            enrichments=enrichments,
         )
         receipt_transformations.append(receipt["transformation"])
         coordinates = _list(
@@ -2857,8 +3164,12 @@ def _terminal_dispositions(
                 successor_commitment,
                 path="account.transformations",
             )
-        for output_id, commitment in fact.additional_outputs:
-            record(output_id, commitment, path="account.transformations")
+        for output in fact.additional_outputs:
+            record(
+                output.output_occurrence_id,
+                output.version_commitment,
+                path="account.transformations",
+            )
         if (
             predecessor_id is not None
             and successor_id is not None
@@ -3122,12 +3433,22 @@ def _validate_source_projection(value: Primitive, *, path: str) -> None:
         "corrected_by",
         "commencement_source",
         "commencement_title",
-        "authority_layer",
-        "legal_status",
         "branch_id",
         "scenario_id",
     ):
         _text(source[name], path=f"{path}.{name}", code=code)
+    _closed_text(
+        source["authority_layer"],
+        allowed=_AUTHORITY_LAYERS,
+        path=f"{path}.authority_layer",
+        code=code,
+    )
+    _closed_text(
+        source["legal_status"],
+        allowed=_LEGAL_STATUSES,
+        path=f"{path}.legal_status",
+        code=code,
+    )
     _integer(
         source["expected_apply_count"],
         path=f"{path}.expected_apply_count",
@@ -3352,8 +3673,10 @@ def _validate_writer_subject(
     *,
     path: str,
     producers: tuple[_ProducerFact, ...],
+    code: TimelineOutputVerificationDisagreementCode = (
+        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
+    ),
 ) -> _WriterSubjectFact:
-    code = TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
     subject = _mapping(value, path=path, code=code)
     if "variant" not in subject:
         _fail(code, path, "writer subject omits its variant")
@@ -3407,7 +3730,19 @@ def _validate_writer_subject(
         fields=frozenset({"authority_layer", "legal_status", "branch_id", "scenario_id"}),
         code=code,
     )
-    for name in ("authority_layer", "legal_status", "branch_id", "scenario_id"):
+    _closed_text(
+        branch["authority_layer"],
+        allowed=_AUTHORITY_LAYERS,
+        path=f"{path}.branch_context.authority_layer",
+        code=code,
+    )
+    _closed_text(
+        branch["legal_status"],
+        allowed=_LEGAL_STATUSES,
+        path=f"{path}.branch_context.legal_status",
+        code=code,
+    )
+    for name in ("branch_id", "scenario_id"):
         _text(branch[name], path=f"{path}.branch_context.{name}", code=code)
     if subject["planning_policy_id"] != _STANDALONE_PLANNING_POLICY:
         _fail(code, f"{path}.planning_policy_id", "standalone planning policy is incorrect")
@@ -3486,7 +3821,7 @@ def _validate_standalone_request(
             _fail(code, f"{snapshot_path}.address", "snapshot addresses must be unique")
         address_keys.append(address_preimage)
         outputs = _list(snapshot["outputs"], path=f"{snapshot_path}.outputs", code=code)
-        output_pairs: list[tuple[str, str]] = []
+        output_pairs: list[_SnapshotOutputFact] = []
         for output_index, output_value in enumerate(outputs):
             output_path = f"{snapshot_path}.outputs[{output_index}]"
             output = _mapping(
@@ -3497,11 +3832,22 @@ def _validate_standalone_request(
             )
             output_id = _root(output["output_occurrence_id"], path=f"{output_path}.output_occurrence_id", code=code)
             commitment = _root(output["version_commitment"], path=f"{output_path}.version_commitment", code=code)
-            role = _text(output["output_role"], path=f"{output_path}.output_role", code=code)
-            if role not in _ROLE_SUBJECT_VARIANT or output_id in output_ids:
+            role = _closed_text(
+                output["output_role"],
+                allowed=frozenset(_ROLE_SUBJECT_VARIANT),
+                path=f"{output_path}.output_role",
+                code=code,
+            )
+            if output_id in output_ids:
                 _fail(code, output_path, "snapshot output identity or role is invalid")
             output_ids.add(output_id)
-            output_pairs.append((output_id, commitment))
+            output_pairs.append(
+                _SnapshotOutputFact(
+                    output_occurrence_id=output_id,
+                    version_commitment=commitment,
+                    output_role=role,
+                )
+            )
         snapshot_facts.append(
             _SnapshotFact(
                 address_preimage=address_preimage,
@@ -3661,9 +4007,14 @@ def _validate_standalone_writes(
                 path=f"{write_path}.expected_predecessor_version_commitment",
                 code=code,
             )
-            if (predecessor_id, predecessor_commitment) not in snapshots_by_address[
-                address_preimage
-            ].outputs or predecessor_commitment == successor_commitment:
+            matching_predecessors = tuple(
+                output
+                for output in snapshots_by_address[address_preimage].outputs
+                if output.output_occurrence_id == predecessor_id
+                and output.version_commitment == predecessor_commitment
+                and output.output_role == role
+            )
+            if len(matching_predecessors) != 1 or predecessor_commitment == successor_commitment:
                 _fail(code, write_path, "replacement does not rejoin its request predecessor")
         facts.append(
             _StandaloneWriteFact(
@@ -3676,9 +4027,31 @@ def _validate_standalone_writes(
                 predecessor_version_commitment=predecessor_commitment,
             )
         )
-    planned_count = sum(fact.write_count for fact in address_outcomes if fact.write_count is not None)
-    if planned_count != len(facts):
-        _fail(code, path, "address outcomes do not account for every write")
+    writes_by_address: dict[bytes, int] = {}
+    for fact in facts:
+        if fact.address_preimage not in writes_by_address:
+            writes_by_address[fact.address_preimage] = 0
+        writes_by_address[fact.address_preimage] += 1
+    outcome_addresses = {outcome.address_preimage for outcome in address_outcomes}
+    for outcome in address_outcomes:
+        observed_count = (
+            writes_by_address[outcome.address_preimage]
+            if outcome.address_preimage in writes_by_address
+            else 0
+        )
+        expected_count = outcome.write_count or 0
+        if observed_count != expected_count:
+            _fail(
+                code,
+                path,
+                "address outcome does not account for that exact address's writes",
+            )
+    if set(writes_by_address) != {
+        outcome.address_preimage
+        for outcome in address_outcomes
+        if outcome.write_count is not None
+    } or not set(writes_by_address).issubset(outcome_addresses):
+        _fail(code, path, "writes and writing address outcomes are not bijective")
     return tuple(facts)
 
 
@@ -3717,7 +4090,12 @@ def _validate_candidate_state(value: Primitive, *, path: str) -> _CandidateState
     replay_root = _root(state["replay_origin_commitment"], path=f"{path}.replay_origin_commitment", code=code)
     effective = _text(state["effective"], path=f"{path}.effective", code=code)
     enacted = _text(state["enacted"], path=f"{path}.enacted", code=code)
-    variant_kind = _text(state["variant_kind"], path=f"{path}.variant_kind", code=code)
+    variant_kind = _closed_text(
+        state["variant_kind"],
+        allowed=_VERSION_VARIANT_KINDS,
+        path=f"{path}.variant_kind",
+        code=code,
+    )
     if not content or not effective or not variant_kind:
         _fail(code, path, "candidate state required text is empty")
     applicability_values = _list(state["applicability"], path=f"{path}.applicability", code=code)
@@ -3728,9 +4106,12 @@ def _validate_candidate_state(value: Primitive, *, path: str) -> _CandidateState
         row = _list(row_value, path=row_path, code=code)
         if len(row) != 2:
             _fail(code, row_path, "candidate applicability must be an exact pair")
-        dimension = _text(row[0], path=f"{row_path}.dimension", code=code)
-        if not dimension:
-            _fail(code, f"{row_path}.dimension", "applicability dimension is empty")
+        dimension = _closed_text(
+            row[0],
+            allowed=_APPLICABILITY_DIMENSIONS,
+            path=f"{row_path}.dimension",
+            code=code,
+        )
         includes = _closed_text_list(row[1], path=f"{row_path}.includes", code=code, unique=True)
         projected: Primitive = [dimension, list(includes)]
         projected_bytes = _canonical_bytes(projected)
@@ -3835,7 +4216,12 @@ def _validate_semantic_detail(
         _fail(code, f"{path}.operation_sequences", "candidate sequences are not canonical")
     effective = _text(detail["effective"], path=f"{path}.effective", code=code)
     enacted = _text(detail["enacted"], path=f"{path}.enacted", code=code)
-    variant_kind = _text(detail["variant_kind"], path=f"{path}.variant_kind", code=code)
+    variant_kind = _closed_text(
+        detail["variant_kind"],
+        allowed=_VERSION_VARIANT_KINDS,
+        path=f"{path}.variant_kind",
+        code=code,
+    )
     state_values = _list(detail["candidate_states"], path=f"{path}.candidate_states", code=code)
     states = tuple(
         _validate_candidate_state(state, path=f"{path}.candidate_states[{index}]")
@@ -3906,6 +4292,7 @@ def _standalone_and_residuals(
     *,
     writer_receipts: tuple[_WriterReceiptFact, ...],
     producers: tuple[_ProducerFact, ...],
+    produced: tuple[_ProducedFact, ...],
 ) -> tuple[int, int]:
     code = TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
     terminals_row = _mapping(
@@ -4082,6 +4469,24 @@ def _standalone_and_residuals(
                         code,
                         write_path,
                         "write does not rejoin its exact transformation endpoints",
+                    )
+                successor_rows = tuple(
+                    produced_row
+                    for produced_row in produced
+                    if produced_row.output_occurrence_id
+                    == transformation.successor_output_occurrence_id
+                    and produced_row.address_preimage == write.address_preimage
+                    and produced_row.final_version_commitment
+                    == write.successor_version_commitment
+                )
+                if (
+                    len(successor_rows) != 1
+                    or successor_rows[0].output_role != write.output_role
+                ):
+                    _fail(
+                        code,
+                        write_path,
+                        "write role does not rejoin its produced successor occurrence",
                     )
                 if (
                     write.variant == "StandaloneEventAppendVersion"
@@ -4585,7 +4990,9 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         value_preimage,
         occurrence_preimage,
     )
-    producers, partition_counts = _declared_population(decoded_sections["declared_population"])
+    declared = _declared_population(decoded_sections["declared_population"])
+    producers = declared.producers
+    partition_counts = declared.partition_counts
     produced, terminal_values = _produced_outputs(
         decoded_sections["produced_outputs"],
         producers=producers,
@@ -4601,6 +5008,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         decoded_sections["transformations"],
         decoded_sections["writer_coordinate_receipts"],
         placements=placements,
+        producers=producers,
+        declared_population_root=declared.population_root,
+        produced=produced,
+        enrichments=production_join_verification.enrichments,
     )
     _terminal_dispositions(
         terminal_values,
@@ -4618,6 +5029,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         decoded_sections["residual_commitments"],
         writer_receipts=writer_receipts,
         producers=producers,
+        produced=produced,
     )
     _coverage(
         decoded_sections["coverage"],

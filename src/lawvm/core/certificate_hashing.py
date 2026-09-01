@@ -6,15 +6,17 @@ hash vocabulary the certificate spec §3.1.1 / §3.4 defines.
 """
 
 import hashlib
-import json
 from collections.abc import Mapping, Sequence
-from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.canonical_json import (
+    JsonValue,
+    canonical_json_bytes as _substrate_canonical_json_bytes,
+)
 
 D_PROJECTION_PAYLOAD = "lawvm.projection_payload.v0"
 
 def canonical_json_bytes(obj) -> bytes:
     """UTF-8 bytes of the canonical JSON encoding (§3.1 frozen profile)."""
-    return json.dumps(obj, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return _substrate_canonical_json_bytes(obj)
 
 
 def _rendered(digest: hashlib._Hash) -> str:

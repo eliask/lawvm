@@ -55,6 +55,9 @@ from lawvm.core.provenance import SourceAnchor
 from lawvm.core.stage_result import StageResult
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.provision_state_response import SPEC_VERSION as _SEAM_CONTRACT_VERSION
+from lawvm.substrate.canonical_json import (
+    canonical_json_bytes as _substrate_canonical_json_bytes,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
@@ -138,13 +141,7 @@ D_CHANGE_DATES = "lawvm.change_dates.v0"
 
 def canonical_json_bytes(obj: Any) -> bytes:
     """Bundle-local canonical JSON bytes under the finite JSON grammar."""
-    return json.dumps(
-        obj,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
+    return _substrate_canonical_json_bytes(obj)
 
 # StageResult endgame (WAIST #9): the per-stage account ledger. The dossier
 # commits, ADDITIVELY beside the flat residual/finding/coverage roots, one
@@ -1872,7 +1869,7 @@ def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as fh:
         for row in rows:
-            fh.write(canonical_json_bytes(row).decode("ascii"))
+            fh.write(canonical_json_bytes(row).decode("utf-8"))
             fh.write("\n")
 
 
