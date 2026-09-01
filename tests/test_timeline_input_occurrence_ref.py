@@ -1,6 +1,7 @@
 """Occurrence-coordinate identity for timeline input populations."""
 
 import copy
+import json
 import os
 import pickle
 from collections.abc import Callable, Mapping
@@ -9304,6 +9305,7 @@ class TestDeclaredProducerPopulation:
     ) -> None:
         from lawvm.core.branch_authority import branch_context_from_source
         from lawvm.core.ir import LegalOperation, OperationSource, StructuralAction
+        from lawvm.core.provenance import SourceAnchor
         from lawvm.core.temporal import (
             TemporalEvent,
             TemporalEventBindingMode,
@@ -9327,6 +9329,12 @@ class TestDeclaredProducerPopulation:
         source = OperationSource(
             statute_id="test/amendment",
             enacted="2000-01-01",
+            source_anchor=SourceAnchor(
+                source_artifact_id="artifact:test/amendment",
+                byte_offset=7,
+                byte_len=11,
+                quote_hash=_ROOT_B,
+            ),
         )
         operation = LegalOperation(
             op_id="operation:source",
@@ -9411,6 +9419,34 @@ class TestDeclaredProducerPopulation:
             contradicted.contradiction.kind
             is StandaloneEventPlanningContradictionKind.SELECTED_OPERATION
         )
+        from lawvm.core.timeline_output_verification import (
+            TimelineOutputVerificationAgreement,
+            verify_timeline_frozen_output,
+        )
+
+        frozen_product = workspace.finish().frozen_product
+        verification = verify_timeline_frozen_output(frozen_product)
+        assert type(verification) is TimelineOutputVerificationAgreement
+        account = json.loads(frozen_product.output_account.canonical_preimage)
+        (planning_input,) = account["standalone_planning_inputs"][
+            "planning_inputs"
+        ]
+        selected = planning_input["authority_binding"][
+            "selected_operation"
+        ]
+        assert selected["input_occurrence"]["occurrence_coordinate"] == 0
+        assert selected["op_id"] == operation.op_id
+        assert selected["source"]["statute_id"] == source.statute_id
+        assert selected["selector_or_group"] == {
+            "variant": "group",
+            "group_id": operation.group_id,
+        }
+        assert selected["branch_context"] == {
+            "authority_layer": source.authority_layer,
+            "legal_status": source.legal_status,
+            "branch_id": source.branch_id,
+            "scenario_id": source.scenario_id,
+        }
 
     def test_legacy_standalone_event_route_is_explicitly_unavailable(
         self,

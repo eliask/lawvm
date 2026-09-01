@@ -337,6 +337,115 @@ def _decoded(value: bytes) -> dict[str, Any]:
     return decoded
 
 
+def _rollback_output_account_v6_to_v5(account: dict[str, Any]) -> None:
+    """Reconstruct the exact v5 copied-subject grammar from its v6 owner."""
+
+    planning_relation = account.pop("standalone_planning_inputs")
+    event_population = planning_relation["temporal_event_population"]
+    events_by_coordinate = (
+        {
+            event["input_occurrence"]["occurrence_coordinate"]: event
+            for event in event_population["events"]
+        }
+        if event_population is not None
+        else {}
+    )
+    subjects_by_root: dict[str, dict[str, Any]] = {}
+    for planning_input in planning_relation["planning_inputs"]:
+        event = events_by_coordinate[
+            planning_input["event_occurrence_coordinate"]
+        ]["event"]
+        authority_binding = planning_input["authority_binding"]
+        if authority_binding["variant"] == "operationless":
+            authority_source = event["source"]
+            selected_operation: dict[str, Any] | None = None
+            variant = "StandaloneEventOperationlessWriterSubject"
+        else:
+            selected = authority_binding["selected_operation"]
+            authority_source = selected["source"]
+            selected_operation = {
+                "op_id": selected["op_id"],
+                "producer_root": selected["producer_root"],
+            }
+            variant = "StandaloneEventSelectedOperationWriterSubject"
+        branch_context = (
+            {
+                "authority_layer": authority_source["authority_layer"],
+                "legal_status": authority_source["legal_status"],
+                "branch_id": authority_source["branch_id"],
+                "scenario_id": authority_source["scenario_id"],
+            }
+            if authority_source is not None
+            else {
+                "authority_layer": "unbound",
+                "legal_status": "unknown",
+                "branch_id": "",
+                "scenario_id": "",
+            }
+        )
+        subject = {
+            "variant": variant,
+            "event": event,
+            "event_producer_root": planning_input["event_producer_root"],
+            "target_statute": planning_input["target_statute"],
+            "authority_source": authority_source,
+            "branch_context": branch_context,
+            "planning_policy_id": planning_input["planning_policy_id"],
+        }
+        if selected_operation is not None:
+            subject["selected_operation"] = selected_operation
+        subjects_by_root[planning_input["planning_input_root"]] = subject
+
+    def restore_transformation(transformation: dict[str, Any]) -> None:
+        writer_subject = transformation["writer_subject"]
+        if writer_subject["variant"] == "standalone_planning_input_reference":
+            transformation["writer_subject"] = subjects_by_root[
+                writer_subject["planning_input_root"]
+            ]
+
+    for transformation in account["transformations"]["transformations"]:
+        restore_transformation(transformation)
+    for receipt in account["writer_coordinate_receipts"]["receipts"]:
+        restore_transformation(receipt["transformation"])
+    for terminal in account["standalone_event_terminals"]["terminals"]:
+        outcome = terminal["planning_outcome"]
+        request = outcome["request"]
+        planning_input_root = request.pop("planning_input_root")
+        planning_input = next(
+            row
+            for row in planning_relation["planning_inputs"]
+            if row["planning_input_root"] == planning_input_root
+        )
+        subject = subjects_by_root[planning_input_root]
+        request["subject"] = subject
+        request["base_statute_id"] = planning_input["base_statute_id"]
+        request["temporal_event_population_root"] = planning_input[
+            "temporal_event_population_root"
+        ]
+        for write in outcome.get("writes", []):
+            assert write.pop("planning_input_root") == planning_input_root
+            write["event_subject"] = subject
+            write["event_producer_root"] = planning_input[
+                "event_producer_root"
+            ]
+        for receipt in terminal["transformation_receipts"]:
+            restore_transformation(receipt["transformation"])
+
+    account["schema"] = "timeline.output_account_root.internal.v5"
+    account["profile"] = (
+        "timeline.output_account.complete_declared_output_account.v5"
+    )
+    account["transformations"]["schema"] = (
+        "timeline.frozen_transformation_population.internal.v1"
+    )
+    account["writer_coordinate_receipts"]["schema"] = (
+        "timeline.frozen_writer_coordinate_receipt_population.internal.v2"
+    )
+    account["standalone_event_terminals"]["schema"] = (
+        "timeline.frozen_standalone_event_terminal_population.internal.v4"
+    )
+
+
 def test_frozen_root_inventory_has_exact_profiles_and_baseline_pins() -> None:
     bundle, _version_carrier = _finish_one()
     product = bundle.frozen_product
@@ -391,13 +500,23 @@ def test_frozen_root_inventory_has_exact_profiles_and_baseline_pins() -> None:
     assert _roots(bundle) == (
         "sha256:eb303221782f60a290fa5b94e8e6d14c483e21d0f7c1cebc0f5107374d9a3c0e",
         "sha256:52668d0a0ccec3a170dc359f39310c9dec64c8f7aecf130b5ebe4ccb2eb34099",
-        "sha256:d1ec41416aaf1bd01b4a186cf615d72fb8241bac0ee77e13c615e32b4513afc3",
+        "sha256:a406bdfecd5ff722e5fe72d7196e7f2d18ea43487aaf5f8e8bac74dc4e5fec92",
     )
 
 
-def test_output_account_v5_schema_advance_has_exact_v4_and_v3_rollback_witness() -> None:
+def test_output_account_v6_has_exact_v5_v4_and_v3_rollback_witness() -> None:
     bundle, _ = _finish_one()
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
+    _rollback_output_account_v6_to_v5(account)
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v5",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v5"
+        ),
+    ) == (
+        "sha256:d1ec41416aaf1bd01b4a186cf615d72fb8241bac0ee77e13c615e32b4513afc3"
+    )
     account["schema"] = "timeline.output_account_root.internal.v4"
     account["profile"] = (
         "timeline.output_account.complete_declared_output_account.v4"
@@ -434,11 +553,21 @@ def test_output_account_v5_schema_advance_has_exact_v4_and_v3_rollback_witness()
     )
 
 
-def test_output_account_v5_standalone_subject_has_exact_v4_and_v3_rollback_witness(
+def test_output_account_v6_standalone_owner_has_exact_v5_v4_v3_rollback_witness(
 ) -> None:
     bundle = _finish_with_accepted_standalone_event((0, 1))
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
     assert bundle.frozen_product.root_inventory.output_account.baseline_root == (
+        "sha256:3eed0b2b4588f3cc8617ac3e39ab203b55a4aa674b8511e14b769b6d3f5c0bb1"
+    )
+    _rollback_output_account_v6_to_v5(account)
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v5",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v5"
+        ),
+    ) == (
         "sha256:212dd91894950fcceb1d43d4961a3f30932ac294bc49a3abcc65d5b2b189ae6d"
     )
     account["schema"] = "timeline.output_account_root.internal.v4"
@@ -485,6 +614,7 @@ def test_output_account_v3_schema_advance_is_exact() -> None:
     account = _decoded(
         bundle.frozen_product.output_account.canonical_preimage
     )
+    _rollback_output_account_v6_to_v5(account)
     account["schema"] = "timeline.output_account_root.internal.v2"
     account["profile"] = (
         "timeline.output_account.complete_declared_output_account.v2"
@@ -585,6 +715,7 @@ def test_frozen_product_is_detached_bijective_and_accounts_zero_terminals() -> N
             product.output_account.transformations,
             product.output_account.writer_coordinate_receipts,
             product.output_account.reconciliation_receipts,
+            product.output_account.standalone_planning_inputs,
             product.output_account.standalone_event_terminals,
             product.output_account.residual_commitments,
             product.output_account.coverage,
@@ -811,6 +942,7 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
         product.output_account.transformations,
         product.output_account.writer_coordinate_receipts,
         product.output_account.reconciliation_receipts,
+        product.output_account.standalone_planning_inputs,
         product.output_account.standalone_event_terminals,
         product.output_account.residual_commitments,
         product.output_account.coverage,
@@ -832,6 +964,7 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
         product.output_account.transformations,
         product.output_account.writer_coordinate_receipts,
         product.output_account.reconciliation_receipts,
+        product.output_account.standalone_planning_inputs,
         product.output_account.standalone_event_terminals,
         product.output_account.residual_commitments,
         product.output_account.coverage,
@@ -849,6 +982,7 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
         product.output_account.transformations,
         product.output_account.writer_coordinate_receipts,
         product.output_account.reconciliation_receipts,
+        product.output_account.standalone_planning_inputs,
         product.output_account.standalone_event_terminals,
         product.output_account.residual_commitments,
         product.output_account.coverage,
@@ -1462,6 +1596,15 @@ def test_coordinate_receipt_population_is_canonical_but_writes_remain_ordered(
 
     bundle = _finish_with_accepted_standalone_event((0, 1))
     (application,) = bundle.standalone_event_applications
+    frozen_account = _decoded(
+        bundle.frozen_product.output_account.canonical_preimage
+    )
+    standalone_planning_input_roots = {
+        row["event_producer_root"]: row["planning_input_root"]
+        for row in frozen_account["standalone_planning_inputs"][
+            "planning_inputs"
+        ]
+    }
     outcome = application.planning_outcome
     assert type(outcome) is StandaloneEventWriteBatch
     target_receipt = next(
@@ -1477,8 +1620,14 @@ def test_coordinate_receipt_population_is_canonical_but_writes_remain_ordered(
         target_receipt,
         coordinate_receipts=tuple(reversed(target_receipt.coordinate_receipts)),
     )
-    assert _timeline_writer_receipt_primitive(reversed_receipt) == (
-        _timeline_writer_receipt_primitive(target_receipt)
+    assert _timeline_writer_receipt_primitive(
+        reversed_receipt,
+        standalone_planning_input_roots=standalone_planning_input_roots,
+    ) == (
+        _timeline_writer_receipt_primitive(
+            target_receipt,
+            standalone_planning_input_roots=standalone_planning_input_roots,
+        )
     )
 
     reversed_application = replace(
@@ -1489,26 +1638,38 @@ def test_coordinate_receipt_population_is_canonical_but_writes_remain_ordered(
         ),
     )
     assert _timeline_standalone_application_primitive(
-        reversed_application
-    ) == _timeline_standalone_application_primitive(application)
+        reversed_application,
+        standalone_planning_input_roots=standalone_planning_input_roots,
+    ) == _timeline_standalone_application_primitive(
+        application,
+        standalone_planning_input_roots=standalone_planning_input_roots,
+    )
 
     reversed_bundle_receipts = tuple(
         reversed_receipt if receipt is target_receipt else receipt
         for receipt in bundle.transformation_receipts
     )
-    account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
+    account = frozen_account
     reversed_account = _decoded(
         bundle.frozen_product.output_account.canonical_preimage
     )
     reversed_account["writer_coordinate_receipts"]["receipts"] = sorted(
         (
-            _timeline_writer_receipt_primitive(receipt)
+            _timeline_writer_receipt_primitive(
+                receipt,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            )
             for receipt in reversed_bundle_receipts
         ),
         key=canonical_json_bytes,
     )
     reversed_account["standalone_event_terminals"]["terminals"] = [
-        _timeline_standalone_application_primitive(reversed_application)
+        _timeline_standalone_application_primitive(
+            reversed_application,
+            standalone_planning_input_roots=standalone_planning_input_roots,
+        )
     ]
     assert _timeline_output_account_root(canonical_json_bytes(account)) == (
         _timeline_output_account_root(canonical_json_bytes(reversed_account))
@@ -1526,8 +1687,12 @@ def test_coordinate_receipt_population_is_canonical_but_writes_remain_ordered(
         ),
     )
     assert _timeline_standalone_application_primitive(
-        reordered_application
-    ) != _timeline_standalone_application_primitive(application)
+        reordered_application,
+        standalone_planning_input_roots=standalone_planning_input_roots,
+    ) != _timeline_standalone_application_primitive(
+        application,
+        standalone_planning_input_roots=standalone_planning_input_roots,
+    )
 
 
 def test_inventory_entry_rejects_noncanonical_preimage_under_old_root() -> None:

@@ -151,6 +151,7 @@ def _mutated_account_product(
         "transformations",
         "writer_coordinate_receipts",
         "reconciliation_receipts",
+        "standalone_planning_inputs",
         "standalone_event_terminals",
         "residual_commitments",
         "coverage",
@@ -384,6 +385,7 @@ def _mutated_final_version_product(
         "transformations",
         "writer_coordinate_receipts",
         "reconciliation_receipts",
+        "standalone_planning_inputs",
         "standalone_event_terminals",
         "residual_commitments",
         "coverage",
@@ -570,6 +572,46 @@ def _assert_disagreement(
     return result
 
 
+def _rehash_standalone_planning_input_references(
+    account: dict[str, Any],
+) -> None:
+    relation = account["standalone_planning_inputs"]
+    replacements: dict[str, str] = {}
+    for planning_input in relation["planning_inputs"]:
+        old_root = planning_input["planning_input_root"]
+        body = {
+            name: value
+            for name, value in planning_input.items()
+            if name != "planning_input_root"
+        }
+        new_root = _root(body)
+        planning_input["planning_input_root"] = new_root
+        replacements[old_root] = new_root
+
+    def replace_references(value: Any) -> Any:
+        if type(value) is dict:
+            for name, item in value.items():
+                value[name] = replace_references(item)
+            return value
+        if type(value) is list:
+            for index, item in enumerate(value):
+                value[index] = replace_references(item)
+            return value
+        if type(value) is str and value in replacements:
+            return replacements[value]
+        return value
+
+    replace_references(account)
+    relation["population_root"] = _root(
+        {
+            "schema": (
+                "timeline.standalone_event.planning_input.internal.v1.population"
+            ),
+            "planning_input_roots": sorted(replacements.values()),
+        }
+    )
+
+
 class _ReadCountingProxy:
     def __init__(
         self,
@@ -692,6 +734,7 @@ def test_extraction_reads_each_byte_and_inventory_identity_exactly_once() -> Non
         "account.transformations",
         "account.writer_coordinate_receipts",
         "account.reconciliation_receipts",
+        "account.standalone_planning_inputs",
         "account.standalone_event_terminals",
         "account.residual_commitments",
         "account.coverage",
@@ -902,6 +945,79 @@ def test_accepted_standalone_terminal_reconstructs_closed_grammars() -> None:
     assert type(result) is TimelineOutputVerificationAgreement
     assert result.produced_occurrence_count == 2
     assert result.transformation_count == 2
+
+
+def test_operationless_authority_copy_attack_is_a_planning_input_disagreement(
+) -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        planning_input = account["standalone_planning_inputs"][
+            "planning_inputs"
+        ][0]
+        event_source = account["standalone_planning_inputs"][
+            "temporal_event_population"
+        ]["events"][0]["event"]["source"]
+        divergent_source = dict(event_source)
+        divergent_source["statute_id"] = "test/divergent-authority"
+        planning_input["authority_binding"]["authority_source"] = (
+            divergent_source
+        )
+        planning_input["authority_binding"]["branch_context"] = {
+            "authority_layer": divergent_source["authority_layer"],
+            "legal_status": divergent_source["legal_status"],
+            "branch_id": divergent_source["branch_id"],
+            "scenario_id": divergent_source["scenario_id"],
+        }
+        _rehash_standalone_planning_input_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(".authority_binding")
+
+
+def test_unconstructible_event_source_branch_is_a_planning_input_disagreement(
+) -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        source = account["standalone_planning_inputs"][
+            "temporal_event_population"
+        ]["events"][0]["event"]["source"]
+        source["authority_layer"] = "draft"
+        source["branch_id"] = ""
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(".event.source.branch_id")
+
+
+def test_unrelated_temporal_population_root_is_a_planning_input_disagreement(
+) -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        planning_input = account["standalone_planning_inputs"][
+            "planning_inputs"
+        ][0]
+        planning_input["temporal_event_population_root"] = _ROOT_C
+        _rehash_standalone_planning_input_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(".temporal_event_population_root")
 
 
 def test_scalar_string_admission_is_shared_by_producer_and_verifier() -> None:
@@ -1281,8 +1397,8 @@ def test_producer_function_default_mutation_is_a_typed_disagreement(
         "__defaults__",
         (
             replacement_root,
-            "timeline.output_account_root.internal.v5",
-            "timeline.output_account.complete_declared_output_account.v5",
+            "timeline.output_account_root.internal.v6",
+            "timeline.output_account.complete_declared_output_account.v6",
         ),
     )
 

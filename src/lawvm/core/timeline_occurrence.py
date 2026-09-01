@@ -79,7 +79,10 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperation,
     TimelinePlanOperationIdentity,
 )
-from lawvm.core.operation_calculus import OperationIdentityPopulationProjection
+from lawvm.core.operation_calculus import (
+    OperationIdentityPopulationProjection,
+    project_operation_producer_identity,
+)
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_address_projection,
     closed_source_anchor_projection,
@@ -2563,10 +2566,10 @@ TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA = (
-    "timeline.output_account_root.internal.v5"
+    "timeline.output_account_root.internal.v6"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v5"
+    "timeline.output_account.complete_declared_output_account.v6"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
@@ -2578,16 +2581,22 @@ _TIMELINE_FROZEN_PRODUCED_OUTPUT_SCHEMA = (
     "timeline.frozen_produced_output_ledger.internal.v2"
 )
 _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA = (
-    "timeline.frozen_transformation_population.internal.v1"
+    "timeline.frozen_transformation_population.internal.v2"
 )
 _TIMELINE_FROZEN_WRITER_RECEIPT_SCHEMA = (
-    "timeline.frozen_writer_coordinate_receipt_population.internal.v2"
+    "timeline.frozen_writer_coordinate_receipt_population.internal.v3"
 )
 _TIMELINE_FROZEN_RECONCILIATION_SCHEMA = (
     "timeline.frozen_reconciliation_receipt_population.internal.v1"
 )
+_TIMELINE_FROZEN_STANDALONE_PLANNING_INPUT_SCHEMA = (
+    "timeline.frozen_standalone_planning_input_population.internal.v1"
+)
+_TIMELINE_STANDALONE_PLANNING_INPUT_SCHEMA = (
+    "timeline.standalone_event.planning_input.internal.v1"
+)
 _TIMELINE_FROZEN_APPLICATION_SCHEMA = (
-    "timeline.frozen_standalone_event_terminal_population.internal.v4"
+    "timeline.frozen_standalone_event_terminal_population.internal.v5"
 )
 _TIMELINE_FROZEN_RESIDUAL_SCHEMA = (
     "timeline.frozen_output_residual_population.internal.v3"
@@ -7929,6 +7938,7 @@ class TimelineFrozenOutputAccount:
     transformations: bytes
     writer_coordinate_receipts: bytes
     reconciliation_receipts: bytes
+    standalone_planning_inputs: bytes
     standalone_event_terminals: bytes
     residual_commitments: bytes
     coverage: bytes
@@ -7947,6 +7957,7 @@ class TimelineFrozenOutputAccount:
             ("transformations", self.transformations),
             ("writer_coordinate_receipts", self.writer_coordinate_receipts),
             ("reconciliation_receipts", self.reconciliation_receipts),
+            ("standalone_planning_inputs", self.standalone_planning_inputs),
             ("standalone_event_terminals", self.standalone_event_terminals),
             ("residual_commitments", self.residual_commitments),
             ("coverage", self.coverage),
@@ -8142,6 +8153,10 @@ def _require_timeline_frozen_output_product(
             product.output_account.reconciliation_receipts,
         ),
         (
+            "standalone_planning_inputs",
+            product.output_account.standalone_planning_inputs,
+        ),
+        (
             "standalone_event_terminals",
             product.output_account.standalone_event_terminals,
         ),
@@ -8304,6 +8319,342 @@ def _timeline_declared_population_primitive(
     }
 
 
+def _timeline_standalone_planning_input_primitive(
+    request: StandaloneEventPlanningRequest,
+    *,
+    declared_population: TimelineDeclaredProducerPopulation,
+    _request_type: type[StandaloneEventPlanningRequest] = (
+        StandaloneEventPlanningRequest
+    ),
+    _operationless_type: type[StandaloneEventOperationlessWriterSubject] = (
+        StandaloneEventOperationlessWriterSubject
+    ),
+    _selected_type: type[StandaloneEventSelectedOperationWriterSubject] = (
+        StandaloneEventSelectedOperationWriterSubject
+    ),
+    _project_ref: Callable[[TimelineInputOccurrenceRef], JsonValue] = (
+        _timeline_input_occurrence_ref_primitive
+    ),
+    _project_source: Callable[[OperationSource], JsonValue] = (
+        _timeline_input_source_projection
+    ),
+    _project_operation_identity: Callable[..., JsonValue] = (
+        project_operation_producer_identity
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _decode: Callable[[bytes], JsonValue] = (
+        _decode_timeline_canonical_preimage
+    ),
+    _event_root: Callable[[TemporalEvent], str] = (
+        timeline_temporal_event_occurrence_root
+    ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_STANDALONE_PLANNING_INPUT_SCHEMA,
+    _planning_policy: str = STANDALONE_EVENT_PLANNING_POLICY_ID,
+) -> JsonValue:
+    """Detach one canonical standalone planning input from its owner relations."""
+
+    if type(request) is not _request_type:
+        raise TypeError("request must be an exact StandaloneEventPlanningRequest")
+    if type(declared_population) is not TimelineDeclaredProducerPopulation:
+        raise TypeError("declared_population must be exact")
+    subject = request.subject
+    input_population = request.input_population
+    event_population = input_population.temporal_event_population
+    event_ref = subject.event_producer.event_occurrence_ref
+    event_coordinate = event_ref.occurrence_coordinate
+    if (
+        event_ref.input_account_root != event_population.input_account_root
+        or event_coordinate >= len(event_population.events)
+        or event_population.events[event_coordinate] is not subject.event
+    ):
+        raise ValueError(
+            "standalone planning input must retain its exact event occurrence"
+        )
+    declared_event_producers = tuple(
+        producer
+        for producer in declared_population.temporal_event
+        if producer.event_occurrence_ref == event_ref
+    )
+    if declared_event_producers != (subject.event_producer,):
+        raise ValueError(
+            "standalone planning input must rejoin one declared event producer"
+        )
+    if subject.event_producer.event_occurrence_root != _event_root(subject.event):
+        raise ValueError(
+            "standalone planning input event occurrence root does not recompute"
+        )
+    if (
+        subject.target_statute != input_population.base_statute_id
+        or subject.event.scope.target_statute != input_population.base_statute_id
+    ):
+        raise ValueError(
+            "standalone planning target must equal the input population statute"
+        )
+    if subject.planning_policy_id != _planning_policy:
+        raise ValueError("standalone planning input policy is not canonical")
+
+    authority_selection = (
+        input_population.authority_selection_population.selections[
+            event_coordinate
+        ]
+    )
+    operation_coordinate = (
+        authority_selection.selected_operation_occurrence_coordinate
+    )
+    authority_binding: JsonValue
+    if operation_coordinate is None:
+        if type(subject) is not _operationless_type:
+            raise ValueError(
+                "operationless authority selection requires its exact subject variant"
+            )
+        if (
+            authority_selection.authority_source != subject.event.source
+            or subject.authority_source != subject.event.source
+            or subject.branch_context
+            != branch_context_from_source(subject.event.source)
+        ):
+            raise ValueError(
+                "operationless planning authority must derive from the event source"
+            )
+        authority_binding = {"variant": "operationless"}
+    else:
+        if type(subject) is not _selected_type:
+            raise ValueError(
+                "selected-operation authority requires its exact subject variant"
+            )
+        operation = input_population.operations[operation_coordinate]
+        identity_row = input_population.operation_identity_population.row_at(
+            operation_coordinate
+        )
+        operation_ref = subject.selected_operation_producer.input_occurrence_ref
+        declared_operation_producers = tuple(
+            producer
+            for producer in declared_population.operation
+            if producer.input_occurrence_ref == operation_ref
+        )
+        source = operation.source
+        if (
+            operation_ref.input_account_root != event_ref.input_account_root
+            or operation_ref.occurrence_coordinate != operation_coordinate
+            or subject.selected_operation is not operation
+            or declared_operation_producers
+            != (subject.selected_operation_producer,)
+            or source is None
+            or authority_selection.authority_source != source
+            or subject.authority_source != source
+            or subject.branch_context != branch_context_from_source(source)
+            or subject.event.source is not None
+        ):
+            raise ValueError(
+                "selected planning input does not rejoin its exact operation authority"
+            )
+        operation_identity = _decode(
+            _canonical_bytes(_project_operation_identity(identity_row))
+        )
+        if type(operation_identity) is not dict:
+            raise TypeError("selected operation identity must detach as an object")
+        if (
+            subject.selected_operation_producer.operation_occurrence_root
+            != identity_row.producer_identity.producer_occurrence_root
+        ):
+            raise ValueError(
+                "selected planning input operation occurrence does not rejoin identity"
+            )
+        selector = subject.event.target_operation
+        if selector is not None:
+            if (
+                operation.op_id != selector.operation_id
+                or source.statute_id != selector.source_statute
+            ):
+                raise ValueError(
+                    "selected operation does not correspond to the event selector"
+                )
+            correspondence: JsonValue = {
+                "variant": "selector",
+                "source_statute": selector.source_statute,
+                "operation_id": selector.operation_id,
+                "supersedes_group_id": selector.supersedes_group_id,
+            }
+        else:
+            if (
+                not subject.event.group_id
+                or operation.group_id != subject.event.group_id
+            ):
+                raise ValueError(
+                    "selected operation does not correspond to the event group"
+                )
+            correspondence = {
+                "variant": "group",
+                "group_id": subject.event.group_id,
+            }
+        derived_context = branch_context_from_source(source)
+        authority_binding = {
+            "variant": "selected_operation",
+            "selected_operation": {
+                "input_occurrence": _project_ref(operation_ref),
+                "producer_root": subject.selected_operation_producer.producer_root,
+                "operation_occurrence_root": (
+                    subject.selected_operation_producer.operation_occurrence_root
+                ),
+                "operation_identity": operation_identity,
+                "op_id": operation.op_id,
+                "group_id": operation.group_id,
+                "source": _project_source(source),
+                "selector_or_group": correspondence,
+                "branch_context": {
+                    "authority_layer": derived_context.authority_layer,
+                    "legal_status": derived_context.legal_status,
+                    "branch_id": derived_context.branch_id,
+                    "scenario_id": derived_context.scenario_id,
+                },
+            },
+        }
+
+    body: dict[str, JsonValue] = {
+        "schema": _schema,
+        "event_occurrence_coordinate": event_coordinate,
+        "event_producer_root": subject.event_producer.producer_root,
+        "event_occurrence_root": subject.event_producer.event_occurrence_root,
+        "temporal_event_population_root": event_population.population_root,
+        "base_statute_id": input_population.base_statute_id,
+        "target_statute": input_population.base_statute_id,
+        "planning_policy_id": _planning_policy,
+        "authority_binding": authority_binding,
+    }
+    return {
+        "planning_input_root": _identity_hash(body),
+        **body,
+    }
+
+
+def _timeline_standalone_planning_input_population_primitive(
+    applications: tuple[StandaloneEventPlanApplied, ...],
+    *,
+    declared_population: TimelineDeclaredProducerPopulation,
+    _application_type: type[StandaloneEventPlanApplied] = (
+        StandaloneEventPlanApplied
+    ),
+    _project_event: Callable[[TemporalEvent], JsonValue] = (
+        _timeline_input_temporal_event_projection
+    ),
+    _project_ref: Callable[[TimelineInputOccurrenceRef], JsonValue] = (
+        _timeline_input_occurrence_ref_primitive
+    ),
+    _project_input: Callable[..., JsonValue] = (
+        _timeline_standalone_planning_input_primitive
+    ),
+    _event_root: Callable[[TemporalEvent], str] = (
+        timeline_temporal_event_occurrence_root
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_FROZEN_STANDALONE_PLANNING_INPUT_SCHEMA,
+    _input_schema: str = _TIMELINE_STANDALONE_PLANNING_INPUT_SCHEMA,
+) -> JsonValue:
+    """Own the event population and every standalone planning-input relation."""
+
+    if type(applications) is not tuple or any(
+        type(application) is not _application_type
+        for application in applications
+    ):
+        raise TypeError("applications must contain exact applied terminals")
+    if type(declared_population) is not TimelineDeclaredProducerPopulation:
+        raise TypeError("declared_population must be exact")
+    if not applications:
+        planning_inputs: list[JsonValue] = []
+        return {
+            "schema": _schema,
+            "temporal_event_population": None,
+            "planning_inputs": planning_inputs,
+            "population_root": _identity_hash(
+                {
+                    "schema": _input_schema + ".population",
+                    "planning_input_roots": [],
+                }
+            ),
+        }
+
+    input_population = applications[0].planning_outcome.request.input_population
+    if any(
+        application.planning_outcome.request.input_population
+        is not input_population
+        for application in applications
+    ):
+        raise ValueError(
+            "standalone terminals must retain one exact planning input population"
+        )
+    event_population = input_population.temporal_event_population
+    declared_event_by_coordinate = {
+        producer.event_occurrence_ref.occurrence_coordinate: producer
+        for producer in declared_population.temporal_event
+    }
+    event_rows: list[JsonValue] = []
+    for coordinate, event in enumerate(event_population.events):
+        if coordinate not in declared_event_by_coordinate:
+            raise ValueError(
+                "ordered event population lacks its declared occurrence coordinate"
+            )
+        producer = declared_event_by_coordinate[coordinate]
+        if (
+            producer.event_occurrence_ref.input_account_root
+            != event_population.input_account_root
+            or producer.event_occurrence_root
+            != _event_root(event)
+        ):
+            raise ValueError(
+                "ordered event population does not rejoin its declared producer"
+            )
+        event_rows.append(
+            {
+                "input_occurrence": _project_ref(producer.event_occurrence_ref),
+                "event_producer_root": producer.producer_root,
+                "event_occurrence_root": producer.event_occurrence_root,
+                "event": _project_event(event),
+            }
+        )
+    if len(event_rows) != len(declared_population.temporal_event):
+        raise ValueError(
+            "declared temporal-event producers and ordered events must be bijective"
+        )
+    planning_inputs = sorted(
+        (
+            _project_input(
+                application.planning_outcome.request,
+                declared_population=declared_population,
+            )
+            for application in applications
+        ),
+        key=_canonical_bytes,
+    )
+    planning_roots: list[str] = []
+    for row in planning_inputs:
+        if type(row) is not dict:
+            raise TypeError("standalone planning input must be an exact object")
+        if "planning_input_root" not in row:
+            raise ValueError("standalone planning input omits its root")
+        root = row["planning_input_root"]
+        if type(root) is not str:
+            raise TypeError("standalone planning-input root must be an exact str")
+        planning_roots.append(root)
+    if len(planning_roots) != len(set(planning_roots)):
+        raise ValueError("standalone planning-input roots must be unique")
+    return {
+        "schema": _schema,
+        "temporal_event_population": {
+            "population_root": event_population.population_root,
+            "events": event_rows,
+        },
+        "planning_inputs": planning_inputs,
+        "population_root": _identity_hash(
+            {
+                "schema": _input_schema + ".population",
+                "planning_input_roots": sorted(planning_roots),
+            }
+        ),
+    }
+
+
 def _timeline_produced_output_primitive(
     row: TimelineProducedVersionRow,
     _row_type: type[TimelineProducedVersionRow] = TimelineProducedVersionRow,
@@ -8441,6 +8792,8 @@ def _timeline_coordinate_receipt_primitive(
 
 def _timeline_writer_subject_primitive(
     subject: StandaloneEventWriterSubject | TimelineEnrichmentWriterSubject,
+    *,
+    standalone_planning_input_roots: Mapping[str, str] | None = None,
     _operationless_type: type[StandaloneEventOperationlessWriterSubject] = (
         StandaloneEventOperationlessWriterSubject
     ),
@@ -8450,14 +8803,9 @@ def _timeline_writer_subject_primitive(
     _enrichment_type: type[TimelineEnrichmentWriterSubject] = (
         TimelineEnrichmentWriterSubject
     ),
-    _project_event: Callable[[TemporalEvent], JsonValue] = (
-        _timeline_input_temporal_event_projection
-    ),
-    _project_source: Callable[[OperationSource], JsonValue] = (
-        _timeline_input_source_projection
-    ),
+    _require_root: Callable[[JsonValue], str] = _require_account_root,
 ) -> JsonValue:
-    """Detach the exact subject coordinate of one timeline writer."""
+    """Detach one writer coordinate, referencing standalone input by root."""
 
     if type(subject) is _enrichment_type:
         return {
@@ -8469,30 +8817,18 @@ def _timeline_writer_subject_primitive(
         }
     if type(subject) not in {_operationless_type, _selected_type}:
         raise TypeError("writer subject must be a closed writer-subject variant")
-    projected: dict[str, JsonValue] = {
-        "variant": type(subject).__name__,
-        "event": _project_event(subject.event),
-        "event_producer_root": subject.event_producer.producer_root,
-        "target_statute": subject.target_statute,
-        "authority_source": (
-            _project_source(subject.authority_source)
-            if subject.authority_source is not None
-            else None
-        ),
-        "branch_context": {
-            "authority_layer": subject.branch_context.authority_layer,
-            "legal_status": subject.branch_context.legal_status,
-            "branch_id": subject.branch_context.branch_id,
-            "scenario_id": subject.branch_context.scenario_id,
-        },
-        "planning_policy_id": subject.planning_policy_id,
+    if standalone_planning_input_roots is None:
+        raise ValueError("standalone writer requires its planning-input root map")
+    event_producer_root = subject.event_producer.producer_root
+    if event_producer_root not in standalone_planning_input_roots:
+        raise ValueError("standalone writer lacks its canonical planning-input root")
+    planning_input_root = _require_root(
+        standalone_planning_input_roots[event_producer_root]
+    )
+    return {
+        "variant": "standalone_planning_input_reference",
+        "planning_input_root": planning_input_root,
     }
-    if type(subject) is _selected_type:
-        projected["selected_operation"] = {
-            "op_id": subject.selected_operation.op_id,
-            "producer_root": subject.selected_operation_producer.producer_root,
-        }
-    return projected
 
 
 def _timeline_snapshot_primitive(
@@ -8523,6 +8859,8 @@ def _timeline_snapshot_primitive(
 
 def _timeline_transformation_primitive(
     transformation: TimelineVersionTransformation,
+    *,
+    standalone_planning_input_roots: Mapping[str, str] | None = None,
     _origin_type: type[TimelineOriginInstallationTransformation] = (
         TimelineOriginInstallationTransformation
     ),
@@ -8550,7 +8888,12 @@ def _timeline_transformation_primitive(
     if type(transformation) is _origin_type:
         return {
             "variant": "origin_installation",
-            "writer_subject": _project_subject(transformation.writer_subject),
+            "writer_subject": _project_subject(
+                transformation.writer_subject,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            ),
             "preimage": _project_snapshot(transformation.preimage),
             "address": _project_address(transformation.address),
             "successor_output_occurrence_id": (
@@ -8563,7 +8906,12 @@ def _timeline_transformation_primitive(
     if type(transformation) is _replacement_type:
         return {
             "variant": "successor_replacement",
-            "writer_subject": _project_subject(transformation.writer_subject),
+            "writer_subject": _project_subject(
+                transformation.writer_subject,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            ),
             "address": _project_address(transformation.address),
             "predecessor_output_occurrence_id": (
                 transformation.predecessor_output_occurrence_id
@@ -8581,7 +8929,12 @@ def _timeline_transformation_primitive(
     if type(transformation) is _enrichment_type:
         return {
             "variant": "successor_enrichment",
-            "writer_subject": _project_subject(transformation.writer_subject),
+            "writer_subject": _project_subject(
+                transformation.writer_subject,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            ),
             "address": _project_address(transformation.address),
             "creator_producer_root": transformation.creator_producer_root,
             "predecessor_output_occurrence_id": (
@@ -8626,6 +8979,8 @@ def _timeline_transformation_primitive(
 
 def _timeline_writer_receipt_primitive(
     receipt: TimelineTransformationWriterReceipt,
+    *,
+    standalone_planning_input_roots: Mapping[str, str] | None = None,
     _receipt_type: type[TimelineTransformationWriterReceipt] = (
         TimelineTransformationWriterReceipt
     ),
@@ -8642,7 +8997,10 @@ def _timeline_writer_receipt_primitive(
     if type(receipt) is not _receipt_type:
         raise TypeError("receipt must be an exact transformation writer receipt")
     return {
-        "transformation": _project_transformation(receipt.transformation),
+        "transformation": _project_transformation(
+            receipt.transformation,
+            standalone_planning_input_roots=standalone_planning_input_roots,
+        ),
         "coordinate_receipts": sorted(
             (
                 _project_coordinate(coordinate)
@@ -8819,11 +9177,10 @@ def _timeline_diagnostic_primitive(
 
 def _timeline_standalone_application_primitive(
     application: StandaloneEventPlanApplied,
+    *,
+    standalone_planning_input_roots: Mapping[str, str] | None = None,
     _application_type: type[StandaloneEventPlanApplied] = (
         StandaloneEventPlanApplied
-    ),
-    _project_subject: Callable[..., JsonValue] = (
-        _timeline_writer_subject_primitive
     ),
     _project_snapshot: Callable[[StandaloneEventTimelineSnapshot], JsonValue] = (
         _timeline_snapshot_primitive
@@ -8835,13 +9192,14 @@ def _timeline_standalone_application_primitive(
     _project_diagnostic: Callable[..., JsonValue] = (
         _timeline_diagnostic_primitive
     ),
-    _project_receipt: Callable[[TimelineTransformationWriterReceipt], JsonValue] = (
+    _project_receipt: Callable[..., JsonValue] = (
         _timeline_writer_receipt_primitive
     ),
     _address_key: Callable[[LegalAddress], bytes] = (
         _canonical_address_projection_key
     ),
     _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _require_root: Callable[[JsonValue], str] = _require_account_root,
 ) -> JsonValue:
     """Detach one standalone-event terminal and its successful writes."""
 
@@ -8857,15 +9215,18 @@ def _timeline_standalone_application_primitive(
     }:
         raise TypeError("planning outcome must be a closed terminal variant")
     request = outcome.request
-    input_population = request.input_population
+    event_producer_root = request.subject.event_producer.producer_root
+    if standalone_planning_input_roots is None:
+        raise ValueError("standalone terminal requires its planning-input root map")
+    if event_producer_root not in standalone_planning_input_roots:
+        raise ValueError("standalone terminal lacks its canonical planning-input root")
+    planning_input_root = _require_root(
+        standalone_planning_input_roots[event_producer_root]
+    )
     projection: dict[str, JsonValue] = {
         "variant": type(outcome).__name__,
         "request": {
-            "subject": _project_subject(request.subject),
-            "base_statute_id": input_population.base_statute_id,
-            "temporal_event_population_root": (
-                input_population.temporal_event_population.population_root
-            ),
+            "planning_input_root": planning_input_root,
             "timeline_snapshots": [
                 _project_snapshot(snapshot)
                 for snapshot in sorted(
@@ -8915,10 +9276,7 @@ def _timeline_standalone_application_primitive(
                     "successor_version_commitment": _version_root(
                         write.successor_version
                     ),
-                    "event_subject": _project_subject(write.event_subject),
-                    "event_producer_root": (
-                        write.event_subject.event_producer.producer_root
-                    ),
+                    "planning_input_root": planning_input_root,
                 }
                 if type(write) is StandaloneEventReplaceVersion:
                     projected_write["expected_predecessor_output_id"] = (
@@ -8935,7 +9293,12 @@ def _timeline_standalone_application_primitive(
     return {
         "planning_outcome": projection,
         "transformation_receipts": [
-            _project_receipt(receipt)
+            _project_receipt(
+                receipt,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            )
             for receipt in application.transformation_receipts
         ],
     }
@@ -9049,18 +9412,21 @@ def _freeze_timeline_output_product(
     _project_enrichment_join: Callable[
         [TimelineVersionEnrichmentJoin], JsonValue
     ] = _timeline_enrichment_join_primitive,
-    _project_writer_receipt: Callable[
-        [TimelineTransformationWriterReceipt], JsonValue
-    ] = _timeline_writer_receipt_primitive,
+    _project_writer_receipt: Callable[..., JsonValue] = (
+        _timeline_writer_receipt_primitive
+    ),
     _project_transformation: Callable[..., JsonValue] = (
         _timeline_transformation_primitive
     ),
     _project_reconciliation: Callable[
         [TimelineVersionReconciliationReceipt], JsonValue
     ] = _timeline_reconciliation_receipt_primitive,
-    _project_application: Callable[
-        [StandaloneEventPlanApplied], JsonValue
-    ] = _timeline_standalone_application_primitive,
+    _project_planning_inputs: Callable[..., JsonValue] = (
+        _timeline_standalone_planning_input_population_primitive
+    ),
+    _project_application: Callable[..., JsonValue] = (
+        _timeline_standalone_application_primitive
+    ),
     _project_diagnostic: Callable[..., JsonValue] = (
         _timeline_diagnostic_primitive
     ),
@@ -9075,6 +9441,9 @@ def _freeze_timeline_output_product(
     _transformation_schema: str = _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA,
     _writer_schema: str = _TIMELINE_FROZEN_WRITER_RECEIPT_SCHEMA,
     _reconciliation_schema: str = _TIMELINE_FROZEN_RECONCILIATION_SCHEMA,
+    _planning_input_schema: str = (
+        _TIMELINE_FROZEN_STANDALONE_PLANNING_INPUT_SCHEMA
+    ),
     _application_schema: str = _TIMELINE_FROZEN_APPLICATION_SCHEMA,
     _residual_schema: str = _TIMELINE_FROZEN_RESIDUAL_SCHEMA,
     _coverage_schema: str = _TIMELINE_FROZEN_COVERAGE_SCHEMA,
@@ -9166,6 +9535,37 @@ def _freeze_timeline_output_product(
     occurrence_mapping_root = _occurrence_root(occurrence_preimage_bytes)
 
     declared_primitive = _project_declared(declared_population)
+    planning_inputs_primitive = _project_planning_inputs(
+        standalone_event_applications,
+        declared_population=declared_population,
+    )
+    if (
+        type(planning_inputs_primitive) is not dict
+        or "schema" not in planning_inputs_primitive
+        or planning_inputs_primitive["schema"] != _planning_input_schema
+        or "planning_inputs" not in planning_inputs_primitive
+        or type(planning_inputs_primitive["planning_inputs"]) is not list
+    ):
+        raise ValueError("standalone planning-input primitive is not canonical")
+    standalone_planning_input_roots: dict[str, str] = {}
+    planning_input_rows = planning_inputs_primitive["planning_inputs"]
+    if type(planning_input_rows) is not list:
+        raise TypeError("standalone planning-input rows must be an exact list")
+    for planning_input in planning_input_rows:
+        if type(planning_input) is not dict:
+            raise TypeError("standalone planning input must be an exact object")
+        if (
+            "event_producer_root" not in planning_input
+            or "planning_input_root" not in planning_input
+        ):
+            raise ValueError("standalone planning input omits its root join")
+        event_producer_root = planning_input["event_producer_root"]
+        planning_input_root = planning_input["planning_input_root"]
+        if type(event_producer_root) is not str or type(planning_input_root) is not str:
+            raise TypeError("standalone planning-input roots must be exact strings")
+        if event_producer_root in standalone_planning_input_roots:
+            raise ValueError("standalone planning inputs duplicate one event producer")
+        standalone_planning_input_roots[event_producer_root] = planning_input_root
     production_join_rows = sorted(
         (
             _project_production_join(join)
@@ -9299,7 +9699,12 @@ def _freeze_timeline_output_product(
     }
     transformation_rows = sorted(
         (
-            _project_transformation(receipt.transformation)
+            _project_transformation(
+                receipt.transformation,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            )
             for receipt in transformation_receipts
         ),
         key=_canonical_bytes,
@@ -9309,7 +9714,15 @@ def _freeze_timeline_output_product(
         "transformations": transformation_rows,
     }
     writer_rows = sorted(
-        (_project_writer_receipt(receipt) for receipt in transformation_receipts),
+        (
+            _project_writer_receipt(
+                receipt,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            )
+            for receipt in transformation_receipts
+        ),
         key=_canonical_bytes,
     )
     writer_receipts_primitive = {
@@ -9334,7 +9747,12 @@ def _freeze_timeline_output_product(
         raise ValueError("map placements and reconciliation receipts must be bijective")
     application_rows = sorted(
         (
-            _project_application(application)
+            _project_application(
+                application,
+                standalone_planning_input_roots=(
+                    standalone_planning_input_roots
+                ),
+            )
             for application in standalone_event_applications
         ),
         key=_canonical_bytes,
@@ -9394,6 +9812,7 @@ def _freeze_timeline_output_product(
         "transformations": transformations_primitive,
         "writer_coordinate_receipts": writer_receipts_primitive,
         "reconciliation_receipts": reconciliation_primitive,
+        "standalone_planning_inputs": planning_inputs_primitive,
         "standalone_event_terminals": applications_primitive,
         "residual_commitments": residuals_primitive,
         "coverage": coverage_primitive,
@@ -9430,6 +9849,7 @@ def _freeze_timeline_output_product(
         transformations=_canonical_bytes(transformations_primitive),
         writer_coordinate_receipts=_canonical_bytes(writer_receipts_primitive),
         reconciliation_receipts=_canonical_bytes(reconciliation_primitive),
+        standalone_planning_inputs=_canonical_bytes(planning_inputs_primitive),
         standalone_event_terminals=_canonical_bytes(applications_primitive),
         residual_commitments=_canonical_bytes(residuals_primitive),
         coverage=_canonical_bytes(coverage_primitive),

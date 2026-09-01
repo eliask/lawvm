@@ -14,7 +14,6 @@ from typing import NamedTuple
 from lawvm.core.branch_authority import (
     BranchContext,
     branch_context_from_source,
-    source_matches_overlay_context,
 )
 from lawvm.core.ir import (
     LegalAddress,
@@ -1750,9 +1749,8 @@ def _validate_standalone_event_planning_subject(
             expected=event.scope.target_statute,
             observed=subject.target_statute,
         )
-    if not source_matches_overlay_context(
-        subject.authority_source,
-        subject.branch_context,
+    if subject.branch_context != branch_context_from_source(
+        subject.authority_source
     ):
         return _standalone_event_contradiction(
             request,

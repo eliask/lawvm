@@ -20,10 +20,10 @@ from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
 TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = (
-    "core.timeline.frozen_output_primitive_verifier.v3"
+    "core.timeline.frozen_output_primitive_verifier.v4"
 )
 TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = (
-    "frozen_product.canonical_primitives_and_root_inventory.v3"
+    "frozen_product.canonical_primitives_and_root_inventory.v4"
 )
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
@@ -34,22 +34,28 @@ _OCCURRENCE_MAPPING_SCHEMA = "timeline.occurrence_mapping_root.internal.v1"
 _OCCURRENCE_MAPPING_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
-_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v5"
+_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v6"
 _OUTPUT_ACCOUNT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v5"
+    "timeline.output_account.complete_declared_output_account.v6"
 )
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
 _PRODUCED_SCHEMA = "timeline.frozen_produced_output_ledger.internal.v2"
-_TRANSFORMATION_SCHEMA = "timeline.frozen_transformation_population.internal.v1"
+_TRANSFORMATION_SCHEMA = "timeline.frozen_transformation_population.internal.v2"
 _WRITER_RECEIPT_SCHEMA = (
-    "timeline.frozen_writer_coordinate_receipt_population.internal.v2"
+    "timeline.frozen_writer_coordinate_receipt_population.internal.v3"
 )
 _RECONCILIATION_SCHEMA = (
     "timeline.frozen_reconciliation_receipt_population.internal.v1"
 )
+_STANDALONE_PLANNING_INPUT_SCHEMA = (
+    "timeline.frozen_standalone_planning_input_population.internal.v1"
+)
+_STANDALONE_PLANNING_INPUT_ROW_SCHEMA = (
+    "timeline.standalone_event.planning_input.internal.v1"
+)
 _STANDALONE_TERMINAL_SCHEMA = (
-    "timeline.frozen_standalone_event_terminal_population.internal.v4"
+    "timeline.frozen_standalone_event_terminal_population.internal.v5"
 )
 _RESIDUAL_SCHEMA = "timeline.frozen_output_residual_population.internal.v3"
 _COVERAGE_SCHEMA = "timeline.frozen_output_account_coverage.internal.v1"
@@ -79,6 +85,11 @@ _RECONCILIATION_RECEIPT_SCHEMA = (
 _TEMPORAL_EVENT_OCCURRENCE_SCHEMA = (
     "timeline.temporal_event_occurrence.internal.v2"
 )
+_ORDERED_TEMPORAL_EVENT_SCHEMA = (
+    "lawvm.timeline_input.temporal_events.ordered.v1"
+)
+_OPERATION_OCCURRENCE_SCHEMA = "timeline.operation_occurrence.internal.v2"
+_OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
 _CANDIDATE_STATE_SCHEMA = "timeline.issue_candidate_state.internal.v1"
 _STANDALONE_PLANNING_POLICY = "timeline.standalone_event.immutable_write_plan.v1"
 
@@ -243,6 +254,9 @@ class TimelineFrozenOutputAccountPrimitiveSource(Protocol):
     def reconciliation_receipts(self) -> bytes: ...
 
     @property
+    def standalone_planning_inputs(self) -> bytes: ...
+
+    @property
     def standalone_event_terminals(self) -> bytes: ...
 
     @property
@@ -294,6 +308,7 @@ class TimelineOutputVerificationDisagreementCode(StrEnum):
     TERMINAL_DISPOSITION = "terminal_disposition"
     PLACEMENT = "placement"
     RECONCILIATION = "reconciliation"
+    PLANNING_INPUT = "planning_input"
     RESIDUAL_ACCOUNTING = "residual_accounting"
     COVERAGE = "coverage"
 
@@ -972,7 +987,7 @@ class _SnapshotOutputFact:
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TransformationFact:
     variant: str
-    writer_subject_preimage: bytes
+    planning_input_root: str | None
     address_preimage: bytes
     predecessor_output_occurrence_id: str | None
     predecessor_version_commitment: str | None
@@ -1002,25 +1017,56 @@ class _SnapshotFact:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _TemporalEventFact:
-    event_id: str
-    target_statute: str
-    occurrence_root: str
+class _TemporalOperationSelectorFact:
+    source_statute: str
+    operation_id: str
+    supersedes_group_id: str
 
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _WriterSubjectFact:
+class _TemporalEventFact:
     event_id: str
-    event_producer_root: str
     target_statute: str
+    occurrence_root: str
+    projection_preimage: bytes
+    source_preimage: bytes | None
+    binding_mode: str
+    group_id: str | None
+    selector: _TemporalOperationSelectorFact | None
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _SourceFact:
+    statute_id: str
+    effective: str
+    source_artifact_id: str
+    source_span: tuple[int, int] | None
+    source_quote_hash: str
+    authority_layer: str
+    legal_status: str
+    branch_id: str
+    scenario_id: str
     primitive_preimage: bytes
 
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _StandalonePlanningInputFact:
+    planning_input_root: str
+    event_id: str
+    event_producer_root: str
+    event_occurrence_coordinate: int
+    target_statute: str
+    temporal_event_population_root: str
+    variant: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _StandaloneRequestFact:
-    subject_preimage: bytes
+    planning_input_root: str
     event_id: str
     event_producer_root: str
     target_statute: str
@@ -1041,7 +1087,7 @@ class _AddressOutcomeFact:
 class _StandaloneWriteFact:
     variant: str
     address_preimage: bytes
-    event_producer_root: str
+    planning_input_root: str
     output_role: str
     successor_version_commitment: str
     predecessor_output_occurrence_id: str | None
@@ -1072,6 +1118,9 @@ def _input_occurrence(
     *,
     path: str,
     expected_kind: str,
+    code: TimelineOutputVerificationDisagreementCode = (
+        TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION
+    ),
 ) -> tuple[str, int]:
     row = _mapping(
         value,
@@ -1084,27 +1133,27 @@ def _input_occurrence(
                 "replay_authorized",
             }
         ),
-        code=TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+        code=code,
     )
     input_root = _root(
         row["input_account_root"],
         path=f"{path}.input_account_root",
-        code=TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+        code=code,
     )
     if row["population_kind"] != expected_kind:
         _fail(
-            TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+            code,
             f"{path}.population_kind",
             "input occurrence population kind is incorrect",
         )
     coordinate = _integer(
         row["occurrence_coordinate"],
         path=f"{path}.occurrence_coordinate",
-        code=TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+        code=code,
     )
     if type(row["replay_authorized"]) is not bool or row["replay_authorized"]:
         _fail(
-            TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+            code,
             f"{path}.replay_authorized",
             "input occurrence replay authorization must be exact false",
         )
@@ -2250,6 +2299,7 @@ def _transformation_fact(
     *,
     path: str,
     producers: tuple[_ProducerFact, ...],
+    planning_inputs: tuple[_StandalonePlanningInputFact, ...],
     declared_population_root: str,
     produced: tuple[_ProducedFact, ...],
     enrichments: tuple[_EnrichmentFact, ...],
@@ -2282,6 +2332,7 @@ def _transformation_fact(
     successor_commitment: str | None = None
     creator_producer_root: str | None = None
     temporal_event_producer_root: str | None = None
+    planning_input_root: str | None = None
     additional: list[_SnapshotOutputFact] = []
     before_sequence: tuple[tuple[str, str], ...] = ()
     after_sequence: tuple[tuple[str, str], ...] = ()
@@ -2339,13 +2390,14 @@ def _transformation_fact(
                 code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             )
         else:
-            subject_fact = _validate_writer_subject(
+            planning_input = _validate_standalone_planning_input_reference(
                 writer_subject,
                 path=f"{path}.writer_subject",
-                producers=producers,
+                planning_inputs=planning_inputs,
                 code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             )
-            temporal_event_producer_root = subject_fact.event_producer_root
+            planning_input_root = planning_input.planning_input_root
+            temporal_event_producer_root = planning_input.event_producer_root
         if (
             temporal_event_producer_root not in producer_by_root
             or producer_by_root[temporal_event_producer_root].variant
@@ -2357,13 +2409,14 @@ def _transformation_fact(
                 "enrichment subject event producer is not declared",
             )
     elif variant in {"origin_installation", "successor_replacement"}:
-        subject_fact = _validate_writer_subject(
+        planning_input = _validate_standalone_planning_input_reference(
             writer_subject,
             path=f"{path}.writer_subject",
-            producers=producers,
+            planning_inputs=planning_inputs,
             code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
         )
-        temporal_event_producer_root = subject_fact.event_producer_root
+        planning_input_root = planning_input.planning_input_root
+        temporal_event_producer_root = planning_input.event_producer_root
     if variant == "origin_installation":
         expected = frozenset(
             {
@@ -2623,7 +2676,7 @@ def _transformation_fact(
             )
     return _TransformationFact(
         variant=variant,
-        writer_subject_preimage=_canonical_bytes(writer_subject),
+        planning_input_root=planning_input_root,
         address_preimage=_canonical_bytes(address),
         predecessor_output_occurrence_id=predecessor_id,
         predecessor_version_commitment=predecessor_commitment,
@@ -2738,6 +2791,7 @@ def _transformations_and_receipts(
     *,
     placements: tuple[_PlacementFact, ...],
     producers: tuple[_ProducerFact, ...],
+    planning_inputs: tuple[_StandalonePlanningInputFact, ...],
     declared_population_root: str,
     produced: tuple[_ProducedFact, ...],
     enrichments: tuple[_EnrichmentFact, ...],
@@ -2765,6 +2819,7 @@ def _transformations_and_receipts(
             value,
             path=f"account.transformations.transformations[{index}]",
             producers=producers,
+            planning_inputs=planning_inputs,
             declared_population_root=declared_population_root,
             produced=produced,
             enrichments=enrichments,
@@ -2803,6 +2858,7 @@ def _transformations_and_receipts(
             receipt["transformation"],
             path=f"{path}.transformation",
             producers=producers,
+            planning_inputs=planning_inputs,
             declared_population_root=declared_population_root,
             produced=produced,
             enrichments=enrichments,
@@ -3394,8 +3450,14 @@ def _closed_text_list(
     return result
 
 
-def _validate_source_projection(value: Primitive, *, path: str) -> None:
-    code = TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
+def _validate_source_projection(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode = (
+        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
+    ),
+) -> _SourceFact:
     source = _mapping(
         value,
         path=path,
@@ -3422,6 +3484,7 @@ def _validate_source_projection(value: Primitive, *, path: str) -> None:
         ),
         code=code,
     )
+    text_values: dict[str, str] = {}
     for name in (
         "statute_id",
         "title",
@@ -3436,14 +3499,18 @@ def _validate_source_projection(value: Primitive, *, path: str) -> None:
         "branch_id",
         "scenario_id",
     ):
-        _text(source[name], path=f"{path}.{name}", code=code)
-    _closed_text(
+        text_values[name] = _text(
+            source[name],
+            path=f"{path}.{name}",
+            code=code,
+        )
+    authority_layer = _closed_text(
         source["authority_layer"],
         allowed=_AUTHORITY_LAYERS,
         path=f"{path}.authority_layer",
         code=code,
     )
-    _closed_text(
+    legal_status = _closed_text(
         source["legal_status"],
         allowed=_LEGAL_STATUSES,
         path=f"{path}.legal_status",
@@ -3487,12 +3554,23 @@ def _validate_source_projection(value: Primitive, *, path: str) -> None:
             code=code,
             unique=True,
         )
+    source_artifact_id = ""
+    source_span: tuple[int, int] | None = None
+    source_quote_hash = ""
     anchor_value = source["source_anchor"]
     if anchor_value is not None:
         anchor = _mapping(
             anchor_value,
             path=f"{path}.source_anchor",
-            fields=frozenset({"source_artifact_id", "byte_offset", "byte_len", "quote_hash"}),
+            fields=frozenset(
+                {
+                    "source_artifact_id",
+                    "span_unit",
+                    "byte_offset",
+                    "byte_len",
+                    "quote_hash",
+                }
+            ),
             code=code,
         )
         artifact_id = _text(
@@ -3502,30 +3580,59 @@ def _validate_source_projection(value: Primitive, *, path: str) -> None:
         )
         if not artifact_id:
             _fail(code, f"{path}.source_anchor.source_artifact_id", "value is empty")
-        _integer(
+        if anchor["span_unit"] != "byte":
+            _fail(
+                code,
+                f"{path}.source_anchor.span_unit",
+                "source-anchor span unit is not byte",
+            )
+        byte_offset = _integer(
             anchor["byte_offset"],
             path=f"{path}.source_anchor.byte_offset",
             code=code,
         )
-        _integer(
+        byte_len = _integer(
             anchor["byte_len"],
             path=f"{path}.source_anchor.byte_len",
             minimum=1,
             code=code,
         )
-        _root(
+        quote_hash = _root(
             anchor["quote_hash"],
             path=f"{path}.source_anchor.quote_hash",
             code=code,
         )
+        source_artifact_id = artifact_id
+        source_span = (byte_offset, byte_offset + byte_len)
+        source_quote_hash = quote_hash
+    branch_id = text_values["branch_id"]
+    scenario_id = text_values["scenario_id"]
+    if authority_layer in {"proposal", "draft", "consultation"} and not branch_id:
+        _fail(code, f"{path}.branch_id", "non-enacted authority requires a branch id")
+    if scenario_id and not branch_id:
+        _fail(code, f"{path}.scenario_id", "scenario id requires a branch id")
+    return _SourceFact(
+        statute_id=text_values["statute_id"],
+        effective=text_values["effective"],
+        source_artifact_id=source_artifact_id,
+        source_span=source_span,
+        source_quote_hash=source_quote_hash,
+        authority_layer=authority_layer,
+        legal_status=legal_status,
+        branch_id=branch_id,
+        scenario_id=scenario_id,
+        primitive_preimage=_canonical_bytes(source),
+    )
 
 
 def _validate_temporal_event_projection(
     value: Primitive,
     *,
     path: str,
+    code: TimelineOutputVerificationDisagreementCode = (
+        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
+    ),
 ) -> _TemporalEventFact:
-    code = TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
     event = _mapping(
         value,
         path=path,
@@ -3594,6 +3701,7 @@ def _validate_temporal_event_projection(
         for name in ("effective_date", "condition_ref", "raw_text"):
             _text(activation[name], path=f"{path}.activation_rule.{name}", code=code)
     selector_value = event["target_operation"]
+    selector_fact: _TemporalOperationSelectorFact | None = None
     if selector_value is not None:
         selector = _mapping(
             selector_value,
@@ -3601,8 +3709,23 @@ def _validate_temporal_event_projection(
             fields=frozenset({"source_statute", "operation_id", "supersedes_group_id"}),
             code=code,
         )
-        for name in ("source_statute", "operation_id", "supersedes_group_id"):
-            _text(selector[name], path=f"{path}.target_operation.{name}", code=code)
+        selector_fact = _TemporalOperationSelectorFact(
+            source_statute=_text(
+                selector["source_statute"],
+                path=f"{path}.target_operation.source_statute",
+                code=code,
+            ),
+            operation_id=_text(
+                selector["operation_id"],
+                path=f"{path}.target_operation.operation_id",
+                code=code,
+            ),
+            supersedes_group_id=_text(
+                selector["supersedes_group_id"],
+                path=f"{path}.target_operation.supersedes_group_id",
+                code=code,
+            ),
+        )
     if (
         (binding_mode == "exact_operation") != (selector_value is not None)
         or (binding_mode == "operation_group" and not group_id)
@@ -3650,8 +3773,13 @@ def _validate_temporal_event_projection(
         )
     if type(scope["include_future_descendants"]) is not bool:
         _fail(code, f"{path}.scope.include_future_descendants", "value must be exact bool")
+    source_preimage: bytes | None = None
     if event["source"] is not None:
-        _validate_source_projection(event["source"], path=f"{path}.source")
+        source_preimage = _validate_source_projection(
+            event["source"],
+            path=f"{path}.source",
+            code=code,
+        ).primitive_preimage
     intrinsic_event: dict[str, Primitive] = {}
     for name, item in event.items():
         if name != "event_id":
@@ -3665,140 +3793,604 @@ def _validate_temporal_event_projection(
                 "event": intrinsic_event,
             }
         ),
+        projection_preimage=_canonical_bytes(event),
+        source_preimage=source_preimage,
+        binding_mode=binding_mode,
+        group_id=group_id,
+        selector=selector_fact,
     )
 
 
-def _validate_writer_subject(
+def _validate_standalone_planning_inputs(
     value: Primitive,
     *,
-    path: str,
     producers: tuple[_ProducerFact, ...],
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
-    ),
-) -> _WriterSubjectFact:
-    subject = _mapping(value, path=path, code=code)
-    if "variant" not in subject:
-        _fail(code, path, "writer subject omits its variant")
-    variant = _text(subject["variant"], path=f"{path}.variant", code=code)
-    common_fields = {
-        "variant",
-        "event",
-        "event_producer_root",
-        "target_statute",
-        "authority_source",
-        "branch_context",
-        "planning_policy_id",
-    }
-    if variant == "StandaloneEventSelectedOperationWriterSubject":
-        common_fields.add("selected_operation")
-    elif variant != "StandaloneEventOperationlessWriterSubject":
-        _fail(code, f"{path}.variant", "standalone writer subject variant is not closed")
-    if frozenset(subject) != frozenset(common_fields):
-        _fail(code, path, "standalone writer subject fields are not exact")
-    event_fact = _validate_temporal_event_projection(
-        subject["event"],
-        path=f"{path}.event",
+) -> tuple[_StandalonePlanningInputFact, ...]:
+    code = TimelineOutputVerificationDisagreementCode.PLANNING_INPUT
+    relation = _mapping(
+        value,
+        path="account.standalone_planning_inputs",
+        fields=frozenset(
+            {
+                "schema",
+                "temporal_event_population",
+                "planning_inputs",
+                "population_root",
+            }
+        ),
+        code=code,
     )
-    event_root = _root(
-        subject["event_producer_root"],
-        path=f"{path}.event_producer_root",
+    if relation["schema"] != _STANDALONE_PLANNING_INPUT_SCHEMA:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            "account.standalone_planning_inputs.schema",
+            "standalone planning-input schema is incorrect",
+        )
+    planning_values = _list(
+        relation["planning_inputs"],
+        path="account.standalone_planning_inputs.planning_inputs",
+        code=code,
+    )
+    _require_sorted(
+        planning_values,
+        path="account.standalone_planning_inputs.planning_inputs",
+    )
+    expected_empty_root = _identity_hash(
+        {
+            "schema": _STANDALONE_PLANNING_INPUT_ROW_SCHEMA + ".population",
+            "planning_input_roots": [],
+        }
+    )
+    if not planning_values:
+        if relation["temporal_event_population"] is not None:
+            _fail(code, "account.standalone_planning_inputs.temporal_event_population", "empty planning relation must not claim an event population")
+        if relation["population_root"] != expected_empty_root:
+            _fail(code, "account.standalone_planning_inputs.population_root", "empty planning-input population root does not reconstruct")
+        return ()
+
+    temporal_population = _mapping(
+        relation["temporal_event_population"],
+        path="account.standalone_planning_inputs.temporal_event_population",
+        fields=frozenset({"population_root", "events"}),
+        code=code,
+    )
+    temporal_population_root = _root(
+        temporal_population["population_root"],
+        path=(
+            "account.standalone_planning_inputs.temporal_event_population."
+            "population_root"
+        ),
+        code=code,
+    )
+    event_values = _list(
+        temporal_population["events"],
+        path="account.standalone_planning_inputs.temporal_event_population.events",
         code=code,
     )
     producer_by_root = {producer.producer_root: producer for producer in producers}
-    if event_root not in producer_by_root or producer_by_root[event_root].variant != "temporal_event":
-        _fail(code, f"{path}.event_producer_root", "subject event producer is not declared")
-    if producer_by_root[event_root].primary_fact_root != event_fact.occurrence_root:
-        _fail(code, f"{path}.event", "subject event does not rejoin its producer occurrence")
-    target_statute = _text(
-        subject["target_statute"],
-        path=f"{path}.target_statute",
-        code=code,
-    )
-    if target_statute != event_fact.target_statute:
-        _fail(code, path, "writer subject target does not match event scope")
-    if subject["authority_source"] is not None:
-        _validate_source_projection(
-            subject["authority_source"],
-            path=f"{path}.authority_source",
+    event_facts: list[_TemporalEventFact] = []
+    event_producer_roots: list[str] = []
+    event_input_root: str | None = None
+    for coordinate, event_value in enumerate(event_values):
+        event_path = (
+            "account.standalone_planning_inputs.temporal_event_population."
+            f"events[{coordinate}]"
         )
-    elif variant == "StandaloneEventSelectedOperationWriterSubject":
-        _fail(code, f"{path}.authority_source", "selected-operation subject requires authority source")
-    branch = _mapping(
-        subject["branch_context"],
-        path=f"{path}.branch_context",
-        fields=frozenset({"authority_layer", "legal_status", "branch_id", "scenario_id"}),
-        code=code,
-    )
-    _closed_text(
-        branch["authority_layer"],
-        allowed=_AUTHORITY_LAYERS,
-        path=f"{path}.branch_context.authority_layer",
-        code=code,
-    )
-    _closed_text(
-        branch["legal_status"],
-        allowed=_LEGAL_STATUSES,
-        path=f"{path}.branch_context.legal_status",
-        code=code,
-    )
-    for name in ("branch_id", "scenario_id"):
-        _text(branch[name], path=f"{path}.branch_context.{name}", code=code)
-    if subject["planning_policy_id"] != _STANDALONE_PLANNING_POLICY:
-        _fail(code, f"{path}.planning_policy_id", "standalone planning policy is incorrect")
-    if variant == "StandaloneEventSelectedOperationWriterSubject":
-        selected = _mapping(
-            subject["selected_operation"],
-            path=f"{path}.selected_operation",
-            fields=frozenset({"op_id", "producer_root"}),
+        event_row = _mapping(
+            event_value,
+            path=event_path,
+            fields=frozenset(
+                {
+                    "input_occurrence",
+                    "event_producer_root",
+                    "event_occurrence_root",
+                    "event",
+                }
+            ),
             code=code,
         )
-        _text(selected["op_id"], path=f"{path}.selected_operation.op_id", code=code)
-        operation_root = _root(
-            selected["producer_root"],
-            path=f"{path}.selected_operation.producer_root",
+        input_root, observed_coordinate = _input_occurrence(
+            event_row["input_occurrence"],
+            path=f"{event_path}.input_occurrence",
+            expected_kind="temporal_event",
             code=code,
         )
-        if operation_root not in producer_by_root or producer_by_root[operation_root].variant != "operation":
-            _fail(code, f"{path}.selected_operation.producer_root", "selected producer is not declared")
-    return _WriterSubjectFact(
-        event_id=event_fact.event_id,
-        event_producer_root=event_root,
-        target_statute=target_statute,
-        primitive_preimage=_canonical_bytes(subject),
+        if observed_coordinate != coordinate:
+            _fail(code, f"{event_path}.input_occurrence", "ordered event occurrence coordinate is not exact")
+        if event_input_root is None:
+            event_input_root = input_root
+        elif event_input_root != input_root:
+            _fail(code, f"{event_path}.input_occurrence.input_account_root", "ordered events do not share one input account")
+        event_producer_root = _root(
+            event_row["event_producer_root"],
+            path=f"{event_path}.event_producer_root",
+            code=code,
+        )
+        event_occurrence_root = _root(
+            event_row["event_occurrence_root"],
+            path=f"{event_path}.event_occurrence_root",
+            code=code,
+        )
+        if event_producer_root not in producer_by_root:
+            _fail(code, f"{event_path}.event_producer_root", "ordered event producer is not declared")
+        producer = producer_by_root[event_producer_root]
+        if (
+            producer.variant != "temporal_event"
+            or producer.input_occurrence_root != input_root
+            or producer.occurrence_coordinate != coordinate
+            or producer.primary_fact_root != event_occurrence_root
+        ):
+            _fail(code, event_path, "ordered event does not rejoin its declared occurrence")
+        event_fact = _validate_temporal_event_projection(
+            event_row["event"],
+            path=f"{event_path}.event",
+            code=code,
+        )
+        if event_fact.occurrence_root != event_occurrence_root:
+            _fail(code, f"{event_path}.event", "event occurrence root does not reconstruct from the full projection")
+        event_facts.append(event_fact)
+        event_producer_roots.append(event_producer_root)
+    declared_event_producers = tuple(
+        producer for producer in producers if producer.variant == "temporal_event"
     )
+    if (
+        len(event_producer_roots) != len(set(event_producer_roots))
+        or set(event_producer_roots)
+        != {producer.producer_root for producer in declared_event_producers}
+    ):
+        _fail(code, "account.standalone_planning_inputs.temporal_event_population.events", "ordered events and declared event producers are not bijective")
+    expected_temporal_root = _identity_hash(
+        {
+            "schema": _ORDERED_TEMPORAL_EVENT_SCHEMA,
+            "rows": [
+                _decode(
+                    event_fact.projection_preimage,
+                    path=(
+                        "account.standalone_planning_inputs."
+                        "temporal_event_population.event_projection"
+                    ),
+                )
+                for event_fact in event_facts
+            ],
+        }
+    )
+    if temporal_population_root != expected_temporal_root:
+        _fail(code, "account.standalone_planning_inputs.temporal_event_population.population_root", "ordered temporal-event population root does not reconstruct")
+
+    planning_facts: list[_StandalonePlanningInputFact] = []
+    planning_roots: list[str] = []
+    for index, planning_value in enumerate(planning_values):
+        path = f"account.standalone_planning_inputs.planning_inputs[{index}]"
+        planning = _mapping(
+            planning_value,
+            path=path,
+            fields=frozenset(
+                {
+                    "planning_input_root",
+                    "schema",
+                    "event_occurrence_coordinate",
+                    "event_producer_root",
+                    "event_occurrence_root",
+                    "temporal_event_population_root",
+                    "base_statute_id",
+                    "target_statute",
+                    "planning_policy_id",
+                    "authority_binding",
+                }
+            ),
+            code=code,
+        )
+        if planning["schema"] != _STANDALONE_PLANNING_INPUT_ROW_SCHEMA:
+            _fail(TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE, f"{path}.schema", "standalone planning-input row schema is incorrect")
+        planning_input_root = _root(
+            planning["planning_input_root"],
+            path=f"{path}.planning_input_root",
+            code=code,
+        )
+        event_coordinate = _integer(
+            planning["event_occurrence_coordinate"],
+            path=f"{path}.event_occurrence_coordinate",
+            code=code,
+        )
+        if event_coordinate >= len(event_facts):
+            _fail(code, f"{path}.event_occurrence_coordinate", "planning input names an absent event coordinate")
+        event_fact = event_facts[event_coordinate]
+        event_producer_root = _root(
+            planning["event_producer_root"],
+            path=f"{path}.event_producer_root",
+            code=code,
+        )
+        if event_producer_root != event_producer_roots[event_coordinate]:
+            _fail(code, f"{path}.event_producer_root", "planning input does not rejoin its ordered event")
+        event_occurrence_root = _root(
+            planning["event_occurrence_root"],
+            path=f"{path}.event_occurrence_root",
+            code=code,
+        )
+        if event_occurrence_root != event_fact.occurrence_root:
+            _fail(code, f"{path}.event_occurrence_root", "planning event occurrence root is not exact")
+        request_population_root = _root(
+            planning["temporal_event_population_root"],
+            path=f"{path}.temporal_event_population_root",
+            code=code,
+        )
+        if request_population_root != temporal_population_root:
+            _fail(code, f"{path}.temporal_event_population_root", "request event population root differs from the reconstructed population")
+        base_statute_id = _text(
+            planning["base_statute_id"],
+            path=f"{path}.base_statute_id",
+            code=code,
+        )
+        target_statute = _text(
+            planning["target_statute"],
+            path=f"{path}.target_statute",
+            code=code,
+        )
+        if (
+            not base_statute_id
+            or target_statute != base_statute_id
+            or event_fact.target_statute != target_statute
+        ):
+            _fail(code, path, "planning target is not the exact input and event statute")
+        if planning["planning_policy_id"] != _STANDALONE_PLANNING_POLICY:
+            _fail(code, f"{path}.planning_policy_id", "standalone planning policy is incorrect")
+        if event_fact.binding_mode != "scope_standalone":
+            _fail(code, path, "planning input event is not scope-standalone")
+        authority = _mapping(
+            planning["authority_binding"],
+            path=f"{path}.authority_binding",
+            code=code,
+        )
+        if "variant" not in authority:
+            _fail(code, f"{path}.authority_binding", "authority binding omits its variant")
+        authority_variant = _text(
+            authority["variant"],
+            path=f"{path}.authority_binding.variant",
+            code=code,
+        )
+        if authority_variant == "operationless":
+            if frozenset(authority) != frozenset({"variant"}):
+                _fail(code, f"{path}.authority_binding", "operationless authority carries copied fields")
+        elif authority_variant == "selected_operation":
+            if frozenset(authority) != frozenset({"variant", "selected_operation"}):
+                _fail(code, f"{path}.authority_binding", "selected-operation authority fields are not exact")
+            if event_fact.source_preimage is not None:
+                _fail(code, f"{path}.authority_binding", "selected-operation event must not carry its own source")
+            selected_path = f"{path}.authority_binding.selected_operation"
+            selected = _mapping(
+                authority["selected_operation"],
+                path=selected_path,
+                fields=frozenset(
+                    {
+                        "input_occurrence",
+                        "producer_root",
+                        "operation_occurrence_root",
+                        "operation_identity",
+                        "op_id",
+                        "group_id",
+                        "source",
+                        "selector_or_group",
+                        "branch_context",
+                    }
+                ),
+                code=code,
+            )
+            operation_input_root, operation_coordinate = _input_occurrence(
+                selected["input_occurrence"],
+                path=f"{selected_path}.input_occurrence",
+                expected_kind="operation_row",
+                code=code,
+            )
+            if event_input_root is None or operation_input_root != event_input_root:
+                _fail(code, f"{selected_path}.input_occurrence.input_account_root", "selected operation and event do not share the input account")
+            operation_producer_root = _root(
+                selected["producer_root"],
+                path=f"{selected_path}.producer_root",
+                code=code,
+            )
+            operation_occurrence_root = _root(
+                selected["operation_occurrence_root"],
+                path=f"{selected_path}.operation_occurrence_root",
+                code=code,
+            )
+            if operation_producer_root not in producer_by_root:
+                _fail(code, f"{selected_path}.producer_root", "selected operation producer is not declared")
+            operation_producer = producer_by_root[operation_producer_root]
+            if (
+                operation_producer.variant != "operation"
+                or operation_producer.input_occurrence_root != operation_input_root
+                or operation_producer.occurrence_coordinate != operation_coordinate
+                or operation_producer.primary_fact_root != operation_occurrence_root
+            ):
+                _fail(code, selected_path, "selected operation does not rejoin its declared occurrence")
+            identity = _mapping(
+                selected["operation_identity"],
+                path=f"{selected_path}.operation_identity",
+                fields=frozenset(
+                    {
+                        "identity_schema",
+                        "effect_id",
+                        "occurrence_id",
+                        "occurrence_preimage",
+                        "residual_codes",
+                    }
+                ),
+                code=code,
+            )
+            identity_schema = _text(
+                identity["identity_schema"],
+                path=(
+                    f"{selected_path}.operation_identity.identity_schema"
+                ),
+                code=code,
+            )
+            if identity_schema != _OPERATION_IDENTITY_SCHEMA:
+                _fail(
+                    code,
+                    f"{selected_path}.operation_identity.identity_schema",
+                    "operation identity schema is incorrect",
+                )
+            identity_effect_id = _text(
+                identity["effect_id"],
+                path=f"{selected_path}.operation_identity.effect_id",
+                code=code,
+            )
+            _optional_text_value(identity["occurrence_id"], path=f"{selected_path}.operation_identity.occurrence_id", code=code)
+            occurrence_preimage_path = (
+                f"{selected_path}.operation_identity.occurrence_preimage"
+            )
+            occurrence_preimage = _mapping(
+                identity["occurrence_preimage"],
+                path=occurrence_preimage_path,
+                code=code,
+            )
+            required_occurrence_fields = frozenset(
+                {
+                    "effect_id",
+                    "source_unit_id",
+                    "source_artifact_id",
+                    "source_span",
+                    "source_quote_hash",
+                    "effective",
+                    "atomic_group_id",
+                    "predecessor",
+                }
+            )
+            if not required_occurrence_fields.issubset(occurrence_preimage):
+                _fail(
+                    code,
+                    occurrence_preimage_path,
+                    "operation identity omits occurrence-source derivations",
+                )
+            occurrence_effect_id = _text(
+                occurrence_preimage["effect_id"],
+                path=f"{occurrence_preimage_path}.effect_id",
+                code=code,
+            )
+            source_unit_id = _text(
+                occurrence_preimage["source_unit_id"],
+                path=f"{occurrence_preimage_path}.source_unit_id",
+                code=code,
+            )
+            source_artifact_id = _text(
+                occurrence_preimage["source_artifact_id"],
+                path=f"{occurrence_preimage_path}.source_artifact_id",
+                code=code,
+            )
+            source_quote_hash = _text(
+                occurrence_preimage["source_quote_hash"],
+                path=f"{occurrence_preimage_path}.source_quote_hash",
+                code=code,
+            )
+            occurrence_effective = _text(
+                occurrence_preimage["effective"],
+                path=f"{occurrence_preimage_path}.effective",
+                code=code,
+            )
+            atomic_group_id = _text(
+                occurrence_preimage["atomic_group_id"],
+                path=f"{occurrence_preimage_path}.atomic_group_id",
+                code=code,
+            )
+            occurrence_span_value = occurrence_preimage["source_span"]
+            occurrence_span: tuple[int, int] | None = None
+            if occurrence_span_value is not None:
+                occurrence_span_items = _list(
+                    occurrence_span_value,
+                    path=f"{occurrence_preimage_path}.source_span",
+                    code=code,
+                )
+                if len(occurrence_span_items) != 2:
+                    _fail(
+                        code,
+                        f"{occurrence_preimage_path}.source_span",
+                        "operation source span must contain two coordinates",
+                    )
+                span_start, span_end = occurrence_span_items
+                occurrence_span = (
+                    _integer(
+                        span_start,
+                        path=f"{occurrence_preimage_path}.source_span[0]",
+                        code=code,
+                    ),
+                    _integer(
+                        span_end,
+                        path=f"{occurrence_preimage_path}.source_span[1]",
+                        code=code,
+                    ),
+                )
+            _closed_text_list(identity["residual_codes"], path=f"{selected_path}.operation_identity.residual_codes", code=code, unique=True)
+            expected_operation_root = _identity_hash(
+                {"schema": _OPERATION_OCCURRENCE_SCHEMA, "identity": identity}
+            )
+            if operation_occurrence_root != expected_operation_root:
+                _fail(code, f"{selected_path}.operation_identity", "operation identity does not reconstruct its declared occurrence")
+            operation_id = _text(selected["op_id"], path=f"{selected_path}.op_id", code=code)
+            if not operation_id:
+                _fail(code, f"{selected_path}.op_id", "selected operation id is empty")
+            operation_group_id = _optional_text_value(
+                selected["group_id"],
+                path=f"{selected_path}.group_id",
+                code=code,
+            )
+            source_fact = _validate_source_projection(
+                selected["source"],
+                path=f"{selected_path}.source",
+                code=code,
+            )
+            if (
+                occurrence_effect_id != identity_effect_id
+                or source_unit_id != source_fact.statute_id
+                or source_artifact_id != source_fact.source_artifact_id
+                or occurrence_span != source_fact.source_span
+                or source_quote_hash != source_fact.source_quote_hash
+                or occurrence_effective != source_fact.effective
+                or atomic_group_id != (operation_group_id or "")
+            ):
+                _fail(
+                    code,
+                    selected_path,
+                    "selected operation source does not match its identity derivations",
+                )
+            branch = _mapping(
+                selected["branch_context"],
+                path=f"{selected_path}.branch_context",
+                fields=frozenset({"authority_layer", "legal_status", "branch_id", "scenario_id"}),
+                code=code,
+            )
+            expected_branch: dict[str, Primitive] = {
+                "authority_layer": source_fact.authority_layer,
+                "legal_status": source_fact.legal_status,
+                "branch_id": source_fact.branch_id,
+                "scenario_id": source_fact.scenario_id,
+            }
+            if branch != expected_branch:
+                _fail(code, f"{selected_path}.branch_context", "branch context is not exactly source-derived")
+            correspondence = _mapping(
+                selected["selector_or_group"],
+                path=f"{selected_path}.selector_or_group",
+                code=code,
+            )
+            if event_fact.selector is not None:
+                selector = event_fact.selector
+                expected_correspondence: dict[str, Primitive] = {
+                    "variant": "selector",
+                    "source_statute": selector.source_statute,
+                    "operation_id": selector.operation_id,
+                    "supersedes_group_id": selector.supersedes_group_id,
+                }
+                if (
+                    correspondence != expected_correspondence
+                    or operation_id != selector.operation_id
+                    or source_fact.statute_id != selector.source_statute
+                ):
+                    _fail(code, f"{selected_path}.selector_or_group", "selected operation does not correspond to the exact event selector")
+            else:
+                expected_correspondence = {
+                    "variant": "group",
+                    "group_id": event_fact.group_id,
+                }
+                if (
+                    not event_fact.group_id
+                    or correspondence != expected_correspondence
+                    or operation_group_id != event_fact.group_id
+                ):
+                    _fail(code, f"{selected_path}.selector_or_group", "selected operation does not correspond to the exact event group")
+        else:
+            _fail(code, f"{path}.authority_binding.variant", "authority binding variant is not closed")
+        body: dict[str, Primitive] = {
+            name: item
+            for name, item in planning.items()
+            if name != "planning_input_root"
+        }
+        if planning_input_root != _identity_hash(body):
+            _fail(code, f"{path}.planning_input_root", "planning-input root does not independently reconstruct")
+        planning_roots.append(planning_input_root)
+        planning_facts.append(
+            _StandalonePlanningInputFact(
+                planning_input_root=planning_input_root,
+                event_id=event_fact.event_id,
+                event_producer_root=event_producer_root,
+                event_occurrence_coordinate=event_coordinate,
+                target_statute=target_statute,
+                temporal_event_population_root=temporal_population_root,
+                variant=authority_variant,
+            )
+        )
+    if (
+        len(planning_roots) != len(set(planning_roots))
+        or len({fact.event_producer_root for fact in planning_facts})
+        != len(planning_facts)
+    ):
+        _fail(code, "account.standalone_planning_inputs.planning_inputs", "planning inputs must be unique by root and event producer")
+    expected_population_root = _identity_hash(
+        {
+            "schema": _STANDALONE_PLANNING_INPUT_ROW_SCHEMA + ".population",
+            "planning_input_roots": sorted(planning_roots),
+        }
+    )
+    if relation["population_root"] != expected_population_root:
+        _fail(code, "account.standalone_planning_inputs.population_root", "planning-input population root does not reconstruct")
+    return tuple(planning_facts)
+
+
+def _validate_standalone_planning_input_reference(
+    value: Primitive,
+    *,
+    path: str,
+    planning_inputs: tuple[_StandalonePlanningInputFact, ...],
+    code: TimelineOutputVerificationDisagreementCode,
+) -> _StandalonePlanningInputFact:
+    reference = _mapping(
+        value,
+        path=path,
+        fields=frozenset({"variant", "planning_input_root"}),
+        code=code,
+    )
+    if reference["variant"] != "standalone_planning_input_reference":
+        _fail(code, f"{path}.variant", "standalone planning-input reference is not closed")
+    planning_input_root = _root(
+        reference["planning_input_root"],
+        path=f"{path}.planning_input_root",
+        code=code,
+    )
+    matches = tuple(
+        planning_input
+        for planning_input in planning_inputs
+        if planning_input.planning_input_root == planning_input_root
+    )
+    if len(matches) != 1:
+        _fail(code, f"{path}.planning_input_root", "reference does not rejoin one canonical planning input")
+    (match,) = matches
+    return match
 
 
 def _validate_standalone_request(
     value: Primitive,
     *,
     path: str,
-    producers: tuple[_ProducerFact, ...],
+    planning_inputs: tuple[_StandalonePlanningInputFact, ...],
 ) -> _StandaloneRequestFact:
     code = TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
     request = _mapping(
         value,
         path=path,
-        fields=frozenset({"subject", "base_statute_id", "temporal_event_population_root", "timeline_snapshots"}),
+        fields=frozenset({"planning_input_root", "timeline_snapshots"}),
         code=code,
     )
-    subject_fact = _validate_writer_subject(
-        request["subject"],
-        path=f"{path}.subject",
-        producers=producers,
-    )
-    base_statute_id = _text(
-        request["base_statute_id"],
-        path=f"{path}.base_statute_id",
+    planning_input_root = _root(
+        request["planning_input_root"],
+        path=f"{path}.planning_input_root",
         code=code,
     )
-    if not base_statute_id or base_statute_id != subject_fact.target_statute:
-        _fail(code, path, "request statute does not match its writer subject")
-    _root(
-        request["temporal_event_population_root"],
-        path=f"{path}.temporal_event_population_root",
-        code=code,
+    matching_inputs = tuple(
+        planning_input
+        for planning_input in planning_inputs
+        if planning_input.planning_input_root == planning_input_root
     )
+    if len(matching_inputs) != 1:
+        _fail(code, f"{path}.planning_input_root", "request does not rejoin one canonical planning input")
+    planning_input = matching_inputs[0]
     snapshots_value = _list(
         request["timeline_snapshots"],
         path=f"{path}.timeline_snapshots",
@@ -3857,10 +4449,10 @@ def _validate_standalone_request(
     if address_keys != sorted(address_keys):
         _fail(code, f"{path}.timeline_snapshots", "snapshots are not in address order")
     return _StandaloneRequestFact(
-        subject_preimage=subject_fact.primitive_preimage,
-        event_id=subject_fact.event_id,
-        event_producer_root=subject_fact.event_producer_root,
-        target_statute=subject_fact.target_statute,
+        planning_input_root=planning_input_root,
+        event_id=planning_input.event_id,
+        event_producer_root=planning_input.event_producer_root,
+        target_statute=planning_input.target_statute,
         snapshots=tuple(snapshot_facts),
     )
 
@@ -3957,8 +4549,7 @@ def _validate_standalone_writes(
             "address",
             "output_role",
             "successor_version_commitment",
-            "event_subject",
-            "event_producer_root",
+            "planning_input_root",
         }
         if variant == "StandaloneEventReplaceVersion":
             common.update(
@@ -3971,8 +4562,13 @@ def _validate_standalone_writes(
             _fail(code, f"{write_path}.variant", "standalone write variant is not closed")
         if frozenset(write) != frozenset(common):
             _fail(code, write_path, "standalone write fields are not exact")
-        if _canonical_bytes(write["event_subject"]) != request.subject_preimage:
-            _fail(code, f"{write_path}.event_subject", "write subject differs from request subject")
+        planning_input_root = _root(
+            write["planning_input_root"],
+            path=f"{write_path}.planning_input_root",
+            code=code,
+        )
+        if planning_input_root != request.planning_input_root:
+            _fail(code, f"{write_path}.planning_input_root", "write planning input differs from request")
         address = _address(write["address"], path=f"{write_path}.address")
         address_preimage = _canonical_bytes(address)
         if address_preimage not in snapshots_by_address:
@@ -3982,13 +4578,6 @@ def _validate_standalone_writes(
             variant == "StandaloneEventAppendVersion" and role != "temporal_event_output"
         ):
             _fail(code, f"{write_path}.output_role", "write output role is not admitted")
-        event_root = _root(
-            write["event_producer_root"],
-            path=f"{write_path}.event_producer_root",
-            code=code,
-        )
-        if event_root != request.event_producer_root:
-            _fail(code, f"{write_path}.event_producer_root", "write event differs from request event")
         successor_commitment = _root(
             write["successor_version_commitment"],
             path=f"{write_path}.successor_version_commitment",
@@ -4020,7 +4609,7 @@ def _validate_standalone_writes(
             _StandaloneWriteFact(
                 variant=variant,
                 address_preimage=address_preimage,
-                event_producer_root=event_root,
+                planning_input_root=planning_input_root,
                 output_role=role,
                 successor_version_commitment=successor_commitment,
                 predecessor_output_occurrence_id=predecessor_id,
@@ -4291,7 +4880,7 @@ def _standalone_and_residuals(
     residuals_value: Primitive,
     *,
     writer_receipts: tuple[_WriterReceiptFact, ...],
-    producers: tuple[_ProducerFact, ...],
+    planning_inputs: tuple[_StandalonePlanningInputFact, ...],
     produced: tuple[_ProducedFact, ...],
 ) -> tuple[int, int]:
     code = TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
@@ -4322,6 +4911,7 @@ def _standalone_and_residuals(
         )
     diagnostics: list[Primitive] = []
     consumed_writer_receipts: set[bytes] = set()
+    consumed_planning_inputs: set[str] = set()
     closed_outcomes = {
         "StandaloneEventWriteBatch",
         "StandaloneEventNoWrite",
@@ -4371,8 +4961,15 @@ def _standalone_and_residuals(
         request = _validate_standalone_request(
             outcome["request"],
             path=f"{path}.planning_outcome.request",
-            producers=producers,
+            planning_inputs=planning_inputs,
         )
+        if request.planning_input_root in consumed_planning_inputs:
+            _fail(
+                code,
+                f"{path}.planning_outcome.request.planning_input_root",
+                "standalone terminals reuse one planning input",
+            )
+        consumed_planning_inputs.add(request.planning_input_root)
         address_outcomes = _validate_address_outcomes(
             outcome["address_outcomes"],
             path=f"{path}.planning_outcome.address_outcomes",
@@ -4459,7 +5056,8 @@ def _standalone_and_residuals(
                 )
                 if (
                     not transformation_variant_matches
-                    or transformation.writer_subject_preimage != request.subject_preimage
+                    or transformation.planning_input_root
+                    != request.planning_input_root
                     or transformation.address_preimage != write.address_preimage
                     or transformation.successor_version_commitment != write.successor_version_commitment
                     or transformation.predecessor_output_occurrence_id != write.predecessor_output_occurrence_id
@@ -4550,6 +5148,15 @@ def _standalone_and_residuals(
                         f"{path}.planning_outcome.reason",
                         "terminal reason is not closed",
                     )
+    if consumed_planning_inputs != {
+        planning_input.planning_input_root
+        for planning_input in planning_inputs
+    }:
+        _fail(
+            code,
+            "account.standalone_planning_inputs.planning_inputs",
+            "standalone terminals and canonical planning inputs are not bijective",
+        )
     residuals = _mapping(
         residuals_value,
         path="account.residual_commitments",
@@ -4695,6 +5302,7 @@ class _ExtractedProduct:
     transformations: bytes
     writer_coordinate_receipts: bytes
     reconciliation_receipts: bytes
+    standalone_planning_inputs: bytes
     standalone_event_terminals: bytes
     residual_commitments: bytes
     coverage: bytes
@@ -4730,6 +5338,7 @@ def _extract_product(
     transformations = account.transformations
     writer_coordinate_receipts = account.writer_coordinate_receipts
     reconciliation_receipts = account.reconciliation_receipts
+    standalone_planning_inputs = account.standalone_planning_inputs
     standalone_event_terminals = account.standalone_event_terminals
     residual_commitments = account.residual_commitments
     coverage = account.coverage
@@ -4764,6 +5373,7 @@ def _extract_product(
         ("account.transformations", transformations),
         ("account.writer_coordinate_receipts", writer_coordinate_receipts),
         ("account.reconciliation_receipts", reconciliation_receipts),
+        ("account.standalone_planning_inputs", standalone_planning_inputs),
         ("account.standalone_event_terminals", standalone_event_terminals),
         ("account.residual_commitments", residual_commitments),
         ("account.coverage", coverage),
@@ -4816,6 +5426,7 @@ def _extract_product(
         transformations=transformations,
         writer_coordinate_receipts=writer_coordinate_receipts,
         reconciliation_receipts=reconciliation_receipts,
+        standalone_planning_inputs=standalone_planning_inputs,
         standalone_event_terminals=standalone_event_terminals,
         residual_commitments=residual_commitments,
         coverage=coverage,
@@ -4922,6 +5533,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
                 "transformations",
                 "writer_coordinate_receipts",
                 "reconciliation_receipts",
+                "standalone_planning_inputs",
                 "standalone_event_terminals",
                 "residual_commitments",
                 "coverage",
@@ -4971,6 +5583,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         ("transformations", product.transformations),
         ("writer_coordinate_receipts", product.writer_coordinate_receipts),
         ("reconciliation_receipts", product.reconciliation_receipts),
+        ("standalone_planning_inputs", product.standalone_planning_inputs),
         ("standalone_event_terminals", product.standalone_event_terminals),
         ("residual_commitments", product.residual_commitments),
         ("coverage", product.coverage),
@@ -5004,11 +5617,16 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     )
     producer_terminal_count = production_join_verification.producer_terminal_count
     zero_terminal_count = production_join_verification.zero_output_producer_terminal_count
+    planning_inputs = _validate_standalone_planning_inputs(
+        decoded_sections["standalone_planning_inputs"],
+        producers=producers,
+    )
     transformations, writer_receipts = _transformations_and_receipts(
         decoded_sections["transformations"],
         decoded_sections["writer_coordinate_receipts"],
         placements=placements,
         producers=producers,
+        planning_inputs=planning_inputs,
         declared_population_root=declared.population_root,
         produced=produced,
         enrichments=production_join_verification.enrichments,
@@ -5028,7 +5646,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         decoded_sections["standalone_event_terminals"],
         decoded_sections["residual_commitments"],
         writer_receipts=writer_receipts,
-        producers=producers,
+        planning_inputs=planning_inputs,
         produced=produced,
     )
     _coverage(

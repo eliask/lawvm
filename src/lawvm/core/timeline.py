@@ -1495,7 +1495,9 @@ def compile_timelines(
                 event_producer=event_producer,
                 target_statute=base.statute_id,
                 authority_source=authority_binding.authority_source,
-                branch_context=authority_context,
+                branch_context=branch_context_from_source(
+                    authority_binding.authority_source
+                ),
                 planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
             )
         else:
@@ -1513,7 +1515,7 @@ def compile_timelines(
                 event_producer=event_producer,
                 target_statute=base.statute_id,
                 authority_source=authority_source,
-                branch_context=authority_context,
+                branch_context=branch_context_from_source(authority_source),
                 planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
                 selected_operation=selected_operation,
                 selected_operation_producer=OperationVersionProducer(

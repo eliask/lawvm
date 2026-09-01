@@ -2072,6 +2072,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_snapshot_primitive",
             "_timeline_serving_value_map_primitive",
             "_timeline_standalone_application_primitive",
+            "_timeline_standalone_planning_input_population_primitive",
+            "_timeline_standalone_planning_input_primitive",
             "_timeline_transformation_primitive",
             "_timeline_value_map_root",
             "_timeline_writer_receipt_primitive",
@@ -2177,11 +2179,12 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_validate_residual_finding",
             "_validate_semantic_detail",
             "_validate_source_projection",
+            "_validate_standalone_planning_input_reference",
+            "_validate_standalone_planning_inputs",
             "_validate_standalone_request",
             "_validate_standalone_writes",
             "_validate_temporal_event_projection",
             "_validate_writer_coordinate_receipts",
-            "_validate_writer_subject",
         }
     )
     independent_verifier_semantic_members = frozenset(
