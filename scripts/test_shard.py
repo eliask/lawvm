@@ -2240,6 +2240,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_results_contracts.py",
         "test_timeline_input_occurrence_ref.py",
         "test_timeline_frozen_output_product.py",
+        "test_timeline_output_verification.py",
         "test_timeline_occurrence_projection.py",
         "test_timeline_selection_contracts.py",
         "test_temporary_expiry_presence.py",

@@ -1871,6 +1871,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
 
     core = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "core"
     owner = core / "timeline_identity.py"
+    independent_verifier = core / "timeline_output_verification.py"
     identity_modules = tuple(sorted(core.glob("timeline*.py")))
     bypasses: list[str] = []
     for path in identity_modules:
@@ -1923,6 +1924,12 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             assert substrate_imports == []
             assert len(canonical_serializer_imports) == 1
             assert canonical_serializer_imports[0][1] == "canonical_json_bytes"
+            assert [name for _line, name in hashlib_imports] == ["sha256"]
+            assert direct_calls == []
+            continue
+        if path == independent_verifier:
+            assert substrate_imports == []
+            assert canonical_serializer_imports == []
             assert [name for _line, name in hashlib_imports] == ["sha256"]
             assert direct_calls == []
             continue
@@ -2157,6 +2164,21 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         ),
         "require_materialized_statute": "materialization result extraction",
     }
+    independent_verifier_semantic_helpers = frozenset(
+        {
+            "_require_exact_primitive",
+            "_require_sorted",
+            "_optional_root",
+            "_root",
+        }
+    )
+    independent_verifier_semantic_members = frozenset(
+        {
+            "TimelineFrozenOutputProductPrimitiveSource.placement_relation_projection",
+            "TimelineFrozenOutputProductPrimitiveSource.serving_value_map_projection",
+            "TimelineOutputRootInventoryEntryPrimitiveSource.baseline_root",
+        }
+    )
 
     closed_semantic_members = frozenset(
         {
@@ -2424,6 +2446,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         classified = (
             closed_semantic_helpers
             | non_step3_semantic_helper_exclusions.keys()
+            | independent_verifier_semantic_helpers
         )
         return tuple(sorted(_module_level_semantic_surface(tree) - classified))
 
@@ -2431,6 +2454,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         classified = (
             closed_semantic_members
             | non_step3_semantic_member_exclusions.keys()
+            | independent_verifier_semantic_members
         )
         return tuple(sorted(_class_member_semantic_surface(tree) - classified))
 
@@ -3017,6 +3041,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             f"{path.name}: unclassified semantic member {name}"
             for name in _unclassified_semantic_members(tree)
         )
+        if path == independent_verifier:
+            continue
         alias_bypasses.extend(
             _module_alias_diagnostics(tree, source_name=path.name)
         )
@@ -3090,8 +3116,14 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     stale_exclusions = sorted(
         non_step3_semantic_helper_exclusions.keys() - semantic_surface
     )
+    stale_independent_verifier_helpers = sorted(
+        independent_verifier_semantic_helpers - semantic_surface
+    )
     stale_member_exclusions = sorted(
         non_step3_semantic_member_exclusions.keys() - semantic_member_surface
+    )
+    stale_independent_verifier_members = sorted(
+        independent_verifier_semantic_members - semantic_member_surface
     )
     missing_swept_routes = sorted(
         closed_projection_sweep_routes - swept_route_owner_surface
@@ -3109,7 +3141,9 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     assert completeness_bypasses == []
     assert member_completeness_bypasses == []
     assert stale_exclusions == []
+    assert stale_independent_verifier_helpers == []
     assert stale_member_exclusions == []
+    assert stale_independent_verifier_members == []
     assert missing_swept_routes == []
     assert missing_closed_route_helpers == []
     assert missing_closed_route_members == []
