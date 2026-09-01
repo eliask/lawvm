@@ -49,6 +49,7 @@ from lawvm.finland.apply import apply_op
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.compile_amendment import compile_amendment_ops
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.kumotaan import (
@@ -6749,7 +6750,27 @@ def _fi_history_migration_subject_finding_matches(
     )
 
 
-def test_fi_history_migration_all_41_subject_products_are_digest_pinned() -> None:
+# The product pins below commit byte digests produced under one fixed
+# commencement reference date. Live-clock oracle selection lets a
+# future-dated consolidated artifact flip from rejected to accepted at a
+# calendar rollover (2013/588 flipped at 2026-09-01), moving these digests
+# with no code or data change. The pinned date is the reference date the
+# pins were generated under; regenerate both together.
+_FI_HISTORY_MIGRATION_PIN_AS_OF = dt.date(2026, 8, 31)
+
+
+@pytest.fixture
+def fi_history_migration_pinned_as_of() -> Any:
+    previous = pin_selection_as_of(_FI_HISTORY_MIGRATION_PIN_AS_OF)
+    try:
+        yield
+    finally:
+        pin_selection_as_of(previous)
+
+
+def test_fi_history_migration_all_41_subject_products_are_digest_pinned(
+    fi_history_migration_pinned_as_of: None,
+) -> None:
     """Pin all products and prove every manifest lane pair remains reachable."""
 
     manifest = finland_timeline_history_migration_manifest()
