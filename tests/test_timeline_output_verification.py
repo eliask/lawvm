@@ -45,6 +45,9 @@ from lawvm.finland.apply_loop_state import (
     _timeline_history_emission,
     coalesce_final_timeline_history_candidates,
 )
+from tests.test_timeline_frozen_output_product import (
+    _finish_with_accepted_standalone_event,
+)
 
 
 _ROOT_A = "sha256:" + ("ab" * 32)
@@ -66,10 +69,14 @@ def _root(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical_bytes(value)).hexdigest()
 
 
-def _version(text: str = "verified") -> ProvisionVersion:
+def _version(
+    text: str = "verified",
+    *,
+    effective: str = "1990-01-01",
+) -> ProvisionVersion:
     content = IRNode(kind=IRNodeKind.SECTION, label="1", text=text)
     return ProvisionVersion(
-        effective="1990-01-01",
+        effective=effective,
         enacted="1990-01-01",
         content=content,
         content_hash=irnode_content_hash(content),
@@ -199,6 +206,164 @@ def _product_with_account_baseline(
         output_account=product.output_account,
         root_inventory=forged_inventory,
     )
+
+
+def _product_with_value_preimage(
+    product: TimelineFrozenOutputProduct,
+    *,
+    preimage: bytes,
+    baseline_root: str,
+) -> TimelineFrozenOutputProduct:
+    inventory = product.root_inventory
+    value_entry = inventory.value_map
+    forged_value_entry = _raw_carrier(
+        TimelineOutputRootInventoryEntry,
+        domain=value_entry.domain,
+        schema=value_entry.schema,
+        profile=value_entry.profile,
+        canonical_preimage=preimage,
+        baseline_root=baseline_root,
+    )
+    forged_inventory = _raw_carrier(
+        TimelineOutputRootInventory,
+        value_map=forged_value_entry,
+        occurrence_mapping=inventory.occurrence_mapping,
+        output_account=inventory.output_account,
+    )
+    return _raw_carrier(
+        TimelineFrozenOutputProduct,
+        serving_value_map_projection=product.serving_value_map_projection,
+        placement_relation_projection=product.placement_relation_projection,
+        output_account=product.output_account,
+        root_inventory=forged_inventory,
+    )
+
+
+def _recompute_production_join_roots(account: dict[str, Any]) -> None:
+    join_roots: list[str] = []
+    for join in account["production_joins"]["joins"]:
+        produced_pairs = join["produced_rows"]
+        join["join_root"] = _root(
+            {
+                "schema": "timeline.version_production_join.internal.v3",
+                "producer_root": join["producer_root"],
+                "input_occurrence_root": join["input_occurrence_root"],
+                "terminal_receipt_root": join["terminal_receipt_root"],
+                "produced_row_identities": [pair["row_identity"] for pair in produced_pairs],
+                "produced_row_roots": [pair["row_root"] for pair in produced_pairs],
+                "enrichment_join_roots": join["enrichment_join_roots"],
+            }
+        )
+        join_roots.append(join["join_root"])
+    account["production_joins"]["population_root"] = _root(
+        {
+            "schema": "timeline.version_production_join.internal.v3.population",
+            "join_roots": sorted(join_roots),
+        }
+    )
+
+
+def _recompute_reconciliation_roots(account: dict[str, Any]) -> None:
+    receipt_roots: list[str] = []
+    for receipt in account["reconciliation_receipts"]["receipts"]:
+        receipt["receipt_root"] = _root(
+            {
+                "schema": "timeline.version_reconciliation_receipt.internal.v3",
+                "map_occurrence_root": receipt["map_occurrence_root"],
+                "produced_row_identity": receipt["produced_row_identity"],
+                "produced_row_root": receipt["produced_row_root"],
+            }
+        )
+        receipt_roots.append(receipt["receipt_root"])
+    account["reconciliation_receipts"]["population_root"] = _root(
+        {
+            "schema": "timeline.version_reconciliation_receipt.internal.v3.population",
+            "receipt_roots": sorted(receipt_roots),
+        }
+    )
+
+
+def _add_enrichment_edge(
+    account: dict[str, Any],
+    *,
+    cycle: bool,
+) -> None:
+    first_edge = account["production_joins"]["enrichment_joins"][0]
+    added = {
+        "temporal_event_producer_root": first_edge["temporal_event_producer_root"],
+        "creator_producer_root": first_edge["creator_producer_root"],
+        "address": first_edge["address"],
+        "before_version_root": (first_edge["after_version_root"] if cycle else _ROOT_A),
+        "after_version_root": (first_edge["before_version_root"] if cycle else _ROOT_B),
+        "changed_fields": first_edge["changed_fields"],
+    }
+    added["enrichment_join_root"] = _root(
+        {
+            "schema": "timeline.version_enrichment_join.internal.v3",
+            **added,
+        }
+    )
+    enrichment_rows = account["production_joins"]["enrichment_joins"]
+    enrichment_rows.append(added)
+    enrichment_rows.sort(key=_canonical_bytes)
+    enrichment_roots = [row["enrichment_join_root"] for row in enrichment_rows]
+    account["production_joins"]["enrichment_population_root"] = _root(
+        {
+            "schema": "timeline.version_enrichment_join.internal.v3.population",
+            "join_roots": sorted(enrichment_roots),
+        }
+    )
+    event_join = next(
+        join
+        for join in account["production_joins"]["joins"]
+        if join["producer_root"] == added["temporal_event_producer_root"]
+    )
+    event_join["enrichment_join_roots"].append(added["enrichment_join_root"])
+    event_join["enrichment_join_roots"].sort()
+    event_join["enrichment_count"] += 1
+    _recompute_production_join_roots(account)
+
+
+def _finish_chronological_reseal() -> TimelineFrozenOutputProduct:
+    first = _operation_producer(_ROOT_A, coordinate=0)
+    second = _operation_producer(_ROOT_B, coordinate=1)
+    workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(),
+            operation=(first, second),
+            temporal_event=(),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    address = LegalAddress(path=(("section", "1"),))
+    for producer, version in (
+        (first, _version("later", effective="2000-01-01")),
+        (second, _version("earlier", effective="1990-01-01")),
+    ):
+        workspace.land_operation_primary(
+            address=address,
+            version=version,
+            occurrence_coordinate=(producer.input_occurrence_ref.occurrence_coordinate),
+            candidate_occurrence_root=producer.candidate_occurrence_root,
+            operation_occurrence_root=producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(producer.execution_terminal_receipt_root),
+        )
+    workspace.reseal_all_chronological_orders()
+    return workspace.finish().frozen_product
+
+
+def _malformed_semantic_detail_finding() -> dict[str, Any]:
+    return {
+        "kind": "temporal_event_not_matched",
+        "address": None,
+        "source_statute": "",
+        "witness_event_ids": [],
+        "witness_source_statutes": [],
+        "witness_execution_dates": [],
+        "semantic_detail": {},
+    }
 
 
 def _assert_disagreement(
@@ -473,27 +638,44 @@ def test_substituted_explicit_private_capture_cannot_make_primitives_agree() -> 
 
 
 @pytest.mark.parametrize(
-    ("mutant", "expected"),
+    ("mutant", "expected", "expected_path_suffix"),
     (
-        ("output_subject", TimelineOutputVerificationDisagreementCode.OUTPUT_SUBJECT),
-        ("producer_formula", TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION),
-        ("residual_tree", TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING),
-        ("coverage_cache", TimelineOutputVerificationDisagreementCode.COVERAGE),
+        (
+            "output_subject",
+            TimelineOutputVerificationDisagreementCode.OUTPUT_SUBJECT,
+            ".output_subject.identity_root",
+        ),
+        (
+            "producer_formula",
+            TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+            ".producer_root",
+        ),
+        (
+            "residual_tree",
+            TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING,
+            ".findings",
+        ),
+        (
+            "coverage_cache",
+            TimelineOutputVerificationDisagreementCode.COVERAGE,
+            ".produced_ledger_row_count",
+        ),
     ),
 )
 def test_deeper_root_deciding_primitive_mutants_are_detected(
     mutant: str,
     expected: TimelineOutputVerificationDisagreementCode,
+    expected_path_suffix: str,
 ) -> None:
     product = _finish_one()
 
     def mutate(account: dict[str, Any]) -> None:
         if mutant == "output_subject":
-            row, = account["produced_outputs"]["rows"]
+            (row,) = account["produced_outputs"]["rows"]
             row["output_subject"]["identity_root"] = _ROOT_C
         elif mutant == "producer_formula":
-            producer, = account["declared_population"]["partitions"]["operation"]
-            producer["producer_root"] = _ROOT_C
+            (producer,) = account["declared_population"]["partitions"]["operation"]
+            producer["candidate_occurrence_root"] = _ROOT_C
         elif mutant == "residual_tree":
             account["residual_commitments"]["findings"] = [
                 {
@@ -511,7 +693,166 @@ def test_deeper_root_deciding_primitive_mutants_are_detected(
 
     forged = _mutated_account_product(product, mutate=mutate)
 
-    _assert_disagreement(verify_timeline_frozen_output(forged), expected)
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        expected,
+    )
+    assert disagreement.path.endswith(expected_path_suffix)
+
+
+def test_accepted_standalone_terminal_reconstructs_closed_grammars() -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    result = verify_timeline_frozen_output(product)
+
+    assert type(result) is TimelineOutputVerificationAgreement
+    assert result.produced_occurrence_count == 2
+    assert result.transformation_count == 2
+
+
+def test_forged_produced_row_root_is_rejected_after_downstream_propagation() -> None:
+    product = _finish_one()
+
+    def mutate(account: dict[str, Any]) -> None:
+        (row,) = account["produced_outputs"]["rows"]
+        row["row_root"] = _ROOT_C
+        account["produced_outputs"]["population_root"] = _root(
+            {
+                "schema": "timeline.produced_version_population.internal.v3",
+                "row_roots": [_ROOT_C],
+            }
+        )
+        (join,) = account["production_joins"]["joins"]
+        join["produced_rows"][0]["row_root"] = _ROOT_C
+        _recompute_production_join_roots(account)
+        (receipt,) = account["reconciliation_receipts"]["receipts"]
+        receipt["produced_row_root"] = _ROOT_C
+        _recompute_reconciliation_roots(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+    assert disagreement.path.endswith(".row_root")
+
+
+def test_one_produced_row_cannot_be_reused_by_two_placements() -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        first, second = account["reconciliation_receipts"]["receipts"]
+        second["produced_row_identity"] = first["produced_row_identity"]
+        second["produced_row_root"] = first["produced_row_root"]
+        _recompute_reconciliation_roots(account)
+
+    _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.RECONCILIATION,
+    )
+
+
+@pytest.mark.parametrize("cycle", (True, False), ids=("reverse_cycle", "skipped_link"))
+def test_enrichment_edges_must_form_complete_single_use_chains(cycle: bool) -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        _add_enrichment_edge(account, cycle=cycle)
+
+    _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
+    )
+
+
+def test_reversed_chronological_after_pairs_are_rejected_as_a_sequence() -> None:
+    product = _finish_chronological_reseal()
+
+    def mutate(account: dict[str, Any]) -> None:
+        (transformation,) = account["transformations"]["transformations"]
+        (writer_receipt,) = account["writer_coordinate_receipts"]["receipts"]
+        for row in (transformation, writer_receipt["transformation"]):
+            row["after_output_occurrence_ids"].reverse()
+            row["after_version_commitments"].reverse()
+
+    _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
+    )
+
+
+def test_empty_request_and_semantic_detail_are_typed_disagreements() -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        (terminal,) = account["standalone_event_terminals"]["terminals"]
+        finding = _malformed_semantic_detail_finding()
+        terminal["planning_outcome"]["request"] = {}
+        terminal["planning_outcome"]["diagnostics"] = [finding]
+        account["residual_commitments"]["findings"] = [finding]
+        account["coverage"]["residual_finding_count"] = 1
+
+    _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING,
+    )
+
+
+def test_live_residual_constructor_replacement_cannot_validate_empty_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_results as results_module
+
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    class ReplacementIssue:
+        pass
+
+    monkeypatch.setattr(results_module, "TimelineIssue", ReplacementIssue)
+
+    def mutate(account: dict[str, Any]) -> None:
+        (terminal,) = account["standalone_event_terminals"]["terminals"]
+        finding = _malformed_semantic_detail_finding()
+        terminal["planning_outcome"]["diagnostics"] = [finding]
+        account["residual_commitments"]["findings"] = [finding]
+        account["coverage"]["residual_finding_count"] = 1
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING,
+    )
+    assert disagreement.path.endswith(".semantic_detail")
+
+
+def test_empty_value_mapping_is_a_typed_disagreement() -> None:
+    product = _finish_one()
+    empty_preimage = _canonical_bytes({})
+
+    _assert_disagreement(
+        verify_timeline_frozen_output(
+            _product_with_value_preimage(
+                product,
+                preimage=empty_preimage,
+                baseline_root=_root({}),
+            )
+        ),
+        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+    )
+
+
+def test_oversized_json_integer_is_a_typed_disagreement() -> None:
+    product = _finish_one()
+    oversized = b'{"schema":' + (b"9" * 5000) + b"}"
+
+    _assert_disagreement(
+        verify_timeline_frozen_output(
+            _product_with_value_preimage(
+                product,
+                preimage=oversized,
+                baseline_root=_ROOT_C,
+            )
+        ),
+        TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
+    )
 
 
 def test_producer_function_code_mutation_does_not_mutate_verifier_copy(
@@ -563,8 +904,8 @@ def test_producer_function_default_mutation_is_a_typed_disagreement(
         "__defaults__",
         (
             replacement_root,
-            "timeline.output_account_root.internal.v3",
-            "timeline.output_account.complete_declared_output_account.v3",
+            "timeline.output_account_root.internal.v4",
+            "timeline.output_account.complete_declared_output_account.v4",
         ),
     )
 

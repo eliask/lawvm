@@ -2563,10 +2563,10 @@ TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA = (
-    "timeline.output_account_root.internal.v3"
+    "timeline.output_account_root.internal.v4"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v3"
+    "timeline.output_account.complete_declared_output_account.v4"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
@@ -2575,7 +2575,7 @@ _TIMELINE_FROZEN_DECLARED_POPULATION_SCHEMA = (
     "timeline.frozen_declared_producer_population.internal.v1"
 )
 _TIMELINE_FROZEN_PRODUCED_OUTPUT_SCHEMA = (
-    "timeline.frozen_produced_output_ledger.internal.v1"
+    "timeline.frozen_produced_output_ledger.internal.v2"
 )
 _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA = (
     "timeline.frozen_transformation_population.internal.v1"
@@ -2587,7 +2587,7 @@ _TIMELINE_FROZEN_RECONCILIATION_SCHEMA = (
     "timeline.frozen_reconciliation_receipt_population.internal.v1"
 )
 _TIMELINE_FROZEN_APPLICATION_SCHEMA = (
-    "timeline.frozen_standalone_event_terminal_population.internal.v3"
+    "timeline.frozen_standalone_event_terminal_population.internal.v4"
 )
 _TIMELINE_FROZEN_RESIDUAL_SCHEMA = (
     "timeline.frozen_output_residual_population.internal.v3"
@@ -8311,6 +8311,9 @@ def _timeline_produced_output_primitive(
         _closed_address_projection_value
     ),
     _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _intrinsic_final_version_projection
+    ),
 ) -> JsonValue:
     """Detach one complete produced-output ledger row."""
 
@@ -8329,6 +8332,7 @@ def _timeline_produced_output_primitive(
         "address": _project_address(row.address),
         "initial_version_commitment": _version_root(row.initial_version),
         "final_version_commitment": _version_root(row.final_version),
+        "final_version": _project_version(row.final_version),
         "enrichment_chain_root": row.enrichment_chain_root,
     }
 
@@ -8911,6 +8915,7 @@ def _timeline_standalone_application_primitive(
                     "successor_version_commitment": _version_root(
                         write.successor_version
                     ),
+                    "event_subject": _project_subject(write.event_subject),
                     "event_producer_root": (
                         write.event_subject.event_producer.producer_root
                     ),

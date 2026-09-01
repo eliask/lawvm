@@ -2170,6 +2170,17 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_require_sorted",
             "_optional_root",
             "_root",
+            "_validate_address_outcomes",
+            "_validate_candidate_state",
+            "_validate_enrichment_chains",
+            "_validate_residual_finding",
+            "_validate_semantic_detail",
+            "_validate_source_projection",
+            "_validate_standalone_request",
+            "_validate_standalone_writes",
+            "_validate_temporal_event_projection",
+            "_validate_writer_coordinate_receipts",
+            "_validate_writer_subject",
         }
     )
     independent_verifier_semantic_members = frozenset(
