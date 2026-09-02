@@ -49,6 +49,7 @@ from lawvm.finland.apply_loop_state import (
 )
 from tests.test_timeline_frozen_output_product import (
     _finish_with_accepted_standalone_event,
+    _finish_with_selected_standalone_event,
 )
 
 
@@ -605,11 +606,128 @@ def _rehash_standalone_planning_input_references(
     relation["population_root"] = _root(
         {
             "schema": (
-                "timeline.standalone_event.planning_input.internal.v1.population"
+                "timeline.standalone_event.planning_input.internal.v2.population"
             ),
             "planning_input_roots": sorted(replacements.values()),
         }
     )
+
+
+def _rehash_selected_operation_identity_references(
+    account: dict[str, Any],
+) -> None:
+    relation = account["standalone_planning_inputs"]
+    (planning_input,) = relation["planning_inputs"]
+    selected = planning_input["authority_binding"]["selected_operation"]
+    identity = selected["operation_identity"]
+    closed_preimage = identity["occurrence_preimage"]
+    producer_preimage = {
+        name: value
+        for name, value in closed_preimage.items()
+        if name != "variant"
+        and not (name in {"effect_body", "derivation"} and value is None)
+    }
+    declared_identity = {
+        "identity_schema": identity["identity_schema"],
+        "effect_id": closed_preimage["effect_id"],
+        "occurrence_id": identity["occurrence_id"],
+        "occurrence_preimage": producer_preimage,
+        "residual_codes": identity["residual_codes"],
+    }
+    old_operation_root = selected["operation_occurrence_root"]
+    operation_root = _root(
+        {
+            "schema": "timeline.operation_occurrence.internal.v2",
+            "identity": declared_identity,
+        }
+    )
+    operation_rows = account["declared_population"]["partitions"][
+        "operation"
+    ]
+    (operation_producer,) = operation_rows
+    old_producer_root = operation_producer["producer_root"]
+    candidate_root = _root(
+        {
+            "schema": "timeline.operation_candidate_occurrence.internal.v2",
+            "operation_occurrence_root": operation_root,
+        }
+    )
+    terminal_root = _root(
+        {
+            "schema": "timeline.operation_terminal.internal.v2",
+            "operation_occurrence_root": operation_root,
+        }
+    )
+    producer_root = _root(
+        {
+            "schema": "timeline.operation_version_producer.internal.v3",
+            "operation_occurrence_root": operation_root,
+            "execution_terminal_receipt_root": terminal_root,
+            "candidate_occurrence_root": candidate_root,
+        }
+    )
+    replacements = {
+        old_operation_root: operation_root,
+        old_producer_root: producer_root,
+        operation_producer["candidate_occurrence_root"]: candidate_root,
+        operation_producer["execution_terminal_receipt_root"]: terminal_root,
+    }
+
+    def replace_references(value: Any) -> Any:
+        if type(value) is dict:
+            for name, item in value.items():
+                value[name] = replace_references(item)
+            return value
+        if type(value) is list:
+            for index, item in enumerate(value):
+                value[index] = replace_references(item)
+            return value
+        if type(value) is str and value in replacements:
+            return replacements[value]
+        return value
+
+    replace_references(account)
+    declared = account["declared_population"]
+    declared["population_root"] = _root(
+        {
+            "schema": "timeline.declared_producer_population.internal.v3",
+            "base": sorted(
+                row["producer_root"] for row in declared["partitions"]["base"]
+            ),
+            "operation": [producer_root],
+            "temporal_event": sorted(
+                row["producer_root"]
+                for row in declared["partitions"]["temporal_event"]
+            ),
+            "migration": [],
+            "committed_contribution": [],
+        }
+    )
+    production = account["production_joins"]
+    operation_join = next(
+        join for join in production["joins"] if join["producer_root"] == producer_root
+    )
+    operation_join["join_root"] = _root(
+        {
+            "schema": "timeline.version_production_join.internal.v3",
+            "producer_root": producer_root,
+            "input_occurrence_root": operation_root,
+            "terminal_receipt_root": terminal_root,
+            "produced_row_identities": [],
+            "produced_row_roots": [],
+            "enrichment_join_roots": [],
+        }
+    )
+    production["joins"].sort(key=_canonical_bytes)
+    production["population_root"] = _root(
+        {
+            "schema": "timeline.version_production_join.internal.v3.population",
+            "join_roots": sorted(
+                join["join_root"] for join in production["joins"]
+            ),
+        }
+    )
+    _rehash_standalone_planning_input_references(account)
 
 
 class _ReadCountingProxy:
@@ -1020,6 +1138,236 @@ def test_unrelated_temporal_population_root_is_a_planning_input_disagreement(
     assert disagreement.path.endswith(".temporal_event_population_root")
 
 
+def test_selected_operation_resolved_identity_is_derived_and_accepted() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective="2000-01-01"
+    ).frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+        "authority_binding"
+    ]["selected_operation"]["operation_identity"]
+
+    result = verify_timeline_frozen_output(product)
+
+    assert type(result) is TimelineOutputVerificationAgreement
+    assert identity["occurrence_preimage"]["variant"] == "resolved"
+    assert identity["occurrence_id"].startswith("sha256:")
+    assert identity["residual_codes"] == []
+
+
+@pytest.mark.parametrize(
+    ("fixture_kwargs", "expected_codes"),
+    [
+        (
+            {"effective": "2000-01-01", "statute_id": ""},
+            ["occurrence_source_unit_missing"],
+        ),
+        (
+            {"effective": ""},
+            ["occurrence_effect_moment_missing"],
+        ),
+        (
+            {"effective": "2000-01-01", "with_source_anchor": False},
+            ["occurrence_source_anchor_missing"],
+        ),
+        (
+            {"effective": "2000-01-01", "unresolved_effect": True},
+            ["occurrence_effect_id_missing"],
+        ),
+    ],
+)
+def test_selected_operation_unresolved_identity_derives_every_intrinsic_blocker(
+    fixture_kwargs: dict[str, Any],
+    expected_codes: list[str],
+) -> None:
+    product = _finish_with_selected_standalone_event(
+        **fixture_kwargs
+    ).frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+        "authority_binding"
+    ]["selected_operation"]["operation_identity"]
+
+    result = verify_timeline_frozen_output(product)
+
+    assert type(result) is TimelineOutputVerificationAgreement
+    assert identity["occurrence_preimage"]["variant"] == "unresolved"
+    assert identity["occurrence_id"] is None
+    assert identity["residual_codes"] == expected_codes
+    assert (
+        identity["occurrence_preimage"]["effect_body"] is not None
+    ) == (expected_codes == ["occurrence_effect_id_missing"])
+
+
+def test_pass4_unresolved_nonnull_occurrence_result_is_a_planning_disagreement(
+) -> None:
+    product = _finish_with_selected_standalone_event(
+        effective=""
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        assert identity["residual_codes"] == [
+            "occurrence_effect_moment_missing"
+        ]
+        identity["occurrence_id"] = _ROOT_C
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_id")
+
+
+def test_resolved_wrong_occurrence_result_is_a_planning_disagreement() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective="2000-01-01"
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        assert identity["occurrence_preimage"]["variant"] == "resolved"
+        identity["occurrence_id"] = _ROOT_C
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_id")
+
+
+@pytest.mark.parametrize(
+    "residual_codes",
+    [
+        [],
+        [
+            "occurrence_effect_moment_missing",
+            "occurrence_source_anchor_missing",
+        ],
+    ],
+)
+def test_unresolved_residual_population_must_equal_derived_blockers(
+    residual_codes: list[str],
+) -> None:
+    product = _finish_with_selected_standalone_event(
+        effective=""
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        identity["residual_codes"] = residual_codes
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(".operation_identity.residual_codes")
+
+
+def test_occurrence_preimage_extra_member_is_a_planning_disagreement() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective=""
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        preimage = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]["occurrence_preimage"]
+        preimage["unowned_member"] = "synthetic"
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage")
+
+
+@pytest.mark.parametrize("member", ["predecessor", "derivation"])
+def test_occurrence_optional_mapping_extra_member_is_a_planning_disagreement(
+    member: str,
+) -> None:
+    product = _finish_with_selected_standalone_event(
+        effective=""
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        preimage = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]["occurrence_preimage"]
+        if member == "predecessor":
+            event_scope = account["standalone_planning_inputs"][
+                "temporal_event_population"
+            ]["events"][0]["event"]["scope"]
+            preimage[member] = {
+                "source_statute_id": "test/amendment",
+                "target": event_scope["exact_addresses"][0],
+                "rule_id": "test.predecessor",
+                "source_span": [0, 1],
+                "unowned_member": "synthetic",
+            }
+        else:
+            preimage[member] = {
+                "relation_kind": "derived_from_admitted_parent_occurrence",
+                "parent_admitted_occurrence_root": _ROOT_A,
+                "unowned_member": "synthetic",
+            }
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        f".operation_identity.occurrence_preimage.{member}"
+    )
+
+
+def test_occurrence_derivation_must_rejoin_a_declared_parent() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective=""
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        preimage = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]["occurrence_preimage"]
+        preimage["derivation"] = {
+            "relation_kind": "derived_from_admitted_parent_occurrence",
+            "parent_admitted_occurrence_root": _ROOT_C,
+        }
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.derivation"
+    )
+
+
 def test_scalar_string_admission_is_shared_by_producer_and_verifier() -> None:
     surrogate_version = replace(
         _version(),
@@ -1397,8 +1745,8 @@ def test_producer_function_default_mutation_is_a_typed_disagreement(
         "__defaults__",
         (
             replacement_root,
-            "timeline.output_account_root.internal.v6",
-            "timeline.output_account.complete_declared_output_account.v6",
+            "timeline.output_account_root.internal.v7",
+            "timeline.output_account.complete_declared_output_account.v7",
         ),
     )
 

@@ -20,10 +20,10 @@ from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
 TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = (
-    "core.timeline.frozen_output_primitive_verifier.v4"
+    "core.timeline.frozen_output_primitive_verifier.v5"
 )
 TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = (
-    "frozen_product.canonical_primitives_and_root_inventory.v4"
+    "frozen_product.canonical_primitives_and_root_inventory.v5"
 )
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
@@ -34,9 +34,9 @@ _OCCURRENCE_MAPPING_SCHEMA = "timeline.occurrence_mapping_root.internal.v1"
 _OCCURRENCE_MAPPING_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
-_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v6"
+_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v7"
 _OUTPUT_ACCOUNT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v6"
+    "timeline.output_account.complete_declared_output_account.v7"
 )
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
@@ -49,10 +49,10 @@ _RECONCILIATION_SCHEMA = (
     "timeline.frozen_reconciliation_receipt_population.internal.v1"
 )
 _STANDALONE_PLANNING_INPUT_SCHEMA = (
-    "timeline.frozen_standalone_planning_input_population.internal.v1"
+    "timeline.frozen_standalone_planning_input_population.internal.v2"
 )
 _STANDALONE_PLANNING_INPUT_ROW_SCHEMA = (
-    "timeline.standalone_event.planning_input.internal.v1"
+    "timeline.standalone_event.planning_input.internal.v2"
 )
 _STANDALONE_TERMINAL_SCHEMA = (
     "timeline.frozen_standalone_event_terminal_population.internal.v5"
@@ -495,6 +495,20 @@ def _canonical_bytes(value: Primitive) -> bytes:
 
 def _identity_hash(value: Primitive) -> str:
     return "sha256:" + _checker_sha256(_canonical_bytes(value)).hexdigest()
+
+
+def _operation_identity_domain_root(domain: str, body: Primitive) -> str:
+    """Recompute one operation-identity domain without producer imports."""
+
+    envelope: Primitive = {
+        "schema": _OPERATION_IDENTITY_SCHEMA,
+        "domain": domain,
+        "body": body,
+    }
+    digest = _checker_sha256()
+    digest.update(b"lawvm:operation_identity:\x00")
+    digest.update(_canonical_bytes(envelope))
+    return "sha256:" + digest.hexdigest()
 
 
 def _decode(preimage: bytes, *, path: str) -> Primitive:
@@ -1049,6 +1063,23 @@ class _SourceFact:
     branch_id: str
     scenario_id: str
     primitive_preimage: bytes
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _DerivedSelectedOperationIdentity:
+    effect_id: str
+    occurrence_id: str | None
+    producer_occurrence_preimage: bytes
+    residual_codes: tuple[str, ...]
+    source_unit_id: str
+    source_artifact_id: str
+    source_span: tuple[int, int] | None
+    source_quote_hash: str
+    effective: str
+    atomic_group_id: str
+    derivation_parent_root: str | None
+    effect_body: bytes | None
 
 
 @final
@@ -3801,6 +3832,425 @@ def _validate_temporal_event_projection(
     )
 
 
+def _validate_operation_occurrence_predecessor(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> dict[str, Primitive] | None:
+    if value is None:
+        return None
+    predecessor = _mapping(
+        value,
+        path=path,
+        fields=frozenset(
+            {"source_statute_id", "target", "rule_id", "source_span"}
+        ),
+        code=code,
+    )
+    _text(
+        predecessor["source_statute_id"],
+        path=f"{path}.source_statute_id",
+        code=code,
+    )
+    _address(predecessor["target"], path=f"{path}.target")
+    _text(predecessor["rule_id"], path=f"{path}.rule_id", code=code)
+    span = _list(
+        predecessor["source_span"], path=f"{path}.source_span", code=code
+    )
+    if len(span) != 2:
+        _fail(
+            code,
+            f"{path}.source_span",
+            "predecessor source span must be a pair",
+        )
+    _integer(span[0], path=f"{path}.source_span[0]", code=code)
+    _integer(span[1], path=f"{path}.source_span[1]", code=code)
+    return predecessor
+
+
+def _validate_operation_occurrence_derivation(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> dict[str, Primitive] | None:
+    if value is None:
+        return None
+    derivation = _mapping(
+        value,
+        path=path,
+        fields=frozenset(
+            {"relation_kind", "parent_admitted_occurrence_root"}
+        ),
+        code=code,
+    )
+    if (
+        derivation["relation_kind"]
+        != "derived_from_admitted_parent_occurrence"
+    ):
+        _fail(
+            code,
+            f"{path}.relation_kind",
+            "occurrence derivation kind is not closed",
+        )
+    _root(
+        derivation["parent_admitted_occurrence_root"],
+        path=f"{path}.parent_admitted_occurrence_root",
+        code=code,
+    )
+    return derivation
+
+
+def _validate_unresolved_operation_effect_body(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> dict[str, Primitive]:
+    body = _mapping(value, path=path, code=code)
+    required_fields = frozenset(
+        {
+            "action",
+            "target",
+            "payload_digest",
+            "anchor",
+            "destination",
+            "move_destination",
+            "applicability",
+            "effective",
+            "enacted",
+            "expires",
+            "expires_original",
+            "commencement_source",
+            "authority_layer",
+            "legal_status",
+            "branch_id",
+            "scenario_id",
+            "text_patch_digest",
+            "text_split_digest",
+            "parameter_update_digest",
+        }
+    )
+    optional_fields = frozenset({"insert_order", "range_migration_digest"})
+    if (
+        not required_fields.issubset(body)
+        or not frozenset(body).issubset(required_fields | optional_fields)
+    ):
+        _fail(code, path, "unresolved effect body fields are not exact")
+    _closed_text(
+        body["action"],
+        allowed=_REPLAY_ACTIONS,
+        path=f"{path}.action",
+        code=code,
+    )
+    _address(body["target"], path=f"{path}.target")
+    for name in ("anchor", "destination", "move_destination"):
+        address = body[name]
+        if address is not None:
+            _address(address, path=f"{path}.{name}")
+    for name in (
+        "payload_digest",
+        "effective",
+        "enacted",
+        "expires",
+        "expires_original",
+        "commencement_source",
+        "authority_layer",
+        "legal_status",
+        "branch_id",
+        "scenario_id",
+        "text_patch_digest",
+        "text_split_digest",
+        "parameter_update_digest",
+    ):
+        _text(body[name], path=f"{path}.{name}", code=code)
+    _closed_text(
+        body["authority_layer"],
+        allowed=_AUTHORITY_LAYERS,
+        path=f"{path}.authority_layer",
+        code=code,
+    )
+    _closed_text(
+        body["legal_status"],
+        allowed=_LEGAL_STATUSES,
+        path=f"{path}.legal_status",
+        code=code,
+    )
+    for name in (
+        "payload_digest",
+        "text_patch_digest",
+        "text_split_digest",
+        "parameter_update_digest",
+    ):
+        digest = body[name]
+        if digest:
+            _root(digest, path=f"{path}.{name}", code=code)
+    for name in optional_fields:
+        if name in body and not _text(
+            body[name], path=f"{path}.{name}", code=code
+        ):
+            _fail(
+                code,
+                f"{path}.{name}",
+                "optional effect field must be non-empty",
+            )
+    if "insert_order" in body and body["insert_order"] not in {
+        "before",
+        "after",
+    }:
+        _fail(code, f"{path}.insert_order", "insert order is not closed")
+    if "range_migration_digest" in body:
+        _root(
+            body["range_migration_digest"],
+            path=f"{path}.range_migration_digest",
+            code=code,
+        )
+    applicability = _list(
+        body["applicability"], path=f"{path}.applicability", code=code
+    )
+    for index, predicate_value in enumerate(applicability):
+        predicate_path = f"{path}.applicability[{index}]"
+        predicate = _mapping(
+            predicate_value,
+            path=predicate_path,
+            fields=frozenset({"dimension", "includes"}),
+            code=code,
+        )
+        _closed_text(
+            predicate["dimension"],
+            allowed=_APPLICABILITY_DIMENSIONS,
+            path=f"{predicate_path}.dimension",
+            code=code,
+        )
+        _closed_text_list(
+            predicate["includes"],
+            path=f"{predicate_path}.includes",
+            code=code,
+            unique=True,
+        )
+    _require_sorted(applicability, path=f"{path}.applicability")
+    return body
+
+
+def _validate_selected_operation_identity(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> _DerivedSelectedOperationIdentity:
+    identity = _mapping(
+        value,
+        path=path,
+        fields=frozenset(
+            {
+                "identity_schema",
+                "occurrence_preimage",
+                "occurrence_id",
+                "residual_codes",
+            }
+        ),
+        code=code,
+    )
+    if identity["identity_schema"] != _OPERATION_IDENTITY_SCHEMA:
+        _fail(
+            code,
+            f"{path}.identity_schema",
+            "operation identity schema is incorrect",
+        )
+    preimage_path = f"{path}.occurrence_preimage"
+    preimage = _mapping(
+        identity["occurrence_preimage"],
+        path=preimage_path,
+        fields=frozenset(
+            {
+                "variant",
+                "effect_id",
+                "source_unit_id",
+                "source_artifact_id",
+                "source_span",
+                "source_quote_hash",
+                "effective",
+                "atomic_group_id",
+                "predecessor",
+                "derivation",
+                "effect_body",
+            }
+        ),
+        code=code,
+    )
+    variant = _closed_text(
+        preimage["variant"],
+        allowed=frozenset({"resolved", "unresolved"}),
+        path=f"{preimage_path}.variant",
+        code=code,
+    )
+    effect_id = _text(
+        preimage["effect_id"], path=f"{preimage_path}.effect_id", code=code
+    )
+    if effect_id:
+        _root(effect_id, path=f"{preimage_path}.effect_id", code=code)
+    source_unit_id = _text(
+        preimage["source_unit_id"],
+        path=f"{preimage_path}.source_unit_id",
+        code=code,
+    )
+    source_artifact_id = _text(
+        preimage["source_artifact_id"],
+        path=f"{preimage_path}.source_artifact_id",
+        code=code,
+    )
+    source_quote_hash = _text(
+        preimage["source_quote_hash"],
+        path=f"{preimage_path}.source_quote_hash",
+        code=code,
+    )
+    effective = _text(
+        preimage["effective"],
+        path=f"{preimage_path}.effective",
+        code=code,
+    )
+    atomic_group_id = _text(
+        preimage["atomic_group_id"],
+        path=f"{preimage_path}.atomic_group_id",
+        code=code,
+    )
+    source_span_value = preimage["source_span"]
+    source_span: tuple[int, int] | None = None
+    if source_span_value is not None:
+        span = _list(
+            source_span_value,
+            path=f"{preimage_path}.source_span",
+            code=code,
+        )
+        if len(span) != 2:
+            _fail(
+                code,
+                f"{preimage_path}.source_span",
+                "operation source span must contain two coordinates",
+            )
+        source_span = (
+            _integer(
+                span[0], path=f"{preimage_path}.source_span[0]", code=code
+            ),
+            _integer(
+                span[1], path=f"{preimage_path}.source_span[1]", code=code
+            ),
+        )
+    predecessor = _validate_operation_occurrence_predecessor(
+        preimage["predecessor"],
+        path=f"{preimage_path}.predecessor",
+        code=code,
+    )
+    derivation = _validate_operation_occurrence_derivation(
+        preimage["derivation"],
+        path=f"{preimage_path}.derivation",
+        code=code,
+    )
+    derivation_parent_root = (
+        None
+        if derivation is None
+        else _text(
+            derivation["parent_admitted_occurrence_root"],
+            path=f"{preimage_path}.derivation.parent_admitted_occurrence_root",
+            code=code,
+        )
+    )
+    effect_body_value = preimage["effect_body"]
+    effect_body: dict[str, Primitive] | None = None
+    if effect_body_value is not None:
+        effect_body = _validate_unresolved_operation_effect_body(
+            effect_body_value,
+            path=f"{preimage_path}.effect_body",
+            code=code,
+        )
+    if (not effect_id) != (effect_body is not None):
+        _fail(
+            code,
+            f"{preimage_path}.effect_body",
+            "effect body must occur exactly when the effect id is missing",
+        )
+
+    producer_preimage: dict[str, Primitive] = {
+        "effect_id": effect_id,
+        "source_unit_id": source_unit_id,
+        "source_artifact_id": source_artifact_id,
+        "source_span": source_span_value,
+        "source_quote_hash": source_quote_hash,
+        "effective": effective,
+        "atomic_group_id": atomic_group_id,
+        "predecessor": predecessor,
+    }
+    if effect_body is not None:
+        producer_preimage["effect_body"] = effect_body
+    if derivation is not None:
+        producer_preimage["derivation"] = derivation
+
+    residual_codes: list[str] = []
+    if not effect_id:
+        residual_codes.append("occurrence_effect_id_missing")
+    if not source_unit_id.strip():
+        residual_codes.append("occurrence_source_unit_missing")
+    if not effective.strip():
+        residual_codes.append("occurrence_effect_moment_missing")
+    if source_span is None:
+        residual_codes.append("occurrence_source_anchor_missing")
+    derived_residual_codes = tuple(sorted(residual_codes))
+    derived_variant = (
+        "resolved" if not derived_residual_codes else "unresolved"
+    )
+    if variant != derived_variant:
+        _fail(
+            code,
+            f"{preimage_path}.variant",
+            "occurrence preimage variant disagrees with its blockers",
+        )
+    derived_occurrence_id = (
+        _operation_identity_domain_root("occurrence", producer_preimage)
+        if variant == "resolved"
+        else None
+    )
+    declared_occurrence_id = _optional_root(
+        identity["occurrence_id"], path=f"{path}.occurrence_id", code=code
+    )
+    if declared_occurrence_id != derived_occurrence_id:
+        _fail(
+            code,
+            f"{path}.occurrence_id",
+            "occurrence id does not derive from the closed preimage variant",
+        )
+    declared_residual_codes = _closed_text_list(
+        identity["residual_codes"],
+        path=f"{path}.residual_codes",
+        code=code,
+        unique=True,
+    )
+    if declared_residual_codes != derived_residual_codes:
+        _fail(
+            code,
+            f"{path}.residual_codes",
+            "intrinsic occurrence blockers do not derive from the closed preimage variant",
+        )
+    return _DerivedSelectedOperationIdentity(
+        effect_id=effect_id,
+        occurrence_id=derived_occurrence_id,
+        producer_occurrence_preimage=_canonical_bytes(producer_preimage),
+        residual_codes=derived_residual_codes,
+        source_unit_id=source_unit_id,
+        source_artifact_id=source_artifact_id,
+        source_span=source_span,
+        source_quote_hash=source_quote_hash,
+        effective=effective,
+        atomic_group_id=atomic_group_id,
+        derivation_parent_root=derivation_parent_root,
+        effect_body=(
+            _canonical_bytes(effect_body)
+            if effect_body is not None
+            else None
+        ),
+    )
+
+
 def _validate_standalone_planning_inputs(
     value: Primitive,
     *,
@@ -4093,6 +4543,32 @@ def _validate_standalone_planning_inputs(
                 path=f"{selected_path}.operation_occurrence_root",
                 code=code,
             )
+            derived_identity = _validate_selected_operation_identity(
+                selected["operation_identity"],
+                path=f"{selected_path}.operation_identity",
+                code=code,
+            )
+            reconstructed_identity: dict[str, Primitive] = {
+                "identity_schema": _OPERATION_IDENTITY_SCHEMA,
+                "effect_id": derived_identity.effect_id,
+                "occurrence_id": derived_identity.occurrence_id,
+                "occurrence_preimage": _decode(
+                    derived_identity.producer_occurrence_preimage,
+                    path=(
+                        f"{selected_path}.operation_identity."
+                        "derived_occurrence_preimage"
+                    ),
+                ),
+                "residual_codes": list(derived_identity.residual_codes),
+            }
+            expected_operation_root = _identity_hash(
+                {
+                    "schema": _OPERATION_OCCURRENCE_SCHEMA,
+                    "identity": reconstructed_identity,
+                }
+            )
+            if operation_occurrence_root != expected_operation_root:
+                _fail(code, f"{selected_path}.operation_identity", "operation identity does not reconstruct its declared occurrence")
             if operation_producer_root not in producer_by_root:
                 _fail(code, f"{selected_path}.producer_root", "selected operation producer is not declared")
             operation_producer = producer_by_root[operation_producer_root]
@@ -4103,128 +4579,24 @@ def _validate_standalone_planning_inputs(
                 or operation_producer.primary_fact_root != operation_occurrence_root
             ):
                 _fail(code, selected_path, "selected operation does not rejoin its declared occurrence")
-            identity = _mapping(
-                selected["operation_identity"],
-                path=f"{selected_path}.operation_identity",
-                fields=frozenset(
-                    {
-                        "identity_schema",
-                        "effect_id",
-                        "occurrence_id",
-                        "occurrence_preimage",
-                        "residual_codes",
-                    }
-                ),
-                code=code,
-            )
-            identity_schema = _text(
-                identity["identity_schema"],
-                path=(
-                    f"{selected_path}.operation_identity.identity_schema"
-                ),
-                code=code,
-            )
-            if identity_schema != _OPERATION_IDENTITY_SCHEMA:
-                _fail(
-                    code,
-                    f"{selected_path}.operation_identity.identity_schema",
-                    "operation identity schema is incorrect",
+            derivation_parent_root = derived_identity.derivation_parent_root
+            if derivation_parent_root is not None:
+                matching_derivation_parents = tuple(
+                    producer
+                    for producer in producers
+                    if producer.variant == "operation"
+                    and producer.primary_fact_root == derivation_parent_root
+                    and producer.producer_root != operation_producer_root
                 )
-            identity_effect_id = _text(
-                identity["effect_id"],
-                path=f"{selected_path}.operation_identity.effect_id",
-                code=code,
-            )
-            _optional_text_value(identity["occurrence_id"], path=f"{selected_path}.operation_identity.occurrence_id", code=code)
-            occurrence_preimage_path = (
-                f"{selected_path}.operation_identity.occurrence_preimage"
-            )
-            occurrence_preimage = _mapping(
-                identity["occurrence_preimage"],
-                path=occurrence_preimage_path,
-                code=code,
-            )
-            required_occurrence_fields = frozenset(
-                {
-                    "effect_id",
-                    "source_unit_id",
-                    "source_artifact_id",
-                    "source_span",
-                    "source_quote_hash",
-                    "effective",
-                    "atomic_group_id",
-                    "predecessor",
-                }
-            )
-            if not required_occurrence_fields.issubset(occurrence_preimage):
-                _fail(
-                    code,
-                    occurrence_preimage_path,
-                    "operation identity omits occurrence-source derivations",
-                )
-            occurrence_effect_id = _text(
-                occurrence_preimage["effect_id"],
-                path=f"{occurrence_preimage_path}.effect_id",
-                code=code,
-            )
-            source_unit_id = _text(
-                occurrence_preimage["source_unit_id"],
-                path=f"{occurrence_preimage_path}.source_unit_id",
-                code=code,
-            )
-            source_artifact_id = _text(
-                occurrence_preimage["source_artifact_id"],
-                path=f"{occurrence_preimage_path}.source_artifact_id",
-                code=code,
-            )
-            source_quote_hash = _text(
-                occurrence_preimage["source_quote_hash"],
-                path=f"{occurrence_preimage_path}.source_quote_hash",
-                code=code,
-            )
-            occurrence_effective = _text(
-                occurrence_preimage["effective"],
-                path=f"{occurrence_preimage_path}.effective",
-                code=code,
-            )
-            atomic_group_id = _text(
-                occurrence_preimage["atomic_group_id"],
-                path=f"{occurrence_preimage_path}.atomic_group_id",
-                code=code,
-            )
-            occurrence_span_value = occurrence_preimage["source_span"]
-            occurrence_span: tuple[int, int] | None = None
-            if occurrence_span_value is not None:
-                occurrence_span_items = _list(
-                    occurrence_span_value,
-                    path=f"{occurrence_preimage_path}.source_span",
-                    code=code,
-                )
-                if len(occurrence_span_items) != 2:
+                if len(matching_derivation_parents) != 1:
                     _fail(
                         code,
-                        f"{occurrence_preimage_path}.source_span",
-                        "operation source span must contain two coordinates",
+                        (
+                            f"{selected_path}.operation_identity."
+                            "occurrence_preimage.derivation"
+                        ),
+                        "occurrence derivation does not rejoin one declared parent",
                     )
-                span_start, span_end = occurrence_span_items
-                occurrence_span = (
-                    _integer(
-                        span_start,
-                        path=f"{occurrence_preimage_path}.source_span[0]",
-                        code=code,
-                    ),
-                    _integer(
-                        span_end,
-                        path=f"{occurrence_preimage_path}.source_span[1]",
-                        code=code,
-                    ),
-                )
-            _closed_text_list(identity["residual_codes"], path=f"{selected_path}.operation_identity.residual_codes", code=code, unique=True)
-            expected_operation_root = _identity_hash(
-                {"schema": _OPERATION_OCCURRENCE_SCHEMA, "identity": identity}
-            )
-            if operation_occurrence_root != expected_operation_root:
-                _fail(code, f"{selected_path}.operation_identity", "operation identity does not reconstruct its declared occurrence")
             operation_id = _text(selected["op_id"], path=f"{selected_path}.op_id", code=code)
             if not operation_id:
                 _fail(code, f"{selected_path}.op_id", "selected operation id is empty")
@@ -4238,14 +4610,57 @@ def _validate_standalone_planning_inputs(
                 path=f"{selected_path}.source",
                 code=code,
             )
+            effect_body = derived_identity.effect_body
+            if effect_body is not None:
+                decoded_effect_body = _mapping(
+                    _decode(
+                        effect_body,
+                        path=(
+                            f"{selected_path}.operation_identity."
+                            "derived_effect_body"
+                        ),
+                    ),
+                    path=(
+                        f"{selected_path}.operation_identity."
+                        "derived_effect_body"
+                    ),
+                    code=code,
+                )
+                source_projection = _mapping(
+                    selected["source"],
+                    path=f"{selected_path}.source",
+                    code=code,
+                )
+                for source_name in (
+                    "effective",
+                    "enacted",
+                    "expires",
+                    "expires_original",
+                    "commencement_source",
+                    "authority_layer",
+                    "legal_status",
+                    "branch_id",
+                    "scenario_id",
+                ):
+                    if decoded_effect_body[source_name] != source_projection[source_name]:
+                        _fail(
+                            code,
+                            (
+                                f"{selected_path}.operation_identity."
+                                f"occurrence_preimage.effect_body.{source_name}"
+                            ),
+                            "unresolved effect source fact does not rejoin the selected source",
+                        )
             if (
-                occurrence_effect_id != identity_effect_id
-                or source_unit_id != source_fact.statute_id
-                or source_artifact_id != source_fact.source_artifact_id
-                or occurrence_span != source_fact.source_span
-                or source_quote_hash != source_fact.source_quote_hash
-                or occurrence_effective != source_fact.effective
-                or atomic_group_id != (operation_group_id or "")
+                derived_identity.source_unit_id != source_fact.statute_id
+                or derived_identity.source_artifact_id
+                != source_fact.source_artifact_id
+                or derived_identity.source_span != source_fact.source_span
+                or derived_identity.source_quote_hash
+                != source_fact.source_quote_hash
+                or derived_identity.effective != source_fact.effective
+                or derived_identity.atomic_group_id
+                != (operation_group_id or "")
             ):
                 _fail(
                     code,

@@ -9447,6 +9447,24 @@ class TestDeclaredProducerPopulation:
             "branch_id": source.branch_id,
             "scenario_id": source.scenario_id,
         }
+        identity = selected["operation_identity"]
+        assert frozenset(identity) == frozenset(
+            {
+                "identity_schema",
+                "occurrence_preimage",
+                "occurrence_id",
+                "residual_codes",
+            }
+        )
+        assert identity["occurrence_id"] is None
+        assert identity["residual_codes"] == [
+            "occurrence_effect_moment_missing"
+        ]
+        occurrence_preimage = identity["occurrence_preimage"]
+        assert occurrence_preimage["variant"] == "unresolved"
+        assert occurrence_preimage["effect_body"] is None
+        assert occurrence_preimage["predecessor"] is None
+        assert occurrence_preimage["derivation"] is None
 
     def test_legacy_standalone_event_route_is_explicitly_unavailable(
         self,

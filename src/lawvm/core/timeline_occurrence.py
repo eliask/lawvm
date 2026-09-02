@@ -80,6 +80,7 @@ from lawvm.core.timeline_plan import (
     TimelinePlanOperationIdentity,
 )
 from lawvm.core.operation_calculus import (
+    OperationIdentityPopulationRow,
     OperationIdentityPopulationProjection,
     project_operation_producer_identity,
 )
@@ -2566,10 +2567,10 @@ TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE = (
     "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA = (
-    "timeline.output_account_root.internal.v6"
+    "timeline.output_account_root.internal.v7"
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v6"
+    "timeline.output_account.complete_declared_output_account.v7"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
@@ -2590,10 +2591,10 @@ _TIMELINE_FROZEN_RECONCILIATION_SCHEMA = (
     "timeline.frozen_reconciliation_receipt_population.internal.v1"
 )
 _TIMELINE_FROZEN_STANDALONE_PLANNING_INPUT_SCHEMA = (
-    "timeline.frozen_standalone_planning_input_population.internal.v1"
+    "timeline.frozen_standalone_planning_input_population.internal.v2"
 )
 _TIMELINE_STANDALONE_PLANNING_INPUT_SCHEMA = (
-    "timeline.standalone_event.planning_input.internal.v1"
+    "timeline.standalone_event.planning_input.internal.v2"
 )
 _TIMELINE_FROZEN_APPLICATION_SCHEMA = (
     "timeline.frozen_standalone_event_terminal_population.internal.v5"
@@ -8319,6 +8320,111 @@ def _timeline_declared_population_primitive(
     }
 
 
+def _timeline_selected_operation_identity_primitive(
+    row: OperationIdentityPopulationRow,
+    _row_type: type[OperationIdentityPopulationRow] = (
+        OperationIdentityPopulationRow
+    ),
+    _project_identity: Callable[[OperationIdentityPopulationRow], JsonValue] = (
+        project_operation_producer_identity
+    ),
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _decode: Callable[[bytes], JsonValue] = (
+        _decode_timeline_canonical_preimage
+    ),
+) -> JsonValue:
+    """Close one selected-operation occurrence preimage and its projections."""
+
+    if type(row) is not _row_type:
+        raise TypeError("selected operation identity row must be exact")
+    identity = _decode(_canonical_bytes(_project_identity(row)))
+    if type(identity) is not dict:
+        raise TypeError("selected operation identity must detach as an object")
+    if frozenset(identity) != frozenset(
+        {
+            "identity_schema",
+            "effect_id",
+            "occurrence_id",
+            "occurrence_preimage",
+            "residual_codes",
+        }
+    ):
+        raise ValueError("selected operation identity projection is not exact")
+    producer_preimage = identity["occurrence_preimage"]
+    if type(producer_preimage) is not dict:
+        raise TypeError("selected operation occurrence preimage must be an object")
+    common_fields = frozenset(
+        {
+            "effect_id",
+            "source_unit_id",
+            "source_artifact_id",
+            "source_span",
+            "source_quote_hash",
+            "effective",
+            "atomic_group_id",
+            "predecessor",
+        }
+    )
+    optional_fields = frozenset({"effect_body", "derivation"})
+    if (
+        not common_fields.issubset(producer_preimage)
+        or not frozenset(producer_preimage).issubset(
+            common_fields | optional_fields
+        )
+    ):
+        raise ValueError("selected operation occurrence preimage is not closed")
+    occurrence_id = identity["occurrence_id"]
+    residual_codes = identity["residual_codes"]
+    if type(residual_codes) is not list:
+        raise TypeError("selected operation residual codes must detach as a list")
+    if occurrence_id is None:
+        if not residual_codes:
+            raise ValueError(
+                "unresolved selected operation identity must retain a blocker"
+            )
+        variant = "unresolved"
+    else:
+        if type(occurrence_id) is not str or residual_codes:
+            raise ValueError(
+                "resolved selected operation identity must have one id and no blocker"
+            )
+        variant = "resolved"
+    effect_id = producer_preimage["effect_id"]
+    effect_body = (
+        producer_preimage["effect_body"]
+        if "effect_body" in producer_preimage
+        else None
+    )
+    if (effect_id == "") != (effect_body is not None):
+        raise ValueError(
+            "selected operation effect body must occur exactly when its effect id is missing"
+        )
+    occurrence_preimage: dict[str, JsonValue] = {
+        "variant": variant,
+        "effect_id": effect_id,
+        "source_unit_id": producer_preimage["source_unit_id"],
+        "source_artifact_id": producer_preimage["source_artifact_id"],
+        "source_span": producer_preimage["source_span"],
+        "source_quote_hash": producer_preimage["source_quote_hash"],
+        "effective": producer_preimage["effective"],
+        "atomic_group_id": producer_preimage["atomic_group_id"],
+        "predecessor": producer_preimage["predecessor"],
+        "derivation": (
+            producer_preimage["derivation"]
+            if "derivation" in producer_preimage
+            else None
+        ),
+        "effect_body": effect_body,
+    }
+    return {
+        "identity_schema": identity["identity_schema"],
+        "occurrence_preimage": occurrence_preimage,
+        # Diagnostic projections: the verifier derives both from the preimage.
+        "occurrence_id": occurrence_id,
+        "residual_codes": residual_codes,
+    }
+
+
 def _timeline_standalone_planning_input_primitive(
     request: StandaloneEventPlanningRequest,
     *,
@@ -8338,8 +8444,10 @@ def _timeline_standalone_planning_input_primitive(
     _project_source: Callable[[OperationSource], JsonValue] = (
         _timeline_input_source_projection
     ),
-    _project_operation_identity: Callable[..., JsonValue] = (
-        project_operation_producer_identity
+    _project_operation_identity: Callable[
+        [OperationIdentityPopulationRow], JsonValue
+    ] = (
+        _timeline_selected_operation_identity_primitive
     ),
     _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
     _decode: Callable[[bytes], JsonValue] = (
@@ -8449,9 +8557,7 @@ def _timeline_standalone_planning_input_primitive(
             raise ValueError(
                 "selected planning input does not rejoin its exact operation authority"
             )
-        operation_identity = _decode(
-            _canonical_bytes(_project_operation_identity(identity_row))
-        )
+        operation_identity = _project_operation_identity(identity_row)
         if type(operation_identity) is not dict:
             raise TypeError("selected operation identity must detach as an object")
         if (

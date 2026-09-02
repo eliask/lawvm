@@ -151,6 +151,7 @@ def _finish_one(
 
 def _standalone_input_population(
     event: TemporalEvent,
+    operations: tuple[LegalOperation, ...] = (),
 ) -> StandaloneEventPlanningInputPopulation:
     from lawvm.core.operation_calculus import (
         project_operation_identity_population,
@@ -181,7 +182,7 @@ def _standalone_input_population(
         authorization_root=_ROOT_A,
         authority_context_root=_ROOT_A,
         label_normalization_root=_ROOT_A,
-        operation_count=0,
+        operation_count=len(operations),
         temporal_event_count=1,
         migration_event_count=0,
         authorization_count=0,
@@ -201,7 +202,7 @@ def _standalone_input_population(
         selections=(
             _temporal_event_authority_binding(
                 event,
-                [],
+                list(operations),
                 event_occurrence_coordinate=0,
             ),
         ),
@@ -210,9 +211,9 @@ def _standalone_input_population(
     )
     return StandaloneEventPlanningInputPopulation(
         base_statute_id="test/statute",
-        operations=(),
+        operations=operations,
         operation_identity_population=project_operation_identity_population(
-            ()
+            operations
         ),
         temporal_event_population=event_population,
         authority_selection_population=authority_population,
@@ -320,6 +321,162 @@ def _finish_with_accepted_standalone_event(
     return workspace.finish()
 
 
+def _finish_with_selected_standalone_event(
+    *,
+    effective: str,
+    statute_id: str = "test/amendment",
+    with_source_anchor: bool = True,
+    unresolved_effect: bool = False,
+) -> TimelineMapWorkspaceFinishBundle:
+    from lawvm.core.branch_authority import branch_context_from_source
+    from lawvm.core.temporal import (
+        TemporalEventBindingMode,
+    )
+    from lawvm.core.timeline_occurrence import (
+        STANDALONE_EVENT_PLANNING_POLICY_ID,
+        BaseVersionProducer,
+        StandaloneEventPlanApplied,
+        StandaloneEventSelectedOperationWriterSubject,
+        StandaloneEventWriteBatch,
+        TemporalEventVersionProducer,
+        timeline_temporal_event_occurrence_root,
+    )
+    from lawvm.core.timeline_temporal_events import (
+        plan_standalone_temporal_event,
+    )
+
+    address = LegalAddress(path=(("section", "1"),))
+    source_anchor = (
+        SourceAnchor(
+            source_artifact_id="artifact:test/amendment",
+            byte_offset=7,
+            byte_len=11,
+            quote_hash=_ROOT_B,
+        )
+        if with_source_anchor
+        else None
+    )
+    source = OperationSource(
+        statute_id=statute_id,
+        enacted="2000-01-01",
+        effective=effective,
+        source_anchor=source_anchor,
+    )
+    malformed_attrs: Any = {"non_canonical": b"payload"}
+    operation = LegalOperation(
+        op_id="operation:source",
+        action=StructuralAction.REPLACE,
+        target=address,
+        sequence=0,
+        payload=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                text="unresolved effect",
+                attrs=malformed_attrs,
+            )
+            if unresolved_effect
+            else None
+        ),
+        source=source,
+        group_id="group:standalone",
+    )
+    event = TemporalEvent(
+        event_id="event:operation-provenance",
+        kind="expire",
+        group_id="group:standalone",
+        binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+        effective="2000-01-01",
+        expires="2000-01-01",
+        scope=TemporalScope(
+            target_statute="test/statute",
+            exact_addresses=(address,),
+        ),
+    )
+    input_population = _standalone_input_population(event, (operation,))
+    input_root = input_population.temporal_event_population.input_account_root
+    base_producer = BaseVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=_ROOT_A,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        base_occurrence_root=_ROOT_A,
+        terminal_receipt_root=_ROOT_A,
+        seed_kind="structural",
+    )
+    identity_row = input_population.operation_identity_population.rows[0]
+    operation_occurrence_root = (
+        identity_row.producer_identity.producer_occurrence_root
+    )
+    operation_producer = OperationVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        operation_occurrence_root=operation_occurrence_root,
+        candidate_occurrence_root=timeline_identity_hash(
+            {
+                "schema": "timeline.operation_candidate_occurrence.internal.v2",
+                "operation_occurrence_root": operation_occurrence_root,
+            }
+        ),
+        execution_terminal_receipt_root=timeline_identity_hash(
+            {
+                "schema": "timeline.operation_terminal.internal.v2",
+                "operation_occurrence_root": operation_occurrence_root,
+            }
+        ),
+    )
+    event_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=timeline_temporal_event_occurrence_root(event),
+    )
+    workspace = TimelineMapWorkspace(
+        base_statute_id="test/statute",
+        legacy_input_account_root=input_root,
+    )
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(base_producer,),
+            operation=(operation_producer,),
+            temporal_event=(event_producer,),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    workspace.seed_base_structural_version(
+        address=address,
+        version=_version("selected"),
+        producer=base_producer,
+    )
+    subject = StandaloneEventSelectedOperationWriterSubject(
+        event=event,
+        event_producer=event_producer,
+        target_statute="test/statute",
+        authority_source=source,
+        branch_context=branch_context_from_source(source),
+        planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+        selected_operation=operation,
+        selected_operation_producer=operation_producer,
+    )
+    workspace.bind_standalone_event_input_population(
+        input_population,
+        planner=plan_standalone_temporal_event,
+    )
+    request = workspace.build_standalone_event_planning_request(subject)
+    outcome = plan_standalone_temporal_event(request)
+    assert type(outcome) is StandaloneEventWriteBatch
+    application = workspace.apply_standalone_event_plan(outcome)
+    assert type(application) is StandaloneEventPlanApplied
+    return workspace.finish()
+
+
 def _roots(
     bundle: TimelineMapWorkspaceFinishBundle,
 ) -> tuple[str, str, str]:
@@ -335,6 +492,91 @@ def _decoded(value: bytes) -> dict[str, Any]:
     decoded = json.loads(value)
     assert type(decoded) is dict
     return decoded
+
+
+def _rollback_output_account_v7_to_v6(account: dict[str, Any]) -> None:
+    """Reconstruct the exact v6 open identity-result grammar from v7."""
+
+    relation = account["standalone_planning_inputs"]
+    relation["schema"] = (
+        "timeline.frozen_standalone_planning_input_population.internal.v1"
+    )
+    replacements: dict[str, str] = {}
+    for planning_input in relation["planning_inputs"]:
+        old_root = planning_input["planning_input_root"]
+        planning_input["schema"] = (
+            "timeline.standalone_event.planning_input.internal.v1"
+        )
+        authority = planning_input["authority_binding"]
+        if authority["variant"] == "selected_operation":
+            identity = authority["selected_operation"]["operation_identity"]
+            closed_preimage = identity["occurrence_preimage"]
+            producer_preimage = {
+                name: closed_preimage[name]
+                for name in (
+                    "effect_id",
+                    "source_unit_id",
+                    "source_artifact_id",
+                    "source_span",
+                    "source_quote_hash",
+                    "effective",
+                    "atomic_group_id",
+                    "predecessor",
+                )
+            }
+            if closed_preimage["effect_body"] is not None:
+                producer_preimage["effect_body"] = closed_preimage[
+                    "effect_body"
+                ]
+            if closed_preimage["derivation"] is not None:
+                producer_preimage["derivation"] = closed_preimage[
+                    "derivation"
+                ]
+            authority["selected_operation"]["operation_identity"] = {
+                "identity_schema": identity["identity_schema"],
+                "effect_id": closed_preimage["effect_id"],
+                "occurrence_id": identity["occurrence_id"],
+                "occurrence_preimage": producer_preimage,
+                "residual_codes": identity["residual_codes"],
+            }
+        body = {
+            name: value
+            for name, value in planning_input.items()
+            if name != "planning_input_root"
+        }
+        new_root = timeline_identity_hash(body)
+        planning_input["planning_input_root"] = new_root
+        replacements[old_root] = new_root
+
+    def replace_references(value: Any) -> Any:
+        if type(value) is dict:
+            for name, item in value.items():
+                value[name] = replace_references(item)
+            return value
+        if type(value) is list:
+            for index, item in enumerate(value):
+                value[index] = replace_references(item)
+            return value
+        if type(value) is str and value in replacements:
+            return replacements[value]
+        return value
+
+    replace_references(account)
+    relation["population_root"] = timeline_identity_hash(
+        {
+            "schema": (
+                "timeline.standalone_event.planning_input.internal.v1.population"
+            ),
+            "planning_input_roots": sorted(
+                planning_input["planning_input_root"]
+                for planning_input in relation["planning_inputs"]
+            ),
+        }
+    )
+    account["schema"] = "timeline.output_account_root.internal.v6"
+    account["profile"] = (
+        "timeline.output_account.complete_declared_output_account.v6"
+    )
 
 
 def _rollback_output_account_v6_to_v5(account: dict[str, Any]) -> None:
@@ -500,13 +742,23 @@ def test_frozen_root_inventory_has_exact_profiles_and_baseline_pins() -> None:
     assert _roots(bundle) == (
         "sha256:eb303221782f60a290fa5b94e8e6d14c483e21d0f7c1cebc0f5107374d9a3c0e",
         "sha256:52668d0a0ccec3a170dc359f39310c9dec64c8f7aecf130b5ebe4ccb2eb34099",
-        "sha256:a406bdfecd5ff722e5fe72d7196e7f2d18ea43487aaf5f8e8bac74dc4e5fec92",
+        "sha256:a0b649cecd529363a8f0cc77a510d4a559ab87b05e8853e8b612be1669a95ec4",
     )
 
 
-def test_output_account_v6_has_exact_v5_v4_and_v3_rollback_witness() -> None:
+def test_output_account_v7_has_exact_v6_v5_v4_and_v3_rollback_witness() -> None:
     bundle, _ = _finish_one()
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
+    _rollback_output_account_v7_to_v6(account)
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v6",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v6"
+        ),
+    ) == (
+        "sha256:a406bdfecd5ff722e5fe72d7196e7f2d18ea43487aaf5f8e8bac74dc4e5fec92"
+    )
     _rollback_output_account_v6_to_v5(account)
     assert _timeline_output_account_root(
         canonical_json_bytes(account),
@@ -553,11 +805,21 @@ def test_output_account_v6_has_exact_v5_v4_and_v3_rollback_witness() -> None:
     )
 
 
-def test_output_account_v6_standalone_owner_has_exact_v5_v4_v3_rollback_witness(
+def test_output_account_v7_standalone_owner_has_exact_v6_v5_v4_v3_rollback_witness(
 ) -> None:
     bundle = _finish_with_accepted_standalone_event((0, 1))
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
     assert bundle.frozen_product.root_inventory.output_account.baseline_root == (
+        "sha256:db358590193094bb6ffc2bb879896a0bb1ab029b15bcc649ed29dee12f2fb60c"
+    )
+    _rollback_output_account_v7_to_v6(account)
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v6",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v6"
+        ),
+    ) == (
         "sha256:3eed0b2b4588f3cc8617ac3e39ab203b55a4aa674b8511e14b769b6d3f5c0bb1"
     )
     _rollback_output_account_v6_to_v5(account)
@@ -609,11 +871,77 @@ def test_output_account_v6_standalone_owner_has_exact_v5_v4_v3_rollback_witness(
     )
 
 
+def test_output_account_v7_selected_identity_has_exact_rollback_chain() -> None:
+    bundle = _finish_with_selected_standalone_event(effective="")
+    account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
+    assert bundle.frozen_product.root_inventory.output_account.baseline_root == (
+        "sha256:6d9929d209347e871e73585db02f6f76d3315a7514b8e1488aba0138fa1278f6"
+    )
+    _rollback_output_account_v7_to_v6(account)
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v6",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v6"
+        ),
+    ) == (
+        "sha256:1d7c4bb4a0088ebb213ec2145e6787e631a69bab16ceeb5be1734f8cff6ac5cc"
+    )
+    _rollback_output_account_v6_to_v5(account)
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v5",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v5"
+        ),
+    ) == (
+        "sha256:89358d1079582c251de155a1919c03ec8392cfd6f82e0ebd407b719fe058e3a9"
+    )
+    account["schema"] = "timeline.output_account_root.internal.v4"
+    account["profile"] = (
+        "timeline.output_account.complete_declared_output_account.v4"
+    )
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v4",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v4"
+        ),
+    ) == (
+        "sha256:5b1d3defedbd750337799b100817245911488f1f9e63b6e115c20816d45952b4"
+    )
+    account["schema"] = "timeline.output_account_root.internal.v3"
+    account["profile"] = (
+        "timeline.output_account.complete_declared_output_account.v3"
+    )
+    account["produced_outputs"]["schema"] = (
+        "timeline.frozen_produced_output_ledger.internal.v1"
+    )
+    for row in account["produced_outputs"]["rows"]:
+        del row["final_version"]
+    account["standalone_event_terminals"]["schema"] = (
+        "timeline.frozen_standalone_event_terminal_population.internal.v3"
+    )
+    for terminal in account["standalone_event_terminals"]["terminals"]:
+        for write in terminal["planning_outcome"].get("writes", []):
+            del write["event_subject"]
+    assert _timeline_output_account_root(
+        canonical_json_bytes(account),
+        _schema="timeline.output_account_root.internal.v3",
+        _profile=(
+            "timeline.output_account.complete_declared_output_account.v3"
+        ),
+    ) == (
+        "sha256:2327bb9af691628b4173c8f2bd216940085e7fee2afbf3a7e801293feda24090"
+    )
+
+
 def test_output_account_v3_schema_advance_is_exact() -> None:
     bundle, _ = _finish_one()
     account = _decoded(
         bundle.frozen_product.output_account.canonical_preimage
     )
+    _rollback_output_account_v7_to_v6(account)
     _rollback_output_account_v6_to_v5(account)
     account["schema"] = "timeline.output_account_root.internal.v2"
     account["profile"] = (
