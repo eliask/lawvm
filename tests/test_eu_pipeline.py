@@ -752,8 +752,8 @@ def test_replay_statute_collects_eu_adjudications(monkeypatch, tmp_path) -> None
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
-        return "timelines"
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+        return "timelines", None
 
     class _Pit(IRStatute):
         pass
@@ -769,7 +769,7 @@ def test_replay_statute_collects_eu_adjudications(monkeypatch, tmp_path) -> None
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result: EUReplayResult = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
@@ -798,15 +798,15 @@ def test_replay_statute_projects_pipeline_diagnostics_to_adjudications(monkeypat
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
-        return "timelines"
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
@@ -894,9 +894,9 @@ def test_replay_statute_projects_parser_diagnostics_to_adjudications(monkeypatch
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
         assert ops == []
-        return "timelines"
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -904,7 +904,7 @@ def test_replay_statute_projects_parser_diagnostics_to_adjudications(monkeypatch
     monkeypatch.setattr(EUReplayPipeline, "discover_affecting_acts", fake_discover_affecting_acts)
     monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fake_fetch_amendment_text)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
@@ -939,9 +939,9 @@ def test_replay_statute_projects_unsupported_parser_action_to_adjudications(monk
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
         assert ops == []
-        return "timelines"
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -949,7 +949,7 @@ def test_replay_statute_projects_unsupported_parser_action_to_adjudications(monk
     monkeypatch.setattr(EUReplayPipeline, "discover_affecting_acts", fake_discover_affecting_acts)
     monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fake_fetch_amendment_text)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
@@ -985,9 +985,9 @@ def test_replay_statute_projects_unknown_operative_parser_segment_to_adjudicatio
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
         assert ops == []
-        return "timelines"
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -995,7 +995,7 @@ def test_replay_statute_projects_unknown_operative_parser_segment_to_adjudicatio
     monkeypatch.setattr(EUReplayPipeline, "discover_affecting_acts", fake_discover_affecting_acts)
     monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fake_fetch_amendment_text)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
@@ -1100,15 +1100,15 @@ def test_replay_statute_collects_text_duplication_adjudications(monkeypatch, tmp
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
-        return "timelines"
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result: EUReplayResult = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
@@ -1162,15 +1162,15 @@ def test_replay_statute_collects_apply_step_and_phase_duplication_adjudications(
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
-        return "timelines"
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return duplicated
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result: EUReplayResult = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
@@ -1214,16 +1214,16 @@ def test_replay_statute_threads_temporal_events_into_compile_timelines(
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
         seen["temporal_events"] = temporal_events
-        return "timelines"
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     result: EUReplayResult = EUReplayPipeline(cache_dir=tmp_path).replay_statute(

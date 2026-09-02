@@ -443,15 +443,15 @@ def test_replay_statute_routes_apply_through_conserved_wrapper(monkeypatch, tmp_
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
-        return "timelines"
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     # Spy: replace ``apply_eu_ops_conserved`` in the pipeline module with a
@@ -557,16 +557,16 @@ def test_replay_statute_withholds_same_moment_conflicts_before_apply_and_timelin
 
     timeline_inputs: list[list[str]] = []
 
-    def fake_compile_timelines(_base: IRStatute, ops, temporal_events=()):
+    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
         timeline_inputs.append([op.op_id for op in ops])
-        return "timelines"
+        return "timelines", None
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", fake_compile_timelines)
+    monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
 
     apply_inputs: list[list[str]] = []
@@ -656,7 +656,9 @@ def test_replay_statute_propagates_partial_adjudications_on_apply_raise(
 
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
-    monkeypatch.setattr("lawvm.eu.pipeline.compile_timelines", lambda *a, **kw: "timelines")
+    monkeypatch.setattr(
+        "lawvm.eu.pipeline._compile_eu_timelines", lambda *a, **kw: ("timelines", None)
+    )
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", lambda *a, **kw: baseline)
 
     raise_message = "synthesized mid-apply raise (e.g. eu strict_action_family=True)"

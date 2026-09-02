@@ -407,14 +407,14 @@ root, crosswalk exact consumers, then rename or retire the predecessor claim.
 
 The serving timeline's incumbent final-version root still commits
 `irnode_content_hash`; it therefore omits IR attrs and structure when flattened
-text is unchanged. `TimelineCompleteVersionIndexAccount` carries the typed
-`text_only_content_root` residual, bound to this program owner and the omitted
-`attrs` and `structure` dimensions. The residual is evidence-account data and
-is deliberately excluded from `complete_index_root` and committed product
-digests. This records the current nonclaim; it is not a replacement state root
-or authority for a later cutover. Enrichment admission and changed-field
-accounting use the full canonical IR projection independently of that
-incumbent identity limitation.
+text is unchanged. The current timeline-output owner assigns this text-only
+fingerprint limitation and its omitted `attrs` and `structure` dimensions to
+this program; see
+[LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md). The
+current fingerprint remains inside the frozen output roots, but does not
+establish `LegalStateValue` or resolve the later structural-value work.
+Enrichment admission and changed-field accounting use the full canonical IR
+projection independently of that incumbent identity limitation.
 
 ## 9. Closure computation and independent checking
 

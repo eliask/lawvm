@@ -611,11 +611,14 @@ def _optional_root(
 
 def _content_digest(value: Primitive, *, path: str) -> str:
     digest = _text(value, path=path)
-    if len(digest) != 64 or any(character not in _ROOT_HEX for character in digest):
+    if digest and (
+        len(digest) != 64
+        or any(character not in _ROOT_HEX for character in digest)
+    ):
         _fail(
             TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
             path,
-            "content root must be one lowercase SHA-256 digest",
+            "content root must be empty or one lowercase SHA-256 digest",
         )
     return digest
 

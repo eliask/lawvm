@@ -329,8 +329,6 @@ from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
     OutputKey,
     TemporalEventVersionProducer,
-    TimelineHistoryCandidateOccurrence,
-    TimelineHistoryOriginKind,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineProducedVersionOutputRole,
@@ -341,7 +339,6 @@ from lawvm.core.timeline_occurrence import (
     _compute_row_identity,
     _compute_row_root,
 )
-from lawvm.core.timeline_plan import TimelinePlanOperationIdentity
 from lawvm.substrate.canonical_json import semantic_hash
 from lawvm.substrate.transition_graph_interlinks import (
     LawvmInterlinkRow,
@@ -397,42 +394,6 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
     event_successor = replace(event, event_occurrence_root=root_b)
     assert event_successor.producer_root != event.producer_root
     assert event_successor != event
-
-    identity_a = TimelinePlanOperationIdentity(
-        effect_id="effect-a",
-        occurrence_id="occ-a",
-        identity_status="resolved",
-    )
-    identity_b = TimelinePlanOperationIdentity(
-        effect_id="effect-b",
-        occurrence_id="occ-b",
-        identity_status="resolved",
-    )
-    candidate = TimelineHistoryCandidateOccurrence(
-        population_kind=TimelineHistoryOriginKind.EXECUTED_OPERATION,
-        subject=None,
-        source_instrument_id=None,
-        source_anchor=None,
-        effective=None,
-        enacted=None,
-        expires=None,
-        variant_kind=None,
-        applicability=(),
-        content_hash=None,
-        snapshot_ownership=None,
-        replay_origin_op_id=None,
-        replay_origin_action=None,
-        replay_origin_original_target=None,
-        replay_origin_landed_target=None,
-        replay_origin_declared_destination=None,
-        replay_origin_resolved_effective=None,
-        producer_identity=identity_a,
-    )
-    candidate_successor = replace(candidate, producer_identity=identity_b)
-    assert candidate.producer_occurrence_id == "occ-a"
-    assert candidate_successor.producer_occurrence_id == "occ-b"
-    assert candidate_successor.occurrence_root() != candidate.occurrence_root()
-    assert candidate_successor != candidate
 
     version_content = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
     version = ProvisionVersion(
@@ -559,9 +520,7 @@ def test_timeline_stored_derived_fields_are_replace_safe() -> None:
 
     # The stored init=False fields are excluded from dataclass equality/hash;
     # each successor's semantic root still changes when an input changes.
-    assert semantic_hash({"base": base.producer_root}) != semantic_hash(
-        {"base": base_successor.producer_root}
-    )
+    assert semantic_hash({"base": base.producer_root}) != semantic_hash({"base": base_successor.producer_root})
 
 
 def test_operation_identity_population_projection_is_replace_safe() -> None:

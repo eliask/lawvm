@@ -2384,15 +2384,3 @@ def plan_standalone_temporal_event(
         address_outcomes=tuple(address_outcomes),
         diagnostics=tuple(diagnostics),
     )
-
-
-def apply_standalone_temporal_event(
-    request: StandaloneEventPlanningRequest,
-    *,
-    _planner: Callable[
-        [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
-    ] = plan_standalone_temporal_event,
-) -> StandaloneEventPlanningOutcome:
-    """Non-mutating predecessor alias retained until the deletion stage."""
-
-    return _planner(request)

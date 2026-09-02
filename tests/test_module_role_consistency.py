@@ -50,15 +50,6 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "test_fi_appendix_vision_canary, run manually / in the canary gate — a "
         "validation tool, not a production-pipeline importer by design."
     ),
-    "lawvm.core.timeline_output_verification": (
-        "W1 step-7 independent frozen-output verifier: recomputes the three "
-        "timeline output roots and the complete account from frozen primitives "
-        "in its own module/binding environment, deliberately importing nothing "
-        "from the producer. Exercised by test_timeline_output_verification "
-        "(hostile replacement matrix + liveness battery); production wiring is "
-        "the step-8 current-contract publication, at which point this entry is "
-        "removed (one-way ratchet shrink: frontier wired to production)."
-    ),
     "lawvm.core.cross_act_same_moment": (
         "Shared same-moment conflict detector frontier; synthetic coverage exists, "
         "production EE/UK wiring is intentionally deferred to the refactor wave."

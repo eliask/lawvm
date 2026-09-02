@@ -60,6 +60,12 @@ source-unit compilation, whole-work program, effective-time plan, binding,
 admission, transition, state/lineage, timeline output/freeze, and
 materialization owners.
 
+The bounded current raw timeline-output/freeze proposition is owned by
+[LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md). It
+covers the ops-first compile product and its positive-verification boundary;
+states-first UK ingestion and scheduler-derived runtime maps remain outside
+that proposition.
+
 | Waist | Canonical input type | Canonical output type | Coverage cert | Authority |
 |---|---|---|---|---|
 | source_identity | exact compilation claim + candidate-neutral compiler-source requirements + checkpointed source-account revisions/universe (TODAY: separate substrate source/source-history/source-use lineages and legacy sid/bytes paths coexist) | immutable selected compiler-source set and exact selected-source reads, or typed frontier, with complete requirement/candidate/group/read accounts | every required use and group, every admitted candidate, and every selected-source read has exactly one terminal | source/evidence only, non-executable; parsing, replay, oracle agreement, and read failure cannot select or substitute a source |

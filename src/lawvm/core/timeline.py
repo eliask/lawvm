@@ -114,10 +114,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
     TimelineBoundVersionSeedAccount,
-    TimelineHistoryBaseOccurrencePopulation,
     TimelineHistoryEventOccurrencePopulation,
-    TimelineHistoryEmptyDeclaredPopulation,
-    TimelineHistoryOriginKind,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineTargetBindingAccount,
@@ -126,29 +123,25 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionExecution,
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
+    TimelineFrozenOutputProduct,
     TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
-    TimelineVersionIndexFinalization,
     selected_timeline_snapshot_ownership,
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
-    TimelineCompleteVersionIndexAccount,
     TimelineDeclaredProducerPopulation,
     TimelineProducedVersionOutputRole,
     TimelineMapWorkspace,
-    TimelineProducedVersionJoinPopulations,
-    TimelineProducedVersionLedger,
     _iter_timeline_base_seed_nodes,
     _ordered_temporal_event_population_root,
     _timeline_base_seed_identity_projection,
-    _timeline_base_seed_occurrence_roots,
     _timeline_base_seed_rows,
     _timeline_input_address_projection,
     _timeline_input_rows_root,
     _timeline_input_source_projection as _timeline_input_source_projection,
     _timeline_intrinsic_temporal_event_projection,
     _timeline_input_temporal_event_projection,
-    finalize_timeline_version_index,
+    assemble_timeline_version_index,
     assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
@@ -160,6 +153,11 @@ from lawvm.core.timeline_occurrence import (
     skip_timeline_bound_version_execution,
     timeline_temporal_event_occurrence_root,
     unique_timeline_input_occurrence_ref,
+)
+from lawvm.core.timeline_output_verification import (
+    TimelineOutputVerificationAgreement,
+    TimelineOutputVerificationDisagreement,
+    verify_timeline_frozen_output,
 )
 from lawvm.core.timeline_results import (
     MaterializationCoverage,
@@ -286,12 +284,26 @@ TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID = (
     "timeline.target_bound_from_active_ancestor"
 )
 
-class _OperationProductionRoots(NamedTuple):
-    """Three named roots emitted for one operation occurrence."""
+class TimelineOutputVerificationRefusal(RuntimeError):
+    """The independent checker rejected a frozen serving product."""
 
-    candidate_occurrence_root: str
-    operation_occurrence_root: str
-    execution_terminal_receipt_root: str
+    __slots__ = ("disagreement",)
+
+    def __init__(
+        self,
+        *,
+        disagreement: TimelineOutputVerificationDisagreement,
+    ) -> None:
+        if type(disagreement) is not TimelineOutputVerificationDisagreement:
+            raise TypeError(
+                "disagreement must be TimelineOutputVerificationDisagreement"
+            )
+        self.disagreement = disagreement
+        super().__init__(
+            "timeline frozen output verification disagreed: "
+            f"{disagreement.code.value}:{disagreement.path}:"
+            f"{disagreement.detail}"
+        )
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -1164,11 +1176,10 @@ def compile_timelines(
     version_index_account_out: list[TimelineVersionIndexAccount] | None = None,
     compile_context_root_out: list[str] | None = None,
     accepted_operations_out: list[tuple[LegalOperation, ...]] | None = None,
-    complete_version_index_account_out: (
-        list[TimelineCompleteVersionIndexAccount] | None
+    frozen_output_product_out: list[TimelineFrozenOutputProduct] | None = None,
+    output_verification_agreement_out: (
+        list[TimelineOutputVerificationAgreement] | None
     ) = None,
-    produced_version_ledger_out: list[TimelineProducedVersionLedger] | None = None,
-    join_populations_out: list[TimelineProducedVersionJoinPopulations] | None = None,
     complete_history_input_root: str = "",
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
     label_normalization_policy_id: str | None = None,
@@ -1197,12 +1208,6 @@ def compile_timelines(
     _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
         _ordered_temporal_event_population_root
     ),
-    _finalize_index: Callable[..., TimelineVersionIndexFinalization] = (
-        finalize_timeline_version_index
-    ),
-    _base_occurrence_roots: Callable[..., tuple[str, ...]] = (
-        _timeline_base_seed_occurrence_roots
-    ),
     _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
         _build_timeline_compilation_input_account
     ),
@@ -1211,6 +1216,9 @@ def compile_timelines(
     ] = _timeline_complete_history_input_account_from_legacy,
     _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
         TimelineCompleteHistoryInputAccount
+    ),
+    _assemble_version_index: Callable[..., TimelineVersionIndexAccount] = (
+        assemble_timeline_version_index
     ),
     _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
         TimelineCompilationInputAccount.account_root.fget
@@ -1302,13 +1310,13 @@ def compile_timelines(
                     Optional sink for the typed index of already-executed
                     bound versions.  The index cites landed versions; it
                     does not authorize mutation.
-        complete_version_index_account_out:
-                    Optional sink for the canonical complete version-index
-                    owner. Unlike the other sinks above, this account is built
-                    unconditionally on
-                    every call regardless of whether a sink is supplied or
-                    ``include_plan`` is set; the sink only observes the
-                    already-built owner.  It does not authorize mutation.
+        frozen_output_product_out:
+                    Optional sink for the detached frozen output after the
+                    independent verifier returns positive agreement.
+        output_verification_agreement_out:
+                    Optional sink for that exact positive agreement. A
+                    disagreement raises before either sink or the serving map
+                    is published to the caller.
         complete_history_input_root:
                     Optional raw complete-history-input root. When supplied
                     without the typed account, compile rebuilds the typed
@@ -1317,10 +1325,10 @@ def compile_timelines(
                     ``complete_history_input_account``.
         complete_history_input_account:
                     Exact typed complete-history-input account the
-                    finalization owner binds. When supplied, its
-                    legacy root must join ``plan_input_account_root`` when
-                    that root is also supplied. Finalization binds this
-                    account, not a raw root string.
+                    workspace finish binds. When supplied, its input-account
+                    root must join ``plan_input_account_root`` when that root
+                    is also supplied. Finish binds this account, not a raw
+                    root string.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -1349,10 +1357,10 @@ def compile_timelines(
     def _ensure_empty_timeline(address: LegalAddress) -> None:
         map_workspace.install_empty_timeline(address)
 
-    def _operation_bind_roots(
+    def _operation_producer(
         *,
         occurrence_coordinate: int,
-    ) -> _OperationProductionRoots:
+    ) -> OperationVersionProducer:
         if occurrence_coordinate < 0 or occurrence_coordinate >= len(ops):
             raise ValueError("operation occurrence coordinate is outside input rows")
         core_operation = core_identity_operations[occurrence_coordinate]
@@ -1373,7 +1381,12 @@ def compile_timelines(
         operation_occurrence_root = (
             identity_row.producer_identity.producer_occurrence_root
         )
-        return _OperationProductionRoots(
+        return OperationVersionProducer(
+            input_occurrence_ref=TimelineInputOccurrenceRef(
+                input_account_root=map_workspace._input_account_root,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=occurrence_coordinate,
+            ),
             candidate_occurrence_root=_identity_hash(
                 {
                     "schema": "timeline.operation_candidate_occurrence.internal.v2",
@@ -1396,15 +1409,6 @@ def compile_timelines(
             _identity_hash=_identity_hash,
         )
 
-    def _operation_production_roots(
-        *,
-        occurrence_coordinate: int,
-        address: LegalAddress,
-        version: ProvisionVersion,
-    ) -> _OperationProductionRoots:
-        del address, version
-        return _operation_bind_roots(occurrence_coordinate=occurrence_coordinate)
-
     def _land_produced_version(
         *,
         address: LegalAddress,
@@ -1412,55 +1416,63 @@ def compile_timelines(
         occurrence_coordinate: int,
         output_role: TimelineProducedVersionOutputRole,
     ) -> None:
-        candidate_root, operation_root, execution_root = _operation_production_roots(
+        producer = _operation_producer(
             occurrence_coordinate=occurrence_coordinate,
-            address=address,
-            version=version,
         )
         if output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY:
             map_workspace.land_operation_primary(
                 address=address,
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
-                candidate_occurrence_root=candidate_root,
-                operation_occurrence_root=operation_root,
-                execution_terminal_receipt_root=execution_root,
+                candidate_occurrence_root=producer.candidate_occurrence_root,
+                operation_occurrence_root=producer.operation_occurrence_root,
+                execution_terminal_receipt_root=(
+                    producer.execution_terminal_receipt_root
+                ),
             )
         elif output_role is TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT:
             map_workspace.land_payload_descendant(
                 address=address,
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
-                candidate_occurrence_root=candidate_root,
-                operation_occurrence_root=operation_root,
-                execution_terminal_receipt_root=execution_root,
+                candidate_occurrence_root=producer.candidate_occurrence_root,
+                operation_occurrence_root=producer.operation_occurrence_root,
+                execution_terminal_receipt_root=(
+                    producer.execution_terminal_receipt_root
+                ),
             )
         elif output_role is TimelineProducedVersionOutputRole.RENUMBER_SOURCE:
             map_workspace.land_renumber_source(
                 address=address,
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
-                candidate_occurrence_root=candidate_root,
-                operation_occurrence_root=operation_root,
-                execution_terminal_receipt_root=execution_root,
+                candidate_occurrence_root=producer.candidate_occurrence_root,
+                operation_occurrence_root=producer.operation_occurrence_root,
+                execution_terminal_receipt_root=(
+                    producer.execution_terminal_receipt_root
+                ),
             )
         elif output_role is TimelineProducedVersionOutputRole.RENUMBER_DESTINATION:
             map_workspace.land_renumber_destination(
                 address=address,
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
-                candidate_occurrence_root=candidate_root,
-                operation_occurrence_root=operation_root,
-                execution_terminal_receipt_root=execution_root,
+                candidate_occurrence_root=producer.candidate_occurrence_root,
+                operation_occurrence_root=producer.operation_occurrence_root,
+                execution_terminal_receipt_root=(
+                    producer.execution_terminal_receipt_root
+                ),
             )
         elif output_role is TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT:
             map_workspace.land_ancestor_derived_descendant(
                 address=address,
                 version=version,
                 occurrence_coordinate=occurrence_coordinate,
-                candidate_occurrence_root=candidate_root,
-                operation_occurrence_root=operation_root,
-                execution_terminal_receipt_root=execution_root,
+                candidate_occurrence_root=producer.candidate_occurrence_root,
+                operation_occurrence_root=producer.operation_occurrence_root,
+                execution_terminal_receipt_root=(
+                    producer.execution_terminal_receipt_root
+                ),
             )
         else:
             raise ValueError(f"unsupported produced-version output role: {output_role}")
@@ -1468,17 +1480,8 @@ def compile_timelines(
     def _apply_standalone_temporal_event_with_produced_rows(
         event: TemporalEvent,
         *,
-        event_occurrence_ref: TimelineInputOccurrenceRef | None = None,
+        event_occurrence_ref: TimelineInputOccurrenceRef,
     ) -> None:
-        if event_occurrence_ref is None:
-            unavailable = (
-                map_workspace.apply_legacy_temporal_event_without_produced_rows(
-                    event
-                )
-            )
-            if issue_sink is not None:
-                issue_sink.extend(unavailable.diagnostics)
-            return
         event_root = _event_occurrence_root(event)
         event_producer = TemporalEventVersionProducer(
             event_occurrence_ref=event_occurrence_ref,
@@ -1506,7 +1509,7 @@ def compile_timelines(
                 raise RuntimeError(
                     "selected event operation lost its authority source"
                 )
-            operation_roots = _operation_bind_roots(
+            operation_producer = _operation_producer(
                 occurrence_coordinate=operation_coordinate
             )
             selected_operation = ops[operation_coordinate]
@@ -1518,24 +1521,7 @@ def compile_timelines(
                 branch_context=branch_context_from_source(authority_source),
                 planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
                 selected_operation=selected_operation,
-                selected_operation_producer=OperationVersionProducer(
-                    input_occurrence_ref=TimelineInputOccurrenceRef(
-                        input_account_root=event_occurrence_ref.input_account_root,
-                        population_kind=(
-                            TimelineInputPopulationKind.OPERATION_ROW
-                        ),
-                        occurrence_coordinate=operation_coordinate,
-                    ),
-                    operation_occurrence_root=(
-                        operation_roots.operation_occurrence_root
-                    ),
-                    execution_terminal_receipt_root=(
-                        operation_roots.execution_terminal_receipt_root
-                    ),
-                    candidate_occurrence_root=(
-                        operation_roots.candidate_occurrence_root
-                    ),
-                ),
+                selected_operation_producer=operation_producer,
             )
         request = map_workspace.build_standalone_event_planning_request(subject)
         outcome = _standalone_event_planner(request)
@@ -2563,7 +2549,7 @@ def compile_timelines(
             "complete-history-input account"
         )
     bound_complete_history_input_account = rebuilt_complete_history_input_account
-    map_workspace._legacy_input_account_root = (
+    map_workspace._input_account_root = (
         _input_account_root(
             bound_complete_history_input_account.legacy_input_account
         )
@@ -2638,21 +2624,10 @@ def compile_timelines(
     declared_operation_producers: list[OperationVersionProducer] = []
     for selection_row in temporal_selection_account.operation_rows:
         occurrence_coordinate = _ops_occurrence_index_for(selection_row)
-        candidate_root, operation_root, execution_root = _operation_bind_roots(
+        producer = _operation_producer(
             occurrence_coordinate=occurrence_coordinate,
         )
-        declared_operation_producers.append(
-            OperationVersionProducer(
-                input_occurrence_ref=TimelineInputOccurrenceRef(
-                    input_account_root=map_workspace._legacy_input_account_root,
-                    population_kind=TimelineInputPopulationKind.OPERATION_ROW,
-                    occurrence_coordinate=occurrence_coordinate,
-                ),
-                operation_occurrence_root=operation_root,
-                execution_terminal_receipt_root=execution_root,
-                candidate_occurrence_root=candidate_root,
-            )
-        )
+        declared_operation_producers.append(producer)
     declared_event_producers: list[TemporalEventVersionProducer] = []
     for _event in temporal_selection_account.unique_events:
         event_ref = _event_occurrence_ref(_event)
@@ -4949,40 +4924,24 @@ def compile_timelines(
     # caller-visible raw ``dataclasses.replace``.
     map_workspace.reseal_all_chronological_orders()
     finish_bundle = map_workspace.finish()
-    version_index_finalization = _finalize_index(
-        timelines=dict(finish_bundle.timelines),
-        execution_account=version_execution_account,
-        complete_history_input_account=bound_complete_history_input_account,
-        base=base,
-        label_norm=label_norm,
-        base_population=TimelineHistoryBaseOccurrencePopulation.build(
-            occurrence_roots=_base_occurrence_roots(
-                base, label_norm=label_norm
-            ),
-            complete_history_input_root=(
-                _complete_history_account_root(
-                    bound_complete_history_input_account
-                )
-            ),
-            input_account_root=(
-                _input_account_root(
-                    bound_complete_history_input_account.legacy_input_account
-                )
-            ),
-        ),
-        event_population=(
-            standalone_event_input_population.temporal_event_population
-        ),
-        migration_population=TimelineHistoryEmptyDeclaredPopulation(
-            kind=TimelineHistoryOriginKind.MIGRATION_PRODUCED
-        ),
-        contribution_population=TimelineHistoryEmptyDeclaredPopulation(
-            kind=TimelineHistoryOriginKind.COMMITTED_CONTRIBUTION
-        ),
-        produced_version_ledger=finish_bundle.produced_version_population,
-        join_populations=finish_bundle.join_populations,
+    verification_result = verify_timeline_frozen_output(
+        finish_bundle.frozen_product
     )
-    version_index_account = version_index_finalization.legacy_index_account
+    if type(verification_result) is TimelineOutputVerificationDisagreement:
+        raise TimelineOutputVerificationRefusal(disagreement=verification_result)
+    if type(verification_result) is not TimelineOutputVerificationAgreement:
+        raise TypeError(
+            "timeline frozen output verifier returned an unknown result carrier"
+        )
+    if frozen_output_product_out is not None:
+        frozen_output_product_out.append(finish_bundle.frozen_product)
+    if output_verification_agreement_out is not None:
+        output_verification_agreement_out.append(verification_result)
+    version_index_account = _assemble_version_index(
+        version_execution_account,
+        versions_by_address=finish_bundle.timelines,
+        enrichment_joins=finish_bundle.join_populations.enrichment_joins,
+    )
     if (
         not version_index_account.indexes_versions
         or not version_index_account.names_snapshot_ownership
@@ -5017,30 +4976,10 @@ def compile_timelines(
     if version_index_account_out is not None:
         version_index_account_out.append(version_index_account)
 
-    # One finalization owner emits the timeline map, all receipts, and both
-    # projections. The caller returns that map rather than retaining a
-    # pre-existing map beside a partial finalization.
-    complete_version_index_account = (
-        version_index_finalization.complete_index_account
-    )
-    if complete_version_index_account_out is not None:
-        complete_version_index_account_out.append(complete_version_index_account)
-    if produced_version_ledger_out is not None:
-        produced_version_ledger_out.append(
-            version_index_finalization.produced_version_ledger
-        )
-    if join_populations_out is not None:
-        join_populations = version_index_finalization.join_populations
-        if join_populations is None:
-            raise RuntimeError(
-                "completed version-index finalization must carry join populations"
-            )
-        join_populations_out.append(join_populations)
-
     if plan_out is not None:
         plan_out.append(prewrite_plan)
 
-    return dict(version_index_finalization.timelines)
+    return dict(finish_bundle.timelines)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -5112,9 +5051,6 @@ def compile_timelines_ex(
     complete_history_input_account_out: (
         list[TimelineCompleteHistoryInputAccount] | None
     ) = None,
-    complete_version_index_account_out: (
-        list[TimelineCompleteVersionIndexAccount] | None
-    ) = None,
     *,
     _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
         _build_timeline_compilation_input_account
@@ -5160,17 +5096,16 @@ def compile_timelines_ex(
     is the typed index of those already-executed bound versions.  None of
     these accounts authorize mutation.
 
-    The canonical complete history-input account and complete version-index
-    account are built unconditionally on every call, independent of
-    ``include_plan`` and of whether any sink below is supplied. They are
-    attached to the returned ``TimelineCompilationResult`` as
-    ``complete_history_input_account`` and ``complete_version_index_account``.
+    The canonical complete history-input account and positively verified
+    frozen output are built unconditionally on every call, independent of
+    ``include_plan`` and of whether any observation sink is supplied. They are
+    attached to the returned ``TimelineCompilationResult``.
     The current policy supplies no nonempty contribution population and is not
     caller-selectable.
-    ``complete_history_input_account_out``/``complete_version_index_account_out``
-    are additional optional observation sinks; requesting or omitting them
-    does not decide whether either owner exists, and callers that do not
-    request them see byte-identical legacy timelines/issues/roots/wires.
+    ``complete_history_input_account_out`` is an additional optional
+    observation sink; requesting or omitting it does not decide whether the
+    owner exists, and callers that do not request it see byte-identical
+    timelines/issues/wires.
     """
     input_account = _build_input_account(
         base,
@@ -5197,15 +5132,8 @@ def compile_timelines_ex(
     compiled_version_index_accounts: list[TimelineVersionIndexAccount] = []
     if version_index_account_out is None:
         version_index_account_out = compiled_version_index_accounts
-    compiled_complete_version_index_accounts: list[
-        TimelineCompleteVersionIndexAccount
-    ] = []
-    compiled_produced_version_ledgers: list[TimelineProducedVersionLedger] = []
-    compiled_join_populations: list[TimelineProducedVersionJoinPopulations] = []
-    if complete_version_index_account_out is None:
-        complete_version_index_account_out = compiled_complete_version_index_accounts
-    produced_version_ledger_out = compiled_produced_version_ledgers
-    join_populations_out = compiled_join_populations
+    frozen_output_products: list[TimelineFrozenOutputProduct] = []
+    output_verification_agreements: list[TimelineOutputVerificationAgreement] = []
     timelines = _compile(
         base,
         ops,
@@ -5227,19 +5155,13 @@ def compile_timelines_ex(
         version_index_account_out=version_index_account_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
-        complete_version_index_account_out=complete_version_index_account_out,
-        produced_version_ledger_out=produced_version_ledger_out,
-        join_populations_out=join_populations_out,
+        frozen_output_product_out=frozen_output_products,
+        output_verification_agreement_out=output_verification_agreements,
         complete_history_input_root=_complete_history_account_root(
             complete_history_input_account
         ),
         complete_history_input_account=complete_history_input_account,
         label_normalization_policy_id=label_normalization_policy_id,
-    )
-    complete_version_index_account = (
-        complete_version_index_account_out[-1]
-        if complete_version_index_account_out
-        else None
     )
     timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
     if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
@@ -5350,21 +5272,15 @@ def compile_timelines_ex(
     version_index_account = (
         version_index_account_out[-1] if version_index_account_out else None
     )
-    if version_index_account is None or complete_version_index_account is None:
+    if version_index_account is None:
         raise RuntimeError(
-            "compile_timelines did not return its always-live version-index "
-            "owners"
+            "compile_timelines did not return its always-live version index"
         )
-    produced_version_ledger = (
-        compiled_produced_version_ledgers[-1]
-        if compiled_produced_version_ledgers
-        else None
-    )
-    join_populations = (
-        compiled_join_populations[-1]
-        if compiled_join_populations
-        else None
-    )
+    if len(frozen_output_products) != 1 or len(output_verification_agreements) != 1:
+        raise RuntimeError(
+            "compile_timelines did not return exactly one positively verified "
+            "frozen output"
+        )
     return _result_type(
         timelines=timelines,
         issues=tuple(issues),
@@ -5375,9 +5291,8 @@ def compile_timelines_ex(
         timeline_plan=timeline_plan,
         version_index_account=version_index_account,
         complete_history_input_account=complete_history_input_account,
-        complete_version_index_account=complete_version_index_account,
-        produced_version_ledger=produced_version_ledger,
-        join_populations=join_populations,
+        frozen_output_product=frozen_output_products[0],
+        output_verification_agreement=output_verification_agreements[0],
     )
 
 

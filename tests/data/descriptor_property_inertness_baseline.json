@@ -343,7 +343,6 @@
     "src/lawvm/core/timeline_occurrence.py:TimelineBoundVersionSeedAccount.authorizes_mutation",
     "src/lawvm/core/timeline_occurrence.py:TimelineBoundVersionSeedAccount.binds_targets",
     "src/lawvm/core/timeline_occurrence.py:TimelineBoundVersionSeedAccount.seeds_versions",
-    "src/lawvm/core/timeline_occurrence.py:TimelineCompleteVersionIndexAccount.complete_index_root",
     "src/lawvm/core/timeline_occurrence.py:TimelineInputOccurrenceRef.authorizes_mutation",
     "src/lawvm/core/timeline_occurrence.py:TimelineNamedTargetBinding.authorizes_mutation",
     "src/lawvm/core/timeline_occurrence.py:TimelineNamedTargetBinding.binds_targets",

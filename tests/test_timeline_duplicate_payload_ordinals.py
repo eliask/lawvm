@@ -1,5 +1,7 @@
 """Regression tests for duplicate labels carried by parent timeline payloads."""
 
+import json
+
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -13,6 +15,9 @@ from lawvm.core.timeline import _iter_nodes_with_address, compile_timelines
 from lawvm.core.timeline_invariants import (
     check_all_timeline_invariants_typed,
     check_no_overlapping_permanent_versions,
+)
+from lawvm.core.timeline_output_verification import (
+    TimelineOutputVerificationAgreement,
 )
 
 def _commencement(source: OperationSource, group_id: str, statute_id: str) -> TemporalEvent:
@@ -434,7 +439,7 @@ def test_numeric_schedule_seed_matches_prefixed_replay_root() -> None:
 
 
 def test_duplicate_top_level_supplements_produce_and_reconcile() -> None:
-    """Duplicate supplement families receive ordinals and full produced-row coverage."""
+    """Duplicate supplements retain intrinsic placements and verifier agreement."""
 
     from lawvm.core.timeline import compile_timelines_ex
 
@@ -478,32 +483,18 @@ def test_duplicate_top_level_supplements_produce_and_reconcile() -> None:
         ),
     )
     compiled = compile_timelines_ex(statute, [], include_plan=False)
-    assert compiled.produced_version_ledger is not None
-    schedule_rows = [
-        row
-        for row in compiled.produced_version_ledger.rows
-        if row.address.path == (("schedule", "A"),)
-    ]
+    product = compiled.frozen_output_product
+    assert product is not None
+    agreement = compiled.output_verification_agreement
+    assert type(agreement) is TimelineOutputVerificationAgreement
+    placement = json.loads(product.placement_relation_projection)
+    schedule_rows = tuple(row for row in placement["placements"] if row["address"]["path"] == [["schedule", "A"]])
     assert len(schedule_rows) == 2
-    ordinals = {row.address.ordinals for row in schedule_rows}
+    ordinals = {tuple(tuple(pair) for pair in row["address"]["ordinals"]) for row in schedule_rows}
     assert ordinals == {((0, 1),), ((0, 2),)}
-    assert len({row.output_key.key_root for row in schedule_rows}) == 2
-    assert all(row.output_subject.address == row.address for row in schedule_rows)
-    assert compiled.join_populations is not None
-    schedule_receipts = [
-        receipt
-        for receipt in compiled.join_populations.reconciliation_receipts
-        if receipt.map_occurrence.address.path == (("schedule", "A"),)
-    ]
-    assert {receipt.map_occurrence.output_key for receipt in schedule_receipts} == {
-        row.output_key for row in schedule_rows
-    }
-    assert (
-        compiled.complete_version_index_account is not None
-        and compiled.complete_version_index_account.reconciliation_receipt_population_root.startswith(
-            "sha256:"
-        )
-    )
+    assert len({row["output_occurrence_id"] for row in schedule_rows}) == 2
+    assert all(row["final_version_commitment"].startswith("sha256:") for row in schedule_rows)
+    assert agreement.occurrence_mapping_root == product.root_inventory.occurrence_mapping.baseline_root
 
 
 def test_duplicate_base_content_uses_only_committed_serving_address_ordinal() -> None:
@@ -530,26 +521,32 @@ def test_duplicate_base_content_uses_only_committed_serving_address_ordinal() ->
     )
 
     compiled = compile_timelines_ex(statute, [], include_plan=False)
-    ledger = compiled.produced_version_ledger
-    assert ledger is not None
-    schedule_rows = tuple(
-        row
-        for row in ledger.rows
-        if row.address.path == (("schedule", "A"),)
-    )
+    product = compiled.frozen_output_product
+    assert product is not None
+    agreement = compiled.output_verification_agreement
+    assert type(agreement) is TimelineOutputVerificationAgreement
+    outputs = json.loads(product.output_account.produced_outputs)
+    schedule_rows = tuple(row for row in outputs["rows"] if row["address"]["path"] == [["schedule", "A"]])
     assert len(schedule_rows) == 2
     first_row, second_row = schedule_rows
-    assert {first_row.address.ordinals, second_row.address.ordinals} == {
+    assert {tuple(tuple(pair) for pair in row["address"]["ordinals"]) for row in schedule_rows} == {
         ((0, 1),),
         ((0, 2),),
     }
-    assert (
-        first_row.output_key.final_version_root
-        == second_row.output_key.final_version_root
+    assert first_row["final_version_commitment"] == second_row["final_version_commitment"]
+    assert first_row["producer_root"] != second_row["producer_root"]
+    assert first_row["output_occurrence_id"] != second_row["output_occurrence_id"]
+    placement = json.loads(product.placement_relation_projection)
+    assert {
+        row["output_occurrence_id"] for row in placement["placements"] if row["address"]["path"] == [["schedule", "A"]]
+    } == {row["output_occurrence_id"] for row in schedule_rows}
+    assert all(
+        any(
+            address.path == (("schedule", "A"),)
+            and tuple(tuple(pair) for pair in address.ordinals)
+            == tuple(tuple(pair) for pair in row["address"]["ordinals"])
+            for address in compiled.timelines
+        )
+        for row in schedule_rows
     )
-    assert first_row.producer.producer_root != second_row.producer.producer_root
-    assert first_row.output_key.key_root != second_row.output_key.key_root
-    assert first_row.output_subject.address == first_row.address
-    assert second_row.output_subject.address == second_row.address
-    assert first_row.address in compiled.timelines
-    assert second_row.address in compiled.timelines
+    assert agreement.output_account_root == product.root_inventory.output_account.baseline_root

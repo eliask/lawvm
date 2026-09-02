@@ -184,7 +184,9 @@ historical waists below remain a useful reading lens and map onto that table:
 - **Canonical execution** (-> canonical_op / apply_receipt): typed operation/effect
   contract consumed by replay.
 - **Temporal graph/timeline** (-> timeline_materialization): executable state over
-  time, including history freeze and selection-only PIT materialization. The
+  time, including the bounded raw timeline-output freeze and selection-only PIT
+  materialization. The current output/freeze owner is
+  [LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md); the
   detailed materialization boundary is
   [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md).
 - **Authority/branch axis** (the authority *surface* carried across waists, not a

@@ -39,18 +39,10 @@ from lawvm.core.mutation_boundary import TreePath, TreePaths, diff_ir_paths_iden
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline import (
     Timelines,
-    compile_timelines as _CORE_COMPILE_TIMELINES,
     compile_timelines_ex,
     materialize_pit,
 )
 from lawvm.core.timeline_results import TimelineAbsenceAdmissionContext
-
-# Kept as a module-level compatibility seam for existing EU pipeline tests and
-# downstream diagnostics that monkeypatch the legacy symbol.  The production
-# identity below always uses ``compile_timelines_ex`` so a checked absence
-# context is available; a patched legacy seam is observation-only and receives
-# no replay-authorizing context.
-compile_timelines = _CORE_COMPILE_TIMELINES
 
 def _compile_eu_timelines(
     base: IRStatute,
@@ -58,18 +50,6 @@ def _compile_eu_timelines(
     *,
     temporal_events: tuple[TemporalEvent, ...],
 ) -> tuple[Timelines | str, TimelineAbsenceAdmissionContext | None]:
-    if compile_timelines is not _CORE_COMPILE_TIMELINES:
-        legacy_timelines = compile_timelines(
-            base,
-            ops,
-            temporal_events=temporal_events,
-        )
-        if not isinstance(legacy_timelines, (dict, str)):
-            raise TypeError(
-                "patched EU compile_timelines seam must return Timelines or a "
-                "string test sentinel"
-            )
-        return legacy_timelines, None
     compiled = compile_timelines_ex(
         base,
         ops,

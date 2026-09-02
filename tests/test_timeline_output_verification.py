@@ -22,7 +22,10 @@ from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
-from lawvm.core.timeline import compile_timelines_ex
+from lawvm.core.timeline import (
+    TimelineOutputVerificationRefusal,
+    compile_timelines_ex,
+)
 from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
@@ -140,7 +143,7 @@ def _finish_one(
     address: LegalAddress | None = None,
 ) -> TimelineFrozenOutputProduct:
     producer = _operation_producer(_ROOT_A)
-    workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    workspace = TimelineMapWorkspace(input_account_root=_ROOT_A)
     workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
             base=(),
@@ -267,7 +270,7 @@ def _finish_with_selected_applicability(
     )
     workspace = TimelineMapWorkspace(
         base_statute_id="test/statute",
-        legacy_input_account_root=input_root,
+        input_account_root=input_root,
     )
     workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
@@ -494,7 +497,7 @@ def _finish_with_candidate_applicability(
     )
     workspace = TimelineMapWorkspace(
         base_statute_id="test/statute",
-        legacy_input_account_root=input_root,
+        input_account_root=input_root,
     )
     workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
@@ -1146,7 +1149,7 @@ def _add_enrichment_edge(
 def _finish_chronological_reseal() -> TimelineFrozenOutputProduct:
     first = _operation_producer(_ROOT_A, coordinate=0)
     second = _operation_producer(_ROOT_B, coordinate=1)
-    workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    workspace = TimelineMapWorkspace(input_account_root=_ROOT_A)
     workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
             base=(),
@@ -3031,6 +3034,26 @@ def test_nearest_valid_repeated_looking_population_compiles() -> None:
     compiled = compile_timelines_ex(_history_base("27a", "27b"), list(operations))
 
     assert all(target in compiled.timelines for target in targets)
+    assert type(compiled.output_verification_agreement) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_checker_accepts_canonical_empty_tombstone_content_root() -> None:
+    product = _finish_one(
+        ProvisionVersion(
+            effective="2005-11-01",
+            enacted="2005-10-01",
+            content=None,
+            content_hash="",
+        )
+    )
+    serving = json.loads(product.serving_value_map_projection)
+
+    assert serving["timelines"][0]["versions"][0]["content_root"] == ""
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
 
 
 def test_authorized_coalescence_succeeds_and_unauthorized_pair_collides() -> None:
@@ -3148,3 +3171,37 @@ def test_checker_public_boundary_has_no_callback_or_repair_parameters() -> None:
     assert tuple(signature.parameters) == ("product",)
     assert signature.return_annotation is not inspect.Signature.empty
     assert "lawvm.core.timeline_occurrence" not in imported_modules
+
+
+def test_raw_compile_serves_only_a_positively_verified_frozen_product() -> None:
+    compiled = compile_timelines_ex(_history_base("27a"), [])
+    product = compiled.frozen_output_product
+    agreement = compiled.output_verification_agreement
+
+    assert type(product) is TimelineFrozenOutputProduct
+    assert type(agreement) is TimelineOutputVerificationAgreement
+    assert agreement.value_map_root == product.root_inventory.value_map.baseline_root
+    assert agreement.occurrence_mapping_root == product.root_inventory.occurrence_mapping.baseline_root
+    assert agreement.output_account_root == product.root_inventory.output_account.baseline_root
+
+
+def test_raw_compile_refuses_to_serve_a_checker_disagreement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline as timeline_module
+
+    disagreement = TimelineOutputVerificationDisagreement(
+        code=TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+        path="root_inventory.output_account",
+        detail="production-path disagreement witness",
+    )
+    monkeypatch.setattr(
+        timeline_module,
+        "verify_timeline_frozen_output",
+        lambda _product: disagreement,
+    )
+
+    with pytest.raises(TimelineOutputVerificationRefusal) as exc_info:
+        compile_timelines_ex(_history_base("27a"), [])
+
+    assert exc_info.value.disagreement is disagreement

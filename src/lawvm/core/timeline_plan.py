@@ -519,11 +519,10 @@ class TimelinePlanEvent:
 
     ``occurrence_coordinate`` is the exact input-account occurrence
     coordinate this row reports on: the accounting index into the same typed
-    temporal-event population the finalizer's
-    ``TimelineHistoryEventOccurrencePopulation`` carries. It lets the
-    finalizer join a plan row to its canonical event by coordinate instead of
-    by ``event_id`` alone, so a plan row cannot silently drift from the event
-    it claims to report on while keeping the same id.
+    ``TimelineHistoryEventOccurrencePopulation`` bound by the workspace. It
+    lets binding join a plan row to its canonical event by coordinate instead
+    of by ``event_id`` alone, so a plan row cannot silently drift from the
+    event it claims to report on while keeping the same id.
     """
 
     event_id: str

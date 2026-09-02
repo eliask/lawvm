@@ -62,6 +62,12 @@ the architecture, keep it explanatory.
   output/freeze, materialization, checked legal-expression relations,
   checking, sealing, and outward claims. It
   does not claim the target is already implemented.
+- [LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md) —
+  current normative implementation owner for the bounded raw ops-first
+  timeline-output freeze: five-arm producer denominator, exclusive workspace
+  writer, closed transformation algebra, three root domains, independent
+  positive verification, collision/coalescence rules, serving scope, and
+  explicit later-program nonclaims
 - [LAWVM_LEGAL_STATE_VALUE_PROGRAM.md](LAWVM_LEGAL_STATE_VALUE_PROGRAM.md) —
   current normative legal-state-value subowner: exact value domain distinct
   from qualified history head, closed address- and identity-bearing profiles,

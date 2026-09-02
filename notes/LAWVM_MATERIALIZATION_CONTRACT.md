@@ -103,7 +103,8 @@ provided by exactly one serving-history owner. It binds:
 - work identity and serving-history profile;
 - the exact timeline map and root;
 - the complete history-input account;
-- the complete version index and root;
+- the checked `TimelineVersionIndexAccount` and its root, supplied by the
+  current [timeline-output owner](LAWVM_TIMELINE_OUTPUT_CONTRACT.md);
 - produced-version, final-occurrence, placement, and assignment joins;
 - one exact checked base-origin reference plus its base `LegalStateValue` and
   root for complete-state queries;

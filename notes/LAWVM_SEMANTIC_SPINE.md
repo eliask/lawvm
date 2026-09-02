@@ -744,66 +744,15 @@ absence owner.
 
 ### 4.10 Timeline output and freeze owner
 
-The serving timeline owner answers:
-
-> Which exact declared producers produced which final version occurrences,
-> including zero-output producers and value transformations, and how do those
-> occurrences biject to the frozen address-keyed serving map?
-
-The declared producer partitions are:
-
-```text
-base occurrences
-operation occurrences
-temporal-event occurrences
-migration occurrences
-committed contribution occurrences
-```
-
-Every producer receives exactly one terminal:
-
-```text
-ProducedEffects
-ZeroOutput
-Unavailable
-```
-
-Every base occurrence must trace to a planned genesis occurrence or an exact
-imported-snapshot locus. It does not receive a fake amendment-operation
-identity or write receipt.
-
-A producer session is private, one-shot, and bound to one exact producer. It
-may create output keys and transform their values, then close once. It may not
-discover its producer by reverse-searching final rows or remain open at freeze.
-
-The following remain distinct:
-
-```text
-producer occurrence
-stable output key
-version value
-final output occurrence
-final map coordinate
-private workspace handle
-```
-
-Private handles and object identity are mechanical only and enter no semantic
-subject or root. Every `CreateVersion` and `TransformVersion` is recorded when
-it occurs. Freeze canonically orders the closed entry populations and
-co-produces the final `ProvisionTimeline` map and one placement receipt per
-final occurrence. A mandatory complete index commits producer partitions,
-terminals, effects, transformations, final occurrences, placements, issues,
-address population, and coverage.
-
-An independent checker proves the exact bijection between declared producers,
-producer terminals, created/transformed outputs, final occurrences, placement
-receipts, and final map entries. It does not use the workspace, mutable joins,
-or reverse inference from the map.
-
-`compile_timelines_ex` and `ProvisionTimeline` remain the serving history path
-until a separately qualified state-history owner replaces them. A future
-history shape must feed the same materialization subject and may not trigger
-operation re-execution.
+The bounded raw ops-first timeline-output freeze is owned by
+[LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md). This
+spine owns the phase handoff only: checked producer/program facts become a
+frozen timeline output product, which is then consumed by materialization.
+The owner document defines the denominator, transformation algebra, three root
+domains, collision/coalescence law, independent checker, positive-verification
+gate, serving scope, and nonclaims. `TimelineVersionIndexAccount` remains the
+separate PIT snapshot-ownership consumer; materialization does not re-execute
+operations.
 
 ### 4.11 Point-in-time materialization owner
 
@@ -884,9 +833,11 @@ It remains U.S.-local until a UK revised-expression witness proves the same
 relation algebra and checker boundary.
 
 Any exact spine proposition may be checked and sealed under the common
-contract in §3. Examples include exact compiler-source selection, selected-
-source read, compiled occurrence, effective plan, transition, state closure,
-lineage result, complete timeline index, and materialization derivation.
+contract in §3. Examples include exact compiler-source selection, selected-source read,
+compiled occurrence, effective plan, transition, state closure, lineage result,
+the bounded frozen timeline-output product (see
+[LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md)), and
+materialization derivation.
 
 There is no universal source/transition/repeal/materialization dossier. Each
 proposition retains its specific outcome and account; assurance relates their
@@ -968,6 +919,10 @@ cutover. This specification does not authorize a history-primary redesign,
 public stable provision identifiers, persistence schema, source-currentness
 policy, public completeness claim, or institutional/legal-authority claim.
 
+The current raw timeline-output freeze and its positive-verification gate are
+specified by [LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md);
+this does not make the future state-history owner current.
+
 An implementation may land observation-only accounts without changing serving
 behavior. File or type presence does not establish qualification. A family is
 implemented only when its direct production consumer uses the qualified owner,
@@ -982,6 +937,7 @@ deleted or explicitly retained outside the selected family.
 - Process-local admission: [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md)
 - Identity and lineage: [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md)
 - Materialization: [LAWVM_MATERIALIZATION_CONTRACT.md](LAWVM_MATERIALIZATION_CONTRACT.md)
+- Current raw timeline output/freeze: [LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md)
 - Existing certificate product: [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md)
 - Public schema plane rules: [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md)
 - Computation/check/seal/retention/reuse lifecycle: [LAWVM_COMPUTATION_LIFECYCLE.md](LAWVM_COMPUTATION_LIFECYCLE.md)

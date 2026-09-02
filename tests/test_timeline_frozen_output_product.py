@@ -133,13 +133,9 @@ def _finish_one(
 ) -> tuple[TimelineMapWorkspaceFinishBundle, ProvisionVersion]:
     producer = _operation_producer(producer_root)
     source_version = _version(text) if version is None else version
-    workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    workspace = TimelineMapWorkspace(input_account_root=_ROOT_A)
     workspace.declare_producer_population(_population(producer))
-    landing = (
-        workspace.land_operation_primary
-        if role == "primary"
-        else workspace.land_payload_descendant
-    )
+    landing = workspace.land_operation_primary if role == "primary" else workspace.land_payload_descendant
     landing(
         address=LegalAddress(path=(("section", address_label),)),
         version=source_version,
@@ -282,7 +278,7 @@ def _finish_with_accepted_standalone_event(
     )
     workspace = TimelineMapWorkspace(
         base_statute_id="test/statute",
-        legacy_input_account_root=input_root,
+        input_account_root=input_root,
     )
     workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
@@ -313,9 +309,7 @@ def _finish_with_accepted_standalone_event(
         planner=plan_standalone_temporal_event,
     )
     request = workspace.build_standalone_event_planning_request(subject)
-    assert tuple(snapshot.address for snapshot in request.timeline_snapshots) == (
-        addresses
-    )
+    assert tuple(snapshot.address for snapshot in request.timeline_snapshots) == (addresses)
     outcome = plan_standalone_temporal_event(request)
     assert type(outcome) is StandaloneEventWriteBatch
     application = workspace.apply_standalone_event_plan(outcome)
@@ -417,9 +411,7 @@ def _finish_with_selected_standalone_event(
         seed_kind="structural",
     )
     identity_row = input_population.operation_identity_population.rows[0]
-    operation_occurrence_root = (
-        identity_row.producer_identity.producer_occurrence_root
-    )
+    operation_occurrence_root = identity_row.producer_identity.producer_occurrence_root
     operation_producer = OperationVersionProducer(
         input_occurrence_ref=TimelineInputOccurrenceRef(
             input_account_root=input_root,
@@ -450,7 +442,7 @@ def _finish_with_selected_standalone_event(
     )
     workspace = TimelineMapWorkspace(
         base_statute_id="test/statute",
-        legacy_input_account_root=input_root,
+        input_account_root=input_root,
     )
     workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
@@ -1011,7 +1003,7 @@ def test_frozen_product_is_detached_bijective_and_accounts_zero_terminals() -> N
     landed = _operation_producer(_ROOT_A, coordinate=0)
     zero = _operation_producer(_ROOT_B, coordinate=1)
     version = _version()
-    workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    workspace = TimelineMapWorkspace(input_account_root=_ROOT_A)
     workspace.declare_producer_population(_population(landed, zero))
     workspace.land_operation_primary(
         address=LegalAddress(path=(("section", "1"),)),
@@ -1068,10 +1060,7 @@ def test_frozen_product_is_detached_bijective_and_accounts_zero_terminals() -> N
     production_joins = _decoded(product.output_account.production_joins)
     outputs = _decoded(product.output_account.produced_outputs)
     coverage = _decoded(product.output_account.coverage)
-    serving_count = sum(
-        len(timeline["versions"])
-        for timeline in serving["timelines"]
-    )
+    serving_count = sum(len(timeline["versions"]) for timeline in serving["timelines"])
     placements = placement["placements"]
     final_terminal_ids = {
         row["output_occurrence_id"]
@@ -1082,12 +1071,8 @@ def test_frozen_product_is_detached_bijective_and_accounts_zero_terminals() -> N
     serving_row = serving["timelines"][0]
     placement_row = placements[0]
     assert serving_row["address"] == placement_row["address"]
-    assert timeline_identity_hash(serving_row["versions"][0]) == (
-        placement_row["final_version_commitment"]
-    )
-    assert final_terminal_ids == {
-        row["output_occurrence_id"] for row in placements
-    }
+    assert timeline_identity_hash(serving_row["versions"][0]) == (placement_row["final_version_commitment"])
+    assert final_terminal_ids == {row["output_occurrence_id"] for row in placements}
     assert set(declared["partitions"]) == {
         "base",
         "operation",
@@ -1095,12 +1080,8 @@ def test_frozen_product_is_detached_bijective_and_accounts_zero_terminals() -> N
         "migration",
         "committed_contribution",
     }
-    assert sorted(
-        join["output_count"] for join in production_joins["joins"]
-    ) == [0, 1]
-    assert {
-        join["producer_root"] for join in production_joins["joins"]
-    } == {landed.producer_root, zero.producer_root}
+    assert sorted(join["output_count"] for join in production_joins["joins"]) == [0, 1]
+    assert {join["producer_root"] for join in production_joins["joins"]} == {landed.producer_root, zero.producer_root}
     assert coverage["declared_writable_producer_count"] == 2
     assert coverage["producer_terminal_count"] == 2
     assert coverage["zero_output_producer_terminal_count"] == 1
@@ -1153,8 +1134,7 @@ def test_post_finish_carrier_mutation_is_isolated_and_inventory_drift_rejects(
         _require_timeline_output_root_inventory(product.root_inventory)
 
 
-def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
-) -> None:
+def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift() -> None:
     address = LegalAddress(path=(("section", "1"),))
     source = OperationSource(
         statute_id="fixture/deep-source",
@@ -1179,9 +1159,7 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
         kind=IRNodeKind.SECTION,
         label="1",
         attrs={"nested": {"values": ["payload"]}},
-        children=(
-            IRNode(kind=IRNodeKind.CONTENT, text="sealed payload child"),
-        ),
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="sealed payload child"),),
     )
     operation = LegalOperation(
         op_id="fixture:deep-operation",
@@ -1222,35 +1200,29 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
     )
     first = _operation_producer(_ROOT_A, coordinate=0)
     second = _operation_producer(_ROOT_B, coordinate=1)
-    workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    workspace = TimelineMapWorkspace(input_account_root=_ROOT_A)
     workspace.declare_producer_population(_population(first, second))
     for producer in (first, second):
         workspace.land_operation_primary(
             address=address,
             version=version,
-            occurrence_coordinate=(
-                producer.input_occurrence_ref.occurrence_coordinate
-            ),
+            occurrence_coordinate=(producer.input_occurrence_ref.occurrence_coordinate),
             candidate_occurrence_root=producer.candidate_occurrence_root,
             operation_occurrence_root=producer.operation_occurrence_root,
-            execution_terminal_receipt_root=(
-                producer.execution_terminal_receipt_root
-            ),
+            execution_terminal_receipt_root=(producer.execution_terminal_receipt_root),
         )
     bundle = workspace.finish()
     product = bundle.frozen_product
     served_timeline = bundle.timelines[next(iter(bundle.timelines))]
     served_first, served_second = served_timeline.versions
-    assert served_first is served_second
+    assert served_first is not served_second
     assert served_first is not version
     assert served_first.content is not version.content
     assert served_first.content is not None
     assert version.content is not None
     assert served_first.content.children[0] is not version.content.children[0]
     assert served_first.content.attrs is not version.content.attrs
-    assert served_first.content.attrs["nested"] is not version.content.attrs[
-        "nested"
-    ]
+    assert served_first.content.attrs["nested"] is not version.content.attrs["nested"]
     assert served_first.source is not source
     assert served_first.source is not None
     assert served_first.source.expiry_chain[0] is not source.expiry_chain[0]
@@ -1267,10 +1239,7 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
     assert served_seal.operation is not source_seal.operation
     assert served_seal.operation.payload is not source_seal.operation.payload
     assert served_seal.operation.source is not source_seal.operation.source
-    assert (
-        served_seal.operation.applicability[0]
-        is not source_seal.operation.applicability[0]
-    )
+    assert served_seal.operation.applicability[0] is not source_seal.operation.applicability[0]
 
     frozen_snapshot = (
         product.serving_value_map_projection,
@@ -1290,9 +1259,10 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift(
     )
     object.__setattr__(version.content.children[0], "text", "source drift")
     assert served_first.content.children[0].text == "original child"
-    assert canonical_json_bytes(
-        _timeline_serving_value_map_primitive(bundle.timelines)
-    ) == product.serving_value_map_projection
+    assert (
+        canonical_json_bytes(_timeline_serving_value_map_primitive(bundle.timelines))
+        == product.serving_value_map_projection
+    )
     bundle.require_frozen_consistency()
     assert (
         product.serving_value_map_projection,
@@ -1376,38 +1346,22 @@ def test_root_domain_perturbation_matrix() -> None:
         )
     ) == (True, True, True)
 
-    occurrence_preimage = _decoded(
-        baseline.frozen_product.root_inventory.occurrence_mapping.canonical_preimage
-    )
+    occurrence_preimage = _decoded(baseline.frozen_product.root_inventory.occurrence_mapping.canonical_preimage)
     occurrence_preimage["placements"][0]["output_occurrence_id"] = _ROOT_C
-    subject_occurrence_root = _timeline_occurrence_mapping_root(
-        canonical_json_bytes(occurrence_preimage)
-    )
-    subject_account = _decoded(
-        baseline.frozen_product.output_account.canonical_preimage
-    )
-    subject_account["produced_outputs"]["rows"][0]["output_subject"][
-        "identity_root"
-    ] = _ROOT_C
-    subject_account["produced_outputs"]["rows"][0][
-        "output_occurrence_id"
-    ] = _ROOT_C
-    subject_account["produced_outputs"]["output_occurrence_terminals"][0][
-        "output_occurrence_id"
-    ] = _ROOT_C
+    subject_occurrence_root = _timeline_occurrence_mapping_root(canonical_json_bytes(occurrence_preimage))
+    subject_account = _decoded(baseline.frozen_product.output_account.canonical_preimage)
+    subject_account["produced_outputs"]["rows"][0]["output_subject"]["identity_root"] = _ROOT_C
+    subject_account["produced_outputs"]["rows"][0]["output_occurrence_id"] = _ROOT_C
+    subject_account["produced_outputs"]["output_occurrence_terminals"][0]["output_occurrence_id"] = _ROOT_C
     subject_account["occurrence_mapping_root"] = subject_occurrence_root
-    subject_account_root = _timeline_output_account_root(
-        canonical_json_bytes(subject_account)
-    )
+    subject_account_root = _timeline_output_account_root(canonical_json_bytes(subject_account))
     assert baseline_roots[0] == _roots(baseline)[0]
     assert subject_occurrence_root != baseline_roots[1]
     assert subject_account_root != baseline_roots[2]
 
     first = _operation_producer(_ROOT_A, coordinate=0)
     second = _operation_producer(_ROOT_B, coordinate=1)
-    chronology_workspace = TimelineMapWorkspace(
-        legacy_input_account_root=_ROOT_A
-    )
+    chronology_workspace = TimelineMapWorkspace(input_account_root=_ROOT_A)
     chronology_workspace.declare_producer_population(_population(first, second))
     chronology_address = LegalAddress(path=(("section", "1"),))
     for producer_row, value in (
@@ -1417,69 +1371,40 @@ def test_root_domain_perturbation_matrix() -> None:
         chronology_workspace.land_operation_primary(
             address=chronology_address,
             version=value,
-            occurrence_coordinate=(
-                producer_row.input_occurrence_ref.occurrence_coordinate
-            ),
+            occurrence_coordinate=(producer_row.input_occurrence_ref.occurrence_coordinate),
             candidate_occurrence_root=producer_row.candidate_occurrence_root,
             operation_occurrence_root=producer_row.operation_occurrence_root,
-            execution_terminal_receipt_root=(
-                producer_row.execution_terminal_receipt_root
-            ),
+            execution_terminal_receipt_root=(producer_row.execution_terminal_receipt_root),
         )
     chronology_workspace.reseal_all_chronological_orders()
     chronology = chronology_workspace.finish()
     chronology_inventory = chronology.frozen_product.root_inventory
-    transformations = _decoded(
-        chronology.frozen_product.output_account.transformations
-    )
-    writer_receipts = _decoded(
-        chronology.frozen_product.output_account.writer_coordinate_receipts
-    )
-    assert [
-        row["variant"] for row in transformations["transformations"]
-    ] == ["chronological_resealing"]
+    transformations = _decoded(chronology.frozen_product.output_account.transformations)
+    writer_receipts = _decoded(chronology.frozen_product.output_account.writer_coordinate_receipts)
+    assert [row["variant"] for row in transformations["transformations"]] == ["chronological_resealing"]
     assert len(writer_receipts["receipts"]) == 1
     assert len(writer_receipts["receipts"][0]["coordinate_receipts"]) == 2
     value_preimage = _decoded(chronology_inventory.value_map.canonical_preimage)
     value_preimage["timelines"][0]["final_version_commitments"].reverse()
-    changed_value_root = _timeline_value_map_root(
-        canonical_json_bytes(value_preimage)
-    )
-    placement_preimage = _decoded(
-        chronology_inventory.occurrence_mapping.canonical_preimage
-    )
+    changed_value_root = _timeline_value_map_root(canonical_json_bytes(value_preimage))
+    placement_preimage = _decoded(chronology_inventory.occurrence_mapping.canonical_preimage)
     placement_rows = placement_preimage["placements"]
-    placement_rows[0]["output_occurrence_id"], placement_rows[1][
-        "output_occurrence_id"
-    ] = (
+    placement_rows[0]["output_occurrence_id"], placement_rows[1]["output_occurrence_id"] = (
         placement_rows[1]["output_occurrence_id"],
         placement_rows[0]["output_occurrence_id"],
     )
-    placement_rows[0]["final_version_commitment"], placement_rows[1][
-        "final_version_commitment"
-    ] = (
+    placement_rows[0]["final_version_commitment"], placement_rows[1]["final_version_commitment"] = (
         placement_rows[1]["final_version_commitment"],
         placement_rows[0]["final_version_commitment"],
     )
-    changed_occurrence_root = _timeline_occurrence_mapping_root(
-        canonical_json_bytes(placement_preimage)
-    )
-    changed_account = _decoded(
-        chronology_inventory.output_account.canonical_preimage
-    )
+    changed_occurrence_root = _timeline_occurrence_mapping_root(canonical_json_bytes(placement_preimage))
+    changed_account = _decoded(chronology_inventory.output_account.canonical_preimage)
     changed_account["value_map_root"] = changed_value_root
     changed_account["occurrence_mapping_root"] = changed_occurrence_root
-    changed_account_root = _timeline_output_account_root(
-        canonical_json_bytes(changed_account)
-    )
-    assert {
+    changed_account_root = _timeline_output_account_root(canonical_json_bytes(changed_account))
+    assert {row["output_occurrence_id"] for row in placement_preimage["placements"]} == {
         row["output_occurrence_id"]
-        for row in placement_preimage["placements"]
-    } == {
-        row["output_occurrence_id"]
-        for row in _decoded(
-            chronology_inventory.occurrence_mapping.canonical_preimage
-        )["placements"]
+        for row in _decoded(chronology_inventory.occurrence_mapping.canonical_preimage)["placements"]
     }
     assert tuple(
         changed != original
@@ -1504,7 +1429,7 @@ def test_diagnostic_wording_and_workspace_handle_are_root_inert() -> None:
 
     producer = _operation_producer(_ROOT_A)
     version = _version()
-    shifted_workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
+    shifted_workspace = TimelineMapWorkspace(input_account_root=_ROOT_A)
     shifted_workspace.declare_producer_population(_population(producer))
     shifted_workspace._state.next_handle = 41
     shifted_workspace.land_operation_primary(
@@ -1538,17 +1463,11 @@ def test_diagnostic_wording_and_workspace_handle_are_root_inert() -> None:
             fact=TimelineIssueEventFact.NO_MATCHING_ADDRESS,
         ),
     )
-    assert _timeline_diagnostic_primitive(terse) == (
-        _timeline_diagnostic_primitive(verbose)
-    )
+    assert _timeline_diagnostic_primitive(terse) == (_timeline_diagnostic_primitive(verbose))
     terse_account = _decoded(first.frozen_product.output_account.canonical_preimage)
     verbose_account = _decoded(first.frozen_product.output_account.canonical_preimage)
-    terse_account["residual_commitments"]["findings"] = [
-        _timeline_diagnostic_primitive(terse)
-    ]
-    verbose_account["residual_commitments"]["findings"] = [
-        _timeline_diagnostic_primitive(verbose)
-    ]
+    terse_account["residual_commitments"]["findings"] = [_timeline_diagnostic_primitive(terse)]
+    verbose_account["residual_commitments"]["findings"] = [_timeline_diagnostic_primitive(verbose)]
     terse_domains = (
         _roots(first)[0],
         _roots(first)[1],
@@ -1815,7 +1734,7 @@ def test_frozen_roots_are_hash_seed_stable() -> None:
             content=content,
             content_hash=irnode_content_hash(content),
         )
-        workspace = TimelineMapWorkspace(legacy_input_account_root=root_a)
+        workspace = TimelineMapWorkspace(input_account_root=root_a)
         workspace.declare_producer_population(population)
         for root in roots:
             coordinate = 0 if root == root_a else 1

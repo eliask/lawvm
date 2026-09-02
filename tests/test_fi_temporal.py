@@ -64,9 +64,9 @@ from lawvm.core.timeline_results import (
     TimelineCompleteHistoryInputAccount,
 )
 from lawvm.core.timeline_temporal_events import (
-    apply_standalone_temporal_event,
     matching_temporal_events_for_op,
     op_sort_date,
+    plan_standalone_temporal_event,
     temporal_event_execution_date,
     temporal_overrides_for_op,
 )
@@ -287,9 +287,7 @@ def test_plan_standalone_temporal_event_commence_reuses_prior_content() -> None:
     )
     complete_account = TimelineCompleteHistoryInputAccount.from_legacy(
         legacy_account,
-        ordered_temporal_event_root=(
-            _ordered_temporal_event_root_from_tuple((event,))
-        ),
+        ordered_temporal_event_root=(_ordered_temporal_event_root_from_tuple((event,))),
     )
     input_root = legacy_account.account_root
     event_population = TimelineHistoryEventOccurrencePopulation.build(
@@ -341,16 +339,14 @@ def test_plan_standalone_temporal_event_commence_reuses_prior_content() -> None:
                     StandaloneEventCurrentOutput(
                         output_occurrence_id="sha256:" + "2" * 64,
                         version_commitment=_provision_version_root(prior),
-                        output_role=(
-                            TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
-                        ),
+                        output_role=(TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED),
                         version=prior,
                     ),
                 ),
             ),
         ),
     )
-    outcome = apply_standalone_temporal_event(request)
+    outcome = plan_standalone_temporal_event(request)
 
     assert type(outcome) is StandaloneEventWriteBatch
     assert outcome.diagnostics == ()

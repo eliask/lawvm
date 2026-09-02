@@ -541,13 +541,15 @@ identical flattened text. Consumers that key decisions on text-state identity
 MUST use the full `derived_state_hash`, never `content_hash` alone.
 
 The serving timeline final-version root retains this text-only fingerprint.
-Its internal complete-version-index account emits a typed
-`text_only_content_root` residual naming attrs and structure as omitted
-dimensions. That residual does not enter the existing complete-index or
-product-digest preimages; it records the limitation without redefining an
-incumbent root. Timeline enrichment admission separately compares full
-canonical IR projections so an attrs/structure change cannot disappear from
-the enrichment decision or changed-field account.
+The current timeline-output owner assigns the text-only fingerprint limitation
+and its omitted attrs and structure dimensions to the legal-state value
+program; see
+[LAWVM_TIMELINE_OUTPUT_CONTRACT.md](LAWVM_TIMELINE_OUTPUT_CONTRACT.md). The
+current fingerprint remains inside the frozen value, occurrence, and output
+account root preimages, but it does not establish structural legal-state value.
+Timeline enrichment admission separately compares full canonical IR
+projections so an attrs/structure change cannot disappear from the enrichment
+decision or changed-field account.
 
 ## 7. Change policy
 

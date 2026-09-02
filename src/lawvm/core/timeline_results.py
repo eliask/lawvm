@@ -8,10 +8,6 @@ from typing import TYPE_CHECKING, Literal, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
-    from lawvm.core.timeline_occurrence import (
-        TimelineProducedVersionJoinPopulations,
-        TimelineProducedVersionLedger,
-    )
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
@@ -890,12 +886,13 @@ def _timeline_complete_history_input_account_from_legacy(
 
 from lawvm.core.timeline_occurrence import (  # noqa: E402
     TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA as TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA,
-    TimelineCompleteVersionIndexAccount,
-    TimelineProducedVersionJoinPopulations,
-    TimelineProducedVersionLedger,
+    TimelineFrozenOutputProduct,
     TimelineVersionIndexAccount,
     _ordered_temporal_event_population_root as _ordered_temporal_event_population_root,
     _require_timeline_map_key_address_join,
+)
+from lawvm.core.timeline_output_verification import (  # noqa: E402
+    TimelineOutputVerificationAgreement,
 )
 
 
@@ -1354,10 +1351,9 @@ class TimelineBaseSeedAccount:
     label_normalization_root: str
     seed_status: Literal["complete", "degraded", "unavailable"] = "complete"
     residuals: tuple[TimelineCompilationInputResidual, ...] = ()
-    # The exact per-address base-seed identity roots in traversal order are
-    # used to build the complete version-index base receipts. This additive
-    # field is not included in ``account_root`` or ``to_wire()`` below, so the
-    # legacy account root and wire remain byte-identical.
+    # The optional plan observation retains exact per-address base-seed roots
+    # in traversal order. This field is not included in ``account_root`` or
+    # ``to_wire()`` below, so the account root and wire remain byte-identical.
     seeded_occurrence_roots: tuple[str, ...] = ()
     schema: str = TIMELINE_BASE_SEED_ACCOUNT_SCHEMA
     replay_authorized: bool = False
@@ -3764,14 +3760,12 @@ class TimelineCompilationResult:
     # artifact below.
     timeline_plan: TimelineCompilationPlan | None = None
     version_index_account: TimelineVersionIndexAccount | None = None
-    # Canonical complete-history owners are always populated by
-    # ``compile_timelines_ex``, regardless of ``include_plan`` or which legacy
-    # sinks a caller requests. They are internal, unserialized, and omitted
-    # from the durable artifact below.
+    # The complete input denominator and positively verified frozen output are
+    # always populated by ``compile_timelines_ex``. They are internal,
+    # unserialized, and omitted from the durable artifact below.
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
-    complete_version_index_account: TimelineCompleteVersionIndexAccount | None = None
-    produced_version_ledger: "TimelineProducedVersionLedger | None" = None  # pep649-forward-ref: import cycle with timeline_occurrence
-    join_populations: "TimelineProducedVersionJoinPopulations | None" = None  # pep649-forward-ref: import cycle with timeline_occurrence
+    frozen_output_product: TimelineFrozenOutputProduct | None = None
+    output_verification_agreement: TimelineOutputVerificationAgreement | None = None
 
     def __post_init__(
         self,
@@ -3797,18 +3791,9 @@ class TimelineCompilationResult:
         _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
             TimelineCompleteHistoryInputAccount
         ),
-        _complete_index_type: type[TimelineCompleteVersionIndexAccount] = (
-            TimelineCompleteVersionIndexAccount
+        _verification_agreement_type: type[TimelineOutputVerificationAgreement] = (
+            TimelineOutputVerificationAgreement
         ),
-        _ledger_type: type[TimelineProducedVersionLedger] = (
-            TimelineProducedVersionLedger
-        ),
-        _join_populations_type: type[TimelineProducedVersionJoinPopulations] = (
-            TimelineProducedVersionJoinPopulations
-        ),
-        _complete_history_root: Callable[
-            [TimelineCompleteHistoryInputAccount], str
-        ] = TimelineCompleteHistoryInputAccount.account_root.fget,
     ) -> None:
         object.__setattr__(self, "timelines", _normalize(self.timelines))
         object.__setattr__(self, "issues", tuple(self.issues))
@@ -3901,53 +3886,44 @@ class TimelineCompilationResult:
                     "must join the exact result-owned input account"
                 )
         if (
-            self.complete_version_index_account is not None
-            and type(self.complete_version_index_account)
-            is not _complete_index_type
+            self.frozen_output_product is not None
+            and type(self.frozen_output_product) is not TimelineFrozenOutputProduct
         ):
             raise TypeError(
-                "TimelineCompilationResult.complete_version_index_account must "
-                "contain an exact TimelineCompleteVersionIndexAccount or None"
+                "TimelineCompilationResult.frozen_output_product must contain "
+                "an exact TimelineFrozenOutputProduct or None"
             )
-        if self.complete_version_index_account is not None:
-            if self.version_index_account is None:
-                raise ValueError(
-                    "TimelineCompilationResult.complete_version_index_account "
-                    "requires the exact result-owned version index account"
-                )
-            if (
-                self.complete_version_index_account.legacy_index_account
-                is not self.version_index_account
-            ):
-                raise ValueError(
-                    "TimelineCompilationResult.complete_version_index_account "
-                    "must join the exact result-owned version index account"
-                )
-            if self.complete_history_input_account is not None and (
-                self.complete_version_index_account.complete_history_input_root
-                != _complete_history_root(self.complete_history_input_account)
-            ):
-                raise ValueError(
-                    "TimelineCompilationResult.complete_version_index_account "
-                    "must bind the exact complete-history-input account root"
-                )
-        if self.produced_version_ledger is not None:
-            if type(self.produced_version_ledger) is not _ledger_type:
-                raise TypeError(
-                    "TimelineCompilationResult.produced_version_ledger must "
-                    "contain an exact TimelineProducedVersionLedger or None"
-                )
-        if self.join_populations is not None:
-            if type(self.join_populations) is not _join_populations_type:
-                raise TypeError(
-                    "TimelineCompilationResult.join_populations must contain "
-                    "an exact TimelineProducedVersionJoinPopulations or None"
-                )
-        if self.complete_version_index_account is not None and self.join_populations is None:
+        if self.output_verification_agreement is not None and (
+            type(self.output_verification_agreement)
+            is not _verification_agreement_type
+        ):
+            raise TypeError(
+                "TimelineCompilationResult.output_verification_agreement must "
+                "contain an exact TimelineOutputVerificationAgreement or None"
+            )
+        if (self.frozen_output_product is None) != (
+            self.output_verification_agreement is None
+        ):
             raise ValueError(
-                "TimelineCompilationResult.join_populations is required when "
-                "complete_version_index_account is populated"
+                "TimelineCompilationResult requires the frozen output product "
+                "and verifier agreement together"
             )
+        if self.frozen_output_product is not None:
+            agreement = self.output_verification_agreement
+            if agreement is None:
+                raise RuntimeError("verified frozen output pair lost its agreement")
+            inventory = self.frozen_output_product.root_inventory
+            if (
+                agreement.value_map_root != inventory.value_map.baseline_root
+                or agreement.occurrence_mapping_root
+                != inventory.occurrence_mapping.baseline_root
+                or agreement.output_account_root
+                != inventory.output_account.baseline_root
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult verifier agreement must join all "
+                    "three frozen output roots"
+                )
 
     def to_wire_artifact(
         self,

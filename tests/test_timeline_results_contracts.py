@@ -44,7 +44,6 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
-    _timeline_complete_version_index_account_root,
 )
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
@@ -382,8 +381,6 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "execute_timeline_bound_version_seed" in source
     assert "version_execution_account_out" in source
     assert "assemble_timeline_version_execution_account" in source
-    assert "finalize_timeline_version_index" in source
-    assert "assemble_timeline_complete_version_index" not in source
     assert "version_index_account_out" in source
     assert "insert payload is missing" not in source
     assert "replace payload is missing" not in source
@@ -620,8 +617,6 @@ def test_timeline_plan_and_production_share_blank_id_partial_verdict() -> None:
 def test_blank_id_resolved_identity_is_shared_by_owner_production_and_plan() -> None:
     from lawvm.core.ir import build_legal_operation_without_scope_confidence
     from lawvm.core.operation_calculus import project_operation_identity_population
-    from lawvm.core.timeline_occurrence import OperationVersionProducer
-    from lawvm.substrate.canonical_json import semantic_hash
 
     address = _address()
     base = IRStatute(
@@ -663,29 +658,6 @@ def test_blank_id_resolved_identity_is_shared_by_owner_production_and_plan() -> 
     assert plan_identity.identity_status == "resolved"
     assert plan_identity.effect_id == owner.effect_id
     assert plan_identity.occurrence_id == owner.occurrence_id
-    assert owner.occurrence_body is not None
-    expected_operation_occurrence_root = semantic_hash(
-        {
-            "schema": "timeline.operation_occurrence.internal.v2",
-            "identity": {
-                "identity_schema": owner.schema,
-                "effect_id": owner.effect_id,
-                "occurrence_id": owner.occurrence_id,
-                "occurrence_preimage": owner.occurrence_body.to_projection(),
-                "residual_codes": [],
-            },
-        }
-    )
-    join_populations = result.join_populations
-    assert join_populations is not None
-    operation_producers = tuple(
-        join.producer for join in join_populations.production_joins if type(join.producer) is OperationVersionProducer
-    )
-    assert len(operation_producers) == 1
-    assert operation_producers[0].operation_occurrence_root == expected_operation_occurrence_root
-    ledger = result.produced_version_ledger
-    assert ledger is not None
-    assert all(type(row.producer) is not OperationVersionProducer for row in ledger.rows)
 
 
 def test_timeline_output_refuses_repeated_operation_without_intrinsic_distinction() -> None:
@@ -1255,9 +1227,9 @@ def test_production_consumes_the_frozen_population_producer_root(
 ) -> None:
     import lawvm.core.operation_calculus as calculus_module
     from lawvm.core.timeline_occurrence import (
-        OperationVersionProducer,
         TimelineProducerIdentityCollisionError,
     )
+    from lawvm.core.timeline_output_verification import TimelineOutputVerificationAgreement
 
     base = IRStatute(
         statute_id="test/frozen-operation-producer-root",
@@ -1306,16 +1278,11 @@ def test_production_consumes_the_frozen_population_producer_root(
             producer_identity=foreign_row.producer_identity,
         )
 
-    def admitted_operation_root(result: TimelineCompilationResult) -> str:
-        joins = result.join_populations
-        assert joins is not None
-        producers = tuple(
-            join.producer for join in joins.production_joins if type(join.producer) is OperationVersionProducer
-        )
-        assert len(producers) == 1
-        return producers[0].operation_occurrence_root
-
-    expected_root = admitted_operation_root(compile_timelines_ex(base, [first]))
+    baseline = compile_timelines_ex(base, [first])
+    baseline_product = baseline.frozen_output_product
+    assert baseline_product is not None
+    baseline_agreement = baseline.output_verification_agreement
+    assert type(baseline_agreement) is TimelineOutputVerificationAgreement
 
     def legacy_projector(row: Any) -> dict[str, object]:
         return {"legacy_operation_id": row.operation.op_id}
@@ -1337,7 +1304,9 @@ def test_production_consumes_the_frozen_population_producer_root(
         raising=False,
     )
 
-    assert admitted_operation_root(compile_timelines_ex(base, [first])) == (expected_root)
+    compiled = compile_timelines_ex(base, [first])
+    assert compiled.frozen_output_product == baseline_product
+    assert compiled.output_verification_agreement == baseline_agreement
     with pytest.raises(TimelineProducerIdentityCollisionError):
         compile_timelines_ex(base, [first, second])
 
@@ -1843,10 +1812,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
 
     closed_semantic_helpers = frozenset(
         {
-            "TimelineHistoryCandidateOccurrence",
-            "TimelineHistoryOccurrenceReceipt",
             "TimelinePlanOperationIdentity",
-            "TimelineCompleteVersionIndexAccount",
             "TimelineVersionIndexAccount",
             "TimelineVersionIndexItem",
             "_absence_address_wire",
@@ -1873,17 +1839,12 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_enrichment_changed_fields",
             "_enrichment_provision_version_projection",
             "_expiry_override_projection",
-            "_expected_base_occurrence_roots_from_timelines",
-            "_expected_base_seed_versions",
-            "_finalized_map_root",
             "_freeze_timeline_output_product",
             "_full_provision_version_projection",
-            "_history_receipt_population_root",
             "_indexed_version_joins_enrichment_chain",
             "_intrinsic_version_source_occurrence_projection",
             "_intrinsic_final_version_projection",
             "_iter_timeline_base_seed_nodes",
-            "_joined_base_occurrence_roots_from_base_timelines",
             "_normalize_timelines",
             "_operation_output_subject_identity_root",
             "_operation_source_projection",
@@ -1906,12 +1867,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_renumber_destination_payload_matches_root",
             "_replay_origin_projection",
             "_require_account_root",
-            "_require_exact_candidate_address_projection",
-            "_require_exact_candidate_source_anchor_projection",
-            "_require_exact_history_candidate_field_species",
-            "_require_exact_optional_candidate_text_fields",
             "_require_exact_timeline_identity_projection",
-            "_require_finalized_map_produced_row_coverage",
             "_require_text",
             "_require_sha256_root",
             "_require_timeline_finish_bundle_frozen_consistency",
@@ -1932,7 +1888,6 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_temporal_event_root_from_ordered_events",
             "_timeline_base_seed_identity_projection",
             "_timeline_base_seed_account_root",
-            "_timeline_base_seed_occurrence_roots",
             "_timeline_base_seed_rows",
             "_timeline_identity_projection_error",
             "_timeline_input_address_projection",
@@ -1971,11 +1926,9 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_compilation_input_account_root",
             "_timeline_compilation_plan_identity_wire",
             "_timeline_compilation_plan_observation_root",
-            "_timeline_complete_version_index_account_root",
             "_timeline_complete_history_input_account_from_legacy",
             "_timeline_complete_history_input_account_root",
             "_timeline_contribution_policy_root",
-            "_timeline_history_candidate_occurrence_root",
             "_timeline_history_order_policy_root",
             "_timeline_preexecution_observation_root",
             "_timeline_versions_at",
@@ -1986,9 +1939,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_validate_output_key_against_row_fields",
             "_validate_output_subject_for_producer",
             "_validate_output_subject_for_producer_with_types",
-            "_validate_reconciliation_receipts_against_timelines",
             "_validate_standalone_event_planning_subject",
-            "_validate_retained_enrichment_transition_claims",
             "absence_write_bindings_from_timelines",
             "admit_replay_bound_absences",
             "assemble_timeline_version_index",
@@ -1998,10 +1949,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "closed_ir_projection",
             "closed_legal_operation_projection",
             "closed_source_anchor_projection",
-            "finalize_timeline_version_index",
-            "join_timeline_history_producer_identity",
             "plan_standalone_temporal_event",
-            "project_timeline_history_candidate_occurrence",
             "require_exact_timeline_identity_projection",
             "timeline_identity_hash",
             "timeline_identity_projection_error",
@@ -2089,10 +2037,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "TimelineCompilationPlan.to_wire",
             "TimelineCompleteHistoryInputAccount.account_root",
             "TimelineCompleteHistoryInputAccount.from_legacy",
-            "TimelineCompleteVersionIndexAccount.complete_index_root",
             "TimelineContributionPolicy.policy_root",
-            "TimelineHistoryCandidateOccurrence.occurrence_root",
-            "TimelineHistoryOccurrenceReceipt._canonical_body",
             "TimelineHistoryOrderPolicy.policy_root",
             "TimelineInputOccurrenceRef.to_wire",
             "TimelineMapWorkspaceFinishBundle.require_frozen_consistency",
@@ -2133,7 +2078,6 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "admit_replay_bound_absences",
             "closed_ir_projection",
             "closed_legal_operation_projection",
-            "project_timeline_history_candidate_occurrence",
             "timeline_version_state_root",
         }
     )
@@ -2275,8 +2219,6 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             )
             or name
             in {
-                "join_timeline_history_producer_identity",
-                "project_timeline_history_candidate_occurrence",
                 "timeline_identity_hash",
                 "timeline_identity_projection_error",
             }
@@ -2301,11 +2243,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             for class_node in tree.body
             if isinstance(class_node, ast.ClassDef)
             for member in class_node.body
-            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and (
-                _semantic_surface_name(member.name)
-                or (class_node.name == "TimelineHistoryOccurrenceReceipt" and member.name == "_canonical_body")
-            )
+            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and _semantic_surface_name(member.name)
         )
 
     def _unclassified_semantic_surface(tree: ast.Module) -> tuple[str, ...]:
@@ -2930,18 +2868,18 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     assert _unclassified_semantic_surface(wire_completeness_probe) == ("_unclassified_step3_wire",)
     assert _unclassified_semantic_members(wire_completeness_probe) == ("UnclassifiedWireCarrier.to_wire",)
 
-    alias_probe = ast.parse("_helper_alias = _finalized_map_root\n")
+    alias_probe = ast.parse("_helper_alias = _timeline_value_map_root\n")
     alias_probe_diagnostics = _module_alias_diagnostics(
         alias_probe,
         source_name="alias_probe.py",
     )
     assert len(alias_probe_diagnostics) == 1
-    assert "module alias value contains _finalized_map_root" in alias_probe_diagnostics[0]
+    assert "module alias value contains _timeline_value_map_root" in alias_probe_diagnostics[0]
 
     container_default_probe = ast.parse(
-        "def resolve(_helpers={'root': _finalized_map_root}):\n"
+        "def resolve(_helpers={'root': _timeline_value_map_root}):\n"
         "    return _helpers['root']()\n\n"
-        "def resolve_many(_helpers=[_finalized_map_root for _ in (0,)]):\n"
+        "def resolve_many(_helpers=[_timeline_value_map_root for _ in (0,)]):\n"
         "    return _helpers[0]()\n"
     )
     container_default_diagnostics = _indirect_default_diagnostics(
@@ -2950,17 +2888,17 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     )
     assert len(container_default_diagnostics) == 2
     assert all(
-        "indirect default for _helpers contains _finalized_map_root" in diagnostic
+        "indirect default for _helpers contains _timeline_value_map_root" in diagnostic
         for diagnostic in container_default_diagnostics
     )
 
-    renamed_import_probe = ast.parse("from example import _finalized_map_root as helper_alias\n")
+    renamed_import_probe = ast.parse("from example import _timeline_value_map_root as helper_alias\n")
     renamed_import_diagnostics = _module_alias_diagnostics(
         renamed_import_probe,
         source_name="renamed_import_probe.py",
     )
     assert len(renamed_import_diagnostics) == 1
-    assert "renamed import of _finalized_map_root" in renamed_import_diagnostics[0]
+    assert "renamed import of _timeline_value_map_root" in renamed_import_diagnostics[0]
     closed_route_alias_probe = ast.parse(
         "from example import admit_replay_bound_absences as "
         "_admit_replay_bound_absences\n"
@@ -2983,7 +2921,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     )
     assert len(closed_route_alias_diagnostics) == 1
     assert "call-time _admit_replay_bound_absences" in (closed_route_alias_diagnostics[0])
-    same_name_reexport_probe = ast.parse("from example import _finalized_map_root as _finalized_map_root\n")
+    same_name_reexport_probe = ast.parse("from example import _timeline_value_map_root as _timeline_value_map_root\n")
     assert (
         _module_alias_diagnostics(
             same_name_reexport_probe,
@@ -2992,16 +2930,16 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         == []
     )
 
-    dynamic_lookup_probe = ast.parse("def resolve():\n    return globals()['_finalized_map_root']()\n")
+    dynamic_lookup_probe = ast.parse("def resolve():\n    return globals()['_timeline_value_map_root']()\n")
     dynamic_lookup_diagnostics = _dynamic_lookup_diagnostics(
         dynamic_lookup_probe,
         source_name="dynamic_lookup_probe.py",
     )
     assert len(dynamic_lookup_diagnostics) == 1
-    assert "dynamic call-time lookup of _finalized_map_root" in (dynamic_lookup_diagnostics[0])
+    assert "dynamic call-time lookup of _timeline_value_map_root" in (dynamic_lookup_diagnostics[0])
 
     constant_capture_probe = ast.parse(
-        "_PROBE_ROOT_SCHEMA = 'probe.v1'\ndef _finalized_map_root():\n    return {'schema': _PROBE_ROOT_SCHEMA}\n"
+        "_PROBE_ROOT_SCHEMA = 'probe.v1'\ndef _timeline_value_map_root():\n    return {'schema': _PROBE_ROOT_SCHEMA}\n"
     )
     constant_capture_diagnostics = _constant_capture_diagnostics(
         constant_capture_probe,
@@ -3012,7 +2950,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
 
     captured_constant_probe = ast.parse(
         "_PROBE_ROOT_SCHEMA = 'probe.v1'\n"
-        "def _finalized_map_root(_schema=_PROBE_ROOT_SCHEMA):\n"
+        "def _timeline_value_map_root(_schema=_PROBE_ROOT_SCHEMA):\n"
         "    return {'schema': _schema}\n"
     )
     assert (
@@ -3345,9 +3283,7 @@ def test_source_anchor_method_replacement_is_not_traversed(
     baseline = compile_timelines_ex(base, [operation], include_plan=True)
     assert baseline.input_account is not None
     assert baseline.complete_history_input_account is not None
-    assert baseline.complete_version_index_account is not None
     assert baseline.timeline_plan is not None
-    baseline_complete_root = _timeline_complete_version_index_account_root(baseline.complete_version_index_account)
     original = SourceAnchor.as_jsonable
     replacement_calls = 0
 
@@ -3363,16 +3299,12 @@ def test_source_anchor_method_replacement_is_not_traversed(
     compiled = compile_timelines_ex(base, [operation], include_plan=True)
     assert compiled.input_account is not None
     assert compiled.complete_history_input_account is not None
-    assert compiled.complete_version_index_account is not None
     assert compiled.timeline_plan is not None
     assert replacement_calls == 0
     assert canonical_json_bytes(projected) == baseline_projection_bytes
     assert compiled.input_account == baseline.input_account
     assert compiled.complete_history_input_account == baseline.complete_history_input_account
     assert compiled.timeline_plan == baseline.timeline_plan
-    assert (
-        _timeline_complete_version_index_account_root(compiled.complete_version_index_account) == baseline_complete_root
-    )
     assert compiled.timelines == baseline.timelines
 
 
@@ -3385,7 +3317,6 @@ def test_plan_address_wire_replacement_is_not_traversed(
     baseline = compile_timelines_ex(base, [operation], include_plan=True)
     assert baseline.timeline_plan is not None
     assert baseline.preexecution_observation is not None
-    assert baseline.complete_version_index_account is not None
     original = plan_module._address_wire
     replacement_calls = 0
 
@@ -3398,11 +3329,9 @@ def test_plan_address_wire_replacement_is_not_traversed(
     compiled = compile_timelines_ex(base, [operation], include_plan=True)
     assert compiled.timeline_plan is not None
     assert compiled.preexecution_observation is not None
-    assert compiled.complete_version_index_account is not None
     assert replacement_calls == 0
     assert compiled.timeline_plan == baseline.timeline_plan
     assert compiled.preexecution_observation == baseline.preexecution_observation
-    assert compiled.complete_version_index_account == baseline.complete_version_index_account
     assert compiled.timelines == baseline.timelines
 
 
