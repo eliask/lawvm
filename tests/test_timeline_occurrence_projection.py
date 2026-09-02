@@ -14,6 +14,7 @@ from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.timeline_occurrence import (
     _applicability_projection,
     _intrinsic_final_version_projection,
+    _require_timeline_selected_operation_applicability_row,
     _timeline_input_temporal_event_projection,
 )
 
@@ -129,10 +130,12 @@ def test_temporal_event_projection_canonicalizes_includes_and_retains_predicate_
     }
 
 
-def _forged_scope_predicate(*, dimension: str) -> ScopePredicate:
+def _forged_scope_predicate(
+    *, dimension: str, includes: frozenset[str] = frozenset()
+) -> ScopePredicate:
     predicate = cast(ScopePredicate, object.__new__(ScopePredicate))
     object.__setattr__(predicate, "dimension", dimension)
-    object.__setattr__(predicate, "includes", frozenset())
+    object.__setattr__(predicate, "includes", includes)
     return predicate
 
 
@@ -163,6 +166,87 @@ def test_temporal_event_projection_rejects_empty_dimension() -> None:
 
     with pytest.raises(TypeError, match="non-empty"):
         _timeline_input_temporal_event_projection(event)
+
+
+def test_producer_applicability_projections_reject_empty_include_atom() -> None:
+    malformed = _forged_scope_predicate(
+        dimension="authority",
+        includes=frozenset({""}),
+    )
+
+    with pytest.raises(TypeError, match="non-empty"):
+        _operation_applicability_projection((malformed,))
+    with pytest.raises(TypeError, match="non-empty"):
+        _applicability_projection((malformed,))
+    with pytest.raises(TypeError, match="non-empty"):
+        _intrinsic_final_version_projection(
+            ProvisionVersion(
+                effective="2025-01-01",
+                applicability=(malformed,),
+            )
+        )
+
+
+def test_whitespace_only_include_atom_remains_valid_at_producer_copies() -> None:
+    predicate = ScopePredicate(
+        dimension="authority",
+        includes=frozenset({"  "}),
+    )
+
+    assert _operation_applicability_projection((predicate,)) == (
+        ("authority", ("  ",)),
+    )
+    assert _applicability_projection((predicate,)) == (
+        ("authority", ("  ",)),
+    )
+    assert _require_timeline_selected_operation_applicability_row(
+        {"dimension": "authority", "includes": ["  "]},
+        index=0,
+    ) == ("authority", ("  ",))
+
+
+def test_temporal_and_selected_operation_rows_reject_empty_include_atom() -> None:
+    predicate = _forged_scope_predicate(
+        dimension="authority",
+        includes=frozenset({""}),
+    )
+    event = TemporalEvent(
+        event_id="empty-applicability-include",
+        kind="commence",
+        scope=TemporalScope(
+            target_statute="test/applicability",
+            predicates=(predicate,),
+        ),
+        effective="2025-01-01",
+    )
+
+    with pytest.raises(TypeError, match="non-empty"):
+        _timeline_input_temporal_event_projection(event)
+    with pytest.raises(TypeError, match="non-empty"):
+        _require_timeline_selected_operation_applicability_row(
+            {"dimension": "authority", "includes": [""]},
+            index=0,
+        )
+
+
+def test_candidate_state_rejects_empty_applicability_include_atom() -> None:
+    from lawvm.core.timeline_results import TimelineIssueCandidateStateCommitment
+
+    root = "sha256:" + ("a" * 64)
+    with pytest.raises(TypeError, match="non-empty"):
+        TimelineIssueCandidateStateCommitment(
+            source_statute="test/applicability",
+            source_commitment=root,
+            content_commitment=root,
+            operation_sequence=0,
+            expires="",
+            applicability=(("authority", ("",)),),
+            replay_origin_commitment=root,
+            effective="2025-01-01",
+            enacted="",
+            variant_kind="permanent",
+            state_commitment=root,
+        )
 
 
 def _effect_identity_body(
@@ -205,6 +289,11 @@ def test_effect_identity_body_rejects_noncanonical_applicability_rows(
 ) -> None:
     with pytest.raises(ValueError, match="sorted and unique"):
         _effect_identity_body(applicability)
+
+
+def test_effect_identity_body_rejects_empty_include_atom() -> None:
+    with pytest.raises(TypeError, match="non-empty"):
+        _effect_identity_body((("authority", ("",)),))
 
 
 def test_effect_identity_body_rejects_reversed_applicability_population() -> None:

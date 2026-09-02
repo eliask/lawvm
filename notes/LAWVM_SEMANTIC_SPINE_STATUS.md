@@ -445,6 +445,25 @@ section uses version 2, the standalone-terminal section uses version 5, and
 the residual section uses version 3. Produced rows retain the complete
 intrinsic final-version preimage needed to reconstruct `row_root`.
 
+Every retained address copy uses one canonical frozen-address algebra; only the
+surrounding row shape varies. In wire form, `path` is an exact list of exact
+two-element pairs whose `kind` and `label` are exact strings and whose `kind`
+is nonempty. `special` is null or one of the complete `FacetKind` wire values:
+`""` (`FacetKind.NONE`), `"body"`, `"heading"`, `"intro"`, `"table"`,
+`"table_header"`, `"table_body"`, `"repeal_notice"`,
+`"editorial_notice"`, `"footnote"`, and `"whole_act"`. `ordinals` is an
+exact sparse list of exact integer pairs; every path index is unique and
+satisfies `0 <= index < len(path)`, and every ordinal is at least one. `root`
+is null or a nonempty exact string. Structural address copies additionally
+carry an exact-string `identity_token`; the independent verifier recomputes
+the producer token from the path, facet, root, and ordinal fields and compares
+it rather than admitting the token by species alone. This algebra is routed
+through serving values, value-map preimages, placements, produced rows,
+enrichment joins, planning inputs, predecessors, replay origins,
+transformations and their origin preimages, writer-coordinate receipts and
+their standalone-terminal copies, standalone snapshots/outcomes/writes,
+diagnostic and residual findings, and reconciliation rows.
+
 The standalone planning-input section is the only frozen owner of a
 standalone planning subject. It retains the exact ordered temporal-event
 population as declared occurrence coordinates, producer and occurrence
@@ -507,8 +526,9 @@ vocabularies retain their existing closure. Applicability instead has
 one frozen algebra applied to every retained applicability copy. A projected
 row is exactly `(dimension, includes)`, where `dimension` is any non-empty
 exact Python `str` (`type(value) is str`), with no territory-only admission
-set, and `includes` is a tuple of exact Python strings equal to
-`tuple(sorted(set(includes)))` (and may be empty). Selected-operation and
+set, and `includes` is empty or a tuple of nonempty exact Python strings equal
+to `tuple(sorted(set(includes)))`. Whitespace-only atoms remain valid because
+the producer removes only the empty string. Selected-operation and
 candidate-state copies are sorted populations under Python Unicode
 string/tuple ordering of `(dimension, includes)`; repeated equal rows are
 retained with their multiplicity, with no repeated-row refusal and no generic
@@ -573,10 +593,16 @@ placements, reconstructs the standalone planning-input relation and joins
 every root reference to it, and validates the closed standalone outcome and
 residual semantic-detail grammars. Intrinsic final-version variants, snapshot
 ownership, replay actions, source authority/status values, output roles, and
-address facets are checked against the current frozen-output closed
-vocabularies. Applicability dimensions instead follow the open frozen
-applicability algebra stated above, and candidate-state copies use the same row
-grammar and population ordering.
+address facets are checked against the one canonical frozen-address algebra
+stated above, including `FacetKind.NONE`'s empty wire value and all path,
+ordinal, and root constraints. Applicability instead has one frozen row
+algebra: a row is `(dimension, includes)`, where `dimension` is a nonempty
+exact Python `str`, and `includes` is empty or a tuple of nonempty exact
+Python strings equal to `tuple(sorted(set(includes)))`. Candidate-state and
+selected-operation copies use their existing native tuple population ordering
+and retain equal-row multiplicity; intrinsic final-version and temporal-event
+copies retain producer sequence order and multiplicity. Structural address
+copies independently recompute and compare the fixed identity-token formula.
 Mutating a producer-side LawVM function object's code, defaults, keyword
 defaults, or mutable closure state therefore cannot mutate the verifier's
 functions or bindings.

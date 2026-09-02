@@ -16,47 +16,27 @@ from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
-from typing import Callable, Mapping, Never, Protocol, Sequence, TypeIs, final
+from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
-TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = (
-    "core.timeline.frozen_output_primitive_verifier.v5"
-)
-TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = (
-    "frozen_product.canonical_primitives_and_root_inventory.v5"
-)
+TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v5"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v5"
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
-_VALUE_MAP_PROFILE = (
-    "timeline.value_map.canonical_address_final_version_commitments.v1"
-)
+_VALUE_MAP_PROFILE = "timeline.value_map.canonical_address_final_version_commitments.v1"
 _OCCURRENCE_MAPPING_SCHEMA = "timeline.occurrence_mapping_root.internal.v1"
-_OCCURRENCE_MAPPING_PROFILE = (
-    "timeline.occurrence_mapping.coordinate_output_commitment.v1"
-)
+_OCCURRENCE_MAPPING_PROFILE = "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 _OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v7"
-_OUTPUT_ACCOUNT_PROFILE = (
-    "timeline.output_account.complete_declared_output_account.v7"
-)
+_OUTPUT_ACCOUNT_PROFILE = "timeline.output_account.complete_declared_output_account.v7"
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
 _PRODUCED_SCHEMA = "timeline.frozen_produced_output_ledger.internal.v2"
 _TRANSFORMATION_SCHEMA = "timeline.frozen_transformation_population.internal.v2"
-_WRITER_RECEIPT_SCHEMA = (
-    "timeline.frozen_writer_coordinate_receipt_population.internal.v3"
-)
-_RECONCILIATION_SCHEMA = (
-    "timeline.frozen_reconciliation_receipt_population.internal.v1"
-)
-_STANDALONE_PLANNING_INPUT_SCHEMA = (
-    "timeline.frozen_standalone_planning_input_population.internal.v2"
-)
-_STANDALONE_PLANNING_INPUT_ROW_SCHEMA = (
-    "timeline.standalone_event.planning_input.internal.v2"
-)
-_STANDALONE_TERMINAL_SCHEMA = (
-    "timeline.frozen_standalone_event_terminal_population.internal.v5"
-)
+_WRITER_RECEIPT_SCHEMA = "timeline.frozen_writer_coordinate_receipt_population.internal.v3"
+_RECONCILIATION_SCHEMA = "timeline.frozen_reconciliation_receipt_population.internal.v1"
+_STANDALONE_PLANNING_INPUT_SCHEMA = "timeline.frozen_standalone_planning_input_population.internal.v2"
+_STANDALONE_PLANNING_INPUT_ROW_SCHEMA = "timeline.standalone_event.planning_input.internal.v2"
+_STANDALONE_TERMINAL_SCHEMA = "timeline.frozen_standalone_event_terminal_population.internal.v5"
 _RESIDUAL_SCHEMA = "timeline.frozen_output_residual_population.internal.v3"
 _COVERAGE_SCHEMA = "timeline.frozen_output_account_coverage.internal.v1"
 _INTRINSIC_VERSION_SCHEMA = "timeline.intrinsic_final_version.internal.v1"
@@ -65,12 +45,8 @@ _BASE_PRODUCER_SCHEMA = "timeline.base_version_producer.internal.v3"
 _OPERATION_PRODUCER_SCHEMA = "timeline.operation_version_producer.internal.v3"
 _EVENT_PRODUCER_SCHEMA = "timeline.temporal_event_version_producer.internal.v3"
 _MIGRATION_PRODUCER_SCHEMA = "timeline.migration_version_producer.internal.v1"
-_CONTRIBUTION_PRODUCER_SCHEMA = (
-    "timeline.committed_contribution_version_producer.internal.v1"
-)
-_DECLARED_POPULATION_ROOT_SCHEMA = (
-    "timeline.declared_producer_population.internal.v3"
-)
+_CONTRIBUTION_PRODUCER_SCHEMA = "timeline.committed_contribution_version_producer.internal.v1"
+_DECLARED_POPULATION_ROOT_SCHEMA = "timeline.declared_producer_population.internal.v3"
 _OUTPUT_SUBJECT_SCHEMA = "timeline.produced_version_output_subject.internal.v3"
 _OUTPUT_KEY_SCHEMA = "timeline.output_key.internal.v2"
 _ROW_IDENTITY_SCHEMA = "timeline.produced_version_row_identity.internal.v4"
@@ -79,15 +55,9 @@ _PRODUCED_POPULATION_SCHEMA = "timeline.produced_version_population.internal.v3"
 _PRODUCTION_JOIN_SCHEMA = "timeline.version_production_join.internal.v3"
 _ENRICHMENT_JOIN_SCHEMA = "timeline.version_enrichment_join.internal.v3"
 _FINAL_MAP_OCCURRENCE_SCHEMA = "timeline.final_output_occurrence.internal.v2"
-_RECONCILIATION_RECEIPT_SCHEMA = (
-    "timeline.version_reconciliation_receipt.internal.v3"
-)
-_TEMPORAL_EVENT_OCCURRENCE_SCHEMA = (
-    "timeline.temporal_event_occurrence.internal.v2"
-)
-_ORDERED_TEMPORAL_EVENT_SCHEMA = (
-    "lawvm.timeline_input.temporal_events.ordered.v1"
-)
+_RECONCILIATION_RECEIPT_SCHEMA = "timeline.version_reconciliation_receipt.internal.v3"
+_TEMPORAL_EVENT_OCCURRENCE_SCHEMA = "timeline.temporal_event_occurrence.internal.v2"
+_ORDERED_TEMPORAL_EVENT_SCHEMA = "lawvm.timeline_input.temporal_events.ordered.v1"
 _OPERATION_OCCURRENCE_SCHEMA = "timeline.operation_occurrence.internal.v2"
 _OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
 _CANDIDATE_STATE_SCHEMA = "timeline.issue_candidate_state.internal.v1"
@@ -124,9 +94,7 @@ _REPLAY_ACTIONS = frozenset(
         "text_patch",
     }
 )
-_AUTHORITY_LAYERS = frozenset(
-    {"enacted", "proposal", "draft", "consultation", "editorial", "oracle", "unbound"}
-)
+_AUTHORITY_LAYERS = frozenset({"enacted", "proposal", "draft", "consultation", "editorial", "oracle", "unbound"})
 _LEGAL_STATUSES = frozenset(
     {
         "commenced",
@@ -188,14 +156,7 @@ _EVENT_FACT_KIND = {
     "no_prior_substantive_content": "temporal_event_not_matched",
 }
 
-type Primitive = (
-    None
-    | bool
-    | int
-    | str
-    | Sequence[Primitive]
-    | Mapping[str, Primitive]
-)
+type Primitive = None | bool | int | str | Sequence[Primitive] | Mapping[str, Primitive]
 
 
 class _TimelineOutputRootDomainPrimitiveSource(Protocol):
@@ -342,9 +303,7 @@ class TimelineOutputVerificationAgreement:
     residual_finding_count: int
 
 
-type TimelineOutputVerificationResult = (
-    TimelineOutputVerificationAgreement | TimelineOutputVerificationDisagreement
-)
+type TimelineOutputVerificationResult = TimelineOutputVerificationAgreement | TimelineOutputVerificationDisagreement
 
 
 @final
@@ -424,12 +383,7 @@ def _require_scalar_string(value: str, *, path: str) -> None:
 
 
 def _escape_non_ascii_bmp(value: str) -> str:
-    return "".join(
-        f"\\u{ord(character):04x}"
-        if 0x80 <= ord(character) <= 0xFFFF
-        else character
-        for character in value
-    )
+    return "".join(f"\\u{ord(character):04x}" if 0x80 <= ord(character) <= 0xFFFF else character for character in value)
 
 
 def _require_exact_primitive(value: Primitive, *, path: str) -> None:
@@ -451,8 +405,7 @@ def _require_exact_primitive(value: Primitive, *, path: str) -> None:
         if _is_exact_list(candidate):
             candidate_list = candidate
             pending.extend(
-                (nested, f"{candidate_path}[{index}]")
-                for index, nested in reversed(tuple(enumerate(candidate_list)))
+                (nested, f"{candidate_path}[{index}]") for index, nested in reversed(tuple(enumerate(candidate_list)))
             )
             continue
         if _is_exact_mapping(candidate):
@@ -561,9 +514,7 @@ def _mapping(
     *,
     path: str,
     fields: frozenset[str] | None = None,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES),
 ) -> dict[str, Primitive]:
     if not _is_exact_mapping(value):
         _fail(code, path, "value must be an exact mapping")
@@ -577,9 +528,7 @@ def _list(
     value: Primitive,
     *,
     path: str,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES),
 ) -> list[Primitive]:
     if not _is_exact_list(value):
         _fail(code, path, "value must be an exact list")
@@ -591,9 +540,7 @@ def _text(
     value: Primitive,
     *,
     path: str,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES),
 ) -> str:
     if type(value) is not str:
         _fail(code, path, "value must be an exact string")
@@ -619,9 +566,7 @@ def _integer(
     *,
     path: str,
     minimum: int = 0,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES),
 ) -> int:
     if type(value) is not int or value < minimum:
         _fail(code, path, f"value must be an exact integer >= {minimum}")
@@ -634,9 +579,7 @@ def _optional_integer(
     *,
     path: str,
     minimum: int = 0,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES),
 ) -> int | None:
     if value is None:
         return None
@@ -647,16 +590,10 @@ def _root(
     value: Primitive,
     *,
     path: str,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH),
 ) -> str:
     root = _text(value, path=path, code=code)
-    if (
-        len(root) != 71
-        or not root.startswith("sha256:")
-        or any(character not in _ROOT_HEX for character in root[7:])
-    ):
+    if len(root) != 71 or not root.startswith("sha256:") or any(character not in _ROOT_HEX for character in root[7:]):
         _fail(code, path, "value must be one lowercase sha256 root")
     return root
 
@@ -665,9 +602,7 @@ def _optional_root(
     value: Primitive,
     *,
     path: str,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH),
 ) -> str | None:
     if value is None:
         return None
@@ -729,6 +664,13 @@ def _applicability_row(
         )
         for index, include in enumerate(includes)
     )
+    for index, include in enumerate(include_values):
+        if not include:
+            _fail(
+                species_code,
+                f"{path}.includes[{index}]",
+                "applicability include atoms must be nonempty",
+            )
     if include_values != tuple(sorted(set(include_values))):
         _fail(
             canonical_code,
@@ -754,12 +696,13 @@ def _require_sorted_applicability_population(
         )
 
 
-def _address(
+def _validate_frozen_address(
     value: Primitive,
     *,
     path: str,
-    allow_none_facet_value: bool = False,
 ) -> dict[str, Primitive]:
+    """Recognize the complete canonical ``LegalAddress`` wire algebra."""
+
     row = _mapping(
         value,
         path=path,
@@ -775,21 +718,24 @@ def _address(
                 "address path item must be an exact pair",
             )
         kind_value, label_value = part
-        _text(kind_value, path=f"{path}.path[{index}].kind")
+        kind = _text(kind_value, path=f"{path}.path[{index}].kind")
+        if not kind:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                f"{path}.path[{index}].kind",
+                "address path kind must be nonempty",
+            )
         _text(label_value, path=f"{path}.path[{index}].label")
     special = row["special"]
     if special is not None:
         _closed_text(
             special,
-            allowed=(
-                _ADDRESS_SPECIALS
-                if allow_none_facet_value
-                else _ADDRESS_SPECIALS - {""}
-            ),
+            allowed=_ADDRESS_SPECIALS,
             path=f"{path}.special",
             code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
         )
     ordinals = _list(row["ordinals"], path=f"{path}.ordinals")
+    seen_indices: set[int] = set()
     for index, ordinal_value in enumerate(ordinals):
         ordinal = _list(ordinal_value, path=f"{path}.ordinals[{index}]")
         if len(ordinal) != 2:
@@ -799,73 +745,73 @@ def _address(
                 "ordinal must be an exact pair",
             )
         path_index_value, ordinal_number_value = ordinal
-        _integer(path_index_value, path=f"{path}.ordinals[{index}].path_index")
-        _integer(ordinal_number_value, path=f"{path}.ordinals[{index}].ordinal")
-    root_value = row["root"]
-    if root_value is not None:
-        _text(root_value, path=f"{path}.root")
-    return row
-
-
-def _validate_operation_identity_address(
-    value: Primitive,
-    *,
-    path: str,
-    _validate_shape: Callable[..., dict[str, Primitive]] = _address,
-) -> dict[str, Primitive]:
-    """Validate the exact LegalAddress projection accepted by its producer."""
-
-    row = _validate_shape(
-        value,
-        path=path,
-        allow_none_facet_value=True,
-    )
-    address_path = row["path"]
-    if not _is_exact_list(address_path):
-        _fail(
-            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
-            f"{path}.path",
-            "address path must be an exact list",
+        path_index = _integer(
+            path_index_value,
+            path=f"{path}.ordinals[{index}].path_index",
         )
-    for index, part_value in enumerate(address_path):
-        if not _is_exact_list(part_value):
-            raise _VerifierInvariantError("validated address part lost list species")
-        kind_value = part_value[0]
-        if kind_value == "":
-            _fail(
-                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
-                f"{path}.path[{index}].kind",
-                "address path kind must be nonempty",
-            )
-    ordinals = row["ordinals"]
-    if not _is_exact_list(ordinals):
-        raise _VerifierInvariantError("validated address ordinals lost list species")
-    seen_indices: set[int] = set()
-    for index, ordinal_value in enumerate(ordinals):
-        if not _is_exact_list(ordinal_value):
-            raise _VerifierInvariantError("validated ordinal lost list species")
-        path_index_value, ordinal_number_value = ordinal_value
-        if type(path_index_value) is not int or type(ordinal_number_value) is not int:
-            raise _VerifierInvariantError("validated ordinal lost integer species")
-        if (
-            path_index_value >= len(address_path)
-            or ordinal_number_value < 1
-            or path_index_value in seen_indices
-        ):
+        _integer(
+            ordinal_number_value,
+            path=f"{path}.ordinals[{index}].ordinal",
+            minimum=1,
+        )
+        if path_index >= len(address_path) or path_index in seen_indices:
             _fail(
                 TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
                 f"{path}.ordinals[{index}]",
-                "address ordinal is outside the producer constraints",
+                "address ordinal index must be unique and within path bounds",
             )
-        seen_indices.add(path_index_value)
+        seen_indices.add(path_index)
     root_value = row["root"]
-    if root_value == "":
-        _fail(
-            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
-            f"{path}.root",
-            "address root must be nonempty when present",
-        )
+    if root_value is not None:
+        root = _text(root_value, path=f"{path}.root")
+        if not root:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                f"{path}.root",
+                "address root must be nonempty when present",
+            )
     return row
+
+
+def _compute_canonical_address_identity_token(
+    address: dict[str, Primitive],
+) -> str:
+    """Recompute the producer's fixed structural-address token formula."""
+
+    address_path = address["path"]
+    special = address["special"]
+    ordinals = address["ordinals"]
+    root = address["root"]
+    if not _is_exact_list(address_path) or not _is_exact_list(ordinals):
+        raise _VerifierInvariantError("canonical address lost validated list species")
+    rendered_parts: list[str] = []
+    for part in address_path:
+        if not _is_exact_list(part):
+            raise _VerifierInvariantError("canonical address path part lost list species")
+        kind, label = part
+        if type(kind) is not str or type(label) is not str:
+            raise _VerifierInvariantError("canonical address path part lost string species")
+        rendered_parts.append(f"{kind}:{label}")
+    rendered = "/".join(rendered_parts)
+    if special is not None:
+        if type(special) is not str:
+            raise _VerifierInvariantError("canonical address facet lost string species")
+        rendered += f"/{special}"
+    if root is not None:
+        if type(root) is not str:
+            raise _VerifierInvariantError("canonical address root lost string species")
+        rendered = f"@{root} {rendered}"
+    if not ordinals:
+        return rendered
+    ordinal_parts: list[str] = []
+    for ordinal in ordinals:
+        if not _is_exact_list(ordinal):
+            raise _VerifierInvariantError("canonical address ordinal lost list species")
+        index, number = ordinal
+        if type(index) is not int or type(number) is not int:
+            raise _VerifierInvariantError("canonical address ordinal lost integer species")
+        ordinal_parts.append(f"{index}={number}")
+    return f"{rendered}[ordinals:{','.join(ordinal_parts)}]"
 
 
 def _structural_address(value: Primitive, *, path: str) -> None:
@@ -880,8 +826,14 @@ def _structural_address(value: Primitive, *, path: str) -> None:
         "ordinals": row["ordinals"],
         "root": row["root"],
     }
-    _address(address_projection, path=path)
-    _text(row["identity_token"], path=f"{path}.identity_token")
+    address = _validate_frozen_address(address_projection, path=path)
+    identity_token = _text(row["identity_token"], path=f"{path}.identity_token")
+    if identity_token != _compute_canonical_address_identity_token(address):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            f"{path}.identity_token",
+            "address identity token does not recompute from its structural fields",
+        )
 
 
 def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
@@ -942,12 +894,8 @@ def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
             includes_value,
             path=f"{path}.applicability[{index}]",
             dimension_code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
-            species_code=(
-                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES
-            ),
-            canonical_code=(
-                TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING
-            ),
+            species_code=(TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES),
+            canonical_code=(TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING),
         )
     source = row["source"]
     if source is not None:
@@ -1267,9 +1215,7 @@ def _input_occurrence(
     *,
     path: str,
     expected_kind: str,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION),
 ) -> tuple[str, int]:
     row = _mapping(
         value,
@@ -1459,13 +1405,9 @@ def _producer_fact(
             code=TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
         )
         terminal_root = primary
-        expected_root = _identity_hash(
-            {"schema": _EVENT_PRODUCER_SCHEMA, "event_occurrence_root": primary}
-        )
+        expected_root = _identity_hash({"schema": _EVENT_PRODUCER_SCHEMA, "event_occurrence_root": primary})
     elif partition == "migration":
-        expected_fields = frozenset(
-            {"variant", "producer_root", "migration_occurrence_root"}
-        )
+        expected_fields = frozenset({"variant", "producer_root", "migration_occurrence_root"})
         if frozenset(row) != expected_fields:
             _fail(
                 TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
@@ -1484,9 +1426,7 @@ def _producer_fact(
             }
         )
     else:
-        expected_fields = frozenset(
-            {"variant", "producer_root", "contribution_occurrence_root"}
-        )
+        expected_fields = frozenset({"variant", "producer_root", "contribution_occurrence_root"})
         if frozenset(row) != expected_fields:
             _fail(
                 TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
@@ -1570,18 +1510,14 @@ def _declared_population(
             fact = _producer_fact(
                 member,
                 partition=partition,
-                path=(
-                    f"account.declared_population.partitions.{partition}[{index}]"
-                ),
+                path=(f"account.declared_population.partitions.{partition}[{index}]"),
             )
             facts.append(fact)
             partition_roots.append(fact.producer_root)
             if partition == "operation":
                 coordinate = fact.occurrence_coordinate
                 if coordinate is None:
-                    raise _VerifierInvariantError(
-                        "operation producer fact lacks its checked occurrence coordinate"
-                    )
+                    raise _VerifierInvariantError("operation producer fact lacks its checked occurrence coordinate")
                 if coordinate in operation_coordinates:
                     _fail(
                         TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
@@ -1614,9 +1550,7 @@ def _declared_population(
             "operation": sorted(roots_by_partition["operation"]),
             "temporal_event": sorted(roots_by_partition["temporal_event"]),
             "migration": sorted(roots_by_partition["migration"]),
-            "committed_contribution": sorted(
-                roots_by_partition["committed_contribution"]
-            ),
+            "committed_contribution": sorted(roots_by_partition["committed_contribution"]),
         }
     )
     if row["population_root"] != expected_population_root:
@@ -1625,9 +1559,7 @@ def _declared_population(
             "account.declared_population.population_root",
             "declared population root does not independently recompute",
         )
-    base_count, operation_count, event_count, migration_count, contribution_count = (
-        counts
-    )
+    base_count, operation_count, event_count, migration_count, contribution_count = counts
     population_root = _root(
         row["population_root"],
         path="account.declared_population.population_root",
@@ -1653,9 +1585,7 @@ _ROLE_SUBJECT_VARIANT = {
     "payload_descendant": "TimelinePayloadDescendantOutputSubject",
     "renumber_source": "TimelineRenumberSourceOutputSubject",
     "renumber_destination": "TimelineRenumberDestinationOutputSubject",
-    "ancestor_derived_descendant": (
-        "TimelineAncestorDerivedDescendantOutputSubject"
-    ),
+    "ancestor_derived_descendant": ("TimelineAncestorDerivedDescendantOutputSubject"),
     "temporal_event_output": "TimelineTemporalEventOutputSubject",
 }
 
@@ -1813,7 +1743,7 @@ def _produced_outputs(
                 f"{path}.output_role",
                 "output role is not in the closed role family",
             )
-        address = _address(produced["address"], path=f"{path}.address")
+        address = _validate_frozen_address(produced["address"], path=f"{path}.address")
         subject = _mapping(
             produced["output_subject"],
             path=f"{path}.output_subject",
@@ -2200,7 +2130,7 @@ def _production_joins(
                 path,
                 "enrichment producers are not exact declared writable members",
             )
-        address = _address(enrichment["address"], path=f"{path}.address")
+        address = _validate_frozen_address(enrichment["address"], path=f"{path}.address")
         address_preimage = _canonical_bytes(address)
         changed = _list(
             enrichment["changed_fields"],
@@ -2469,7 +2399,7 @@ def _transformation_fact(
         path=f"{path}.variant",
         code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
     )
-    address = _address(row["address"], path=f"{path}.address")
+    address = _validate_frozen_address(row["address"], path=f"{path}.address")
     writer_subject = _mapping(
         row["writer_subject"],
         path=f"{path}.writer_subject",
@@ -2495,8 +2425,7 @@ def _transformation_fact(
         )
         if (
             subject["variant"] != "chronological_reseal"
-            or subject["declared_producer_population_root"]
-            != declared_population_root
+            or subject["declared_producer_population_root"] != declared_population_root
         ):
             _fail(
                 TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
@@ -2549,8 +2478,7 @@ def _transformation_fact(
             temporal_event_producer_root = planning_input.event_producer_root
         if (
             temporal_event_producer_root not in producer_by_root
-            or producer_by_root[temporal_event_producer_root].variant
-            != "temporal_event"
+            or producer_by_root[temporal_event_producer_root].variant != "temporal_event"
         ):
             _fail(
                 TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
@@ -2589,9 +2517,9 @@ def _transformation_fact(
             fields=frozenset({"address", "outputs"}),
             code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
         )
-        if _canonical_bytes(_address(preimage["address"], path=f"{path}.preimage.address")) != _canonical_bytes(
-            address
-        ):
+        if _canonical_bytes(
+            _validate_frozen_address(preimage["address"], path=f"{path}.preimage.address")
+        ) != _canonical_bytes(address):
             _fail(
                 TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
                 f"{path}.preimage.address",
@@ -2692,10 +2620,7 @@ def _transformation_fact(
                 path=f"{path}.creator_producer_root",
                 code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             )
-            if (
-                creator_producer_root is not None
-                and transformation_creator_root != creator_producer_root
-            ):
+            if creator_producer_root is not None and transformation_creator_root != creator_producer_root:
                 _fail(
                     TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
                     f"{path}.creator_producer_root",
@@ -2799,10 +2724,7 @@ def _transformation_fact(
             and produced_row.address_preimage == _canonical_bytes(address)
             and produced_row.final_version_commitment == successor_commitment
         )
-        if (
-            len(successor_rows) != 1
-            or successor_rows[0].producer_root != creator_producer_root
-        ):
+        if len(successor_rows) != 1 or successor_rows[0].producer_root != creator_producer_root:
             _fail(
                 TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
                 path,
@@ -3036,7 +2958,7 @@ def _transformations_and_receipts(
                 ),
                 code=TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             )
-            coordinate_address = _address(
+            coordinate_address = _validate_frozen_address(
                 coordinate["address"],
                 path=f"{coordinate_path}.address",
             )
@@ -3188,6 +3110,15 @@ def _serving_and_placements(
         path="root_inventory.value_map.canonical_preimage.timelines",
         code=TimelineOutputVerificationDisagreementCode.PLACEMENT,
     )
+    for index, value_row in enumerate(value_rows):
+        value_path = f"root_inventory.value_map.canonical_preimage.timelines[{index}]"
+        value_timeline = _mapping(
+            value_row,
+            path=value_path,
+            fields=frozenset({"address", "final_version_commitments"}),
+            code=TimelineOutputVerificationDisagreementCode.PLACEMENT,
+        )
+        _validate_frozen_address(value_timeline["address"], path=f"{value_path}.address")
     placement_rows = _list(
         occurrence_root["placements"],
         path="root_inventory.occurrence_mapping.canonical_preimage.placements",
@@ -3204,7 +3135,7 @@ def _serving_and_placements(
             fields=frozenset({"address", "versions"}),
             code=TimelineOutputVerificationDisagreementCode.PLACEMENT,
         )
-        address = _address(timeline["address"], path=f"{path}.address")
+        address = _validate_frozen_address(timeline["address"], path=f"{path}.address")
         address_key = _canonical_bytes(address)
         if address_key in address_keys:
             _fail(
@@ -3233,9 +3164,7 @@ def _serving_and_placements(
                     "final_version_commitment": commitment,
                 }
             )
-        expected_values.append(
-            {"address": address, "final_version_commitments": commitments}
-        )
+        expected_values.append({"address": address, "final_version_commitments": commitments})
     if address_keys != sorted(address_keys):
         _fail(
             TimelineOutputVerificationDisagreementCode.PLACEMENT,
@@ -3266,7 +3195,7 @@ def _serving_and_placements(
             ),
             code=TimelineOutputVerificationDisagreementCode.PLACEMENT,
         )
-        address = _address(placement["address"], path=f"{path}.address")
+        address = _validate_frozen_address(placement["address"], path=f"{path}.address")
         coordinate = _integer(
             placement["coordinate"],
             path=f"{path}.coordinate",
@@ -3348,9 +3277,7 @@ def _terminal_dispositions(
         predecessor_id = fact.predecessor_output_occurrence_id
         predecessor_commitment = fact.predecessor_version_commitment
         if (predecessor_id is None) != (predecessor_commitment is None):
-            raise _VerifierInvariantError(
-                "transformation predecessor identity and commitment must be paired"
-            )
+            raise _VerifierInvariantError("transformation predecessor identity and commitment must be paired")
         if predecessor_id is not None and predecessor_commitment is not None:
             record(
                 predecessor_id,
@@ -3360,9 +3287,7 @@ def _terminal_dispositions(
         successor_id = fact.successor_output_occurrence_id
         successor_commitment = fact.successor_version_commitment
         if (successor_id is None) != (successor_commitment is None):
-            raise _VerifierInvariantError(
-                "transformation successor identity and commitment must be paired"
-            )
+            raise _VerifierInvariantError("transformation successor identity and commitment must be paired")
         if successor_id is not None and successor_commitment is not None:
             record(
                 successor_id,
@@ -3375,10 +3300,7 @@ def _terminal_dispositions(
                 output.version_commitment,
                 path="account.transformations",
             )
-        if (
-            predecessor_id is not None
-            and successor_id is not None
-        ):
+        if predecessor_id is not None and successor_id is not None:
             if predecessor_id in successors and successors[predecessor_id] != successor_id:
                 _fail(
                     TimelineOutputVerificationDisagreementCode.TERMINAL_DISPOSITION,
@@ -3464,7 +3386,7 @@ def _reconciliation(
             ),
             code=TimelineOutputVerificationDisagreementCode.RECONCILIATION,
         )
-        address = _address(receipt["address"], path=f"{path}.address")
+        address = _validate_frozen_address(receipt["address"], path=f"{path}.address")
         output_id = _root(
             receipt["output_occurrence_id"],
             path=f"{path}.output_occurrence_id",
@@ -3603,9 +3525,7 @@ def _validate_source_projection(
     value: Primitive,
     *,
     path: str,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING),
 ) -> _SourceFact:
     source = _mapping(
         value,
@@ -3778,9 +3698,7 @@ def _validate_temporal_event_projection(
     value: Primitive,
     *,
     path: str,
-    code: TimelineOutputVerificationDisagreementCode = (
-        TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
-    ),
+    code: TimelineOutputVerificationDisagreementCode = (TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING),
 ) -> _TemporalEventFact:
     event = _mapping(
         value,
@@ -3903,7 +3821,7 @@ def _validate_temporal_event_projection(
     for name in ("exact_addresses", "address_prefixes"):
         addresses = _list(scope[name], path=f"{path}.scope.{name}", code=code)
         for index, address in enumerate(addresses):
-            _address(address, path=f"{path}.scope.{name}[{index}]")
+            _validate_frozen_address(address, path=f"{path}.scope.{name}[{index}]")
     predicates = _list(scope["predicates"], path=f"{path}.scope.predicates", code=code)
     for index, predicate_value in enumerate(predicates):
         predicate_path = f"{path}.scope.predicates[{index}]"
@@ -3962,9 +3880,7 @@ def _validate_operation_occurrence_predecessor(
     predecessor = _mapping(
         value,
         path=path,
-        fields=frozenset(
-            {"source_statute_id", "target", "rule_id", "source_span"}
-        ),
+        fields=frozenset({"source_statute_id", "target", "rule_id", "source_span"}),
         code=code,
     )
     source_statute_id = _text(
@@ -3972,30 +3888,21 @@ def _validate_operation_occurrence_predecessor(
         path=f"{path}.source_statute_id",
         code=code,
     )
-    if (
-        not source_statute_id.strip()
-        or source_statute_id != source_statute_id.strip()
-    ):
+    if not source_statute_id.strip() or source_statute_id != source_statute_id.strip():
         _fail(
             code,
             f"{path}.source_statute_id",
             "predecessor source statute id must be canonical nonblank text",
         )
-    _validate_operation_identity_address(
-        predecessor["target"], path=f"{path}.target"
-    )
-    rule_id = _text(
-        predecessor["rule_id"], path=f"{path}.rule_id", code=code
-    )
+    _validate_frozen_address(predecessor["target"], path=f"{path}.target")
+    rule_id = _text(predecessor["rule_id"], path=f"{path}.rule_id", code=code)
     if not rule_id.strip() or rule_id != rule_id.strip():
         _fail(
             code,
             f"{path}.rule_id",
             "predecessor rule id must be canonical nonblank text",
         )
-    span = _list(
-        predecessor["source_span"], path=f"{path}.source_span", code=code
-    )
+    span = _list(predecessor["source_span"], path=f"{path}.source_span", code=code)
     if len(span) != 2:
         _fail(
             code,
@@ -4024,15 +3931,10 @@ def _validate_operation_occurrence_derivation(
     derivation = _mapping(
         value,
         path=path,
-        fields=frozenset(
-            {"relation_kind", "parent_admitted_occurrence_root"}
-        ),
+        fields=frozenset({"relation_kind", "parent_admitted_occurrence_root"}),
         code=code,
     )
-    if (
-        derivation["relation_kind"]
-        != "derived_from_admitted_parent_occurrence"
-    ):
+    if derivation["relation_kind"] != "derived_from_admitted_parent_occurrence":
         _fail(
             code,
             f"{path}.relation_kind",
@@ -4077,10 +3979,7 @@ def _validate_unresolved_operation_effect_body(
         }
     )
     optional_fields = frozenset({"insert_order", "range_migration_digest"})
-    if (
-        not required_fields.issubset(body)
-        or not frozenset(body).issubset(required_fields | optional_fields)
-    ):
+    if not required_fields.issubset(body) or not frozenset(body).issubset(required_fields | optional_fields):
         _fail(code, path, "unresolved effect body fields are not exact")
     action = _closed_text(
         body["action"],
@@ -4088,15 +3987,11 @@ def _validate_unresolved_operation_effect_body(
         path=f"{path}.action",
         code=code,
     )
-    _validate_operation_identity_address(
-        body["target"], path=f"{path}.target"
-    )
+    _validate_frozen_address(body["target"], path=f"{path}.target")
     for name in ("anchor", "destination", "move_destination"):
         address = body[name]
         if address is not None:
-            _validate_operation_identity_address(
-                address, path=f"{path}.{name}"
-            )
+            _validate_frozen_address(address, path=f"{path}.{name}")
     for name in (
         "payload_digest",
         "effective",
@@ -4135,9 +4030,7 @@ def _validate_unresolved_operation_effect_body(
         if digest:
             _root(digest, path=f"{path}.{name}", code=code)
     for name in optional_fields:
-        if name in body and not _text(
-            body[name], path=f"{path}.{name}", code=code
-        ):
+        if name in body and not _text(body[name], path=f"{path}.{name}", code=code):
             _fail(
                 code,
                 f"{path}.{name}",
@@ -4212,9 +4105,7 @@ def _validate_unresolved_operation_effect_body(
             f"{path}.range_migration_digest",
             "range migration and text split variants are mutually exclusive",
         )
-    applicability = _list(
-        body["applicability"], path=f"{path}.applicability", code=code
-    )
+    applicability = _list(body["applicability"], path=f"{path}.applicability", code=code)
     applicability_rows: list[tuple[str, tuple[str, ...]]] = []
     for index, predicate_value in enumerate(applicability):
         predicate_path = f"{path}.applicability[{index}]"
@@ -4294,9 +4185,7 @@ def _validate_selected_operation_identity(
         path=f"{preimage_path}.variant",
         code=code,
     )
-    effect_id = _text(
-        preimage["effect_id"], path=f"{preimage_path}.effect_id", code=code
-    )
+    effect_id = _text(preimage["effect_id"], path=f"{preimage_path}.effect_id", code=code)
     if effect_id:
         _root(effect_id, path=f"{preimage_path}.effect_id", code=code)
     source_unit_id = _text(
@@ -4339,12 +4228,8 @@ def _validate_selected_operation_identity(
                 "operation source span must contain two coordinates",
             )
         source_span = (
-            _integer(
-                span[0], path=f"{preimage_path}.source_span[0]", code=code
-            ),
-            _integer(
-                span[1], path=f"{preimage_path}.source_span[1]", code=code
-            ),
+            _integer(span[0], path=f"{preimage_path}.source_span[0]", code=code),
+            _integer(span[1], path=f"{preimage_path}.source_span[1]", code=code),
         )
     predecessor = _validate_operation_occurrence_predecessor(
         preimage["predecessor"],
@@ -4405,9 +4290,7 @@ def _validate_selected_operation_identity(
     if source_span is None:
         residual_codes.append("occurrence_source_anchor_missing")
     derived_residual_codes = tuple(sorted(residual_codes))
-    derived_variant = (
-        "resolved" if not derived_residual_codes else "unresolved"
-    )
+    derived_variant = "resolved" if not derived_residual_codes else "unresolved"
     if variant != derived_variant:
         _fail(
             code,
@@ -4415,13 +4298,9 @@ def _validate_selected_operation_identity(
             "occurrence preimage variant disagrees with its blockers",
         )
     derived_occurrence_id = (
-        _operation_identity_domain_root("occurrence", producer_preimage)
-        if variant == "resolved"
-        else None
+        _operation_identity_domain_root("occurrence", producer_preimage) if variant == "resolved" else None
     )
-    declared_occurrence_id = _optional_root(
-        identity["occurrence_id"], path=f"{path}.occurrence_id", code=code
-    )
+    declared_occurrence_id = _optional_root(identity["occurrence_id"], path=f"{path}.occurrence_id", code=code)
     if declared_occurrence_id != derived_occurrence_id:
         _fail(
             code,
@@ -4452,11 +4331,7 @@ def _validate_selected_operation_identity(
         effective=effective,
         atomic_group_id=atomic_group_id,
         derivation_parent_root=derivation_parent_root,
-        effect_body=(
-            _canonical_bytes(effect_body)
-            if effect_body is not None
-            else None
-        ),
+        effect_body=(_canonical_bytes(effect_body) if effect_body is not None else None),
     )
 
 
@@ -4502,9 +4377,17 @@ def _validate_standalone_planning_inputs(
     )
     if not planning_values:
         if relation["temporal_event_population"] is not None:
-            _fail(code, "account.standalone_planning_inputs.temporal_event_population", "empty planning relation must not claim an event population")
+            _fail(
+                code,
+                "account.standalone_planning_inputs.temporal_event_population",
+                "empty planning relation must not claim an event population",
+            )
         if relation["population_root"] != expected_empty_root:
-            _fail(code, "account.standalone_planning_inputs.population_root", "empty planning-input population root does not reconstruct")
+            _fail(
+                code,
+                "account.standalone_planning_inputs.population_root",
+                "empty planning-input population root does not reconstruct",
+            )
         return ()
 
     temporal_population = _mapping(
@@ -4515,10 +4398,7 @@ def _validate_standalone_planning_inputs(
     )
     temporal_population_root = _root(
         temporal_population["population_root"],
-        path=(
-            "account.standalone_planning_inputs.temporal_event_population."
-            "population_root"
-        ),
+        path=("account.standalone_planning_inputs.temporal_event_population.population_root"),
         code=code,
     )
     event_values = _list(
@@ -4531,10 +4411,7 @@ def _validate_standalone_planning_inputs(
     event_producer_roots: list[str] = []
     event_input_root: str | None = None
     for coordinate, event_value in enumerate(event_values):
-        event_path = (
-            "account.standalone_planning_inputs.temporal_event_population."
-            f"events[{coordinate}]"
-        )
+        event_path = f"account.standalone_planning_inputs.temporal_event_population.events[{coordinate}]"
         event_row = _mapping(
             event_value,
             path=event_path,
@@ -4559,7 +4436,11 @@ def _validate_standalone_planning_inputs(
         if event_input_root is None:
             event_input_root = input_root
         elif event_input_root != input_root:
-            _fail(code, f"{event_path}.input_occurrence.input_account_root", "ordered events do not share one input account")
+            _fail(
+                code,
+                f"{event_path}.input_occurrence.input_account_root",
+                "ordered events do not share one input account",
+            )
         event_producer_root = _root(
             event_row["event_producer_root"],
             path=f"{event_path}.event_producer_root",
@@ -4589,32 +4470,33 @@ def _validate_standalone_planning_inputs(
             _fail(code, f"{event_path}.event", "event occurrence root does not reconstruct from the full projection")
         event_facts.append(event_fact)
         event_producer_roots.append(event_producer_root)
-    declared_event_producers = tuple(
-        producer for producer in producers if producer.variant == "temporal_event"
-    )
-    if (
-        len(event_producer_roots) != len(set(event_producer_roots))
-        or set(event_producer_roots)
-        != {producer.producer_root for producer in declared_event_producers}
-    ):
-        _fail(code, "account.standalone_planning_inputs.temporal_event_population.events", "ordered events and declared event producers are not bijective")
+    declared_event_producers = tuple(producer for producer in producers if producer.variant == "temporal_event")
+    if len(event_producer_roots) != len(set(event_producer_roots)) or set(event_producer_roots) != {
+        producer.producer_root for producer in declared_event_producers
+    }:
+        _fail(
+            code,
+            "account.standalone_planning_inputs.temporal_event_population.events",
+            "ordered events and declared event producers are not bijective",
+        )
     expected_temporal_root = _identity_hash(
         {
             "schema": _ORDERED_TEMPORAL_EVENT_SCHEMA,
             "rows": [
                 _decode(
                     event_fact.projection_preimage,
-                    path=(
-                        "account.standalone_planning_inputs."
-                        "temporal_event_population.event_projection"
-                    ),
+                    path=("account.standalone_planning_inputs.temporal_event_population.event_projection"),
                 )
                 for event_fact in event_facts
             ],
         }
     )
     if temporal_population_root != expected_temporal_root:
-        _fail(code, "account.standalone_planning_inputs.temporal_event_population.population_root", "ordered temporal-event population root does not reconstruct")
+        _fail(
+            code,
+            "account.standalone_planning_inputs.temporal_event_population.population_root",
+            "ordered temporal-event population root does not reconstruct",
+        )
 
     planning_facts: list[_StandalonePlanningInputFact] = []
     planning_roots: list[str] = []
@@ -4640,7 +4522,11 @@ def _validate_standalone_planning_inputs(
             code=code,
         )
         if planning["schema"] != _STANDALONE_PLANNING_INPUT_ROW_SCHEMA:
-            _fail(TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE, f"{path}.schema", "standalone planning-input row schema is incorrect")
+            _fail(
+                TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+                f"{path}.schema",
+                "standalone planning-input row schema is incorrect",
+            )
         planning_input_root = _root(
             planning["planning_input_root"],
             path=f"{path}.planning_input_root",
@@ -4674,7 +4560,11 @@ def _validate_standalone_planning_inputs(
             code=code,
         )
         if request_population_root != temporal_population_root:
-            _fail(code, f"{path}.temporal_event_population_root", "request event population root differs from the reconstructed population")
+            _fail(
+                code,
+                f"{path}.temporal_event_population_root",
+                "request event population root differs from the reconstructed population",
+            )
         base_statute_id = _text(
             planning["base_statute_id"],
             path=f"{path}.base_statute_id",
@@ -4685,11 +4575,7 @@ def _validate_standalone_planning_inputs(
             path=f"{path}.target_statute",
             code=code,
         )
-        if (
-            not base_statute_id
-            or target_statute != base_statute_id
-            or event_fact.target_statute != target_statute
-        ):
+        if not base_statute_id or target_statute != base_statute_id or event_fact.target_statute != target_statute:
             _fail(code, path, "planning target is not the exact input and event statute")
         if planning["planning_policy_id"] != _STANDALONE_PLANNING_POLICY:
             _fail(code, f"{path}.planning_policy_id", "standalone planning policy is incorrect")
@@ -4741,7 +4627,11 @@ def _validate_standalone_planning_inputs(
                 code=code,
             )
             if event_input_root is None or operation_input_root != event_input_root:
-                _fail(code, f"{selected_path}.input_occurrence.input_account_root", "selected operation and event do not share the input account")
+                _fail(
+                    code,
+                    f"{selected_path}.input_occurrence.input_account_root",
+                    "selected operation and event do not share the input account",
+                )
             operation_producer_root = _root(
                 selected["producer_root"],
                 path=f"{selected_path}.producer_root",
@@ -4763,10 +4653,7 @@ def _validate_standalone_planning_inputs(
                 "occurrence_id": derived_identity.occurrence_id,
                 "occurrence_preimage": _decode(
                     derived_identity.producer_occurrence_preimage,
-                    path=(
-                        f"{selected_path}.operation_identity."
-                        "derived_occurrence_preimage"
-                    ),
+                    path=(f"{selected_path}.operation_identity.derived_occurrence_preimage"),
                 ),
                 "residual_codes": list(derived_identity.residual_codes),
             }
@@ -4777,7 +4664,11 @@ def _validate_standalone_planning_inputs(
                 }
             )
             if operation_occurrence_root != expected_operation_root:
-                _fail(code, f"{selected_path}.operation_identity", "operation identity does not reconstruct its declared occurrence")
+                _fail(
+                    code,
+                    f"{selected_path}.operation_identity",
+                    "operation identity does not reconstruct its declared occurrence",
+                )
             if operation_producer_root not in producer_by_root:
                 _fail(code, f"{selected_path}.producer_root", "selected operation producer is not declared")
             operation_producer = producer_by_root[operation_producer_root]
@@ -4800,10 +4691,7 @@ def _validate_standalone_planning_inputs(
                 if len(matching_derivation_parents) != 1:
                     _fail(
                         code,
-                        (
-                            f"{selected_path}.operation_identity."
-                            "occurrence_preimage.derivation"
-                        ),
+                        (f"{selected_path}.operation_identity.occurrence_preimage.derivation"),
                         "occurrence derivation does not rejoin one declared parent",
                     )
             operation_id = _text(selected["op_id"], path=f"{selected_path}.op_id", code=code)
@@ -4824,15 +4712,9 @@ def _validate_standalone_planning_inputs(
                 decoded_effect_body = _mapping(
                     _decode(
                         effect_body,
-                        path=(
-                            f"{selected_path}.operation_identity."
-                            "derived_effect_body"
-                        ),
+                        path=(f"{selected_path}.operation_identity.derived_effect_body"),
                     ),
-                    path=(
-                        f"{selected_path}.operation_identity."
-                        "derived_effect_body"
-                    ),
+                    path=(f"{selected_path}.operation_identity.derived_effect_body"),
                     code=code,
                 )
                 source_projection = _mapping(
@@ -4854,22 +4736,16 @@ def _validate_standalone_planning_inputs(
                     if decoded_effect_body[source_name] != source_projection[source_name]:
                         _fail(
                             code,
-                            (
-                                f"{selected_path}.operation_identity."
-                                f"occurrence_preimage.effect_body.{source_name}"
-                            ),
+                            (f"{selected_path}.operation_identity.occurrence_preimage.effect_body.{source_name}"),
                             "unresolved effect source fact does not rejoin the selected source",
                         )
             if (
                 derived_identity.source_unit_id != source_fact.statute_id
-                or derived_identity.source_artifact_id
-                != source_fact.source_artifact_id
+                or derived_identity.source_artifact_id != source_fact.source_artifact_id
                 or derived_identity.source_span != source_fact.source_span
-                or derived_identity.source_quote_hash
-                != source_fact.source_quote_hash
+                or derived_identity.source_quote_hash != source_fact.source_quote_hash
                 or derived_identity.effective != source_fact.effective
-                or derived_identity.atomic_group_id
-                != (operation_group_id or "")
+                or derived_identity.atomic_group_id != (operation_group_id or "")
             ):
                 _fail(
                     code,
@@ -4908,7 +4784,11 @@ def _validate_standalone_planning_inputs(
                     or operation_id != selector.operation_id
                     or source_fact.statute_id != selector.source_statute
                 ):
-                    _fail(code, f"{selected_path}.selector_or_group", "selected operation does not correspond to the exact event selector")
+                    _fail(
+                        code,
+                        f"{selected_path}.selector_or_group",
+                        "selected operation does not correspond to the exact event selector",
+                    )
             else:
                 expected_correspondence = {
                     "variant": "group",
@@ -4919,14 +4799,14 @@ def _validate_standalone_planning_inputs(
                     or correspondence != expected_correspondence
                     or operation_group_id != event_fact.group_id
                 ):
-                    _fail(code, f"{selected_path}.selector_or_group", "selected operation does not correspond to the exact event group")
+                    _fail(
+                        code,
+                        f"{selected_path}.selector_or_group",
+                        "selected operation does not correspond to the exact event group",
+                    )
         else:
             _fail(code, f"{path}.authority_binding.variant", "authority binding variant is not closed")
-        body: dict[str, Primitive] = {
-            name: item
-            for name, item in planning.items()
-            if name != "planning_input_root"
-        }
+        body: dict[str, Primitive] = {name: item for name, item in planning.items() if name != "planning_input_root"}
         if planning_input_root != _identity_hash(body):
             _fail(code, f"{path}.planning_input_root", "planning-input root does not independently reconstruct")
         planning_roots.append(planning_input_root)
@@ -4941,12 +4821,14 @@ def _validate_standalone_planning_inputs(
                 variant=authority_variant,
             )
         )
-    if (
-        len(planning_roots) != len(set(planning_roots))
-        or len({fact.event_producer_root for fact in planning_facts})
-        != len(planning_facts)
-    ):
-        _fail(code, "account.standalone_planning_inputs.planning_inputs", "planning inputs must be unique by root and event producer")
+    if len(planning_roots) != len(set(planning_roots)) or len(
+        {fact.event_producer_root for fact in planning_facts}
+    ) != len(planning_facts):
+        _fail(
+            code,
+            "account.standalone_planning_inputs.planning_inputs",
+            "planning inputs must be unique by root and event producer",
+        )
     expected_population_root = _identity_hash(
         {
             "schema": _STANDALONE_PLANNING_INPUT_ROW_SCHEMA + ".population",
@@ -4954,7 +4836,11 @@ def _validate_standalone_planning_inputs(
         }
     )
     if relation["population_root"] != expected_population_root:
-        _fail(code, "account.standalone_planning_inputs.population_root", "planning-input population root does not reconstruct")
+        _fail(
+            code,
+            "account.standalone_planning_inputs.population_root",
+            "planning-input population root does not reconstruct",
+        )
     return tuple(planning_facts)
 
 
@@ -5031,7 +4917,7 @@ def _validate_standalone_request(
             fields=frozenset({"address", "outputs"}),
             code=code,
         )
-        address = _address(snapshot["address"], path=f"{snapshot_path}.address")
+        address = _validate_frozen_address(snapshot["address"], path=f"{snapshot_path}.address")
         address_preimage = _canonical_bytes(address)
         if address_preimage in address_keys:
             _fail(code, f"{snapshot_path}.address", "snapshot addresses must be unique")
@@ -5114,7 +5000,7 @@ def _validate_address_outcomes(
         )
         if frozenset(outcome) != expected_fields:
             _fail(code, outcome_path, "address outcome fields are not exact")
-        address = _address(outcome["address"], path=f"{outcome_path}.address")
+        address = _validate_frozen_address(outcome["address"], path=f"{outcome_path}.address")
         address_preimage = _canonical_bytes(address)
         if address_preimage in address_keys:
             _fail(code, f"{outcome_path}.address", "address outcomes must be unique")
@@ -5193,7 +5079,7 @@ def _validate_standalone_writes(
         )
         if planning_input_root != request.planning_input_root:
             _fail(code, f"{write_path}.planning_input_root", "write planning input differs from request")
-        address = _address(write["address"], path=f"{write_path}.address")
+        address = _validate_frozen_address(write["address"], path=f"{write_path}.address")
         address_preimage = _canonical_bytes(address)
         if address_preimage not in snapshots_by_address:
             _fail(code, f"{write_path}.address", "write address is absent from request snapshots")
@@ -5248,9 +5134,7 @@ def _validate_standalone_writes(
     outcome_addresses = {outcome.address_preimage for outcome in address_outcomes}
     for outcome in address_outcomes:
         observed_count = (
-            writes_by_address[outcome.address_preimage]
-            if outcome.address_preimage in writes_by_address
-            else 0
+            writes_by_address[outcome.address_preimage] if outcome.address_preimage in writes_by_address else 0
         )
         expected_count = outcome.write_count or 0
         if observed_count != expected_count:
@@ -5260,9 +5144,7 @@ def _validate_standalone_writes(
                 "address outcome does not account for that exact address's writes",
             )
     if set(writes_by_address) != {
-        outcome.address_preimage
-        for outcome in address_outcomes
-        if outcome.write_count is not None
+        outcome.address_preimage for outcome in address_outcomes if outcome.write_count is not None
     } or not set(writes_by_address).issubset(outcome_addresses):
         _fail(code, path, "writes and writing address outcomes are not bijective")
     return tuple(facts)
@@ -5481,7 +5363,7 @@ def _validate_residual_finding(value: Primitive, *, path: str) -> str:
     )
     kind = _text(finding["kind"], path=f"{path}.kind", code=code)
     if finding["address"] is not None:
-        _address(finding["address"], path=f"{path}.address")
+        _validate_frozen_address(finding["address"], path=f"{path}.address")
     _text(finding["source_statute"], path=f"{path}.source_statute", code=code)
     for field, unique in (
         ("witness_event_ids", False),
@@ -5499,6 +5381,85 @@ def _validate_residual_finding(value: Primitive, *, path: str) -> str:
         path=f"{path}.semantic_detail",
         finding_kind=kind,
     )
+
+
+def _validate_writer_receipt_address_copies(
+    value: Primitive,
+    *,
+    path: str,
+) -> None:
+    """Route a retained terminal receipt copy through the address recognizer."""
+
+    code = TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING
+    receipt = _mapping(
+        value,
+        path=path,
+        fields=frozenset({"transformation", "coordinate_receipts"}),
+        code=code,
+    )
+    transformation_path = f"{path}.transformation"
+    transformation = _mapping(
+        receipt["transformation"],
+        path=transformation_path,
+        code=code,
+    )
+    if "variant" not in transformation or "address" not in transformation:
+        _fail(
+            code,
+            transformation_path,
+            "retained transformation copy omits its address discriminator",
+        )
+    variant = _text(
+        transformation["variant"],
+        path=f"{transformation_path}.variant",
+        code=code,
+    )
+    _validate_frozen_address(
+        transformation["address"],
+        path=f"{transformation_path}.address",
+    )
+    if variant == "origin_installation":
+        if "preimage" not in transformation:
+            _fail(
+                code,
+                transformation_path,
+                "retained origin-installation copy omits its preimage",
+            )
+        preimage = _mapping(
+            transformation["preimage"],
+            path=f"{transformation_path}.preimage",
+            fields=frozenset({"address", "outputs"}),
+            code=code,
+        )
+        _validate_frozen_address(
+            preimage["address"],
+            path=f"{transformation_path}.preimage.address",
+        )
+    coordinates = _list(
+        receipt["coordinate_receipts"],
+        path=f"{path}.coordinate_receipts",
+        code=code,
+    )
+    for index, coordinate_value in enumerate(coordinates):
+        coordinate_path = f"{path}.coordinate_receipts[{index}]"
+        coordinate = _mapping(
+            coordinate_value,
+            path=coordinate_path,
+            fields=frozenset(
+                {
+                    "address",
+                    "output_occurrence_id",
+                    "version_commitment",
+                    "before_coordinate",
+                    "after_coordinate",
+                }
+            ),
+            code=code,
+        )
+        _validate_frozen_address(
+            coordinate["address"],
+            path=f"{coordinate_path}.address",
+        )
 
 
 def _standalone_and_residuals(
@@ -5636,17 +5597,22 @@ def _standalone_and_residuals(
         )
         nested_facts: list[_WriterReceiptFact] = []
         for receipt_index, receipt in enumerate(nested):
+            receipt_path = f"{path}.transformation_receipts[{receipt_index}]"
+            _validate_writer_receipt_address_copies(
+                receipt,
+                path=receipt_path,
+            )
             receipt_preimage = _canonical_bytes(receipt)
             if receipt_preimage not in writer_population:
                 _fail(
                     code,
-                    f"{path}.transformation_receipts[{receipt_index}]",
+                    receipt_path,
                     "standalone terminal names an unknown writer receipt",
                 )
             if receipt_preimage in consumed_writer_receipts:
                 _fail(
                     code,
-                    f"{path}.transformation_receipts[{receipt_index}]",
+                    receipt_path,
                     "standalone terminals reuse one writer receipt",
                 )
             consumed_writer_receipts.add(receipt_preimage)
@@ -5682,8 +5648,7 @@ def _standalone_and_residuals(
                 )
                 if (
                     not transformation_variant_matches
-                    or transformation.planning_input_root
-                    != request.planning_input_root
+                    or transformation.planning_input_root != request.planning_input_root
                     or transformation.address_preimage != write.address_preimage
                     or transformation.successor_version_commitment != write.successor_version_commitment
                     or transformation.predecessor_output_occurrence_id != write.predecessor_output_occurrence_id
@@ -5697,16 +5662,11 @@ def _standalone_and_residuals(
                 successor_rows = tuple(
                     produced_row
                     for produced_row in produced
-                    if produced_row.output_occurrence_id
-                    == transformation.successor_output_occurrence_id
+                    if produced_row.output_occurrence_id == transformation.successor_output_occurrence_id
                     and produced_row.address_preimage == write.address_preimage
-                    and produced_row.final_version_commitment
-                    == write.successor_version_commitment
+                    and produced_row.final_version_commitment == write.successor_version_commitment
                 )
-                if (
-                    len(successor_rows) != 1
-                    or successor_rows[0].output_role != write.output_role
-                ):
+                if len(successor_rows) != 1 or successor_rows[0].output_role != write.output_role:
                     _fail(
                         code,
                         write_path,
@@ -5774,10 +5734,7 @@ def _standalone_and_residuals(
                         f"{path}.planning_outcome.reason",
                         "terminal reason is not closed",
                     )
-    if consumed_planning_inputs != {
-        planning_input.planning_input_root
-        for planning_input in planning_inputs
-    }:
+    if consumed_planning_inputs != {planning_input.planning_input_root for planning_input in planning_inputs}:
         _fail(
             code,
             "account.standalone_planning_inputs.planning_inputs",
@@ -5891,9 +5848,7 @@ def _coverage(
         "declared_writable_producer_count": writable_count,
         "producer_terminal_count": producer_terminal_count,
         "zero_output_producer_terminal_count": zero_terminal_count,
-        "nonzero_output_producer_terminal_count": (
-            producer_terminal_count - zero_terminal_count
-        ),
+        "nonzero_output_producer_terminal_count": (producer_terminal_count - zero_terminal_count),
         "produced_ledger_row_count": produced_count,
         "final_map_occurrence_count": placement_count,
         "output_occurrence_terminal_count": output_terminal_count,

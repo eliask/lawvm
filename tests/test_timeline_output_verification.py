@@ -12,6 +12,7 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     ProvisionVersion,
+    ProvisionWriteOrigin,
     ScopePredicate,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
@@ -20,7 +21,7 @@ from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.timeline import compile_timelines_ex
 from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
@@ -71,10 +72,7 @@ def _canonical_bytes(value: Any) -> bytes:
         separators=(",", ":"),
     )
     return "".join(
-        f"\\u{ord(character):04x}"
-        if 0x80 <= ord(character) <= 0xFFFF
-        else character
-        for character in encoded
+        f"\\u{ord(character):04x}" if 0x80 <= ord(character) <= 0xFFFF else character for character in encoded
     ).encode("utf-8")
 
 
@@ -96,6 +94,33 @@ def _version(
     )
 
 
+def _version_with_replay_origin() -> ProvisionVersion:
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(
+        statute_id="fixture/replay-origin",
+        enacted="1990-01-01",
+        effective="1990-01-01",
+    )
+    operation = LegalOperation(
+        op_id="operation:replay-origin",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="replay-origin payload",
+        ),
+        source=source,
+    )
+    origin = ProvisionWriteOrigin.from_operation(
+        operation,
+        address,
+        resolved_effective="1990-01-01",
+    )
+    return replace(_version(), replay_origin=origin)
+
+
 def _operation_producer(root: str, *, coordinate: int = 0) -> OperationVersionProducer:
     return OperationVersionProducer(
         input_occurrence_ref=TimelineInputOccurrenceRef(
@@ -111,6 +136,8 @@ def _operation_producer(root: str, *, coordinate: int = 0) -> OperationVersionPr
 
 def _finish_one(
     version: ProvisionVersion | None = None,
+    *,
+    address: LegalAddress | None = None,
 ) -> TimelineFrozenOutputProduct:
     producer = _operation_producer(_ROOT_A)
     workspace = TimelineMapWorkspace(legacy_input_account_root=_ROOT_A)
@@ -124,7 +151,7 @@ def _finish_one(
         )
     )
     workspace.land_operation_primary(
-        address=LegalAddress(path=(("section", "1"),)),
+        address=(LegalAddress(path=(("section", "1"),)) if address is None else address),
         version=_version() if version is None else version,
         occurrence_coordinate=0,
         candidate_occurrence_root=_ROOT_A,
@@ -209,9 +236,7 @@ def _finish_with_selected_applicability(
         seed_kind="structural",
     )
     identity_row = input_population.operation_identity_population.rows[0]
-    operation_occurrence_root = (
-        identity_row.producer_identity.producer_occurrence_root
-    )
+    operation_occurrence_root = identity_row.producer_identity.producer_occurrence_root
     operation_producer = OperationVersionProducer(
         input_occurrence_ref=TimelineInputOccurrenceRef(
             input_account_root=input_root,
@@ -351,9 +376,7 @@ def _applicability_input_population(
     return StandaloneEventPlanningInputPopulation(
         base_statute_id="test/statute",
         operations=operation_tuple,
-        operation_identity_population=project_operation_identity_population(
-            operation_tuple
-        ),
+        operation_identity_population=project_operation_identity_population(operation_tuple),
         temporal_event_population=event_population,
         authority_selection_population=authority_population,
     )
@@ -437,12 +460,8 @@ def _finish_with_candidate_applicability(
         seed_kind="structural",
     )
     operation_producers: list[OperationVersionProducer] = []
-    for coordinate, identity_row in enumerate(
-        input_population.operation_identity_population.rows
-    ):
-        operation_occurrence_root = (
-            identity_row.producer_identity.producer_occurrence_root
-        )
+    for coordinate, identity_row in enumerate(input_population.operation_identity_population.rows):
+        operation_occurrence_root = identity_row.producer_identity.producer_occurrence_root
         operation_producers.append(
             OperationVersionProducer(
                 input_occurrence_ref=TimelineInputOccurrenceRef(
@@ -509,9 +528,7 @@ def _finish_with_candidate_applicability(
         occurrence_coordinate=0,
         candidate_occurrence_root=operation_producers[0].candidate_occurrence_root,
         operation_occurrence_root=operation_producers[0].operation_occurrence_root,
-        execution_terminal_receipt_root=(
-            operation_producers[0].execution_terminal_receipt_root
-        ),
+        execution_terminal_receipt_root=(operation_producers[0].execution_terminal_receipt_root),
     )
     subject = StandaloneEventOperationlessWriterSubject(
         event=event,
@@ -559,9 +576,7 @@ def _mutated_account_product(
         "coverage",
     )
     account_preimage = _canonical_bytes(account_primitive)
-    section_fields = {
-        name: _canonical_bytes(account_primitive[name]) for name in section_names
-    }
+    section_fields = {name: _canonical_bytes(account_primitive[name]) for name in section_names}
     forged_account = _raw_carrier(
         TimelineFrozenOutputAccount,
         **section_fields,
@@ -587,6 +602,172 @@ def _mutated_account_product(
         TimelineFrozenOutputProduct,
         serving_value_map_projection=product.serving_value_map_projection,
         placement_relation_projection=product.placement_relation_projection,
+        output_account=forged_account,
+        root_inventory=forged_inventory,
+    )
+
+
+def _mutated_output_address_product(
+    product: TimelineFrozenOutputProduct,
+    *,
+    mutate: Any,
+) -> TimelineFrozenOutputProduct:
+    """Rehash every retained address copy for a one-output product."""
+
+    serving = json.loads(product.serving_value_map_projection)
+    value_preimage = json.loads(product.root_inventory.value_map.canonical_preimage)
+    occurrence_preimage = json.loads(product.root_inventory.occurrence_mapping.canonical_preimage)
+    account = json.loads(product.output_account.canonical_preimage)
+    address_copies = (
+        serving["timelines"][0]["address"],
+        value_preimage["timelines"][0]["address"],
+        occurrence_preimage["placements"][0]["address"],
+        account["produced_outputs"]["rows"][0]["address"],
+        account["reconciliation_receipts"]["receipts"][0]["address"],
+    )
+    for address in address_copies:
+        mutate(address)
+
+    row = account["produced_outputs"]["rows"][0]
+    producer_member = next(
+        member
+        for member in account["declared_population"]["partitions"]["operation"]
+        if member["producer_root"] == row["producer_root"]
+    )
+    row["output_subject"]["identity_root"] = _root(
+        {
+            "schema": "timeline.produced_version_output_subject.internal.v3",
+            "output_role": row["output_role"],
+            "address": row["address"],
+            "intrinsic_facts": {
+                "operation_occurrence_root": producer_member["operation_occurrence_root"],
+                "execution_terminal_receipt_root": producer_member["execution_terminal_receipt_root"],
+                "candidate_occurrence_root": producer_member["candidate_occurrence_root"],
+            },
+        }
+    )
+    final_commitment = row["final_version_commitment"]
+    output_id = _root(
+        {
+            "schema": "timeline.output_key.internal.v2",
+            "producer_root": row["producer_root"],
+            "output_role": row["output_role"],
+            "output_subject_identity_root": row["output_subject"]["identity_root"],
+            "address": row["address"],
+            "final_version_root": final_commitment,
+        }
+    )
+    row["output_occurrence_id"] = output_id
+    row_identity = _root(
+        {
+            "schema": "timeline.produced_version_row_identity.internal.v4",
+            "output_key_root": output_id,
+        }
+    )
+    row["row_identity"] = row_identity
+    row["row_root"] = _root(
+        {
+            "schema": "timeline.produced_version_row.internal.v4",
+            "row_identity": row_identity,
+            "output_key_root": output_id,
+            "producer": {
+                "kind": "operation",
+                "operation_occurrence_root": producer_member["operation_occurrence_root"],
+                "execution_terminal_receipt_root": producer_member["execution_terminal_receipt_root"],
+                "candidate_occurrence_root": producer_member["candidate_occurrence_root"],
+            },
+            "output_role": row["output_role"],
+            "output_subject_identity_root": row["output_subject"]["identity_root"],
+            "address": row["address"],
+            "initial_version_root": row["initial_version_commitment"],
+            "final_version": row["final_version"],
+            "enrichment_chain_root": row["enrichment_chain_root"],
+        }
+    )
+    account["produced_outputs"]["population_root"] = _root(
+        {
+            "schema": "timeline.produced_version_population.internal.v3",
+            "row_roots": [row["row_root"]],
+        }
+    )
+    account["produced_outputs"]["output_occurrence_terminals"][0]["output_occurrence_id"] = output_id
+
+    (join,) = account["production_joins"]["joins"]
+    join["produced_rows"] = [{"row_identity": row_identity, "row_root": row["row_root"]}]
+    _recompute_production_join_roots(account)
+
+    placement = occurrence_preimage["placements"][0]
+    placement["output_occurrence_id"] = output_id
+    occurrence_root = _root(occurrence_preimage)
+    account["value_map_root"] = _root(value_preimage)
+    account["occurrence_mapping_root"] = occurrence_root
+
+    receipt = account["reconciliation_receipts"]["receipts"][0]
+    receipt["output_occurrence_id"] = output_id
+    receipt["produced_row_identity"] = row_identity
+    receipt["produced_row_root"] = row["row_root"]
+    receipt["map_occurrence_root"] = _root(
+        {
+            "schema": "timeline.final_output_occurrence.internal.v2",
+            "address": placement["address"],
+            "output_key_root": output_id,
+            "final_version_root": final_commitment,
+        }
+    )
+    _recompute_reconciliation_roots(account)
+
+    section_names = (
+        "declared_population",
+        "production_joins",
+        "produced_outputs",
+        "transformations",
+        "writer_coordinate_receipts",
+        "reconciliation_receipts",
+        "standalone_planning_inputs",
+        "standalone_event_terminals",
+        "residual_commitments",
+        "coverage",
+    )
+    account_preimage = _canonical_bytes(account)
+    value_bytes = _canonical_bytes(value_preimage)
+    occurrence_bytes = _canonical_bytes(occurrence_preimage)
+    forged_account = _raw_carrier(
+        TimelineFrozenOutputAccount,
+        **{name: _canonical_bytes(account[name]) for name in section_names},
+        canonical_preimage=account_preimage,
+    )
+    old_inventory = product.root_inventory
+    forged_inventory = _raw_carrier(
+        TimelineOutputRootInventory,
+        value_map=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.value_map.domain,
+            schema=old_inventory.value_map.schema,
+            profile=old_inventory.value_map.profile,
+            canonical_preimage=value_bytes,
+            baseline_root=_root(value_preimage),
+        ),
+        occurrence_mapping=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.occurrence_mapping.domain,
+            schema=old_inventory.occurrence_mapping.schema,
+            profile=old_inventory.occurrence_mapping.profile,
+            canonical_preimage=occurrence_bytes,
+            baseline_root=occurrence_root,
+        ),
+        output_account=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.output_account.domain,
+            schema=old_inventory.output_account.schema,
+            profile=old_inventory.output_account.profile,
+            canonical_preimage=account_preimage,
+            baseline_root=_root(account),
+        ),
+    )
+    return _raw_carrier(
+        TimelineFrozenOutputProduct,
+        serving_value_map_projection=_canonical_bytes(serving),
+        placement_relation_projection=occurrence_bytes,
         output_account=forged_account,
         root_inventory=forged_inventory,
     )
@@ -710,9 +891,7 @@ def _mutated_final_version_product(
     producer_body = {
         "kind": "operation",
         "operation_occurrence_root": producer_member["operation_occurrence_root"],
-        "execution_terminal_receipt_root": producer_member[
-            "execution_terminal_receipt_root"
-        ],
+        "execution_terminal_receipt_root": producer_member["execution_terminal_receipt_root"],
         "candidate_occurrence_root": producer_member["candidate_occurrence_root"],
     }
     row_root = _root(
@@ -740,24 +919,14 @@ def _mutated_final_version_product(
     terminal["output_occurrence_id"] = output_id
     terminal["version_commitment"] = final_commitment
 
-    join = next(
-        item
-        for item in account["production_joins"]["joins"]
-        if item["producer_root"] == row["producer_root"]
-    )
-    join["produced_rows"] = [
-        {"row_identity": row_identity, "row_root": row_root}
-    ]
+    join = next(item for item in account["production_joins"]["joins"] if item["producer_root"] == row["producer_root"])
+    join["produced_rows"] = [{"row_identity": row_identity, "row_root": row_root}]
     _recompute_production_join_roots(account)
 
     value_preimage = json.loads(product.root_inventory.value_map.canonical_preimage)
-    value_preimage["timelines"][0]["final_version_commitments"] = [
-        final_commitment
-    ]
+    value_preimage["timelines"][0]["final_version_commitments"] = [final_commitment]
     value_root = _root(value_preimage)
-    occurrence_preimage = json.loads(
-        product.root_inventory.occurrence_mapping.canonical_preimage
-    )
+    occurrence_preimage = json.loads(product.root_inventory.occurrence_mapping.canonical_preimage)
     placement = occurrence_preimage["placements"][0]
     placement["output_occurrence_id"] = output_id
     placement["final_version_commitment"] = final_commitment
@@ -847,9 +1016,7 @@ def _mutated_final_version_account_product(
     fully_mutated = _mutated_final_version_product(product, mutate=mutate)
     account = json.loads(fully_mutated.output_account.canonical_preimage)
     account["value_map_root"] = product.root_inventory.value_map.baseline_root
-    account["occurrence_mapping_root"] = (
-        product.root_inventory.occurrence_mapping.baseline_root
-    )
+    account["occurrence_mapping_root"] = product.root_inventory.occurrence_mapping.baseline_root
     section_names = (
         "declared_population",
         "production_joins",
@@ -1019,8 +1186,7 @@ def _malformed_semantic_detail_finding() -> dict[str, Any]:
 
 
 def _assert_disagreement(
-    result: TimelineOutputVerificationAgreement
-    | TimelineOutputVerificationDisagreement,
+    result: TimelineOutputVerificationAgreement | TimelineOutputVerificationDisagreement,
     *codes: TimelineOutputVerificationDisagreementCode,
 ) -> TimelineOutputVerificationDisagreement:
     assert type(result) is TimelineOutputVerificationDisagreement
@@ -1035,11 +1201,7 @@ def _rehash_standalone_planning_input_references(
     replacements: dict[str, str] = {}
     for planning_input in relation["planning_inputs"]:
         old_root = planning_input["planning_input_root"]
-        body = {
-            name: value
-            for name, value in planning_input.items()
-            if name != "planning_input_root"
-        }
+        body = {name: value for name, value in planning_input.items() if name != "planning_input_root"}
         new_root = _root(body)
         planning_input["planning_input_root"] = new_root
         replacements[old_root] = new_root
@@ -1060,9 +1222,7 @@ def _rehash_standalone_planning_input_references(
     replace_references(account)
     relation["population_root"] = _root(
         {
-            "schema": (
-                "timeline.standalone_event.planning_input.internal.v2.population"
-            ),
+            "schema": ("timeline.standalone_event.planning_input.internal.v2.population"),
             "planning_input_roots": sorted(replacements.values()),
         }
     )
@@ -1079,8 +1239,7 @@ def _rehash_selected_operation_identity_references(
     producer_preimage = {
         name: value
         for name, value in closed_preimage.items()
-        if name != "variant"
-        and not (name in {"effect_body", "derivation"} and value is None)
+        if name != "variant" and not (name in {"effect_body", "derivation"} and value is None)
     }
     declared_identity = {
         "identity_schema": identity["identity_schema"],
@@ -1096,9 +1255,7 @@ def _rehash_selected_operation_identity_references(
             "identity": declared_identity,
         }
     )
-    operation_rows = account["declared_population"]["partitions"][
-        "operation"
-    ]
+    operation_rows = account["declared_population"]["partitions"]["operation"]
     (operation_producer,) = operation_rows
     old_producer_root = operation_producer["producer_root"]
     candidate_root = _root(
@@ -1146,22 +1303,15 @@ def _rehash_selected_operation_identity_references(
     declared["population_root"] = _root(
         {
             "schema": "timeline.declared_producer_population.internal.v3",
-            "base": sorted(
-                row["producer_root"] for row in declared["partitions"]["base"]
-            ),
+            "base": sorted(row["producer_root"] for row in declared["partitions"]["base"]),
             "operation": [producer_root],
-            "temporal_event": sorted(
-                row["producer_root"]
-                for row in declared["partitions"]["temporal_event"]
-            ),
+            "temporal_event": sorted(row["producer_root"] for row in declared["partitions"]["temporal_event"]),
             "migration": [],
             "committed_contribution": [],
         }
     )
     production = account["production_joins"]
-    operation_join = next(
-        join for join in production["joins"] if join["producer_root"] == producer_root
-    )
+    operation_join = next(join for join in production["joins"] if join["producer_root"] == producer_root)
     operation_join["join_root"] = _root(
         {
             "schema": "timeline.version_production_join.internal.v3",
@@ -1177,9 +1327,7 @@ def _rehash_selected_operation_identity_references(
     production["population_root"] = _root(
         {
             "schema": "timeline.version_production_join.internal.v3.population",
-            "join_roots": sorted(
-                join["join_root"] for join in production["joins"]
-            ),
+            "join_roots": sorted(join["join_root"] for join in production["joins"]),
         }
     )
     _rehash_standalone_planning_input_references(account)
@@ -1274,14 +1422,8 @@ def test_independent_verifier_accepts_frozen_product_and_agrees_with_all_roots()
     assert result.verifier_id == TIMELINE_FROZEN_OUTPUT_VERIFIER_ID
     assert result.boundary == TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY
     assert result.value_map_root == product.root_inventory.value_map.baseline_root
-    assert (
-        result.occurrence_mapping_root
-        == product.root_inventory.occurrence_mapping.baseline_root
-    )
-    assert (
-        result.output_account_root
-        == product.root_inventory.output_account.baseline_root
-    )
+    assert result.occurrence_mapping_root == product.root_inventory.occurrence_mapping.baseline_root
+    assert result.output_account_root == product.root_inventory.output_account.baseline_root
     assert result.declared_partition_counts == (0, 1, 0, 0, 0)
     assert result.producer_terminal_count == 1
     assert result.zero_output_producer_terminal_count == 0
@@ -1520,22 +1662,17 @@ def test_accepted_standalone_terminal_reconstructs_closed_grammars() -> None:
     assert result.transformation_count == 2
 
 
-def test_operationless_authority_copy_attack_is_a_planning_input_disagreement(
-) -> None:
+def test_operationless_authority_copy_attack_is_a_planning_input_disagreement() -> None:
     product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        planning_input = account["standalone_planning_inputs"][
-            "planning_inputs"
-        ][0]
-        event_source = account["standalone_planning_inputs"][
-            "temporal_event_population"
-        ]["events"][0]["event"]["source"]
+        planning_input = account["standalone_planning_inputs"]["planning_inputs"][0]
+        event_source = account["standalone_planning_inputs"]["temporal_event_population"]["events"][0]["event"][
+            "source"
+        ]
         divergent_source = dict(event_source)
         divergent_source["statute_id"] = "test/divergent-authority"
-        planning_input["authority_binding"]["authority_source"] = (
-            divergent_source
-        )
+        planning_input["authority_binding"]["authority_source"] = divergent_source
         planning_input["authority_binding"]["branch_context"] = {
             "authority_layer": divergent_source["authority_layer"],
             "legal_status": divergent_source["legal_status"],
@@ -1545,62 +1682,48 @@ def test_operationless_authority_copy_attack_is_a_planning_input_disagreement(
         _rehash_standalone_planning_input_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
     assert disagreement.path.endswith(".authority_binding")
 
 
-def test_unconstructible_event_source_branch_is_a_planning_input_disagreement(
-) -> None:
+def test_unconstructible_event_source_branch_is_a_planning_input_disagreement() -> None:
     product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        source = account["standalone_planning_inputs"][
-            "temporal_event_population"
-        ]["events"][0]["event"]["source"]
+        source = account["standalone_planning_inputs"]["temporal_event_population"]["events"][0]["event"]["source"]
         source["authority_layer"] = "draft"
         source["branch_id"] = ""
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
     assert disagreement.path.endswith(".event.source.branch_id")
 
 
-def test_unrelated_temporal_population_root_is_a_planning_input_disagreement(
-) -> None:
+def test_unrelated_temporal_population_root_is_a_planning_input_disagreement() -> None:
     product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        planning_input = account["standalone_planning_inputs"][
-            "planning_inputs"
-        ][0]
+        planning_input = account["standalone_planning_inputs"]["planning_inputs"][0]
         planning_input["temporal_event_population_root"] = _ROOT_C
         _rehash_standalone_planning_input_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
     assert disagreement.path.endswith(".temporal_event_population_root")
 
 
 def test_selected_operation_resolved_identity_is_derived_and_accepted() -> None:
-    product = _finish_with_selected_standalone_event(
-        effective="2000-01-01"
-    ).frozen_product
+    product = _finish_with_selected_standalone_event(effective="2000-01-01").frozen_product
     account = json.loads(product.output_account.canonical_preimage)
-    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-        "authority_binding"
-    ]["selected_operation"]["operation_identity"]
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"]["selected_operation"][
+        "operation_identity"
+    ]
 
     result = verify_timeline_frozen_output(product)
 
@@ -1617,63 +1740,87 @@ def test_selected_operation_applicability_accepts_open_authority_dimension() -> 
     )
     product = _finish_with_selected_applicability((predicate,))
     account = json.loads(product.output_account.canonical_preimage)
-    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
-        "authority_binding"
-    ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
-        "effect_body"
-    ]
+    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+        "selected_operation"
+    ]["operation_identity"]["occurrence_preimage"]["effect_body"]
 
-    assert effect_body["applicability"] == [
-        {"dimension": "authority", "includes": ["pilot"]}
-    ]
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
+    assert effect_body["applicability"] == [{"dimension": "authority", "includes": ["pilot"]}]
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
+
+
+def test_selected_operation_empty_include_atom_is_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_applicability(
+        (
+            ScopePredicate(
+                "authority",
+                frozenset({"pilot"}),
+            ),
+        )
     )
+
+    def mutate(account: dict[str, Any]) -> None:
+        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]["occurrence_preimage"]["effect_body"]
+        effect_body["applicability"][0]["includes"] = [""]
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path == (
+        "account.standalone_planning_inputs.planning_inputs[0]."
+        "authority_binding.selected_operation.operation_identity."
+        "occurrence_preimage.effect_body.applicability[0].includes[0]"
+    )
+
+
+def test_intrinsic_final_version_empty_include_atom_is_rejected_after_complete_rehash() -> None:
+    predicate = ScopePredicate(
+        dimension="authority",
+        includes=frozenset({"pilot"}),
+    )
+    product = _finish_one(version=replace(_version(), applicability=(predicate,)))
+
+    forged = _mutated_final_version_product(
+        product,
+        mutate=lambda version: version["applicability"][0][1].__setitem__(0, ""),
+    )
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+    )
+    assert disagreement.path == ("serving_value_map_projection.timelines[0].versions[0].applicability[0].includes[0]")
 
 
 def test_temporal_event_scope_applicability_accepts_open_authority_dimension() -> None:
     product = _finish_with_selected_applicability(
         (),
-        event_applicability=(
-            ScopePredicate("authority", frozenset({"z", "é"})),
-        ),
+        event_applicability=(ScopePredicate("authority", frozenset({"z", "é"})),),
     )
     account = json.loads(product.output_account.canonical_preimage)
-    event = account["standalone_planning_inputs"]["temporal_event_population"][
-        "events"
-    ][0]["event"]
+    event = account["standalone_planning_inputs"]["temporal_event_population"]["events"][0]["event"]
 
-    assert event["scope"]["predicates"] == [
-        {"dimension": "authority", "includes": ["z", "é"]}
-    ]
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert event["scope"]["predicates"] == [{"dimension": "authority", "includes": ["z", "é"]}]
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_empty_temporal_event_scope_dimension_is_rejected_after_account_rehash() -> None:
     product = _finish_with_selected_applicability(
         (),
-        event_applicability=(
-            ScopePredicate("authority", frozenset({"pilot"})),
-        ),
+        event_applicability=(ScopePredicate("authority", frozenset({"pilot"})),),
     )
 
     def mutate(account: dict[str, Any]) -> None:
-        event = account["standalone_planning_inputs"][
-            "temporal_event_population"
-        ]["events"][0]["event"]
+        event = account["standalone_planning_inputs"]["temporal_event_population"]["events"][0]["event"]
         event["scope"]["predicates"][0]["dimension"] = ""
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        "event.scope.predicates[0].dimension"
-    )
+    assert disagreement.path.endswith("event.scope.predicates[0].dimension")
 
 
 def test_intrinsic_final_version_applicability_accepts_open_authority_dimension() -> None:
@@ -1681,17 +1828,11 @@ def test_intrinsic_final_version_applicability_accepts_open_authority_dimension(
         dimension="authority",
         includes=frozenset({"pilot"}),
     )
-    product = _finish_one(
-        replace(_version(), applicability=(predicate,))
-    )
+    product = _finish_one(replace(_version(), applicability=(predicate,)))
     serving = json.loads(product.serving_value_map_projection)
 
-    assert serving["timelines"][0]["versions"][0]["applicability"] == [
-        ["authority", ["pilot"]]
-    ]
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert serving["timelines"][0]["versions"][0]["applicability"] == [["authority", ["pilot"]]]
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_selected_operation_applicability_uses_unicode_tuple_order() -> None:
@@ -1702,19 +1843,15 @@ def test_selected_operation_applicability_uses_unicode_tuple_order() -> None:
         )
     )
     account = json.loads(product.output_account.canonical_preimage)
-    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
-        "authority_binding"
-    ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
-        "effect_body"
-    ]
+    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+        "selected_operation"
+    ]["operation_identity"]["occurrence_preimage"]["effect_body"]
 
     assert effect_body["applicability"] == [
         {"dimension": "territory", "includes": ["z"]},
         {"dimension": "territory", "includes": ["é"]},
     ]
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_selected_operation_applicability_retains_equal_rows() -> None:
@@ -1724,19 +1861,15 @@ def test_selected_operation_applicability_retains_equal_rows() -> None:
     )
     product = _finish_with_selected_applicability((predicate, predicate))
     account = json.loads(product.output_account.canonical_preimage)
-    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
-        "authority_binding"
-    ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
-        "effect_body"
-    ]
+    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+        "selected_operation"
+    ]["operation_identity"]["occurrence_preimage"]["effect_body"]
 
     assert effect_body["applicability"] == [
         {"dimension": "authority", "includes": ["pilot"]},
         {"dimension": "authority", "includes": ["pilot"]},
     ]
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_candidate_state_applicability_retains_equal_rows() -> None:
@@ -1751,15 +1884,14 @@ def test_candidate_state_applicability_retains_equal_rows() -> None:
     candidate_states = findings[0]["semantic_detail"]["candidate_states"]
     assert candidate_states
     assert all(
-        state["applicability"] == [
+        state["applicability"]
+        == [
             ["authority", ["pilot"]],
             ["authority", ["pilot"]],
         ]
         for state in candidate_states
     )
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_intrinsic_final_version_applicability_retains_producer_order() -> None:
@@ -1767,18 +1899,14 @@ def test_intrinsic_final_version_applicability_retains_producer_order() -> None:
         ScopePredicate("territory", frozenset({"é"})),
         ScopePredicate("territory", frozenset({"z"})),
     )
-    product = _finish_one(
-        replace(_version(), applicability=predicates)
-    )
+    product = _finish_one(replace(_version(), applicability=predicates))
     serving = json.loads(product.serving_value_map_projection)
 
     assert serving["timelines"][0]["versions"][0]["applicability"] == [
         ["territory", ["é"]],
         ["territory", ["z"]],
     ]
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_reversed_selected_operation_applicability_is_rejected_after_complete_rehash() -> None:
@@ -1790,23 +1918,17 @@ def test_reversed_selected_operation_applicability_is_rejected_after_complete_re
     )
 
     def mutate(account: dict[str, Any]) -> None:
-        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
-            "effect_body"
-        ]
+        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]["occurrence_preimage"]["effect_body"]
         effect_body["applicability"].reverse()
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.effect_body.applicability"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.effect_body.applicability")
 
 
 @pytest.mark.parametrize(
@@ -1827,23 +1949,17 @@ def test_selected_operation_applicability_includes_are_rejected_after_complete_r
     )
 
     def mutate(account: dict[str, Any]) -> None:
-        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
-            "effect_body"
-        ]
+        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]["occurrence_preimage"]["effect_body"]
         effect_body["applicability"][0]["includes"] = includes
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.effect_body.applicability[0].includes"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.effect_body.applicability[0].includes")
 
 
 def test_empty_selected_operation_applicability_dimension_is_rejected_after_complete_rehash() -> None:
@@ -1857,23 +1973,17 @@ def test_empty_selected_operation_applicability_dimension_is_rejected_after_comp
     )
 
     def mutate(account: dict[str, Any]) -> None:
-        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
-            "effect_body"
-        ]
+        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]["occurrence_preimage"]["effect_body"]
         effect_body["applicability"][0]["dimension"] = ""
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.effect_body.applicability[0].dimension"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.effect_body.applicability[0].dimension")
 
 
 def test_reordered_final_version_applicability_is_rejected_against_serving_copy() -> None:
@@ -1895,9 +2005,7 @@ def test_reordered_final_version_applicability_is_rejected_against_serving_copy(
         verify_timeline_frozen_output(forged),
         TimelineOutputVerificationDisagreementCode.TERMINAL_DISPOSITION,
     )
-    assert disagreement.path.endswith(
-        "produced_outputs.output_occurrence_terminals"
-    )
+    assert disagreement.path.endswith("produced_outputs.output_occurrence_terminals")
 
 
 @pytest.mark.parametrize(
@@ -1925,13 +2033,11 @@ def test_selected_operation_unresolved_identity_derives_every_intrinsic_blocker(
     fixture_kwargs: dict[str, Any],
     expected_codes: list[str],
 ) -> None:
-    product = _finish_with_selected_standalone_event(
-        **fixture_kwargs
-    ).frozen_product
+    product = _finish_with_selected_standalone_event(**fixture_kwargs).frozen_product
     account = json.loads(product.output_account.canonical_preimage)
-    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-        "authority_binding"
-    ]["selected_operation"]["operation_identity"]
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"]["selected_operation"][
+        "operation_identity"
+    ]
 
     result = verify_timeline_frozen_output(product)
 
@@ -1939,9 +2045,9 @@ def test_selected_operation_unresolved_identity_derives_every_intrinsic_blocker(
     assert identity["occurrence_preimage"]["variant"] == "unresolved"
     assert identity["occurrence_id"] is None
     assert identity["residual_codes"] == expected_codes
-    assert (
-        identity["occurrence_preimage"]["effect_body"] is not None
-    ) == (expected_codes == ["occurrence_effect_id_missing"])
+    assert (identity["occurrence_preimage"]["effect_body"] is not None) == (
+        expected_codes == ["occurrence_effect_id_missing"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -1961,17 +2067,15 @@ def test_producer_built_unresolved_insert_orders_are_accepted(
         unresolved_effect=True,
     ).frozen_product
     account = json.loads(product.output_account.canonical_preimage)
-    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-        "authority_binding"
-    ]["selected_operation"]["operation_identity"]
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"]["selected_operation"][
+        "operation_identity"
+    ]
     effect_body = identity["occurrence_preimage"]["effect_body"]
 
     assert identity["occurrence_preimage"]["variant"] == "unresolved"
     assert effect_body["action"] == StructuralAction.INSERT.value
     assert effect_body["insert_order"] == insert_order.value
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_producer_built_unresolved_renumber_range_migration_is_accepted() -> None:
@@ -1993,18 +2097,16 @@ def test_producer_built_unresolved_renumber_range_migration_is_accepted() -> Non
         unresolved_effect=True,
     ).frozen_product
     account = json.loads(product.output_account.canonical_preimage)
-    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-        "authority_binding"
-    ]["selected_operation"]["operation_identity"]
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"]["selected_operation"][
+        "operation_identity"
+    ]
     effect_body = identity["occurrence_preimage"]["effect_body"]
 
     assert identity["occurrence_preimage"]["variant"] == "unresolved"
     assert effect_body["action"] == StructuralAction.RENUMBER.value
     assert effect_body["destination"] is not None
     assert effect_body["range_migration_digest"].startswith("sha256:")
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_pass5_replace_effect_body_riders_are_rejected_after_complete_rehash() -> None:
@@ -2014,23 +2116,19 @@ def test_pass5_replace_effect_body_riders_are_rejected_after_complete_rehash() -
     ).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
         effect_body = identity["occurrence_preimage"]["effect_body"]
         effect_body["insert_order"] = "before"
         effect_body["range_migration_digest"] = _ROOT_A
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.effect_body.insert_order"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.effect_body.insert_order")
 
 
 def test_cross_action_effect_body_rider_is_rejected_after_complete_rehash() -> None:
@@ -2040,23 +2138,17 @@ def test_cross_action_effect_body_rider_is_rejected_after_complete_rehash() -> N
     ).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
-        identity["occurrence_preimage"]["effect_body"][
-            "insert_order"
-        ] = InsertOrder.BEFORE_ANCHOR.value
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
+        identity["occurrence_preimage"]["effect_body"]["insert_order"] = InsertOrder.BEFORE_ANCHOR.value
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.effect_body.insert_order"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.effect_body.insert_order")
 
 
 def test_mutually_inconsistent_renumber_riders_are_rejected_after_complete_rehash() -> None:
@@ -2066,9 +2158,9 @@ def test_mutually_inconsistent_renumber_riders_are_rejected_after_complete_rehas
     ).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
         effect_body = identity["occurrence_preimage"]["effect_body"]
         effect_body["action"] = StructuralAction.RENUMBER.value
         target = effect_body["target"]
@@ -2080,14 +2172,10 @@ def test_mutually_inconsistent_renumber_riders_are_rejected_after_complete_rehas
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.effect_body.range_migration_digest"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.effect_body.range_migration_digest")
 
 
 def test_pass5_present_predecessor_with_blank_identifiers_and_zero_span_is_rejected_after_complete_rehash() -> None:
@@ -2096,12 +2184,10 @@ def test_pass5_present_predecessor_with_blank_identifiers_and_zero_span_is_rejec
     ).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
-        event_scope = account["standalone_planning_inputs"][
-            "temporal_event_population"
-        ]["events"][0]["event"]["scope"]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
+        event_scope = account["standalone_planning_inputs"]["temporal_event_population"]["events"][0]["event"]["scope"]
         identity["occurrence_preimage"]["predecessor"] = {
             "source_statute_id": "",
             "target": event_scope["exact_addresses"][0],
@@ -2111,14 +2197,10 @@ def test_pass5_present_predecessor_with_blank_identifiers_and_zero_span_is_rejec
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.predecessor.source_statute_id"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.predecessor.source_statute_id")
 
 
 @pytest.mark.parametrize(
@@ -2188,12 +2270,10 @@ def test_predecessor_constraints_reject_whitespace_identifiers_and_invalid_spans
     ).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
-        event_scope = account["standalone_planning_inputs"][
-            "temporal_event_population"
-        ]["events"][0]["event"]["scope"]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
+        event_scope = account["standalone_planning_inputs"]["temporal_event_population"]["events"][0]["event"]["scope"]
         identity["occurrence_preimage"]["predecessor"] = {
             "source_statute_id": source_statute_id,
             "target": event_scope["exact_addresses"][0],
@@ -2203,79 +2283,60 @@ def test_predecessor_constraints_reject_whitespace_identifiers_and_invalid_spans
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        f".operation_identity.occurrence_preimage{path_suffix}"
-    )
+    assert disagreement.path.endswith(f".operation_identity.occurrence_preimage{path_suffix}")
 
 
 def test_malformed_predecessor_value_is_rejected_after_complete_rehash() -> None:
     product = _finish_with_selected_standalone_event(effective="").frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
         identity["occurrence_preimage"]["predecessor"] = "not-a-predecessor"
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.predecessor"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.predecessor")
 
 
-def test_pass4_unresolved_nonnull_occurrence_result_is_a_planning_disagreement(
-) -> None:
-    product = _finish_with_selected_standalone_event(
-        effective=""
-    ).frozen_product
+def test_pass4_unresolved_nonnull_occurrence_result_is_a_planning_disagreement() -> None:
+    product = _finish_with_selected_standalone_event(effective="").frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
-        assert identity["residual_codes"] == [
-            "occurrence_effect_moment_missing"
-        ]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
+        assert identity["residual_codes"] == ["occurrence_effect_moment_missing"]
         identity["occurrence_id"] = _ROOT_C
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
     assert disagreement.path.endswith(".operation_identity.occurrence_id")
 
 
 def test_resolved_wrong_occurrence_result_is_a_planning_disagreement() -> None:
-    product = _finish_with_selected_standalone_event(
-        effective="2000-01-01"
-    ).frozen_product
+    product = _finish_with_selected_standalone_event(effective="2000-01-01").frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
         assert identity["occurrence_preimage"]["variant"] == "resolved"
         identity["occurrence_id"] = _ROOT_C
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
     assert disagreement.path.endswith(".operation_identity.occurrence_id")
@@ -2294,42 +2355,34 @@ def test_resolved_wrong_occurrence_result_is_a_planning_disagreement() -> None:
 def test_unresolved_residual_population_must_equal_derived_blockers(
     residual_codes: list[str],
 ) -> None:
-    product = _finish_with_selected_standalone_event(
-        effective=""
-    ).frozen_product
+    product = _finish_with_selected_standalone_event(effective="").frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]
         identity["residual_codes"] = residual_codes
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
     assert disagreement.path.endswith(".operation_identity.residual_codes")
 
 
 def test_occurrence_preimage_extra_member_is_a_planning_disagreement() -> None:
-    product = _finish_with_selected_standalone_event(
-        effective=""
-    ).frozen_product
+    product = _finish_with_selected_standalone_event(effective="").frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        preimage = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]["occurrence_preimage"]
+        preimage = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]["occurrence_preimage"]
         preimage["unowned_member"] = "synthetic"
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
     assert disagreement.path.endswith(".operation_identity.occurrence_preimage")
@@ -2339,18 +2392,16 @@ def test_occurrence_preimage_extra_member_is_a_planning_disagreement() -> None:
 def test_occurrence_optional_mapping_extra_member_is_a_planning_disagreement(
     member: str,
 ) -> None:
-    product = _finish_with_selected_standalone_event(
-        effective=""
-    ).frozen_product
+    product = _finish_with_selected_standalone_event(effective="").frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        preimage = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]["occurrence_preimage"]
+        preimage = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]["occurrence_preimage"]
         if member == "predecessor":
-            event_scope = account["standalone_planning_inputs"][
-                "temporal_event_population"
-            ]["events"][0]["event"]["scope"]
+            event_scope = account["standalone_planning_inputs"]["temporal_event_population"]["events"][0]["event"][
+                "scope"
+            ]
             preimage[member] = {
                 "source_statute_id": "test/amendment",
                 "target": event_scope["exact_addresses"][0],
@@ -2367,25 +2418,19 @@ def test_occurrence_optional_mapping_extra_member_is_a_planning_disagreement(
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        f".operation_identity.occurrence_preimage.{member}"
-    )
+    assert disagreement.path.endswith(f".operation_identity.occurrence_preimage.{member}")
 
 
 def test_occurrence_derivation_must_rejoin_a_declared_parent() -> None:
-    product = _finish_with_selected_standalone_event(
-        effective=""
-    ).frozen_product
+    product = _finish_with_selected_standalone_event(effective="").frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        preimage = account["standalone_planning_inputs"]["planning_inputs"][0][
-            "authority_binding"
-        ]["selected_operation"]["operation_identity"]["occurrence_preimage"]
+        preimage = account["standalone_planning_inputs"]["planning_inputs"][0]["authority_binding"][
+            "selected_operation"
+        ]["operation_identity"]["occurrence_preimage"]
         preimage["derivation"] = {
             "relation_kind": "derived_from_admitted_parent_occurrence",
             "parent_admitted_occurrence_root": _ROOT_C,
@@ -2393,14 +2438,10 @@ def test_occurrence_derivation_must_rejoin_a_declared_parent() -> None:
         _rehash_selected_operation_identity_references(account)
 
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
     )
-    assert disagreement.path.endswith(
-        ".operation_identity.occurrence_preimage.derivation"
-    )
+    assert disagreement.path.endswith(".operation_identity.occurrence_preimage.derivation")
 
 
 def test_scalar_string_admission_is_shared_by_producer_and_verifier() -> None:
@@ -2416,18 +2457,14 @@ def test_scalar_string_admission_is_shared_by_producer_and_verifier() -> None:
         source=OperationSource(statute_id="😀"),
     )
     product = _finish_one(astral_version)
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
     legacy_escaped = product.serving_value_map_projection.replace(
         "😀".encode(),
         b"\\ud83d\\ude00",
     )
     assert legacy_escaped != product.serving_value_map_projection
     disagreement = _assert_disagreement(
-        verify_timeline_frozen_output(
-            _product_with_serving_preimage(product, preimage=legacy_escaped)
-        ),
+        verify_timeline_frozen_output(_product_with_serving_preimage(product, preimage=legacy_escaped)),
         TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
     )
     assert disagreement.path == "serving_value_map_projection"
@@ -2437,12 +2474,8 @@ def test_scalar_string_admission_is_shared_by_producer_and_verifier() -> None:
     "mutate",
     [
         lambda version: version.__setitem__("variant_kind", "outside-variant"),
-        lambda version: version.__setitem__(
-            "snapshot_ownership", "outside-ownership"
-        ),
-        lambda version: version["replay_origin"].__setitem__(
-            "action", "outside-action"
-        ),
+        lambda version: version.__setitem__("snapshot_ownership", "outside-ownership"),
+        lambda version: version["replay_origin"].__setitem__("action", "outside-action"),
     ],
     ids=("variant-kind", "snapshot-ownership", "replay-action"),
 )
@@ -2467,9 +2500,7 @@ def test_final_version_source_vocabularies_are_closed(field: str) -> None:
     )
     forged = _mutated_final_version_product(
         product,
-        mutate=lambda version: version["source"].__setitem__(
-            field, "outside-source-value"
-        ),
+        mutate=lambda version: version["source"].__setitem__(field, "outside-source-value"),
     )
 
     _assert_disagreement(
@@ -2494,19 +2525,87 @@ def test_address_facet_discriminator_is_closed() -> None:
     )
 
 
+def test_producer_built_empty_facet_address_is_accepted() -> None:
+    address = LegalAddress(
+        path=(("section", "1"),),
+        special=FacetKind.NONE,
+    )
+    product = _finish_one(address=address)
+    serving = json.loads(product.serving_value_map_projection)
+
+    assert serving["timelines"][0]["address"]["special"] == ""
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
+
+
+@pytest.mark.parametrize(
+    ("mutant", "path_suffix"),
+    (
+        ("empty-root", ".root"),
+        ("empty-path-kind", ".path[0].kind"),
+        ("zero-ordinal-value", ".ordinals[0].ordinal"),
+        ("out-of-range-ordinal-index", ".ordinals[0]"),
+        ("repeated-ordinal-index", ".ordinals[1]"),
+    ),
+    ids=(
+        "empty-root",
+        "empty-path-kind",
+        "zero-ordinal-value",
+        "out-of-range-ordinal-index",
+        "repeated-ordinal-index",
+    ),
+)
+def test_address_constraints_reject_complete_account_rehash(
+    mutant: str,
+    path_suffix: str,
+) -> None:
+    product = _finish_one()
+
+    def mutate(address: dict[str, Any]) -> None:
+        if mutant == "empty-root":
+            address["root"] = ""
+        elif mutant == "empty-path-kind":
+            address["path"][0][0] = ""
+        elif mutant == "zero-ordinal-value":
+            address["ordinals"] = [[0, 0]]
+        elif mutant == "out-of-range-ordinal-index":
+            address["ordinals"] = [[1, 1]]
+        else:
+            address["ordinals"] = [[0, 1], [0, 2]]
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_output_address_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+    )
+    assert disagreement.path == ("root_inventory.value_map.canonical_preimage.timelines[0].address" + path_suffix)
+
+
+def test_structural_identity_token_is_recomputed_after_complete_rehash() -> None:
+    product = _finish_one(version=_version_with_replay_origin())
+
+    forged = _mutated_final_version_product(
+        product,
+        mutate=lambda version: version["replay_origin"]["original_target"].__setitem__(
+            "identity_token", "not-the-address"
+        ),
+    )
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+    )
+    assert disagreement.path == (
+        "serving_value_map_projection.timelines[0].versions[0].replay_origin.original_target.identity_token"
+    )
+
+
 def test_chronological_subject_must_rejoin_declared_population() -> None:
     product = _finish_chronological_reseal()
 
     def mutate(account: dict[str, Any]) -> None:
         account["transformations"]["transformations"][0]["writer_subject"] = {}
-        account["writer_coordinate_receipts"]["receipts"][0]["transformation"][
-            "writer_subject"
-        ] = {}
+        account["writer_coordinate_receipts"]["receipts"][0]["transformation"]["writer_subject"] = {}
 
     _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
     )
 
@@ -2528,14 +2627,10 @@ def test_enrichment_creator_must_rejoin_owner_and_edge() -> None:
                 if transformation["successor_output_occurrence_id"] == successor_id:
                     transformation["creator_producer_root"] = _ROOT_C
         account["transformations"]["transformations"].sort(key=_canonical_bytes)
-        account["writer_coordinate_receipts"]["receipts"].sort(
-            key=_canonical_bytes
-        )
+        account["writer_coordinate_receipts"]["receipts"].sort(key=_canonical_bytes)
 
     _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
     )
 
@@ -2544,9 +2639,7 @@ def test_standalone_address_outcomes_are_consumed_by_exact_address() -> None:
     product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        outcomes = account["standalone_event_terminals"]["terminals"][0][
-            "planning_outcome"
-        ]["address_outcomes"]
+        outcomes = account["standalone_event_terminals"]["terminals"][0]["planning_outcome"]["address_outcomes"]
         outcomes[0]["write_count"] = 2
         outcomes[1] = {
             "variant": "StandaloneEventAddressNoWrite",
@@ -2555,10 +2648,26 @@ def test_standalone_address_outcomes_are_consumed_by_exact_address() -> None:
         }
 
     _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING,
+    )
+
+
+def test_terminal_writer_receipt_address_copy_uses_canonical_recognizer() -> None:
+    product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        address = account["standalone_event_terminals"]["terminals"][0]["transformation_receipts"][0]["transformation"][
+            "address"
+        ]
+        address["root"] = ""
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
+        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+    )
+    assert disagreement.path == (
+        "account.standalone_event_terminals.terminals[0].transformation_receipts[0].transformation.address.root"
     )
 
 
@@ -2566,19 +2675,13 @@ def test_standalone_write_role_rejoins_snapshot_and_produced_occurrence() -> Non
     product = _finish_with_accepted_standalone_event((0, 1)).frozen_product
 
     def mutate(account: dict[str, Any]) -> None:
-        write = account["standalone_event_terminals"]["terminals"][0][
-            "planning_outcome"
-        ]["writes"][0]
+        write = account["standalone_event_terminals"]["terminals"][0]["planning_outcome"]["writes"][0]
         write["output_role"] = (
-            "operation_primary"
-            if write["output_role"] != "operation_primary"
-            else "base_structural_seed"
+            "operation_primary" if write["output_role"] != "operation_primary" else "base_structural_seed"
         )
 
     _assert_disagreement(
-        verify_timeline_frozen_output(
-            _mutated_account_product(product, mutate=mutate)
-        ),
+        verify_timeline_frozen_output(_mutated_account_product(product, mutate=mutate)),
         TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING,
     )
 
@@ -2785,9 +2888,7 @@ def test_producer_function_default_mutation_is_a_typed_disagreement(
     producer_root = producer_function(product.output_account.canonical_preimage)
     assert producer_root == _ROOT_C
     _assert_disagreement(
-        verify_timeline_frozen_output(
-            _product_with_account_baseline(product, producer_root)
-        ),
+        verify_timeline_frozen_output(_product_with_account_baseline(product, producer_root)),
         TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
     )
     monkeypatch.setattr(producer_function, "__defaults__", original_defaults)
@@ -2814,14 +2915,10 @@ def test_producer_function_keyword_default_mutation_is_a_typed_disagreement(
         mutated_keyword_defaults,
     )
 
-    producer_root = occurrence_module._timeline_output_account_root(
-        product.output_account.canonical_preimage
-    )
+    producer_root = occurrence_module._timeline_output_account_root(product.output_account.canonical_preimage)
     assert producer_root == _ROOT_C
     _assert_disagreement(
-        verify_timeline_frozen_output(
-            _product_with_account_baseline(product, producer_root)
-        ),
+        verify_timeline_frozen_output(_product_with_account_baseline(product, producer_root)),
         TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
     )
     monkeypatch.setattr(
@@ -2853,21 +2950,12 @@ def test_producer_mutable_closure_cache_mutation_is_a_typed_disagreement(
         "__kwdefaults__",
         mutated_keyword_defaults,
     )
-    producer_root = occurrence_module._timeline_output_account_root(
-        product.output_account.canonical_preimage
-    )
+    producer_root = occurrence_module._timeline_output_account_root(product.output_account.canonical_preimage)
     closure_cache["root"] = _ROOT_B
-    assert (
-        occurrence_module._timeline_output_account_root(
-            product.output_account.canonical_preimage
-        )
-        == _ROOT_B
-    )
+    assert occurrence_module._timeline_output_account_root(product.output_account.canonical_preimage) == _ROOT_B
 
     _assert_disagreement(
-        verify_timeline_frozen_output(
-            _product_with_account_baseline(product, producer_root)
-        ),
+        verify_timeline_frozen_output(_product_with_account_baseline(product, producer_root)),
         TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
     )
     monkeypatch.setattr(
@@ -2918,10 +3006,7 @@ def _history_base(*labels: str) -> IRStatute:
                 IRNode(
                     kind=IRNodeKind.CHAPTER,
                     label="3",
-                    children=tuple(
-                        IRNode(kind=IRNodeKind.SECTION, label=label, text="old")
-                        for label in labels
-                    ),
+                    children=tuple(IRNode(kind=IRNodeKind.SECTION, label=label, text="old") for label in labels),
                 ),
             ),
         ),
@@ -2996,9 +3081,7 @@ def test_position_only_disambiguation_mutant_is_rejected() -> None:
         target=target,
         rule_id="fi.repeal_vts_voimaantulo",
     )
-    assert project_operation_identity(first).effect_id == project_operation_identity(
-        second
-    ).effect_id
+    assert project_operation_identity(first).effect_id == project_operation_identity(second).effect_id
 
     with pytest.raises(TimelineProducerIdentityCollisionError):
         compile_timelines_ex(_history_base("27a"), [first, second])
@@ -3059,9 +3142,7 @@ def test_checker_public_boundary_has_no_callback_or_repair_parameters() -> None:
     assert module_path is not None
     tree = ast.parse(Path(module_path).read_text(encoding="utf-8"))
     imported_modules = {
-        node.module
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module is not None
+        node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None
     }
 
     assert tuple(signature.parameters) == ("product",)

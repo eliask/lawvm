@@ -214,13 +214,14 @@ def _scope_predicate_projection(
 ) -> dict[str, WireValue]:
     if type(predicate) is not _predicate_type:
         raise TypeError("version-state scope projection requires a ScopePredicate")
-    if type(predicate.dimension) is not str:
+    if type(predicate.dimension) is not str or not predicate.dimension:
         raise TypeError("version-state scope dimension must be an exact string")
     if type(predicate.includes) is not frozenset or any(
-        type(value) is not str for value in predicate.includes
+        type(value) is not str or not value for value in predicate.includes
     ):
         raise TypeError(
-            "version-state scope includes must be an exact frozenset of strings"
+            "version-state scope includes must be an exact frozenset of exact "
+            "strings, each non-empty"
         )
     return {
         "dimension": predicate.dimension,
@@ -2329,10 +2330,11 @@ class TimelineIssueCandidateStateCommitment:
                     "candidate-state applicability dimensions must be non-empty strings"
                 )
             if type(includes) is not tuple or any(
-                type(value) is not str for value in includes
+                type(value) is not str or not value for value in includes
             ):
                 raise TypeError(
-                    "candidate-state applicability includes must be exact string tuples"
+                    "candidate-state applicability includes must be exact "
+                    "string tuples, each exact string non-empty"
                 )
             if includes != tuple(sorted(set(includes))):
                 raise ValueError(

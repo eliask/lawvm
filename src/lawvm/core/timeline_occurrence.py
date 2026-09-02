@@ -316,11 +316,14 @@ def _timeline_input_temporal_event_projection(
                 expected="a non-empty exact str",
             )
         if type(predicate.includes) is not frozenset or any(
-            type(value) is not str for value in predicate.includes
+            type(value) is not str or not value
+            for value in predicate.includes
         ):
             _projection_error(
                 path=f"TemporalEvent.scope.predicates[{index}].includes",
-                expected="an exact frozenset of exact strings",
+                expected=(
+                    "an exact frozenset of exact strings, each non-empty"
+                ),
             )
     activation_rule: JsonValue = None
     if event.activation_rule is not None:
@@ -2919,17 +2922,23 @@ def _require_exact_history_candidate_field_species(
             )
         dimension = predicate[0]
         includes = predicate[1]
-        if type(dimension) is not str:
+        if type(dimension) is not str or not dimension:
             raise TypeError(
                 "TimelineHistoryCandidateOccurrence.applicability dimension "
                 f"must be an exact str (index={index})"
             )
         if type(includes) is not tuple or any(
-            type(include) is not str for include in includes
+            type(include) is not str or not include for include in includes
         ):
             raise TypeError(
                 "TimelineHistoryCandidateOccurrence.applicability includes "
-                f"must be an exact tuple of exact strings (index={index})"
+                "must be an exact tuple of exact strings, each non-empty "
+                f"(index={index})"
+            )
+        if includes != tuple(sorted(set(includes))):
+            raise ValueError(
+                "TimelineHistoryCandidateOccurrence.applicability includes "
+                "must be sorted and unique"
             )
     if producer_identity is not None and type(
         producer_identity
@@ -3152,11 +3161,12 @@ def _applicability_projection(
                 f"(index={index})"
             )
         if type(predicate.includes) is not frozenset or any(
-            type(value) is not str for value in predicate.includes
+            type(value) is not str or not value
+            for value in predicate.includes
         ):
             raise TypeError(
                 "timeline applicability includes must be an exact frozenset "
-                f"of exact strings (index={index})"
+                f"of exact strings, each non-empty (index={index})"
             )
         rows.append((predicate.dimension, tuple(sorted(predicate.includes))))
     return tuple(rows)
@@ -8472,10 +8482,10 @@ def _require_timeline_selected_operation_applicability_row(
         )
     include_values: list[str] = []
     for include in includes:
-        if type(include) is not str:
+        if type(include) is not str or not include:
             raise TypeError(
                 "selected operation applicability includes must be an exact "
-                "list of exact strings"
+                "list of exact strings, each non-empty"
             )
         include_values.append(include)
     includes_tuple = tuple(include_values)

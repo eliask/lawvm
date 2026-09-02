@@ -577,11 +577,12 @@ def _applicability_projection(
                 f"(index={index})"
             )
         if type(predicate.includes) is not frozenset or any(
-            type(value) is not str for value in predicate.includes
+            type(value) is not str or not value
+            for value in predicate.includes
         ):
             raise TypeError(
                 "applicability includes must be an exact frozenset of exact "
-                f"strings (index={index})"
+                f"strings, each non-empty (index={index})"
             )
         rows.append((predicate.dimension, tuple(sorted(predicate.includes))))
     return tuple(sorted(rows))
@@ -868,12 +869,13 @@ class EffectIdentityBody:
                     "non-empty exact str"
                 )
             if type(includes) is not tuple or any(
-                type(value) is not str for value in includes
+                type(value) is not str or not value
+                for value in includes
             ):
                 raise TypeError(
                     f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
                     "EffectIdentityBody.applicability includes must contain "
-                    f"exact strings at row {index}"
+                    f"exact strings, each non-empty, at row {index}"
                 )
             if includes != tuple(sorted(set(includes))):
                 raise ValueError(
