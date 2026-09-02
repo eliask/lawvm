@@ -2336,11 +2336,11 @@ class TimelineIssueCandidateStateCommitment:
                 )
             if includes != tuple(sorted(set(includes))):
                 raise ValueError(
-                    "candidate-state applicability includes must be canonical"
+                    "candidate-state applicability includes must be sorted and unique"
                 )
         if self.applicability != tuple(sorted(self.applicability)):
             raise ValueError(
-                "candidate-state applicability rows must be in canonical order"
+                "candidate-state applicability rows must use Python string/tuple order"
             )
         expected_root = _resolve_root(
             source_statute=self.source_statute,
@@ -2377,7 +2377,7 @@ def build_timeline_issue_candidate_state_commitment(
     ),
     _state_root: Callable[..., str] = _timeline_issue_candidate_state_root,
 ) -> TimelineIssueCandidateStateCommitment:
-    """Build the canonical paired commitment for one selection candidate."""
+    """Build the sorted applicability multiset for one selection candidate."""
 
     if type(state) is not _state_type:
         raise TypeError(

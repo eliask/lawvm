@@ -502,8 +502,23 @@ sum.
 Every populated digest leaf is a lowercase SHA-256 root. `move_destination`
 and `parameter_update_digest` retain their producer value shapes for every
 action because the operation algebra imposes no action-family restriction on
-them. Applicability, authority-layer, legal-status, address-facet, and other
-scalar vocabularies retain their existing closure. Payload, text-patch,
+them. Authority-layer, legal-status, address-facet, and other scalar
+vocabularies retain their existing closure. Applicability instead has
+one frozen algebra applied to every retained applicability copy. A projected
+row is exactly `(dimension, includes)`, where `dimension` is any non-empty
+exact Python `str` (`type(value) is str`), with no territory-only admission
+set, and `includes` is a tuple of exact Python strings equal to
+`tuple(sorted(set(includes)))` (and may be empty). Selected-operation and
+candidate-state copies are sorted populations under Python Unicode
+string/tuple ordering of `(dimension, includes)`; repeated equal rows are
+retained with their multiplicity, with no repeated-row refusal and no generic
+canonical-JSON-byte row comparator. The intrinsic final-version copy is an
+ordered sequence that retains producer order and multiplicity. The producer
+selected-operation checker and the independent verifier each enforce this
+same row grammar, comparator, and multiplicity rule for every retained copy.
+The applicability-adjacent temporal-event scope-predicate copy uses the same
+row grammar and retains producer predicate order and multiplicity.
+Payload, text-patch,
 text-split, parameter-update, and range-migration digest preimages are not
 retained here; the verifier closes their value shapes and the stated
 action-member relations, not their hidden internal relations. In particular,
@@ -556,11 +571,12 @@ to the exact ledger terminal, preserves chronological before/after sequences,
 rejoins writer coordinate receipts to transformation endpoints and serving
 placements, reconstructs the standalone planning-input relation and joins
 every root reference to it, and validates the closed standalone outcome and
-residual semantic-detail grammars. Intrinsic final-version variants, snapshot ownership,
-replay actions, applicability dimensions, source authority/status values,
-output roles, and address facets are checked against the current frozen-output
-closed vocabularies. Candidate-state copies of version variants and applicability
-dimensions use the same admission sets.
+residual semantic-detail grammars. Intrinsic final-version variants, snapshot
+ownership, replay actions, source authority/status values, output roles, and
+address facets are checked against the current frozen-output closed
+vocabularies. Applicability dimensions instead follow the open frozen
+applicability algebra stated above, and candidate-state copies use the same row
+grammar and population ordering.
 Mutating a producer-side LawVM function object's code, defaults, keyword
 defaults, or mutable closure state therefore cannot mutate the verifier's
 functions or bindings.

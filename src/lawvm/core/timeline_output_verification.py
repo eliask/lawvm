@@ -124,7 +124,6 @@ _REPLAY_ACTIONS = frozenset(
         "text_patch",
     }
 )
-_APPLICABILITY_DIMENSIONS = frozenset({"territory"})
 _AUTHORITY_LAYERS = frozenset(
     {"enacted", "proposal", "draft", "consultation", "editorial", "oracle", "unbound"}
 )
@@ -695,6 +694,66 @@ def _require_sorted(rows: list[Primitive], *, path: str) -> None:
         )
 
 
+def _applicability_row(
+    dimension_value: Primitive,
+    includes_value: Primitive,
+    *,
+    path: str,
+    dimension_code: TimelineOutputVerificationDisagreementCode,
+    species_code: TimelineOutputVerificationDisagreementCode,
+    canonical_code: TimelineOutputVerificationDisagreementCode,
+) -> tuple[str, tuple[str, ...]]:
+    """Validate one applicability row without importing producer grammar."""
+
+    dimension = _text(
+        dimension_value,
+        path=f"{path}.dimension",
+        code=dimension_code,
+    )
+    if not dimension:
+        _fail(
+            dimension_code,
+            f"{path}.dimension",
+            "applicability dimension must be non-empty",
+        )
+    includes = _list(
+        includes_value,
+        path=f"{path}.includes",
+        code=species_code,
+    )
+    include_values = tuple(
+        _text(
+            include,
+            path=f"{path}.includes[{index}]",
+            code=species_code,
+        )
+        for index, include in enumerate(includes)
+    )
+    if include_values != tuple(sorted(set(include_values))):
+        _fail(
+            canonical_code,
+            f"{path}.includes",
+            "applicability includes must be sorted and unique",
+        )
+    return dimension, include_values
+
+
+def _require_sorted_applicability_population(
+    rows: list[tuple[str, tuple[str, ...]]],
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> None:
+    """Require native Python tuple order while retaining equal rows."""
+
+    if tuple(rows) != tuple(sorted(rows)):
+        _fail(
+            code,
+            path,
+            "applicability rows must use Python string/tuple order",
+        )
+
+
 def _address(
     value: Primitive,
     *,
@@ -878,29 +937,18 @@ def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
                 "applicability row must be an exact pair",
             )
         dimension_value, includes_value = predicate
-        _closed_text(
+        _applicability_row(
             dimension_value,
-            allowed=_APPLICABILITY_DIMENSIONS,
-            path=f"{path}.applicability[{index}].dimension",
-            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
-        )
-        includes = _list(
             includes_value,
-            path=f"{path}.applicability[{index}].includes",
+            path=f"{path}.applicability[{index}]",
+            dimension_code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            species_code=(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES
+            ),
+            canonical_code=(
+                TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING
+            ),
         )
-        include_values = tuple(
-            _text(
-                include,
-                path=f"{path}.applicability[{index}].includes[{include_index}]",
-            )
-            for include_index, include in enumerate(includes)
-        )
-        if include_values != tuple(sorted(set(include_values))):
-            _fail(
-                TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
-                f"{path}.applicability[{index}].includes",
-                "applicability includes are not canonical",
-            )
     source = row["source"]
     if source is not None:
         source_row = _mapping(
@@ -3865,12 +3913,13 @@ def _validate_temporal_event_projection(
             fields=frozenset({"dimension", "includes"}),
             code=code,
         )
-        _text(predicate["dimension"], path=f"{predicate_path}.dimension", code=code)
-        _closed_text_list(
+        _applicability_row(
+            predicate["dimension"],
             predicate["includes"],
-            path=f"{predicate_path}.includes",
-            code=code,
-            unique=True,
+            path=predicate_path,
+            dimension_code=code,
+            species_code=code,
+            canonical_code=code,
         )
     if type(scope["include_future_descendants"]) is not bool:
         _fail(code, f"{path}.scope.include_future_descendants", "value must be exact bool")
@@ -4166,6 +4215,7 @@ def _validate_unresolved_operation_effect_body(
     applicability = _list(
         body["applicability"], path=f"{path}.applicability", code=code
     )
+    applicability_rows: list[tuple[str, tuple[str, ...]]] = []
     for index, predicate_value in enumerate(applicability):
         predicate_path = f"{path}.applicability[{index}]"
         predicate = _mapping(
@@ -4174,19 +4224,21 @@ def _validate_unresolved_operation_effect_body(
             fields=frozenset({"dimension", "includes"}),
             code=code,
         )
-        _closed_text(
-            predicate["dimension"],
-            allowed=_APPLICABILITY_DIMENSIONS,
-            path=f"{predicate_path}.dimension",
-            code=code,
+        applicability_rows.append(
+            _applicability_row(
+                predicate["dimension"],
+                predicate["includes"],
+                path=predicate_path,
+                dimension_code=code,
+                species_code=code,
+                canonical_code=code,
+            )
         )
-        _closed_text_list(
-            predicate["includes"],
-            path=f"{predicate_path}.includes",
-            code=code,
-            unique=True,
-        )
-    _require_sorted(applicability, path=f"{path}.applicability")
+    _require_sorted_applicability_population(
+        applicability_rows,
+        path=f"{path}.applicability",
+        code=TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
+    )
     return body
 
 
@@ -5261,25 +5313,27 @@ def _validate_candidate_state(value: Primitive, *, path: str) -> _CandidateState
         _fail(code, path, "candidate state required text is empty")
     applicability_values = _list(state["applicability"], path=f"{path}.applicability", code=code)
     applicability: list[Primitive] = []
-    previous: bytes | None = None
+    applicability_rows: list[tuple[str, tuple[str, ...]]] = []
     for index, row_value in enumerate(applicability_values):
         row_path = f"{path}.applicability[{index}]"
         row = _list(row_value, path=row_path, code=code)
         if len(row) != 2:
             _fail(code, row_path, "candidate applicability must be an exact pair")
-        dimension = _closed_text(
+        dimension, includes = _applicability_row(
             row[0],
-            allowed=_APPLICABILITY_DIMENSIONS,
-            path=f"{row_path}.dimension",
-            code=code,
+            row[1],
+            path=row_path,
+            dimension_code=code,
+            species_code=code,
+            canonical_code=code,
         )
-        includes = _closed_text_list(row[1], path=f"{row_path}.includes", code=code, unique=True)
-        projected: Primitive = [dimension, list(includes)]
-        projected_bytes = _canonical_bytes(projected)
-        if previous is not None and projected_bytes <= previous:
-            _fail(code, f"{path}.applicability", "applicability rows are not canonical")
-        previous = projected_bytes
-        applicability.append(projected)
+        applicability_rows.append((dimension, includes))
+        applicability.append([dimension, list(includes)])
+    _require_sorted_applicability_population(
+        applicability_rows,
+        path=f"{path}.applicability",
+        code=code,
+    )
     expected_root = _identity_hash(
         {
             "schema": _CANDIDATE_STATE_SCHEMA,

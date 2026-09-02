@@ -310,10 +310,10 @@ def _timeline_input_temporal_event_projection(
             expected="exact ScopePredicate values",
         )
     for index, predicate in enumerate(scope.predicates):
-        if type(predicate.dimension) is not str:
+        if type(predicate.dimension) is not str or not predicate.dimension:
             _projection_error(
                 path=f"TemporalEvent.scope.predicates[{index}].dimension",
-                expected="an exact str",
+                expected="a non-empty exact str",
             )
         if type(predicate.includes) is not frozenset or any(
             type(value) is not str for value in predicate.includes
@@ -3137,6 +3137,8 @@ class _ReplayOriginProjection(NamedTuple):
 def _applicability_projection(
     predicates: Sequence[ScopePredicate],
 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Project one ordered applicability sequence without dropping repeats."""
+
     rows: list[tuple[str, tuple[str, ...]]] = []
     for index, predicate in enumerate(predicates):
         if type(predicate) is not ScopePredicate:
@@ -3144,9 +3146,9 @@ def _applicability_projection(
                 "timeline applicability predicates must be exact "
                 f"ScopePredicate values (index={index})"
             )
-        if type(predicate.dimension) is not str:
+        if type(predicate.dimension) is not str or not predicate.dimension:
             raise TypeError(
-                "timeline applicability dimension must be an exact str "
+                "timeline applicability dimension must be a non-empty exact str "
                 f"(index={index})"
             )
         if type(predicate.includes) is not frozenset or any(
@@ -5193,7 +5195,7 @@ def _intrinsic_final_version_projection(
     ),
     _schema: str = _INTRINSIC_FINAL_VERSION_SCHEMA,
 ) -> JsonValue:
-    """Project intrinsic final value without legacy enumeration coordinates."""
+    """Project intrinsic final value while retaining applicability sequence."""
 
     if type(version) is not _version_type:
         raise TypeError("version must be an exact ProvisionVersion")
@@ -8441,12 +8443,58 @@ def _require_timeline_selected_operation_predecessor(
     return value
 
 
+def _require_timeline_selected_operation_applicability_row(
+    value: JsonValue,
+    *,
+    index: int,
+) -> tuple[str, tuple[str, ...]]:
+    """Require one selected-operation applicability row."""
+
+    if type(value) is not dict:
+        raise TypeError(
+            f"selected operation applicability row {index} must be an exact object"
+        )
+    if frozenset(value) != frozenset({"dimension", "includes"}):
+        raise ValueError(
+            f"selected operation applicability row {index} is not exact"
+        )
+    dimension = value["dimension"]
+    if type(dimension) is not str or not dimension:
+        raise TypeError(
+            "selected operation applicability dimension must be a "
+            "non-empty exact string"
+        )
+    includes = value["includes"]
+    if type(includes) is not list:
+        raise TypeError(
+            "selected operation applicability includes must be an exact "
+            "list of exact strings"
+        )
+    include_values: list[str] = []
+    for include in includes:
+        if type(include) is not str:
+            raise TypeError(
+                "selected operation applicability includes must be an exact "
+                "list of exact strings"
+            )
+        include_values.append(include)
+    includes_tuple = tuple(include_values)
+    if includes_tuple != tuple(sorted(set(includes_tuple))):
+        raise ValueError(
+            "selected operation applicability includes must be sorted and unique"
+        )
+    return dimension, includes_tuple
+
+
 def _require_timeline_selected_operation_effect_body(
     value: JsonValue,
     _require_root: Callable[[JsonValue], str] = _require_account_root,
     _require_address: Callable[..., dict[str, JsonValue]] = (
         _require_timeline_selected_operation_address
     ),
+    _require_applicability_row: Callable[
+        ..., tuple[str, tuple[str, ...]]
+    ] = _require_timeline_selected_operation_applicability_row,
 ) -> dict[str, JsonValue]:
     """Require the action-discriminated optional-member projection sum."""
 
@@ -8511,6 +8559,17 @@ def _require_timeline_selected_operation_effect_body(
     range_migration_present = "range_migration_digest" in value
     if range_migration_present:
         _require_root(value["range_migration_digest"])
+
+    applicability = value["applicability"]
+    if type(applicability) is not list:
+        raise TypeError("selected operation applicability must be an exact list")
+    applicability_rows: list[tuple[str, tuple[str, ...]]] = []
+    for index, row in enumerate(applicability):
+        applicability_rows.append(_require_applicability_row(row, index=index))
+    if tuple(applicability_rows) != tuple(sorted(applicability_rows)):
+        raise ValueError(
+            "selected operation applicability rows must use Python string/tuple order"
+        )
 
     anchor_present = value["anchor"] is not None
     destination_present = value["destination"] is not None

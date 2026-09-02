@@ -558,11 +558,32 @@ def _range_migration_projection(
 
 def _applicability_projection(
     predicates: tuple[ScopePredicate, ...],
+    _predicate_type: type[ScopePredicate] = ScopePredicate,
 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    rows = tuple(
-        (predicate.dimension, tuple(sorted(predicate.includes)))
-        for predicate in predicates
-    )
+    """Project the sorted applicability multiset used by operation identity."""
+
+    if type(predicates) is not tuple:
+        raise TypeError("applicability predicates must be an exact tuple")
+    rows: list[tuple[str, tuple[str, ...]]] = []
+    for index, predicate in enumerate(predicates):
+        if type(predicate) is not _predicate_type:
+            raise TypeError(
+                "applicability predicates must contain exact ScopePredicate "
+                f"values (index={index})"
+            )
+        if type(predicate.dimension) is not str or not predicate.dimension:
+            raise TypeError(
+                "applicability dimension must be a non-empty exact string "
+                f"(index={index})"
+            )
+        if type(predicate.includes) is not frozenset or any(
+            type(value) is not str for value in predicate.includes
+        ):
+            raise TypeError(
+                "applicability includes must be an exact frozenset of exact "
+                f"strings (index={index})"
+            )
+        rows.append((predicate.dimension, tuple(sorted(predicate.includes))))
     return tuple(sorted(rows))
 
 
@@ -840,10 +861,11 @@ class EffectIdentityBody:
                     "EffectIdentityBody.applicability rows must be exact pairs"
                 )
             dimension, includes = row
-            if type(dimension) is not str:
+            if type(dimension) is not str or not dimension:
                 raise TypeError(
                     f"{OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID}: "
-                    "EffectIdentityBody.applicability dimension must be an exact str"
+                    "EffectIdentityBody.applicability dimension must be a "
+                    "non-empty exact str"
                 )
             if type(includes) is not tuple or any(
                 type(value) is not str for value in includes
@@ -853,6 +875,16 @@ class EffectIdentityBody:
                     "EffectIdentityBody.applicability includes must contain "
                     f"exact strings at row {index}"
                 )
+            if includes != tuple(sorted(set(includes))):
+                raise ValueError(
+                    "EffectIdentityBody.applicability includes must be sorted "
+                    "and unique"
+                )
+        if self.applicability != tuple(sorted(self.applicability)):
+            raise ValueError(
+                "EffectIdentityBody.applicability rows must use Python "
+                "string/tuple order"
+            )
 
     def to_projection(
         self,

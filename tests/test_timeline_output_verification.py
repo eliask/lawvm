@@ -12,15 +12,17 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     ProvisionVersion,
+    ScopePredicate,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.insert_order import InsertOrder
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
-from lawvm.core.provenance import OperationSource
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import compile_timelines_ex
+from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
     TimelineDeclaredProducerPopulation,
@@ -129,6 +131,403 @@ def _finish_one(
         operation_occurrence_root=_ROOT_A,
         execution_terminal_receipt_root=_ROOT_A,
     )
+    return workspace.finish().frozen_product
+
+
+def _finish_with_selected_applicability(
+    applicability: tuple[ScopePredicate, ...],
+    *,
+    event_applicability: tuple[ScopePredicate, ...] = (),
+) -> TimelineFrozenOutputProduct:
+    """Build a selected-operation product with the supplied scope rows."""
+
+    from lawvm.core.branch_authority import branch_context_from_source
+    from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode, TemporalScope
+    from lawvm.core.timeline_occurrence import (
+        STANDALONE_EVENT_PLANNING_POLICY_ID,
+        BaseVersionProducer,
+        StandaloneEventPlanApplied,
+        StandaloneEventSelectedOperationWriterSubject,
+        StandaloneEventWriteBatch,
+        TemporalEventVersionProducer,
+        timeline_temporal_event_occurrence_root,
+    )
+    from lawvm.core.timeline_temporal_events import (
+        plan_standalone_temporal_event,
+    )
+
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(
+        statute_id="test/amendment",
+        enacted="2000-01-01",
+        effective="2000-01-01",
+        source_anchor=SourceAnchor(
+            source_artifact_id="artifact:test/amendment",
+            byte_offset=7,
+            byte_len=11,
+            quote_hash=_ROOT_B,
+        ),
+    )
+    operation = LegalOperation(
+        op_id="operation:source",
+        action=StructuralAction.REPLACE,
+        target=address,
+        sequence=0,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="selected operation",
+            attrs={"non_canonical": b"payload"},
+        ),
+        source=source,
+        group_id="group:standalone",
+        applicability=applicability,
+    )
+    event = TemporalEvent(
+        event_id="event:operation-provenance",
+        kind="expire",
+        group_id="group:standalone",
+        binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+        effective="2000-01-01",
+        expires="2000-01-01",
+        scope=TemporalScope(
+            target_statute="test/statute",
+            exact_addresses=(address,),
+            predicates=event_applicability,
+        ),
+    )
+    input_population = _selected_applicability_input_population(event, operation)
+    input_root = input_population.temporal_event_population.input_account_root
+    base_producer = BaseVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=_ROOT_A,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        base_occurrence_root=_ROOT_A,
+        terminal_receipt_root=_ROOT_A,
+        seed_kind="structural",
+    )
+    identity_row = input_population.operation_identity_population.rows[0]
+    operation_occurrence_root = (
+        identity_row.producer_identity.producer_occurrence_root
+    )
+    operation_producer = OperationVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        operation_occurrence_root=operation_occurrence_root,
+        candidate_occurrence_root=timeline_identity_hash(
+            {
+                "schema": "timeline.operation_candidate_occurrence.internal.v2",
+                "operation_occurrence_root": operation_occurrence_root,
+            }
+        ),
+        execution_terminal_receipt_root=timeline_identity_hash(
+            {
+                "schema": "timeline.operation_terminal.internal.v2",
+                "operation_occurrence_root": operation_occurrence_root,
+            }
+        ),
+    )
+    event_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=timeline_temporal_event_occurrence_root(event),
+    )
+    workspace = TimelineMapWorkspace(
+        base_statute_id="test/statute",
+        legacy_input_account_root=input_root,
+    )
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(base_producer,),
+            operation=(operation_producer,),
+            temporal_event=(event_producer,),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    workspace.seed_base_structural_version(
+        address=address,
+        version=_version("selected"),
+        producer=base_producer,
+    )
+    subject = StandaloneEventSelectedOperationWriterSubject(
+        event=event,
+        event_producer=event_producer,
+        target_statute="test/statute",
+        authority_source=source,
+        branch_context=branch_context_from_source(source),
+        planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+        selected_operation=operation,
+        selected_operation_producer=operation_producer,
+    )
+    workspace.bind_standalone_event_input_population(
+        input_population,
+        planner=plan_standalone_temporal_event,
+    )
+    request = workspace.build_standalone_event_planning_request(subject)
+    outcome = plan_standalone_temporal_event(request)
+    assert type(outcome) is StandaloneEventWriteBatch
+    application = workspace.apply_standalone_event_plan(outcome)
+    assert type(application) is StandaloneEventPlanApplied
+    return workspace.finish().frozen_product
+
+
+def _selected_applicability_input_population(
+    event: Any,
+    operation: LegalOperation,
+) -> Any:
+    return _applicability_input_population(event, (operation,))
+
+
+def _applicability_input_population(
+    event: Any,
+    operations: tuple[LegalOperation, ...],
+) -> Any:
+    """Create the real standalone input population for applicability tests."""
+
+    from lawvm.core.temporal import TemporalEvent
+    from lawvm.core.timeline import _temporal_event_authority_binding
+    from lawvm.core.timeline_occurrence import (
+        StandaloneEventAuthoritySelectionPopulation,
+        StandaloneEventPlanningInputPopulation,
+        TimelineHistoryEventOccurrencePopulation,
+        _ordered_temporal_event_root_from_tuple,
+        _temporal_event_root_from_ordered_events,
+    )
+    from lawvm.core.timeline_results import (
+        TimelineCompilationInputAccount,
+        TimelineCompleteHistoryInputAccount,
+    )
+    from lawvm.core.operation_calculus import project_operation_identity_population
+
+    if type(event) is not TemporalEvent:
+        raise TypeError("selected applicability fixture requires an exact event")
+    operation_tuple = tuple(operations)
+    events = (event,)
+    legacy_account = TimelineCompilationInputAccount(
+        base_statute_id="test/statute",
+        base_date="",
+        base_enacted_date="",
+        base_root=_ROOT_A,
+        operation_root=_ROOT_A,
+        temporal_event_root=_temporal_event_root_from_ordered_events(events),
+        migration_event_root=_ROOT_A,
+        authorization_root=_ROOT_A,
+        authority_context_root=_ROOT_A,
+        label_normalization_root=_ROOT_A,
+        operation_count=len(operation_tuple),
+        temporal_event_count=1,
+        migration_event_count=0,
+        authorization_count=0,
+    )
+    complete_account = TimelineCompleteHistoryInputAccount.from_legacy(
+        legacy_account,
+        ordered_temporal_event_root=_ordered_temporal_event_root_from_tuple(events),
+    )
+    event_population = TimelineHistoryEventOccurrencePopulation.build(
+        events=events,
+        complete_history_input_root=complete_account.account_root,
+        input_account_root=legacy_account.account_root,
+    )
+    authority_population = StandaloneEventAuthoritySelectionPopulation(
+        selections=(
+            _temporal_event_authority_binding(
+                event,
+                list(operation_tuple),
+                event_occurrence_coordinate=0,
+            ),
+        ),
+        temporal_event_population=event_population,
+        complete_history_input_account=complete_account,
+    )
+    return StandaloneEventPlanningInputPopulation(
+        base_statute_id="test/statute",
+        operations=operation_tuple,
+        operation_identity_population=project_operation_identity_population(
+            operation_tuple
+        ),
+        temporal_event_population=event_population,
+        authority_selection_population=authority_population,
+    )
+
+
+def _finish_with_candidate_applicability(
+    applicability: tuple[ScopePredicate, ...],
+) -> TimelineFrozenOutputProduct:
+    """Finish a real operationless conflict carrying candidate-state copies."""
+
+    from lawvm.core.branch_authority import branch_context_from_source
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline_occurrence import (
+        STANDALONE_EVENT_PLANNING_POLICY_ID,
+        BaseVersionProducer,
+        StandaloneEventOperationlessWriterSubject,
+        TemporalEventVersionProducer,
+        TimelineMapWorkspace,
+        timeline_temporal_event_occurrence_root,
+    )
+    from lawvm.core.timeline_temporal_events import plan_standalone_temporal_event
+
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(
+        statute_id="test/candidate-source",
+        enacted="1990-01-01",
+        effective="1990-01-01",
+    )
+    operation_a = LegalOperation(
+        op_id="operation:candidate-a",
+        action=StructuralAction.REPLACE,
+        target=address,
+        sequence=0,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="candidate operation a",
+        ),
+        source=source,
+        group_id="group:not-this-event",
+        applicability=applicability,
+    )
+    operation_b = LegalOperation(
+        op_id="operation:candidate-b",
+        action=StructuralAction.REPLACE,
+        target=address,
+        sequence=1,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="candidate operation b",
+        ),
+        source=source,
+        group_id="group:not-this-event",
+        applicability=applicability,
+    )
+    event = TemporalEvent(
+        event_id="event:candidate-applicability",
+        kind="expire",
+        effective="2000-01-01",
+        expires="2000-01-01",
+        scope=TemporalScope(
+            target_statute="test/statute",
+            exact_addresses=(address,),
+        ),
+        source=source,
+    )
+    input_population = _applicability_input_population(
+        event,
+        (operation_a, operation_b),
+    )
+    input_root = input_population.temporal_event_population.input_account_root
+    base_producer = BaseVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=_ROOT_A,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        base_occurrence_root=_ROOT_A,
+        terminal_receipt_root=_ROOT_A,
+        seed_kind="structural",
+    )
+    operation_producers: list[OperationVersionProducer] = []
+    for coordinate, identity_row in enumerate(
+        input_population.operation_identity_population.rows
+    ):
+        operation_occurrence_root = (
+            identity_row.producer_identity.producer_occurrence_root
+        )
+        operation_producers.append(
+            OperationVersionProducer(
+                input_occurrence_ref=TimelineInputOccurrenceRef(
+                    input_account_root=input_root,
+                    population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                    occurrence_coordinate=coordinate,
+                ),
+                operation_occurrence_root=operation_occurrence_root,
+                candidate_occurrence_root=timeline_identity_hash(
+                    {
+                        "schema": "timeline.operation_candidate_occurrence.internal.v2",
+                        "operation_occurrence_root": operation_occurrence_root,
+                    }
+                ),
+                execution_terminal_receipt_root=timeline_identity_hash(
+                    {
+                        "schema": "timeline.operation_terminal.internal.v2",
+                        "operation_occurrence_root": operation_occurrence_root,
+                    }
+                ),
+            )
+        )
+    event_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=timeline_temporal_event_occurrence_root(event),
+    )
+    workspace = TimelineMapWorkspace(
+        base_statute_id="test/statute",
+        legacy_input_account_root=input_root,
+    )
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(base_producer,),
+            operation=tuple(operation_producers),
+            temporal_event=(event_producer,),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    base_version = replace(
+        _version("candidate base", effective="1990-01-01"),
+        source=source,
+        operation_sequence=0,
+        applicability=applicability,
+    )
+    operation_version = replace(
+        _version("candidate operation", effective="1990-01-01"),
+        source=source,
+        operation_sequence=0,
+        applicability=applicability,
+    )
+    workspace.seed_base_structural_version(
+        address=address,
+        version=base_version,
+        producer=base_producer,
+    )
+    workspace.land_operation_primary(
+        address=address,
+        version=operation_version,
+        occurrence_coordinate=0,
+        candidate_occurrence_root=operation_producers[0].candidate_occurrence_root,
+        operation_occurrence_root=operation_producers[0].operation_occurrence_root,
+        execution_terminal_receipt_root=(
+            operation_producers[0].execution_terminal_receipt_root
+        ),
+    )
+    subject = StandaloneEventOperationlessWriterSubject(
+        event=event,
+        event_producer=event_producer,
+        target_statute="test/statute",
+        authority_source=source,
+        branch_context=branch_context_from_source(source),
+        planning_policy_id=STANDALONE_EVENT_PLANNING_POLICY_ID,
+    )
+    workspace.bind_standalone_event_input_population(
+        input_population,
+        planner=plan_standalone_temporal_event,
+    )
+    request = workspace.build_standalone_event_planning_request(subject)
+    outcome = plan_standalone_temporal_event(request)
+    workspace.apply_standalone_event_plan(outcome)
     return workspace.finish().frozen_product
 
 
@@ -433,6 +832,60 @@ def _mutated_final_version_product(
         TimelineFrozenOutputProduct,
         serving_value_map_projection=_canonical_bytes(serving),
         placement_relation_projection=occurrence_bytes,
+        output_account=forged_account,
+        root_inventory=forged_inventory,
+    )
+
+
+def _mutated_final_version_account_product(
+    product: TimelineFrozenOutputProduct,
+    *,
+    mutate: Any,
+) -> TimelineFrozenOutputProduct:
+    """Rehash the complete output account while retaining serving copies."""
+
+    fully_mutated = _mutated_final_version_product(product, mutate=mutate)
+    account = json.loads(fully_mutated.output_account.canonical_preimage)
+    account["value_map_root"] = product.root_inventory.value_map.baseline_root
+    account["occurrence_mapping_root"] = (
+        product.root_inventory.occurrence_mapping.baseline_root
+    )
+    section_names = (
+        "declared_population",
+        "production_joins",
+        "produced_outputs",
+        "transformations",
+        "writer_coordinate_receipts",
+        "reconciliation_receipts",
+        "standalone_planning_inputs",
+        "standalone_event_terminals",
+        "residual_commitments",
+        "coverage",
+    )
+    account_preimage = _canonical_bytes(account)
+    forged_account = _raw_carrier(
+        TimelineFrozenOutputAccount,
+        **{name: _canonical_bytes(account[name]) for name in section_names},
+        canonical_preimage=account_preimage,
+    )
+    old_inventory = product.root_inventory
+    forged_inventory = _raw_carrier(
+        TimelineOutputRootInventory,
+        value_map=old_inventory.value_map,
+        occurrence_mapping=old_inventory.occurrence_mapping,
+        output_account=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.output_account.domain,
+            schema=old_inventory.output_account.schema,
+            profile=old_inventory.output_account.profile,
+            canonical_preimage=account_preimage,
+            baseline_root=_root(account),
+        ),
+    )
+    return _raw_carrier(
+        TimelineFrozenOutputProduct,
+        serving_value_map_projection=product.serving_value_map_projection,
+        placement_relation_projection=product.placement_relation_projection,
         output_account=forged_account,
         root_inventory=forged_inventory,
     )
@@ -1157,6 +1610,296 @@ def test_selected_operation_resolved_identity_is_derived_and_accepted() -> None:
     assert identity["residual_codes"] == []
 
 
+def test_selected_operation_applicability_accepts_open_authority_dimension() -> None:
+    predicate = ScopePredicate(
+        dimension="authority",
+        includes=frozenset({"pilot"}),
+    )
+    product = _finish_with_selected_applicability((predicate,))
+    account = json.loads(product.output_account.canonical_preimage)
+    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
+        "authority_binding"
+    ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
+        "effect_body"
+    ]
+
+    assert effect_body["applicability"] == [
+        {"dimension": "authority", "includes": ["pilot"]}
+    ]
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_temporal_event_scope_applicability_accepts_open_authority_dimension() -> None:
+    product = _finish_with_selected_applicability(
+        (),
+        event_applicability=(
+            ScopePredicate("authority", frozenset({"z", "é"})),
+        ),
+    )
+    account = json.loads(product.output_account.canonical_preimage)
+    event = account["standalone_planning_inputs"]["temporal_event_population"][
+        "events"
+    ][0]["event"]
+
+    assert event["scope"]["predicates"] == [
+        {"dimension": "authority", "includes": ["z", "é"]}
+    ]
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_empty_temporal_event_scope_dimension_is_rejected_after_account_rehash() -> None:
+    product = _finish_with_selected_applicability(
+        (),
+        event_applicability=(
+            ScopePredicate("authority", frozenset({"pilot"})),
+        ),
+    )
+
+    def mutate(account: dict[str, Any]) -> None:
+        event = account["standalone_planning_inputs"][
+            "temporal_event_population"
+        ]["events"][0]["event"]
+        event["scope"]["predicates"][0]["dimension"] = ""
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        "event.scope.predicates[0].dimension"
+    )
+
+
+def test_intrinsic_final_version_applicability_accepts_open_authority_dimension() -> None:
+    predicate = ScopePredicate(
+        dimension="authority",
+        includes=frozenset({"pilot"}),
+    )
+    product = _finish_one(
+        replace(_version(), applicability=(predicate,))
+    )
+    serving = json.loads(product.serving_value_map_projection)
+
+    assert serving["timelines"][0]["versions"][0]["applicability"] == [
+        ["authority", ["pilot"]]
+    ]
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_selected_operation_applicability_uses_unicode_tuple_order() -> None:
+    product = _finish_with_selected_applicability(
+        (
+            ScopePredicate("territory", frozenset({"é"})),
+            ScopePredicate("territory", frozenset({"z"})),
+        )
+    )
+    account = json.loads(product.output_account.canonical_preimage)
+    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
+        "authority_binding"
+    ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
+        "effect_body"
+    ]
+
+    assert effect_body["applicability"] == [
+        {"dimension": "territory", "includes": ["z"]},
+        {"dimension": "territory", "includes": ["é"]},
+    ]
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_selected_operation_applicability_retains_equal_rows() -> None:
+    predicate = ScopePredicate(
+        dimension="authority",
+        includes=frozenset({"pilot"}),
+    )
+    product = _finish_with_selected_applicability((predicate, predicate))
+    account = json.loads(product.output_account.canonical_preimage)
+    effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
+        "authority_binding"
+    ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
+        "effect_body"
+    ]
+
+    assert effect_body["applicability"] == [
+        {"dimension": "authority", "includes": ["pilot"]},
+        {"dimension": "authority", "includes": ["pilot"]},
+    ]
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_candidate_state_applicability_retains_equal_rows() -> None:
+    predicate = ScopePredicate(
+        dimension="authority",
+        includes=frozenset({"pilot"}),
+    )
+    product = _finish_with_candidate_applicability((predicate, predicate))
+
+    account = json.loads(product.output_account.canonical_preimage)
+    findings = account["residual_commitments"]["findings"]
+    candidate_states = findings[0]["semantic_detail"]["candidate_states"]
+    assert candidate_states
+    assert all(
+        state["applicability"] == [
+            ["authority", ["pilot"]],
+            ["authority", ["pilot"]],
+        ]
+        for state in candidate_states
+    )
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_intrinsic_final_version_applicability_retains_producer_order() -> None:
+    predicates = (
+        ScopePredicate("territory", frozenset({"é"})),
+        ScopePredicate("territory", frozenset({"z"})),
+    )
+    product = _finish_one(
+        replace(_version(), applicability=predicates)
+    )
+    serving = json.loads(product.serving_value_map_projection)
+
+    assert serving["timelines"][0]["versions"][0]["applicability"] == [
+        ["territory", ["é"]],
+        ["territory", ["z"]],
+    ]
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_reversed_selected_operation_applicability_is_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_applicability(
+        (
+            ScopePredicate("territory", frozenset({"é"})),
+            ScopePredicate("territory", frozenset({"z"})),
+        )
+    )
+
+    def mutate(account: dict[str, Any]) -> None:
+        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
+            "effect_body"
+        ]
+        effect_body["applicability"].reverse()
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.effect_body.applicability"
+    )
+
+
+@pytest.mark.parametrize(
+    "includes",
+    (["b", "a"], ["a", "a"]),
+    ids=("unsorted", "non-unique"),
+)
+def test_selected_operation_applicability_includes_are_rejected_after_complete_rehash(
+    includes: list[str],
+) -> None:
+    product = _finish_with_selected_applicability(
+        (
+            ScopePredicate(
+                "authority",
+                frozenset({"a", "b"}),
+            ),
+        )
+    )
+
+    def mutate(account: dict[str, Any]) -> None:
+        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
+            "effect_body"
+        ]
+        effect_body["applicability"][0]["includes"] = includes
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.effect_body.applicability[0].includes"
+    )
+
+
+def test_empty_selected_operation_applicability_dimension_is_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_applicability(
+        (
+            ScopePredicate(
+                "authority",
+                frozenset({"pilot"}),
+            ),
+        )
+    )
+
+    def mutate(account: dict[str, Any]) -> None:
+        effect_body = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]["occurrence_preimage"][
+            "effect_body"
+        ]
+        effect_body["applicability"][0]["dimension"] = ""
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.effect_body.applicability[0].dimension"
+    )
+
+
+def test_reordered_final_version_applicability_is_rejected_against_serving_copy() -> None:
+    product = _finish_one(
+        replace(
+            _version(),
+            applicability=(
+                ScopePredicate("territory", frozenset({"é"})),
+                ScopePredicate("territory", frozenset({"z"})),
+            ),
+        )
+    )
+
+    forged = _mutated_final_version_account_product(
+        product,
+        mutate=lambda version: version["applicability"].reverse(),
+    )
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.TERMINAL_DISPOSITION,
+    )
+    assert disagreement.path.endswith(
+        "produced_outputs.output_occurrence_terminals"
+    )
+
+
 @pytest.mark.parametrize(
     ("fixture_kwargs", "expected_codes"),
     [
@@ -1700,11 +2443,8 @@ def test_scalar_string_admission_is_shared_by_producer_and_verifier() -> None:
         lambda version: version["replay_origin"].__setitem__(
             "action", "outside-action"
         ),
-        lambda version: version.__setitem__(
-            "applicability", [["outside-dimension", ["FI"]]]
-        ),
     ],
-    ids=("variant-kind", "snapshot-ownership", "replay-action", "applicability"),
+    ids=("variant-kind", "snapshot-ownership", "replay-action"),
 )
 def test_final_version_closed_vocabularies_reject_hash_consistent_outside_values(
     mutate: Any,
