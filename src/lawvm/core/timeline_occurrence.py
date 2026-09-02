@@ -48,8 +48,14 @@ from lawvm.core.ir import (
     require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash, kind_str
+from lawvm.core.insert_order import InsertOrder
 from lawvm.core.provenance import ExpiryOverride, OperationSource, SourceAnchor
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patch_replace
+from lawvm.core.semantic_types import (
+    FacetKind,
+    IRNodeKind,
+    StructuralAction,
+    is_text_patch_replace,
+)
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import (
     ActivationRule,
@@ -8320,6 +8326,247 @@ def _timeline_declared_population_primitive(
     }
 
 
+def _require_timeline_selected_operation_address(
+    value: JsonValue,
+    *,
+    field_name: str,
+) -> dict[str, JsonValue]:
+    """Require the exact producer address projection species."""
+
+    if type(value) is not dict or frozenset(value) != frozenset(
+        {"path", "special", "ordinals", "root"}
+    ):
+        raise ValueError(
+            f"selected operation {field_name} address projection is not exact"
+        )
+    path = value["path"]
+    if type(path) is not list:
+        raise TypeError(
+            f"selected operation {field_name} address path must be a list"
+        )
+    for index, pair in enumerate(path):
+        if (
+            type(pair) is not list
+            or len(pair) != 2
+            or any(type(component) is not str for component in pair)
+            or not pair[0]
+        ):
+            raise ValueError(
+                f"selected operation {field_name} address path[{index}] "
+                "is not an exact kind/label pair"
+            )
+    special = value["special"]
+    if special is not None and (
+        type(special) is not str
+        or special not in {member.value for member in FacetKind}
+    ):
+        raise ValueError(
+            f"selected operation {field_name} address facet is not closed"
+        )
+    ordinals = value["ordinals"]
+    if type(ordinals) is not list:
+        raise TypeError(
+            f"selected operation {field_name} address ordinals must be a list"
+        )
+    seen_indices: set[int] = set()
+    for index, pair in enumerate(ordinals):
+        if type(pair) is not list or len(pair) != 2:
+            raise ValueError(
+                f"selected operation {field_name} address ordinal[{index}] "
+                "is not an exact integer pair"
+            )
+        path_index = pair[0]
+        ordinal = pair[1]
+        if type(path_index) is not int or type(ordinal) is not int:
+            raise ValueError(
+                f"selected operation {field_name} address ordinal[{index}] "
+                "is not an exact integer pair"
+            )
+        if (
+            path_index < 0
+            or path_index >= len(path)
+            or ordinal < 1
+            or path_index in seen_indices
+        ):
+            raise ValueError(
+                f"selected operation {field_name} address ordinal[{index}] "
+                "is outside the producer constraints"
+            )
+        seen_indices.add(path_index)
+    root = value["root"]
+    if root is not None and (type(root) is not str or not root):
+        raise ValueError(
+            f"selected operation {field_name} address root is not canonical"
+        )
+    return value
+
+
+def _require_timeline_selected_operation_predecessor(
+    value: JsonValue,
+    _require_address: Callable[..., dict[str, JsonValue]] = (
+        _require_timeline_selected_operation_address
+    ),
+) -> dict[str, JsonValue] | None:
+    """Require the exact absent/present predecessor projection variant."""
+
+    if value is None:
+        return None
+    if type(value) is not dict or frozenset(value) != frozenset(
+        {"source_statute_id", "target", "rule_id", "source_span"}
+    ):
+        raise ValueError("selected operation predecessor projection is not exact")
+    for name in ("source_statute_id", "rule_id"):
+        identifier = value[name]
+        if (
+            type(identifier) is not str
+            or not identifier.strip()
+            or identifier != identifier.strip()
+        ):
+            raise ValueError(
+                f"selected operation predecessor {name} is not canonical nonblank text"
+            )
+    _require_address(value["target"], field_name="predecessor target")
+    span = value["source_span"]
+    if (
+        type(span) is not list
+        or len(span) != 2
+        or any(type(offset) is not int for offset in span)
+        or span[0] < 0
+        or span[1] <= span[0]
+    ):
+        raise ValueError(
+            "selected operation predecessor source span must be an exact "
+            "nonempty half-open integer pair"
+        )
+    return value
+
+
+def _require_timeline_selected_operation_effect_body(
+    value: JsonValue,
+    _require_root: Callable[[JsonValue], str] = _require_account_root,
+    _require_address: Callable[..., dict[str, JsonValue]] = (
+        _require_timeline_selected_operation_address
+    ),
+) -> dict[str, JsonValue]:
+    """Require the action-discriminated optional-member projection sum."""
+
+    if type(value) is not dict:
+        raise TypeError("selected operation effect body must be an object")
+    required_fields = frozenset(
+        {
+            "action",
+            "target",
+            "payload_digest",
+            "anchor",
+            "destination",
+            "move_destination",
+            "applicability",
+            "effective",
+            "enacted",
+            "expires",
+            "expires_original",
+            "commencement_source",
+            "authority_layer",
+            "legal_status",
+            "branch_id",
+            "scenario_id",
+            "text_patch_digest",
+            "text_split_digest",
+            "parameter_update_digest",
+        }
+    )
+    optional_fields = frozenset({"insert_order", "range_migration_digest"})
+    if (
+        not required_fields.issubset(value)
+        or not frozenset(value).issubset(required_fields | optional_fields)
+    ):
+        raise ValueError("selected operation effect body fields are not exact")
+    action = value["action"]
+    if type(action) is not str or action not in {
+        member.value for member in StructuralAction
+    }:
+        raise ValueError("selected operation effect body action is not closed")
+    _require_address(value["target"], field_name="effect target")
+    for name in ("anchor", "destination", "move_destination"):
+        address = value[name]
+        if address is not None:
+            _require_address(address, field_name=f"effect {name}")
+    for name in ("text_patch_digest", "text_split_digest"):
+        digest = value[name]
+        if type(digest) is not str:
+            raise TypeError(
+                f"selected operation effect body {name} must be exact text"
+            )
+        if digest:
+            _require_root(digest)
+    insert_order_present = "insert_order" in value
+    if insert_order_present:
+        insert_order = value["insert_order"]
+        if type(insert_order) is not str or insert_order not in {
+            member.value for member in InsertOrder
+        }:
+            raise ValueError(
+                "selected operation effect body insertion order is not closed"
+            )
+    range_migration_present = "range_migration_digest" in value
+    if range_migration_present:
+        _require_root(value["range_migration_digest"])
+
+    anchor_present = value["anchor"] is not None
+    destination_present = value["destination"] is not None
+    text_patch_present = value["text_patch_digest"] != ""
+    text_split_present = value["text_split_digest"] != ""
+    if action == StructuralAction.INSERT.value:
+        relation_holds = (
+            not destination_present
+            and not text_patch_present
+            and not text_split_present
+            and not range_migration_present
+        )
+    elif action == StructuralAction.RENUMBER.value:
+        relation_holds = (
+            not anchor_present
+            and not insert_order_present
+            and not text_patch_present
+            and (not range_migration_present or destination_present)
+            and not (range_migration_present and text_split_present)
+        )
+    elif action == StructuralAction.MOVE.value:
+        relation_holds = (
+            not anchor_present
+            and not insert_order_present
+            and destination_present
+            and not text_patch_present
+            and not text_split_present
+            and not range_migration_present
+        )
+    elif action in {
+        StructuralAction.REPLACE.value,
+        StructuralAction.TEXT_PATCH.value,
+    }:
+        relation_holds = (
+            not anchor_present
+            and not insert_order_present
+            and not destination_present
+            and not text_split_present
+            and not range_migration_present
+        )
+    else:
+        relation_holds = (
+            not anchor_present
+            and not insert_order_present
+            and not destination_present
+            and not text_patch_present
+            and not text_split_present
+            and not range_migration_present
+        )
+    if not relation_holds:
+        raise ValueError(
+            "selected operation effect body riders do not match its action variant"
+        )
+    return value
+
+
 def _timeline_selected_operation_identity_primitive(
     row: OperationIdentityPopulationRow,
     _row_type: type[OperationIdentityPopulationRow] = (
@@ -8332,6 +8579,12 @@ def _timeline_selected_operation_identity_primitive(
     _decode: Callable[[bytes], JsonValue] = (
         _decode_timeline_canonical_preimage
     ),
+    _require_predecessor: Callable[
+        [JsonValue], dict[str, JsonValue] | None
+    ] = _require_timeline_selected_operation_predecessor,
+    _require_effect_body: Callable[
+        [JsonValue], dict[str, JsonValue]
+    ] = _require_timeline_selected_operation_effect_body,
 ) -> JsonValue:
     """Close one selected-operation occurrence preimage and its projections."""
 
@@ -8389,9 +8642,12 @@ def _timeline_selected_operation_identity_primitive(
                 "resolved selected operation identity must have one id and no blocker"
             )
         variant = "resolved"
+    predecessor = _require_predecessor(
+        producer_preimage["predecessor"]
+    )
     effect_id = producer_preimage["effect_id"]
     effect_body = (
-        producer_preimage["effect_body"]
+        _require_effect_body(producer_preimage["effect_body"])
         if "effect_body" in producer_preimage
         else None
     )
@@ -8408,7 +8664,7 @@ def _timeline_selected_operation_identity_primitive(
         "source_quote_hash": producer_preimage["source_quote_hash"],
         "effective": producer_preimage["effective"],
         "atomic_group_id": producer_preimage["atomic_group_id"],
-        "predecessor": producer_preimage["predecessor"],
+        "predecessor": predecessor,
         "derivation": (
             producer_preimage["derivation"]
             if "derivation" in producer_preimage

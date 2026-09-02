@@ -18,7 +18,9 @@ from lawvm.core.ir import (
     ScopePredicate,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.insert_order import InsertOrder
 from lawvm.core.provenance import ExpiryOverride, OperationSource, SourceAnchor
+from lawvm.core.range_migration import RangeMigrationSpec
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE,
@@ -327,6 +329,11 @@ def _finish_with_selected_standalone_event(
     statute_id: str = "test/amendment",
     with_source_anchor: bool = True,
     unresolved_effect: bool = False,
+    action: StructuralAction = StructuralAction.REPLACE,
+    insert_order: InsertOrder | None = None,
+    operation_anchor: LegalAddress | None = None,
+    destination: LegalAddress | None = None,
+    range_migration: RangeMigrationSpec | None = None,
 ) -> TimelineMapWorkspaceFinishBundle:
     from lawvm.core.branch_authority import branch_context_from_source
     from lawvm.core.temporal import (
@@ -365,7 +372,7 @@ def _finish_with_selected_standalone_event(
     malformed_attrs: Any = {"non_canonical": b"payload"}
     operation = LegalOperation(
         op_id="operation:source",
-        action=StructuralAction.REPLACE,
+        action=action,
         target=address,
         sequence=0,
         payload=(
@@ -378,8 +385,12 @@ def _finish_with_selected_standalone_event(
             if unresolved_effect
             else None
         ),
+        anchor=operation_anchor,
+        destination=destination,
         source=source,
         group_id="group:standalone",
+        insert_order=insert_order,
+        range_migration=range_migration,
     )
     event = TemporalEvent(
         event_id="event:operation-provenance",

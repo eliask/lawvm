@@ -14,9 +14,11 @@ from lawvm.core.ir import (
     ProvisionVersion,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.insert_order import InsertOrder
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import OperationSource
+from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import compile_timelines_ex
 from lawvm.core.timeline_occurrence import (
@@ -1197,6 +1199,296 @@ def test_selected_operation_unresolved_identity_derives_every_intrinsic_blocker(
     assert (
         identity["occurrence_preimage"]["effect_body"] is not None
     ) == (expected_codes == ["occurrence_effect_id_missing"])
+
+
+@pytest.mark.parametrize(
+    "insert_order",
+    tuple(InsertOrder),
+    ids=lambda value: value.value,
+)
+def test_producer_built_unresolved_insert_orders_are_accepted(
+    insert_order: InsertOrder,
+) -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    product = _finish_with_selected_standalone_event(
+        effective="2000-01-01",
+        action=StructuralAction.INSERT,
+        insert_order=insert_order,
+        operation_anchor=address,
+        unresolved_effect=True,
+    ).frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+        "authority_binding"
+    ]["selected_operation"]["operation_identity"]
+    effect_body = identity["occurrence_preimage"]["effect_body"]
+
+    assert identity["occurrence_preimage"]["variant"] == "unresolved"
+    assert effect_body["action"] == StructuralAction.INSERT.value
+    assert effect_body["insert_order"] == insert_order.value
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_producer_built_unresolved_renumber_range_migration_is_accepted() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    range_migration = RangeMigrationSpec(
+        steps=(
+            RangeMigrationStep(
+                source=target,
+                destination=destination,
+            ),
+        )
+    )
+    product = _finish_with_selected_standalone_event(
+        effective="2000-01-01",
+        action=StructuralAction.RENUMBER,
+        destination=destination,
+        range_migration=range_migration,
+        unresolved_effect=True,
+    ).frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+        "authority_binding"
+    ]["selected_operation"]["operation_identity"]
+    effect_body = identity["occurrence_preimage"]["effect_body"]
+
+    assert identity["occurrence_preimage"]["variant"] == "unresolved"
+    assert effect_body["action"] == StructuralAction.RENUMBER.value
+    assert effect_body["destination"] is not None
+    assert effect_body["range_migration_digest"].startswith("sha256:")
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_pass5_replace_effect_body_riders_are_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective="2000-01-01",
+        unresolved_effect=True,
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        effect_body = identity["occurrence_preimage"]["effect_body"]
+        effect_body["insert_order"] = "before"
+        effect_body["range_migration_digest"] = _ROOT_A
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.effect_body.insert_order"
+    )
+
+
+def test_cross_action_effect_body_rider_is_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective="2000-01-01",
+        unresolved_effect=True,
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        identity["occurrence_preimage"]["effect_body"][
+            "insert_order"
+        ] = InsertOrder.BEFORE_ANCHOR.value
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.effect_body.insert_order"
+    )
+
+
+def test_mutually_inconsistent_renumber_riders_are_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective="2000-01-01",
+        unresolved_effect=True,
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        effect_body = identity["occurrence_preimage"]["effect_body"]
+        effect_body["action"] = StructuralAction.RENUMBER.value
+        target = effect_body["target"]
+        destination = dict(target)
+        destination["path"] = [["section", "2"]]
+        effect_body["destination"] = destination
+        effect_body["range_migration_digest"] = _ROOT_A
+        effect_body["text_split_digest"] = _ROOT_B
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.effect_body.range_migration_digest"
+    )
+
+
+def test_pass5_present_predecessor_with_blank_identifiers_and_zero_span_is_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_standalone_event(
+        effective="",
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        event_scope = account["standalone_planning_inputs"][
+            "temporal_event_population"
+        ]["events"][0]["event"]["scope"]
+        identity["occurrence_preimage"]["predecessor"] = {
+            "source_statute_id": "",
+            "target": event_scope["exact_addresses"][0],
+            "rule_id": "",
+            "source_span": [1, 1],
+        }
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.predecessor.source_statute_id"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_statute_id", "rule_id", "source_span", "path_suffix"),
+    (
+        (
+            " test/amendment",
+            "test.predecessor",
+            [0, 1],
+            ".predecessor.source_statute_id",
+        ),
+        (
+            "test/amendment ",
+            "test.predecessor",
+            [0, 1],
+            ".predecessor.source_statute_id",
+        ),
+        (
+            "test/amendment",
+            " test.predecessor",
+            [0, 1],
+            ".predecessor.rule_id",
+        ),
+        (
+            "test/amendment",
+            "test.predecessor ",
+            [0, 1],
+            ".predecessor.rule_id",
+        ),
+        (
+            "test/amendment",
+            "test.predecessor",
+            [-1, 0],
+            ".predecessor.source_span[0]",
+        ),
+        (
+            "test/amendment",
+            "test.predecessor",
+            [1, 1],
+            ".predecessor.source_span",
+        ),
+        (
+            "test/amendment",
+            "test.predecessor",
+            [2, 1],
+            ".predecessor.source_span",
+        ),
+    ),
+    ids=(
+        "source-leading-space",
+        "source-trailing-space",
+        "rule-leading-space",
+        "rule-trailing-space",
+        "negative-start-span",
+        "zero-length-span",
+        "reversed-span",
+    ),
+)
+def test_predecessor_constraints_reject_whitespace_identifiers_and_invalid_spans(
+    source_statute_id: str,
+    rule_id: str,
+    source_span: list[int],
+    path_suffix: str,
+) -> None:
+    product = _finish_with_selected_standalone_event(
+        effective="",
+    ).frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        event_scope = account["standalone_planning_inputs"][
+            "temporal_event_population"
+        ]["events"][0]["event"]["scope"]
+        identity["occurrence_preimage"]["predecessor"] = {
+            "source_statute_id": source_statute_id,
+            "target": event_scope["exact_addresses"][0],
+            "rule_id": rule_id,
+            "source_span": source_span,
+        }
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        f".operation_identity.occurrence_preimage{path_suffix}"
+    )
+
+
+def test_malformed_predecessor_value_is_rejected_after_complete_rehash() -> None:
+    product = _finish_with_selected_standalone_event(effective="").frozen_product
+
+    def mutate(account: dict[str, Any]) -> None:
+        identity = account["standalone_planning_inputs"]["planning_inputs"][0][
+            "authority_binding"
+        ]["selected_operation"]["operation_identity"]
+        identity["occurrence_preimage"]["predecessor"] = "not-a-predecessor"
+        _rehash_selected_operation_identity_references(account)
+
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(
+            _mutated_account_product(product, mutate=mutate)
+        ),
+        TimelineOutputVerificationDisagreementCode.PLANNING_INPUT,
+    )
+    assert disagreement.path.endswith(
+        ".operation_identity.occurrence_preimage.predecessor"
+    )
 
 
 def test_pass4_unresolved_nonnull_occurrence_result_is_a_planning_disagreement(

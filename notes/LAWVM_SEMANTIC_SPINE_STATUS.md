@@ -461,13 +461,60 @@ identity derivations. Its occurrence identity is one closed relation. Let
 `P` be the committed occurrence-preimage variant with exact effect-id,
 source-unit, source-anchor/span/hash, effective-moment, atomic-group,
 predecessor, derivation, and unresolved-effect-body members. Predecessor is
-either null or exactly `{source_statute_id, target, rule_id, source_span}`;
-derivation is either null or exactly
+an absent/present variant: it is either null or exactly
+`{source_statute_id, target, rule_id, source_span}`. In the present variant,
+the two identifiers are exact trimmed nonblank strings, target has the exact
+address shape, and source span is an exact two-integer list with nonnegative
+start and end strictly greater than start. Blank, boundary-whitespace,
+zero-length, and reversed values are refused. Derivation is either null or
+exactly
 `{relation_kind, parent_admitted_occurrence_root}` and rejoins one different
-declared operation occurrence. The effect body is present exactly when the
-effect id is empty. Let `C(P)` remove the variant tag and the null optional
-effect-body/derivation members, yielding the producer's canonical occurrence
-preimage. Let `B(P)` be the sorted exact population containing
+declared operation occurrence.
+
+The unresolved effect-body mapping has an exact 19-member common shape:
+`action`, `target`, `payload_digest`, `anchor`, `destination`,
+`move_destination`, `applicability`, `effective`, `enacted`, `expires`,
+`expires_original`, `commencement_source`, `authority_layer`, `legal_status`,
+`branch_id`, `scenario_id`, `text_patch_digest`, `text_split_digest`, and
+`parameter_update_digest`. Only `insert_order` and
+`range_migration_digest` are conditionally present keys. Mapping-shape closure
+is distinct from producer-relation closure: action discriminates the following
+sum.
+
+- `insert` permits a null or addressed anchor and an omitted insertion order
+  or exactly `sorted_family`, `before_anchor`, or `after_anchor`; destination
+  is null, text-patch and text-split digests are empty, and range migration is
+  absent. The producer does not require an anchor merely because an insertion
+  order is present, so this account makes no stronger implication.
+- `renumber` requires a null anchor and absent insertion order, permits a null
+  or addressed destination, and permits a text-split digest, a range-migration
+  digest, or neither. A range migration requires a destination and is mutually
+  exclusive with text split. Text patch is empty.
+- `move` requires a destination; anchor is null, insertion order and range
+  migration are absent, and both text-rider digests are empty.
+- `replace` and `text_patch` permit an empty or populated text-patch digest;
+  anchor and destination are null, insertion order and range migration are
+  absent, and text split is empty. A `text_patch` action does not require a
+  populated typed-patch digest.
+- `repeal`, `heading_replace`, and `meta` require null anchor and destination,
+  absent insertion order and range migration, and empty text-rider digests.
+
+Every populated digest leaf is a lowercase SHA-256 root. `move_destination`
+and `parameter_update_digest` retain their producer value shapes for every
+action because the operation algebra imposes no action-family restriction on
+them. Applicability, authority-layer, legal-status, address-facet, and other
+scalar vocabularies retain their existing closure. Payload, text-patch,
+text-split, parameter-update, and range-migration digest preimages are not
+retained here; the verifier closes their value shapes and the stated
+action-member relations, not their hidden internal relations. In particular,
+`range_migration_digest` does not prove that its first step corresponds to the
+outer target/destination, that its steps share a parent, or any other internal
+step relation. Those facts are expressly outside this frozen proposition.
+
+The effect body is present exactly when the effect id is empty. Let `C(P)`
+remove the variant tag and the null optional effect-body/derivation members,
+yielding the producer's canonical occurrence preimage. Let `B(P)` be the
+sorted exact population containing
 `occurrence_effect_id_missing` iff the effect id is empty,
 `occurrence_source_unit_missing` iff the source unit is blank,
 `occurrence_effect_moment_missing` iff the effective moment is blank, and
@@ -475,14 +522,19 @@ preimage. Let `B(P)` be the sorted exact population containing
 resolved exactly when `B(P)` is empty. For a resolved variant,
 `occurrence_id = operation_identity_hash("occurrence", C(P))`; for an
 unresolved variant, `occurrence_id = null`. The retained occurrence id and
-residual-code list are non-owning diagnostic projections and must equal those
-derived values. The verifier reconstructs the operation-occurrence root from
+residual-code list are non-owning diagnostic projections. The producer closes
+its action and predecessor variants before retaining them; the independent
+verifier derives those variants and `B(P)` before comparing the diagnostic
+projections. Diagnostics neither select a branch nor authorize acceptance.
+The verifier reconstructs the operation-occurrence root from
 `{identity_schema, effect_id, derived occurrence_id, C(P), B(P)}` before any
 declared-producer or planning-reference join. Terminals, writes,
 transformations, and writer receipts carry only the canonical planning-input
-root. The version-7 advance records this closed identity result. Exact
-version-6, version-5, version-4, and version-3 account projections are retained
-as pinned rollback witnesses rather than accepted by the current verifier.
+root. This producer-closure completion changes no committed bytes: the
+output-account remains version 7 and the standalone planning-input section
+remains version 2. Exact version-6, version-5, version-4, and version-3 account
+projections remain pinned rollback witnesses rather than inputs accepted by
+the current verifier.
 
 `timeline_output_verification` is the independent frozen-product verification
 boundary. It has no runtime import of `timeline_occurrence`: local read-only

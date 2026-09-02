@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
-from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
+from typing import Callable, Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
 TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = (
@@ -695,7 +695,12 @@ def _require_sorted(rows: list[Primitive], *, path: str) -> None:
         )
 
 
-def _address(value: Primitive, *, path: str) -> dict[str, Primitive]:
+def _address(
+    value: Primitive,
+    *,
+    path: str,
+    allow_none_facet_value: bool = False,
+) -> dict[str, Primitive]:
     row = _mapping(
         value,
         path=path,
@@ -717,7 +722,11 @@ def _address(value: Primitive, *, path: str) -> dict[str, Primitive]:
     if special is not None:
         _closed_text(
             special,
-            allowed=_ADDRESS_SPECIALS - {""},
+            allowed=(
+                _ADDRESS_SPECIALS
+                if allow_none_facet_value
+                else _ADDRESS_SPECIALS - {""}
+            ),
             path=f"{path}.special",
             code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
         )
@@ -736,6 +745,67 @@ def _address(value: Primitive, *, path: str) -> dict[str, Primitive]:
     root_value = row["root"]
     if root_value is not None:
         _text(root_value, path=f"{path}.root")
+    return row
+
+
+def _validate_operation_identity_address(
+    value: Primitive,
+    *,
+    path: str,
+    _validate_shape: Callable[..., dict[str, Primitive]] = _address,
+) -> dict[str, Primitive]:
+    """Validate the exact LegalAddress projection accepted by its producer."""
+
+    row = _validate_shape(
+        value,
+        path=path,
+        allow_none_facet_value=True,
+    )
+    address_path = row["path"]
+    if not _is_exact_list(address_path):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            f"{path}.path",
+            "address path must be an exact list",
+        )
+    for index, part_value in enumerate(address_path):
+        if not _is_exact_list(part_value):
+            raise _VerifierInvariantError("validated address part lost list species")
+        kind_value = part_value[0]
+        if kind_value == "":
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                f"{path}.path[{index}].kind",
+                "address path kind must be nonempty",
+            )
+    ordinals = row["ordinals"]
+    if not _is_exact_list(ordinals):
+        raise _VerifierInvariantError("validated address ordinals lost list species")
+    seen_indices: set[int] = set()
+    for index, ordinal_value in enumerate(ordinals):
+        if not _is_exact_list(ordinal_value):
+            raise _VerifierInvariantError("validated ordinal lost list species")
+        path_index_value, ordinal_number_value = ordinal_value
+        if type(path_index_value) is not int or type(ordinal_number_value) is not int:
+            raise _VerifierInvariantError("validated ordinal lost integer species")
+        if (
+            path_index_value >= len(address_path)
+            or ordinal_number_value < 1
+            or path_index_value in seen_indices
+        ):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                f"{path}.ordinals[{index}]",
+                "address ordinal is outside the producer constraints",
+            )
+        seen_indices.add(path_index_value)
+    root_value = row["root"]
+    if root_value == "":
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            f"{path}.root",
+            "address root must be nonempty when present",
+        )
     return row
 
 
@@ -3848,13 +3918,32 @@ def _validate_operation_occurrence_predecessor(
         ),
         code=code,
     )
-    _text(
+    source_statute_id = _text(
         predecessor["source_statute_id"],
         path=f"{path}.source_statute_id",
         code=code,
     )
-    _address(predecessor["target"], path=f"{path}.target")
-    _text(predecessor["rule_id"], path=f"{path}.rule_id", code=code)
+    if (
+        not source_statute_id.strip()
+        or source_statute_id != source_statute_id.strip()
+    ):
+        _fail(
+            code,
+            f"{path}.source_statute_id",
+            "predecessor source statute id must be canonical nonblank text",
+        )
+    _validate_operation_identity_address(
+        predecessor["target"], path=f"{path}.target"
+    )
+    rule_id = _text(
+        predecessor["rule_id"], path=f"{path}.rule_id", code=code
+    )
+    if not rule_id.strip() or rule_id != rule_id.strip():
+        _fail(
+            code,
+            f"{path}.rule_id",
+            "predecessor rule id must be canonical nonblank text",
+        )
     span = _list(
         predecessor["source_span"], path=f"{path}.source_span", code=code
     )
@@ -3864,8 +3953,14 @@ def _validate_operation_occurrence_predecessor(
             f"{path}.source_span",
             "predecessor source span must be a pair",
         )
-    _integer(span[0], path=f"{path}.source_span[0]", code=code)
-    _integer(span[1], path=f"{path}.source_span[1]", code=code)
+    start = _integer(span[0], path=f"{path}.source_span[0]", code=code)
+    end = _integer(span[1], path=f"{path}.source_span[1]", code=code)
+    if start < 0 or end <= start:
+        _fail(
+            code,
+            f"{path}.source_span",
+            "predecessor source span must be nonnegative, nonempty, and half-open",
+        )
     return predecessor
 
 
@@ -3938,17 +4033,21 @@ def _validate_unresolved_operation_effect_body(
         or not frozenset(body).issubset(required_fields | optional_fields)
     ):
         _fail(code, path, "unresolved effect body fields are not exact")
-    _closed_text(
+    action = _closed_text(
         body["action"],
         allowed=_REPLAY_ACTIONS,
         path=f"{path}.action",
         code=code,
     )
-    _address(body["target"], path=f"{path}.target")
+    _validate_operation_identity_address(
+        body["target"], path=f"{path}.target"
+    )
     for name in ("anchor", "destination", "move_destination"):
         address = body[name]
         if address is not None:
-            _address(address, path=f"{path}.{name}")
+            _validate_operation_identity_address(
+                address, path=f"{path}.{name}"
+            )
     for name in (
         "payload_digest",
         "effective",
@@ -3995,16 +4094,74 @@ def _validate_unresolved_operation_effect_body(
                 f"{path}.{name}",
                 "optional effect field must be non-empty",
             )
-    if "insert_order" in body and body["insert_order"] not in {
-        "before",
-        "after",
+    insert_order_present = "insert_order" in body
+    if insert_order_present and body["insert_order"] not in {
+        "sorted_family",
+        "before_anchor",
+        "after_anchor",
     }:
         _fail(code, f"{path}.insert_order", "insert order is not closed")
-    if "range_migration_digest" in body:
+    range_migration_present = "range_migration_digest" in body
+    if range_migration_present:
         _root(
             body["range_migration_digest"],
             path=f"{path}.range_migration_digest",
             code=code,
+        )
+    anchor_present = body["anchor"] is not None
+    destination_present = body["destination"] is not None
+    text_patch_present = body["text_patch_digest"] != ""
+    text_split_present = body["text_split_digest"] != ""
+    if action != "insert":
+        if anchor_present:
+            _fail(code, f"{path}.anchor", "anchor is outside its action variant")
+        if insert_order_present:
+            _fail(
+                code,
+                f"{path}.insert_order",
+                "insertion order is outside its action variant",
+            )
+    if action not in {"renumber", "move"} and destination_present:
+        _fail(
+            code,
+            f"{path}.destination",
+            "destination is outside its action variant",
+        )
+    if action == "move" and not destination_present:
+        _fail(
+            code,
+            f"{path}.destination",
+            "move action variant requires a destination",
+        )
+    if action != "renumber" and text_split_present:
+        _fail(
+            code,
+            f"{path}.text_split_digest",
+            "text split is outside its action variant",
+        )
+    if action not in {"replace", "text_patch"} and text_patch_present:
+        _fail(
+            code,
+            f"{path}.text_patch_digest",
+            "text patch is outside its action variant",
+        )
+    if action != "renumber" and range_migration_present:
+        _fail(
+            code,
+            f"{path}.range_migration_digest",
+            "range migration is outside its action variant",
+        )
+    if range_migration_present and not destination_present:
+        _fail(
+            code,
+            f"{path}.destination",
+            "range migration action variant requires a destination",
+        )
+    if range_migration_present and text_split_present:
+        _fail(
+            code,
+            f"{path}.range_migration_digest",
+            "range migration and text split variants are mutually exclusive",
         )
     applicability = _list(
         body["applicability"], path=f"{path}.applicability", code=code
