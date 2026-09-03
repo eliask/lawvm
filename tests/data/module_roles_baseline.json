@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 303,
-    "in_scope": 541
+    "cold": 304,
+    "in_scope": 542
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -555,7 +555,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 462,
+    "module_count": 463,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -616,6 +616,11 @@
         "reason": "Added after the pinned full replay artifact with the exact-prestate Replace witness admission: the direct member/idempotence route is imported only after an explicit source-formula request with a verified formula account (process_call source_formula defaults to None; process_pipeline gates the import on the request), so ordinary replay-all does not enter the profile. Recorded on this narrower evidence; the pinned July artifact is NOT claimed to have covered these modules.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-27"
+      },
+      "lawvm.finland.compiled_exact_section_replace": {
+        "reason": "Added after the pinned full replay artifact as an internal checked occurrence/account frontier. Targeted tests exercise its deterministic construction, but production does not import it before the later integration step.",
+        "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-09-03"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -711,6 +716,7 @@
     "lawvm.finland.compile_group_observation": false,
     "lawvm.finland.compile_group_scope_recovery": true,
     "lawvm.finland.compile_group_surface": true,
+    "lawvm.finland.compiled_exact_section_replace": false,
     "lawvm.finland.consolidated_artifacts": true,
     "lawvm.finland.consolidated_store": true,
     "lawvm.finland.constraints": true,

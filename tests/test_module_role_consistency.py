@@ -59,6 +59,12 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "coverage; production CLI wiring is intentionally deferred until the "
         "holdout corpus list and runtime budget are settled."
     ),
+    "lawvm.finland.compiled_exact_section_replace": (
+        "Internal nonauthorizing Finland occurrence/account frontier; test-exercised "
+        "and intentionally not production-imported until the later checked "
+        "production handoff. Delete when direct checked source-unit production "
+        "replaces it after parity and production-liveness evidence."
+    ),
     # UNITED STATES (#205, EIGHTH + final jurisdiction) anchor manifest is no longer
     # here — the ``--- UNITED STATES ---`` section of ``core.ctsf_gate`` now statically
     # imports ``score_us_real_corpus`` / ``load_us_baseline`` /
