@@ -44,6 +44,11 @@ _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "tools_cli_debug": "8",
 }
 _VALID_CI_MEMCAPS = frozenset(f"{gib}G" for gib in range(1, 17))
+# Keep one GiB outside measured shard RSS for pytest/uv/systemd bookkeeping and
+# short-lived allocation spikes.  This is an aggregate scheduling headroom,
+# not a per-shard memory limit.
+PARALLEL_SHARD_HEADROOM_BYTES = 1 * 1024**3
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
 # The canonical runner keeps pytest's assertion rewriting by default.  A local
@@ -285,6 +290,97 @@ class _PeakRssState:
     """Mutable observation cell owned by one short-lived sampler thread."""
 
     peak_bytes: int = 0
+    cgroup_paths: tuple[Path, ...] | None = None
+
+
+def _proc_cgroup_path(pid: int) -> Path | None:
+    """Return the unified cgroup directory for ``pid`` when discoverable."""
+
+    cgroup_path = Path(f"/proc/{pid}/cgroup")
+    try:
+        lines = cgroup_path.read_text(encoding="ascii").splitlines()
+    except (FileNotFoundError, PermissionError, OSError):
+        return None
+    for line in lines:
+        hierarchy, separator, relative = line.partition("::")
+        if hierarchy != "0" or not separator or not relative:
+            continue
+        parts = tuple(part for part in relative.split("/") if part)
+        if any(part in {".", ".."} for part in parts):
+            return None
+        return _CGROUP_ROOT.joinpath(*parts)
+    return None
+
+
+def _process_tree_cgroup_paths(pid: int) -> tuple[Path, ...]:
+    """Return distinct cgroups visible in one process tree."""
+
+    pending = [pid]
+    seen: set[int] = set()
+    paths: set[Path] = set()
+    while pending:
+        current = pending.pop()
+        if current in seen or current <= 0:
+            continue
+        seen.add(current)
+        path = _proc_cgroup_path(current)
+        if path is not None:
+            paths.add(path)
+        pending.extend(_proc_children(current))
+    return tuple(paths)
+
+
+def _cgroup_memory_peak_paths(pid: int) -> tuple[Path, ...]:
+    """Return the deepest cgroup paths that account for ``pid``."""
+
+    paths = _process_tree_cgroup_paths(pid)
+    scope_paths = {path for path in paths if path.name.endswith(".scope")}
+    candidates = scope_paths or set(paths)
+    return tuple(
+        sorted(
+            (
+                path
+                for path in candidates
+                if not any(
+                    path != other and path in other.parents for other in candidates
+                )
+            ),
+            key=str,
+        )
+    )
+
+
+def _read_cgroup_memory_peak(paths: tuple[Path, ...]) -> int | None:
+    """Read and sum memory.peak for already resolved cgroup paths."""
+
+    total = 0
+    measured = False
+    for path in paths:
+        peak_path = path / "memory.peak"
+        try:
+            raw = peak_path.read_text(encoding="ascii").strip()
+        except (FileNotFoundError, PermissionError, OSError):
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value >= 0:
+            total += value
+            measured = True
+    return total if measured else None
+
+
+def _cgroup_memory_peak_bytes(pid: int) -> int | None:
+    """Read aggregate cgroup peak RSS for a scope owning ``pid``.
+
+    A transient ``systemd-run --scope`` launcher can be the sampled PID while
+    systemd reparents the actual command into a scope child.  Prefer the
+    deepest ``*.scope`` cgroup visible below the launcher; otherwise use its
+    own cgroup.  If several unrelated cgroups are visible, sum their peaks.
+    """
+
+    return _read_cgroup_memory_peak(_cgroup_memory_peak_paths(pid))
 
 
 def _proc_children(pid: int) -> tuple[int, ...]:
@@ -301,7 +397,30 @@ def _proc_children(pid: int) -> tuple[int, ...]:
     except (FileNotFoundError, PermissionError, OSError):
         return ()
     if not raw:
-        return ()
+        # uv can hand the command to a short-lived helper whose parentage is
+        # visible in /proc/<child>/stat but not in the launcher's children
+        # file.  Use that read-only parent scan only for the empty-file case;
+        # ordinary sampling remains O(tree-size).
+        descendants: list[int] = []
+        for stat_path in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                stat = stat_path.read_text(encoding="ascii")
+            except (FileNotFoundError, PermissionError, OSError):
+                continue
+            closing_paren = stat.rfind(")")
+            if closing_paren < 0:
+                continue
+            fields = stat[closing_paren + 2 :].split()
+            if len(fields) < 2:
+                continue
+            try:
+                parent = int(fields[1])
+                child = int(stat_path.parent.name)
+            except ValueError:
+                continue
+            if parent == pid and child > 0:
+                descendants.append(child)
+        return tuple(sorted(set(descendants)))
     children: list[int] = []
     for token in raw.split():
         try:
@@ -360,19 +479,36 @@ def _process_tree_rss_bytes(pid: int) -> int | None:
 
 def _start_peak_rss_sampler(
     pid: int,
+    *,
+    use_cgroup: bool = True,
 ) -> tuple[threading.Event, threading.Thread, _PeakRssState]:
-    """Start a bounded sampler for one child process tree."""
+    """Start a bounded sampler for one child process tree or cgroup."""
 
     stop = threading.Event()
     state = _PeakRssState()
 
+    def observed_rss() -> int | None:
+        if use_cgroup:
+            if state.cgroup_paths is None:
+                paths = _cgroup_memory_peak_paths(pid)
+                # Do not retain a parent service cgroup before systemd has
+                # moved a transient launcher into its private *.scope.
+                if any(path.name.endswith(".scope") for path in paths):
+                    state.cgroup_paths = paths
+                observed = _read_cgroup_memory_peak(paths)
+            else:
+                observed = _read_cgroup_memory_peak(state.cgroup_paths)
+            if observed is not None:
+                return observed
+        return _process_tree_rss_bytes(pid)
+
     def sample() -> None:
         while True:
-            observed = _process_tree_rss_bytes(pid)
+            observed = observed_rss()
             if observed is not None:
                 state.peak_bytes = max(state.peak_bytes, observed)
             if stop.wait(0.05):
-                observed = _process_tree_rss_bytes(pid)
+                observed = observed_rss()
                 if observed is not None:
                     state.peak_bytes = max(state.peak_bytes, observed)
                 return
@@ -492,6 +628,90 @@ def p95_peak_rss_bytes(
         return None
     rank = max(0, math.ceil(0.95 * len(observed)) - 1)
     return observed[rank]
+
+
+@dataclass(frozen=True, slots=True)
+class ShardHistoryEstimate:
+    """Measured p95 resource estimates for one concrete pytest shard."""
+
+    shard: str
+    elapsed_seconds_p95: float | None
+    peak_rss_bytes_p95: int | None
+
+    def __post_init__(self) -> None:
+        if type(self.shard) is not str or not self.shard.strip():
+            raise ValueError("ShardHistoryEstimate.shard must be non-empty text")
+        for field_name in ("elapsed_seconds_p95",):
+            value = getattr(self, field_name)
+            if value is not None and (
+                isinstance(value, bool)
+                or type(value) is not float
+                or value < 0
+                or not math.isfinite(value)
+            ):
+                raise ValueError(f"ShardHistoryEstimate.{field_name} must be finite and non-negative")
+        if self.peak_rss_bytes_p95 is not None and (
+            type(self.peak_rss_bytes_p95) is not int or self.peak_rss_bytes_p95 < 1
+        ):
+            raise ValueError("ShardHistoryEstimate.peak_rss_bytes_p95 must be positive or None")
+
+
+def _nearest_rank_p95(values: list[int] | list[float]) -> int | float | None:
+    """Return a deterministic nearest-rank p95 for non-empty observations."""
+
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(0, math.ceil(0.95 * len(ordered)) - 1)
+    return ordered[rank]
+
+
+def shard_history_estimates(
+    path: Path,
+    shards: tuple[str, ...],
+) -> dict[str, ShardHistoryEstimate]:
+    """Extract per-shard p95 timing/RSS observations from JSONL history.
+
+    Malformed or foreign records are observations without scheduling authority;
+    they are ignored here and therefore leave that shard missing, which makes
+    the scheduler fall back to serial execution.
+    """
+
+    elapsed_by_shard: dict[str, list[float]] = {shard: [] for shard in shards}
+    rss_by_shard: dict[str, list[int]] = {shard: [] for shard in shards}
+    for record in load_shard_timing_records(path):
+        if record.get("kind") != "lawvm_pytest_shard_timing":
+            continue
+        shard = record.get("shard")
+        if not isinstance(shard, str) or shard not in elapsed_by_shard:
+            continue
+        elapsed = record.get("elapsed_seconds")
+        if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and elapsed >= 0:
+            elapsed_by_shard[shard].append(float(elapsed))
+        raw_disposition = record.get("work_disposition")
+        if raw_disposition is None:
+            continue
+        try:
+            disposition = WorkDisposition.from_wire(raw_disposition)
+        except (TypeError, ValueError):
+            continue
+        expected_work_id = f"pytest-shard:{shard}"
+        if disposition.work_id != expected_work_id:
+            continue
+        peak = disposition.peak_rss_bytes
+        if peak is not None and peak > 0:
+            rss_by_shard[shard].append(peak)
+
+    estimates: dict[str, ShardHistoryEstimate] = {}
+    for shard in shards:
+        elapsed = _nearest_rank_p95(elapsed_by_shard[shard])
+        rss = _nearest_rank_p95(rss_by_shard[shard])
+        estimates[shard] = ShardHistoryEstimate(
+            shard=shard,
+            elapsed_seconds_p95=float(elapsed) if elapsed is not None else None,
+            peak_rss_bytes_p95=int(rss) if rss is not None else None,
+        )
+    return estimates
 
 
 def memory_derived_worker_cap_from_dispositions(
@@ -4911,7 +5131,13 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         cwd=REPO_ROOT,
         env=_native_thread_env(),
     )
-    sampler = _start_peak_rss_sampler(process.pid)
+    # A direct capped shard is placed in a private transient scope.  The
+    # canonical ci.sh path already owns one aggregate scope, so its process
+    # tree sampler must not charge sibling shards to every record.
+    sampler = _start_peak_rss_sampler(
+        process.pid,
+        use_cgroup=bool(effective_cmd and effective_cmd[0] == "systemd-run"),
+    )
     try:
         exit_code = process.wait()
     finally:
@@ -4975,13 +5201,21 @@ def parallel_shard_batches(
     shards: list[str],
     *,
     max_parallel: int,
+    history_path: Path | None = None,
+    memory_cap_bytes: int | None = None,
+    headroom_bytes: int = PARALLEL_SHARD_HEADROOM_BYTES,
 ) -> tuple[tuple[str, ...], ...]:
-    """Return deterministic, disjoint batches for bounded shard execution.
+    """Return deterministic, resource-aware batches for shard execution.
 
     Group expansion happens before batching and duplicate concrete shards are
     rejected rather than silently running the same tests twice.  ``all`` is
     expanded to the current explicit assignment table, including ``misc``;
     this mirrors ``run_shard all`` while still allowing bounded concurrency.
+
+    Two-way scheduling is admitted only when every selected shard has a valid
+    p95 RSS observation and the aggregate cap leaves the explicit headroom.
+    Missing observations, a missing cap, or an unavailable history file fail
+    closed to serial batches and identify the affected shard(s) on stderr.
     """
 
     if type(max_parallel) is not int or max_parallel < 1:
@@ -5003,10 +5237,106 @@ def parallel_shard_batches(
         raise ValueError(
             "unknown concrete shard(s): " + ", ".join(unknown)
         )
-    return tuple(
-        tuple(expanded[index : index + max_parallel])
-        for index in range(0, len(expanded), max_parallel)
+    serial = tuple((shard,) for shard in expanded)
+    if max_parallel == 1:
+        return serial
+    if type(headroom_bytes) is not int or headroom_bytes < 0:
+        raise ValueError("headroom_bytes must be a non-negative integer")
+
+    if history_path is None:
+        configured_history = os.environ.get(
+            "LAWVM_CI_TIMING_HISTORY_JSONL",
+            str(REPO_ROOT / ".tmp" / "ci-shard-timings" / "history.jsonl"),
+        ).strip()
+        history_path = (
+            None
+            if configured_history in {"", "0", "none"}
+            else Path(configured_history)
+        )
+    estimates = (
+        shard_history_estimates(history_path, tuple(expanded))
+        if history_path is not None
+        else {
+            shard: ShardHistoryEstimate(
+                shard=shard,
+                elapsed_seconds_p95=None,
+                peak_rss_bytes_p95=None,
+            )
+            for shard in expanded
+        }
     )
+    missing_rss = [
+        shard
+        for shard in expanded
+        if estimates[shard].peak_rss_bytes_p95 is None
+    ]
+    if missing_rss:
+        print(
+            "LAWVM_CI_PARALLEL_SHARDS_FALLBACK_SERIAL: missing p95 RSS history "
+            f"for {', '.join(missing_rss)}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return serial
+
+    if memory_cap_bytes is None:
+        memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
+        if memcap in _VALID_CI_MEMCAPS:
+            memory_cap_bytes = int(memcap.removesuffix("G")) * 1024**3
+    if memory_cap_bytes is None or type(memory_cap_bytes) is not int or memory_cap_bytes < 1:
+        print(
+            "LAWVM_CI_PARALLEL_SHARDS_FALLBACK_SERIAL: aggregate memory cap "
+            "is unavailable or invalid",
+            file=sys.stderr,
+            flush=True,
+        )
+        return serial
+    if memory_cap_bytes <= headroom_bytes:
+        print(
+            "LAWVM_CI_PARALLEL_SHARDS_FALLBACK_SERIAL: aggregate memory cap "
+            "does not leave scheduling headroom",
+            file=sys.stderr,
+            flush=True,
+        )
+        return serial
+
+    canonical_index = {shard: index for index, shard in enumerate(expanded)}
+
+    def elapsed_key(shard: str) -> tuple[float, int]:
+        elapsed = estimates[shard].elapsed_seconds_p95
+        return (-(elapsed if elapsed is not None else 0.0), canonical_index[shard])
+
+    remaining = sorted(expanded, key=elapsed_key)
+    pair_budget = memory_cap_bytes - headroom_bytes
+    batches: list[tuple[str, ...]] = []
+    while remaining:
+        heavy = remaining.pop(0)
+        heavy_rss = estimates[heavy].peak_rss_bytes_p95
+        assert heavy_rss is not None
+        candidate_order = sorted(
+            remaining,
+            key=lambda shard: (
+                estimates[shard].elapsed_seconds_p95
+                if estimates[shard].elapsed_seconds_p95 is not None
+                else 0.0,
+                canonical_index[shard],
+            ),
+        )
+        partner = next(
+            (
+                shard
+                for shard in candidate_order
+                if heavy_rss + (estimates[shard].peak_rss_bytes_p95 or 0) <= pair_budget
+            ),
+            None,
+        )
+        if partner is None:
+            batches.append((heavy,))
+            continue
+        remaining.remove(partner)
+        pair = tuple(sorted((heavy, partner), key=canonical_index.__getitem__))
+        batches.append(pair)
+    return tuple(batches)
 
 
 def run_shard_batch(
@@ -5060,7 +5390,10 @@ def run_shard_batch(
                     stderr=subprocess.STDOUT,
                     text=True,
                 )
-                sampler = _start_peak_rss_sampler(process.pid)
+                sampler = _start_peak_rss_sampler(
+                    process.pid,
+                    use_cgroup=not bool(os.environ.get("LAWVM_CI_SYSTEMD_SCOPE")),
+                )
                 processes.append((shard, process, started, sampler))
         except OSError:
             for _, process, _, sampler in processes:

@@ -17,7 +17,11 @@
 #   LAWVM_CI_TIMING_JSONL=0 ./scripts/ci_sharded.sh   # disable timing capture
 #   LAWVM_CI_TIMING_HISTORY_JSONL=.tmp/ci-shard-timings/history.jsonl ./scripts/ci_sharded.sh
 #   LAWVM_CI_TIMING_RUN_ID=local-full-1 ./scripts/ci_sharded.sh
-#   LAWVM_CI_PARALLEL_SHARDS=2 LAWVM_CI_MEMCAP=8G ./scripts/ci_sharded.sh
+#   LAWVM_CI_PARALLEL_SHARDS=2 LAWVM_CI_MEMCAP=16G ./scripts/ci_sharded.sh
+#
+# When entered through ci.sh, LAWVM_CI_MEMCAP is the one aggregate cgroup
+# budget (16G by default), and parallel batches plan against that budget minus
+# scheduler headroom.  ci.sh does not create a separate per-shard cap.
 
 set -euo pipefail
 
@@ -49,7 +53,7 @@ if [[ ! "$LAWVM_CI_PARALLEL_SHARDS" =~ ^[1-9][0-9]*$ ]]; then
 fi
 if [[ "$LAWVM_CI_PARALLEL_SHARDS" -gt 1 && -z "${LAWVM_CI_MEMCAP:-}" ]]; then
     echo "LAWVM_CI_PARALLEL_SHARDS>1 requires LAWVM_CI_MEMCAP" >&2
-    echo "Set a per-shard cap explicitly (for example LAWVM_CI_MEMCAP=8G)." >&2
+    echo "Set the aggregate cap explicitly (for example LAWVM_CI_MEMCAP=16G)." >&2
     exit 2
 fi
 export LAWVM_CI_PARALLEL_SHARDS

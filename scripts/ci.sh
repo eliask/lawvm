@@ -60,15 +60,31 @@ if [[ "${LAWVM_CI_SYSTEMD_SCOPE:-}" != "$CI_MEMCAP" ]]; then
         memory_high="$CI_MEMCAP"
     fi
     ci_path="${PATH:-/usr/local/bin:/usr/bin:/bin}"
+    forwarded_env=(
+        "PATH=$ci_path"
+        "LAWVM_CI_SYSTEMD_SCOPE=$CI_MEMCAP"
+        "LAWVM_CI_MEMCAP=$CI_MEMCAP"
+    )
+    # The scoped re-exec must preserve every CI/test tuning knob while keeping
+    # unrelated host credentials and configuration outside the child scope.
+    # The two scope markers above are authoritative and therefore excluded
+    # from the pass-through loop.
+    while IFS= read -r env_name; do
+        case "$env_name" in
+            LAWVM_CI_*|LAWVM_PYTEST_*)
+                if [[ "$env_name" != "LAWVM_CI_SYSTEMD_SCOPE" && "$env_name" != "LAWVM_CI_MEMCAP" ]]; then
+                    forwarded_env+=("$env_name=${!env_name}")
+                fi
+                ;;
+        esac
+    done < <(compgen -e | LC_ALL=C sort)
     exec systemd-run --user --wait --collect --pipe \
         --property="MemoryMax=${CI_MEMCAP}" \
         --property="MemoryHigh=${memory_high}" \
         --property="MemorySwapMax=2G" \
         --property="TasksMax=1024" \
         --working-directory="$(pwd)" \
-        env PATH="$ci_path" \
-            LAWVM_CI_SYSTEMD_SCOPE="$CI_MEMCAP" \
-            LAWVM_CI_MEMCAP="$CI_MEMCAP" \
+        env "${forwarded_env[@]}" \
             /bin/bash "$(pwd)/scripts/ci.sh" "$@"
 fi
 

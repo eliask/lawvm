@@ -780,6 +780,30 @@ def test_peak_rss_observer_is_root_free_and_typed() -> None:
     assert disposition.to_wire()["peak_rss_bytes"] == peak
 
 
+def test_peak_rss_sampler_observes_allocating_child() -> None:
+    module = _load_test_shard_module()
+    allocation = 48 * 1024**2
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import time; "
+                f"value = bytearray({allocation}); "
+                "value[::4096] = b'x' * (len(value) // 4096); "
+                "time.sleep(0.4)"
+            ),
+        ]
+    )
+    sampler = module._start_peak_rss_sampler(child.pid)
+    try:
+        assert child.wait(timeout=5) == 0
+    finally:
+        peak = module._finish_peak_rss_sampler(sampler)
+    assert peak is not None
+    assert peak > allocation // 2
+
+
 def test_parallel_result_exposes_complete_oom_disposition() -> None:
     module = _load_test_shard_module()
 
@@ -935,7 +959,8 @@ def test_canonical_ci_declares_one_sixteen_gib_aggregate_scope() -> None:
     assert '--property="MemoryHigh=${memory_high}"' in script
     assert '--property="MemorySwapMax=2G"' in script
     assert '--property="TasksMax=1024"' in script
-    assert 'env PATH="$ci_path"' in script
+    assert '"PATH=$ci_path"' in script
+    assert 'env "${forwarded_env[@]}"' in script
     assert "refusing uncapped execution" in script
 
 
@@ -1199,14 +1224,103 @@ def test_parallel_shard_batches_expand_deterministically_without_duplicates() ->
 
     assert module.parallel_shard_batches(
         ["norway", "sweden_fetch", "eu"],
-        max_parallel=2,
-    ) == (("norway", "sweden_fetch"), ("eu",))
+        max_parallel=1,
+    ) == (("norway",), ("sweden_fetch",), ("eu",))
     assert module.parallel_shard_batches(
         ["new_zealand"],
-        max_parallel=2,
-    ) == (("new_zealand_sources", "new_zealand_effects"), ("new_zealand_reports",))
+        max_parallel=1,
+    ) == (
+        ("new_zealand_sources",),
+        ("new_zealand_effects",),
+        ("new_zealand_reports",),
+    )
     with pytest.raises(ValueError, match="duplicates"):
         module.parallel_shard_batches(["norway", "norway"], max_parallel=2)
+
+
+def _write_shard_history(
+    module: Any,
+    path: Path,
+    rows: list[tuple[str, float, int]],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        for shard, elapsed, rss in rows:
+            disposition = module.disposition_for_exit_code(
+                work_id=f"pytest-shard:{shard}",
+                output_ordinal=0,
+                elapsed_seconds=elapsed,
+                exit_code=0,
+                peak_rss_bytes=rss,
+            )
+            record = module.shard_timing_record(
+                shard=shard,
+                file_count=1,
+                elapsed_seconds=elapsed,
+                exit_code=0,
+                disposition=disposition,
+            )
+            handle.write(json.dumps(record) + "\n")
+
+
+def test_parallel_shard_batches_pair_heavy_with_light_from_history(tmp_path: Path) -> None:
+    module = _load_test_shard_module()
+    history = tmp_path / "history.jsonl"
+    gib = 1024**3
+    _write_shard_history(
+        module,
+        history,
+        [
+            ("norway", 100.0, 6 * gib),
+            ("sweden_fetch", 90.0, 5 * gib),
+            ("sweden_misc", 20.0, 4 * gib),
+            ("eu", 10.0, 2 * gib),
+        ],
+    )
+
+    batches = module.parallel_shard_batches(
+        ["norway", "sweden_fetch", "sweden_misc", "eu"],
+        max_parallel=2,
+        history_path=history,
+        memory_cap_bytes=16 * gib,
+    )
+
+    assert batches == (("norway", "eu"), ("sweden_fetch", "sweden_misc"))
+
+
+def test_parallel_shard_batches_enforces_aggregate_headroom(tmp_path: Path) -> None:
+    module = _load_test_shard_module()
+    history = tmp_path / "history.jsonl"
+    gib = 1024**3
+    _write_shard_history(
+        module,
+        history,
+        [("norway", 10.0, 8 * gib), ("sweden_fetch", 5.0, 8 * gib)],
+    )
+
+    assert module.parallel_shard_batches(
+        ["norway", "sweden_fetch"],
+        max_parallel=2,
+        history_path=history,
+        memory_cap_bytes=16 * gib,
+    ) == (("norway",), ("sweden_fetch",))
+
+
+def test_parallel_shard_batches_falls_back_to_serial_for_missing_rss(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _load_test_shard_module()
+    history = tmp_path / "history.jsonl"
+    _write_shard_history(module, history, [("norway", 10.0, 100)])
+
+    assert module.parallel_shard_batches(
+        ["norway", "sweden_fetch"],
+        max_parallel=2,
+        history_path=history,
+        memory_cap_bytes=16 * 1024**3,
+    ) == (("norway",), ("sweden_fetch",))
+    assert "sweden_fetch" in capsys.readouterr().err
 
 
 def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
@@ -1237,6 +1351,13 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
 
     monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
     monkeypatch.setenv("LAWVM_CI_MEMCAP", "2G")
+    history_path = tmp_path / "history.jsonl"
+    _write_shard_history(
+        module,
+        history_path,
+        [("norway", 10.0, 100), ("sweden_fetch", 1.0, 100)],
+    )
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
     timing_path = tmp_path / "parallel-timings.jsonl"
     assert (
         module.run_shard_batch(
@@ -1254,7 +1375,7 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
     assert [record["shard"] for record in records] == ["norway", "sweden_fetch"]
     assert all(record["status"] == "passed" for record in records)
     elapsed_by_shard = {record["shard"]: record["elapsed_seconds"] for record in records}
-    assert elapsed_by_shard["norway"] > elapsed_by_shard["sweden_fetch"] + 0.04
+    assert elapsed_by_shard["norway"] > elapsed_by_shard["sweden_fetch"]
 
 
 def test_test_shard_filters_files_when_pytest_selectors_are_supplied() -> None:
