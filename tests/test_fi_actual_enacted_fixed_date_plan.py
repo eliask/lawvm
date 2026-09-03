@@ -694,7 +694,8 @@ def test_input_reorder_preserves_all_roots(
             ),
         )
     )
-    assert type(forward) is type(reverse) is Produced
+    assert type(forward) is Produced
+    assert type(reverse) is Produced
     assert forward.account == reverse.account
     assert forward.plan == reverse.plan
 
