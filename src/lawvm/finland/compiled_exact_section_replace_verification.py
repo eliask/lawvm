@@ -1,0 +1,1864 @@
+"""Independent verification of one Finland compiled-section product.
+
+The checker is bound to one already checked member-effect population and one
+finished compiled exact-section Replace account.  It reconstructs the finite
+account from immutable typed fields with its own JSON and SHA-256 bindings.
+It does not call the adapter, inspect source text or legal state, or authorize
+planning, replay, history, serving, or any other later phase.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from hashlib import sha256 as _checker_sha256
+import json as _checker_json
+from typing import Never, final
+
+from lawvm.core.canonical_intent import (
+    CoverageMode,
+    ExecutionContract,
+    IntentKind,
+    NodeTarget,
+    Replace,
+)
+from lawvm.core.expression_account import (
+    ExpressionAddressRef,
+    LanguageTag,
+    LegalExpressionRef,
+    LegalWorkRef,
+)
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.occupancy import OccupancyPolicy
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.source_witness import DigestWitness
+from lawvm.finland.amendment_member_effect import (
+    FinlandAmendmentMemberDisposition,
+    FinlandAmendmentMemberEffect,
+    FinlandAmendmentMemberEffectPopulation,
+    FinlandMemberInvalidInputCommitment,
+    FinlandMemberPayloadBindingObservation,
+    FinlandMemberPayloadLookupAttempt,
+    FinlandMemberPayloadLookupTerminal,
+)
+from lawvm.finland.amendment_member_effect_check import (
+    check_finland_amendment_member_effect_population,
+)
+from lawvm.finland.compiled_exact_section_replace import (
+    CompiledExactSectionReplace,
+    ConservedUpstreamResidual,
+    ConservedUpstreamResidualKind,
+    ExpectedTopologyConsequence,
+    FinlandCompiledApplicabilityStatus,
+    FinlandCompiledContextualBindingNeed,
+    FinlandCompiledExactSectionReplaceAccount,
+    FinlandCompiledExactSectionReplaceConstruction,
+    FinlandCompiledExactSectionReplaceOccurrence,
+    FinlandCompiledExactSectionReplaceSource,
+    FinlandCompiledExactSectionReplaceSourceClaims,
+    FinlandCompiledLineageStatus,
+    FinlandCompiledMemberSourceRelation,
+    FinlandCompiledOccurrenceCoverage,
+    FinlandCompiledSourceTemporalStatus,
+    NonPositiveMember,
+)
+from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionMemberReference,
+    SourceExpressionScopeKind,
+    source_expression_member_root,
+)
+from lawvm.finland.language import finland_sid_to_work_ref
+from lawvm.finland.payload_realization_binding import (
+    PayloadRealizationBinding,
+    PayloadRealizationBindingStatus,
+    PayloadRealizationRelation,
+)
+from lawvm.finland.source_coordinate_provenance import (
+    FinlandSourceByteSpan,
+    FinlandSourceCoordinateMember,
+)
+from lawvm.finland.source_formula_carriage import (
+    FinlandSourceFormulaOccurrenceRequest,
+)
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandPhysicalOccurrenceDisposition,
+    FinlandSourceFormulaOccurrenceAccount,
+    FinlandSourceRevisionPhysicalOccurrence,
+)
+from lawvm.substrate.canonical_json import JsonValue
+
+
+FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_ID = (
+    "lawvm.finland.compiled_exact_section_replace_independent_checker.v1"
+)
+FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_BOUNDARY = (
+    "checked_member_effect_population_and_compiled_account.v1"
+)
+
+_OCCURRENCE_DOMAIN = "fi.compiled_exact_section_replace_occurrence.v1"
+_ACTION_DOMAIN = "fi.amendment_member_replace_action.v1"
+_SUCCESS_POPULATION_DOMAIN = "fi.compiled_exact_section_replace_success_population.v1"
+_ACCOUNT_DOMAIN = "fi.compiled_exact_section_replace_account.v1"
+_UPSTREAM_RESIDUAL_DOMAIN = "fi.compiled_exact_section_replace_residual.v1"
+_PAYLOAD_VALUE_DOMAIN = "fi.amendment_member_payload_value.v1"
+_COMPILED_PROFILE_ID = "lawvm.fi.compiled_exact_whole_section_replace.v1"
+_PRODUCER_ID = "lawvm.finland.member_effect_to_compiled_exact_section_replace_adapter.v1"
+_JURISDICTION = "FI"
+_MAX_DECLARED_MEMBERS = 64
+_MAX_SOURCE_BYTE_SEGMENTS = 64
+_MAX_SOURCE_EVIDENCE_REFS = 64
+_MAX_BINDING_PROOF_REFS = 64
+
+
+class FinlandCompiledExactSectionReplaceDisagreementCode(StrEnum):
+    """Closed failure families for the finite compiled-account proposition."""
+
+    PRODUCT_SPECIES = "product_species"
+    SUBJECT = "subject"
+    TERMINAL_CARDINALITY = "terminal_cardinality"
+    TERMINAL_EXCLUSIVITY = "terminal_exclusivity"
+    TERMINAL_SELECTION = "terminal_selection"
+    SOURCE_JOIN = "source_join"
+    PAYLOAD_JOIN = "payload_join"
+    ACTION_JOIN = "action_join"
+    SOURCE_CLAIMS = "source_claims"
+    INTRINSIC_COLLISION = "intrinsic_collision"
+    RESIDUAL_ACCOUNTING = "residual_accounting"
+    COVERAGE = "coverage"
+    ROOT_MISMATCH = "root_mismatch"
+    MALFORMED_PRIMITIVE = "malformed_primitive"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandCompiledExactSectionReplaceVerificationDisagreement:
+    """One typed reason the supplied product did not reconstruct."""
+
+    code: FinlandCompiledExactSectionReplaceDisagreementCode
+    path: str
+    detail: str
+    checker_id: str = FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_ID
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandCompiledExactSectionReplaceVerificationAgreement:
+    """Nonauthorizing agreement for one exact checked population subject."""
+
+    checker_id: str
+    boundary: str
+    checked_population_root: str
+    occurrence_ids: tuple[str, ...]
+    replace_action_roots: tuple[str, ...]
+    successful_population_root: str
+    account_root: str
+    input_member_total: int
+    positive_terminal_total: int
+    non_positive_terminal_total: int
+    upstream_residual_terminal_total: int
+
+
+type FinlandCompiledExactSectionReplaceVerificationResult = (
+    FinlandCompiledExactSectionReplaceVerificationAgreement
+    | FinlandCompiledExactSectionReplaceVerificationDisagreement
+)
+
+
+@final
+class _VerificationFailure(ValueError):
+    def __init__(
+        self,
+        *,
+        code: FinlandCompiledExactSectionReplaceDisagreementCode,
+        path: str,
+        detail: str,
+    ) -> None:
+        self.code = code
+        self.path = path
+        self.detail = detail
+        super().__init__(f"{code.value}:{path}:{detail}")
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class _ResidualKey:
+    residual_kind: str
+    source_order: int
+    unit_root: str
+    unit_occurrence_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ExpectedResidual:
+    key: _ResidualKey
+    excess_lookup_attempt: FinlandMemberPayloadLookupAttempt | None
+    invalid_input_commitment: FinlandMemberInvalidInputCommitment | None
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class _SuccessPair:
+    occurrence_id: str
+    replace_action_root: str
+
+
+def _fail(
+    code: FinlandCompiledExactSectionReplaceDisagreementCode,
+    path: str,
+    detail: str,
+) -> Never:
+    raise _VerificationFailure(code=code, path=path, detail=detail)
+
+
+def _require_text(value: object, *, path: str, maximum: int = 400) -> str:
+    if (
+        type(value) is not str
+        or not value
+        or value != value.strip()
+        or len(value) > maximum
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+            path,
+            "value must be bounded exact non-blank text",
+        )
+    return value
+
+
+def _require_root(value: object, *, path: str) -> str:
+    if (
+        type(value) is not str
+        or len(value) != 71
+        or not value.startswith("sha256:")
+        or any(character not in "0123456789abcdef" for character in value[7:])
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+            path,
+            "value must be a lowercase sha256 digest",
+        )
+    return value
+
+
+def _require_exact_primitive(value: object, *, path: str) -> None:
+    pending: list[tuple[object, str]] = [(value, path)]
+    while pending:
+        candidate, candidate_path = pending.pop()
+        candidate_type = type(candidate)
+        if isinstance(candidate, str):
+            if candidate_type is not str:
+                _fail(
+                    FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                    candidate_path,
+                    "string primitives must use the exact builtin species",
+                )
+            for index, character in enumerate(candidate):
+                code_point = ord(character)
+                if 0xD800 <= code_point <= 0xDFFF:
+                    _fail(
+                        FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                        f"{candidate_path}[{index}]",
+                        "Unicode surrogate code point is forbidden",
+                    )
+            continue
+        if candidate is None or candidate_type is bool or candidate_type is int:
+            continue
+        if isinstance(candidate, list):
+            if candidate_type is not list:
+                _fail(
+                    FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                    candidate_path,
+                    "array primitives must use the exact builtin species",
+                )
+            pending.extend(
+                (nested, f"{candidate_path}[{index}]")
+                for index, nested in reversed(tuple(enumerate(candidate)))
+            )
+            continue
+        if isinstance(candidate, dict):
+            if candidate_type is not dict:
+                _fail(
+                    FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                    candidate_path,
+                    "mapping primitives must use the exact builtin species",
+                )
+            for key, nested in candidate.items():
+                if type(key) is not str:
+                    _fail(
+                        FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                        f"{candidate_path}.<key>",
+                        "mapping keys must be exact strings",
+                    )
+                pending.append((nested, f"{candidate_path}.{key}"))
+            continue
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+            candidate_path,
+            "value is not an exact canonical JSON primitive species",
+        )
+
+
+def _escape_non_ascii_bmp(value: str) -> str:
+    return "".join(
+        f"\\u{ord(character):04x}"
+        if 0x80 <= ord(character) <= 0xFFFF
+        else character
+        for character in value
+    )
+
+
+def _canonical_bytes(value: JsonValue) -> bytes:
+    _require_exact_primitive(value, path="canonical_json")
+    try:
+        encoded = _checker_json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (RecursionError, TypeError, ValueError) as error:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+            "canonical_json",
+            f"canonical encoding failed: {type(error).__name__}",
+        )
+    return _escape_non_ascii_bmp(encoded).encode("utf-8")
+
+
+def _leaf_hash(domain: str, body: JsonValue) -> str:
+    digest = _checker_sha256()
+    digest.update(b"lawvm:" + domain.encode("utf-8") + b"\x00")
+    digest.update(_canonical_bytes(body))
+    return "sha256:" + digest.hexdigest()
+
+
+def _address_projection(address: LegalAddress, *, path: str) -> dict[str, JsonValue]:
+    if type(address) is not LegalAddress:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            path,
+            "address must be exactly LegalAddress",
+        )
+    if type(address.path) is not tuple or type(address.ordinals) is not tuple:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+            path,
+            "address path and ordinals must be tuples",
+        )
+    path_rows: list[JsonValue] = []
+    for index, segment in enumerate(address.path):
+        if (
+            type(segment) is not tuple
+            or len(segment) != 2
+            or type(segment[0]) is not str
+            or type(segment[1]) is not str
+        ):
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                f"{path}.path[{index}]",
+                "address segment must contain two exact strings",
+            )
+        path_rows.append([segment[0], segment[1]])
+    ordinal_rows: list[JsonValue] = []
+    for index, ordinal in enumerate(address.ordinals):
+        if (
+            type(ordinal) is not tuple
+            or len(ordinal) != 2
+            or type(ordinal[0]) is not str
+            or type(ordinal[1]) is not int
+        ):
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                f"{path}.ordinals[{index}]",
+                "address ordinal must contain exact kind and integer",
+            )
+        ordinal_rows.append([ordinal[0], ordinal[1]])
+    if address.root is not None and type(address.root) is not str:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+            f"{path}.root",
+            "address root must be exact text or null",
+        )
+    return {
+        "root": address.root,
+        "path": path_rows,
+        "ordinals": ordinal_rows,
+        "special": address.special.value if address.special is not None else None,
+    }
+
+
+def _require_exact_section_address(
+    address: LegalAddress,
+    *,
+    label: str,
+    path: str,
+) -> None:
+    if (
+        type(address) is not LegalAddress
+        or address.root is not None
+        or address.special is not None
+        or address.ordinals != ()
+        or address.path != (("section", label),)
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            path,
+            "address must identify the exact declared section",
+        )
+
+
+def _member_projection(
+    member: SourceExpressionMemberReference,
+    *,
+    path: str,
+) -> dict[str, JsonValue]:
+    if type(member) is not SourceExpressionMemberReference:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            path,
+            "source member must be exactly typed",
+        )
+    if (
+        member.chapter_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+        or member.part_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+        or member.subreferences != ()
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            path,
+            "positive source member is outside the exact whole-section profile",
+        )
+    return {
+        "label": _require_text(member.label, path=f"{path}.label", maximum=80),
+        "scope": {
+            "chapter": {
+                "kind": member.chapter_scope.kind.value,
+                "value": member.chapter_scope.value,
+            },
+            "part": {
+                "kind": member.part_scope.kind.value,
+                "value": member.part_scope.value,
+            },
+        },
+        "subreferences": [],
+    }
+
+
+def _coordinate_projection(
+    coordinate: FinlandSourceCoordinateMember,
+    *,
+    path: str,
+) -> dict[str, JsonValue]:
+    if type(coordinate) is not FinlandSourceCoordinateMember:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            path,
+            "source coordinate must be exactly typed",
+        )
+    if type(coordinate.source_byte_span) is not FinlandSourceByteSpan:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.source_byte_span",
+            "source byte span must be exactly typed",
+        )
+    segments = coordinate.source_byte_span.segments
+    if type(segments) is not tuple or not 1 <= len(segments) <= _MAX_SOURCE_BYTE_SEGMENTS:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.source_byte_span",
+            "source byte segments have invalid cardinality",
+        )
+    projected_segments: list[JsonValue] = []
+    for index, segment in enumerate(sorted(segments)):
+        if (
+            type(segment) is not tuple
+            or len(segment) != 2
+            or type(segment[0]) is not int
+            or type(segment[1]) is not int
+        ):
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                f"{path}.source_byte_span[{index}]",
+                "source byte segment must contain two exact integers",
+            )
+        projected_segments.append([segment[0], segment[1]])
+    return {
+        "source_byte_segments": projected_segments,
+        "quote_hash": _require_root(coordinate.quote_hash, path=f"{path}.quote_hash"),
+    }
+
+
+def _binding_projection(
+    binding: PayloadRealizationBinding,
+    *,
+    path: str,
+) -> dict[str, JsonValue]:
+    if type(binding) is not PayloadRealizationBinding:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            path,
+            "payload binding must be exactly typed",
+        )
+    expression_address = binding.payload_expression_ref
+    if type(expression_address) is not ExpressionAddressRef:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_expression_ref",
+            "payload expression address must be exactly typed",
+        )
+    expression = expression_address.expression
+    if type(expression) is not LegalExpressionRef:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_expression_ref.expression",
+            "payload expression must be exactly typed",
+        )
+    if type(expression.work) is not LegalWorkRef or type(expression.language) is not LanguageTag:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_expression_ref.expression",
+            "payload expression work and language must be exactly typed",
+        )
+    digest = binding.payload_subtree_digest
+    if type(digest) is not DigestWitness:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_subtree_digest",
+            "proved binding must carry an exact digest witness",
+        )
+    if (
+        type(binding.proof_refs) is not tuple
+        or not 1 <= len(binding.proof_refs) <= _MAX_BINDING_PROOF_REFS
+        or any(type(reference) is not str or not reference for reference in binding.proof_refs)
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.proof_refs",
+            "proved binding proof references have invalid shape",
+        )
+    work = expression.work
+    return {
+        "effect_occurrence_id": _require_text(
+            binding.effect_occurrence_id,
+            path=f"{path}.effect_occurrence_id",
+        ),
+        "legal_target": _address_projection(binding.legal_target, path=f"{path}.legal_target"),
+        "payload_expression": {
+            "work": {
+                "jurisdiction": _require_text(work.jurisdiction, path=f"{path}.work.jurisdiction", maximum=20),
+                "work_kind": _require_text(work.work_kind, path=f"{path}.work.work_kind", maximum=40),
+                "local_id": _require_text(work.local_id, path=f"{path}.work.local_id", maximum=100),
+                "canonical_id": _require_text(
+                    work.canonical_id,
+                    path=f"{path}.work.canonical_id",
+                    maximum=160,
+                ),
+            },
+            "language": _require_text(
+                expression.language.value,
+                path=f"{path}.language",
+                maximum=40,
+            ),
+            "address": _address_projection(
+                expression_address.address,
+                path=f"{path}.payload_expression_ref.address",
+            ),
+        },
+        "payload_source_address": _address_projection(
+            binding.payload_source_address,
+            path=f"{path}.payload_source_address",
+        ),
+        "payload_source_unit_id": _require_text(
+            binding.payload_source_unit_id,
+            path=f"{path}.payload_source_unit_id",
+        ),
+        "relation": binding.relation.value,
+        "binding_status": binding.binding_status.value,
+        "payload_subtree_digest": {
+            "algorithm": _require_text(
+                digest.digest_algorithm,
+                path=f"{path}.payload_subtree_digest.algorithm",
+                maximum=20,
+            ),
+            "digest": _require_text(
+                digest.digest,
+                path=f"{path}.payload_subtree_digest.digest",
+                maximum=128,
+            ),
+        },
+        "validator_rule_id": _require_text(
+            binding.validator_rule_id,
+            path=f"{path}.validator_rule_id",
+        ),
+    }
+
+
+def _payload_value_root(payload: IRNode, *, path: str) -> str:
+    if type(payload) is not IRNode:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            path,
+            "payload must be exactly IRNode",
+        )
+    tree = payload.to_jsonable_dict()
+    _require_exact_primitive(tree, path=f"{path}.tree")
+    return _leaf_hash(
+        _PAYLOAD_VALUE_DOMAIN,
+        {
+            "attrs": "included_complete",
+            "child_order": "document_order",
+            "canonical_json_profile": "lawvm.canonical_json.v1",
+            "tree": tree,
+        },
+    )
+
+
+def _contract_projection(
+    contract: ExecutionContract,
+    *,
+    path: str,
+) -> dict[str, JsonValue]:
+    if type(contract) is not ExecutionContract or type(contract.occupancy) is not OccupancyPolicy:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            path,
+            "execution contract must be exactly typed",
+        )
+    policy = contract.occupancy
+    if (
+        contract.coverage is not CoverageMode.EXACT
+        or contract.insert_order is not None
+        or contract.placeholder is not None
+        or policy != OccupancyPolicy.same_slot_replace()
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            path,
+            "Replace contract is outside the exact same-slot profile",
+        )
+    return {
+        "occupancy": {
+            "primary_expected_from": sorted(value.value for value in policy.primary_expected_from),
+            "allowed_from": sorted(value.value for value in policy.allowed_from),
+            "result": policy.result.value,
+        },
+        "coverage": contract.coverage.value,
+        "insert_order": None,
+        "placeholder": None,
+    }
+
+
+def _replace_action_root(
+    replace_value: Replace,
+    *,
+    payload_value_root: str,
+    label: str,
+    path: str,
+) -> str:
+    if type(replace_value) is not Replace or replace_value.kind is not IntentKind.REPLACE:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            path,
+            "action must be exactly Replace",
+        )
+    if type(replace_value.target) is not NodeTarget:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.target",
+            "Replace target must be exactly NodeTarget",
+        )
+    _require_exact_section_address(
+        replace_value.target.address,
+        label=label,
+        path=f"{path}.target.address",
+    )
+    replace_payload = replace_value.payload
+    if type(replace_payload) is not IRNode:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.payload",
+            "Replace payload must be exactly IRNode",
+        )
+    replace_payload_root = _payload_value_root(
+        replace_payload,
+        path=f"{path}.payload",
+    )
+    if replace_payload_root != payload_value_root:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.payload",
+            "Replace payload does not equal the compiled payload value",
+        )
+    return _leaf_hash(
+        _ACTION_DOMAIN,
+        {
+            "kind": replace_value.kind.value,
+            "target": _address_projection(
+                replace_value.target.address,
+                path=f"{path}.target.address",
+            ),
+            "payload_value_root": payload_value_root,
+            "contract": _contract_projection(replace_value.contract, path=f"{path}.contract"),
+        },
+    )
+
+
+def _expected_non_positive_disposition(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+) -> FinlandAmendmentMemberDisposition | None:
+    formula_account = population.formula_account
+    if formula_account is None:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    aggregate_integrity = bool(
+        population.invalid_input_commitments
+        or (
+            bool(population.members)
+            and all(
+                candidate.disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+                for candidate in population.members
+            )
+        )
+    )
+    if aggregate_integrity:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
+        return FinlandAmendmentMemberDisposition.UNAVAILABLE
+    if population.source_expression_observation_root is None or population.coordinate_observation_root is None:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if member.disposition in {
+        FinlandAmendmentMemberDisposition.UNACCOUNTED,
+        FinlandAmendmentMemberDisposition.CONTRADICTION,
+    }:
+        return member.disposition
+    member_reference = member.member_reference
+    if member_reference is None:
+        return FinlandAmendmentMemberDisposition.UNACCOUNTED
+    if member.coordinate_member is None:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    lookup_account = population.payload_lookup_account
+    if lookup_account.supplied_count > lookup_account.expected_count:
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
+        return member.disposition
+    if member_reference.subreferences:
+        return FinlandAmendmentMemberDisposition.UNSUPPORTED
+    if (
+        member_reference.chapter_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+        or member_reference.part_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+    ):
+        return FinlandAmendmentMemberDisposition.AMBIGUOUS
+    if attempt.terminal in {
+        FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+        FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
+        FinlandMemberPayloadLookupTerminal.MISSING,
+    }:
+        return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+    if attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE:
+        failure = attempt.failure
+        if failure is not None and failure.exception_type in {
+            "PayloadValueUnavailable",
+            "PayloadValueClosureResidual",
+        }:
+            return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_UNAVAILABLE
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    if attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED:
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    return None
+
+
+def _relation(
+    terminal: CompiledExactSectionReplace | NonPositiveMember,
+    *,
+    path: str,
+) -> FinlandCompiledMemberSourceRelation:
+    if type(terminal) is CompiledExactSectionReplace:
+        relation = terminal.source_relation
+    elif type(terminal) is NonPositiveMember:
+        relation = terminal.source_relation
+    else:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_EXCLUSIVITY,
+            path,
+            "member terminal is outside the closed algebra",
+        )
+    if type(relation) is not FinlandCompiledMemberSourceRelation:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_EXCLUSIVITY,
+            f"{path}.source_relation",
+            "member source relation must be exactly typed",
+        )
+    return relation
+
+
+def _check_relation(
+    relation: FinlandCompiledMemberSourceRelation,
+    *,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    invalid_commitments: tuple[FinlandMemberInvalidInputCommitment, ...],
+    source_order: int,
+    path: str,
+) -> None:
+    if relation.source_order != source_order:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.source_order",
+            "terminal relation has the wrong declared coordinate",
+        )
+    if relation.member_effect != member:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.member_effect",
+            "terminal relation does not equal the checked member",
+        )
+    if relation.lookup_attempt != attempt:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.lookup_attempt",
+            "terminal relation does not equal the checked lookup attempt",
+        )
+    if type(relation.invalid_input_commitments) is not tuple or any(
+        type(commitment) is not FinlandMemberInvalidInputCommitment
+        for commitment in relation.invalid_input_commitments
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.invalid_input_commitments",
+            "terminal integrity relation is not exactly typed",
+        )
+    supplied_roots = sorted(
+        commitment.commitment_root for commitment in relation.invalid_input_commitments
+    )
+    expected_roots = sorted(commitment.commitment_root for commitment in invalid_commitments)
+    if supplied_roots != expected_roots:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.invalid_input_commitments",
+            "terminal relation lost or added upstream integrity evidence",
+        )
+
+
+def _check_source(
+    source: FinlandCompiledExactSectionReplaceSource,
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    path: str,
+) -> str:
+    if type(source) is not FinlandCompiledExactSectionReplaceSource:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            path,
+            "compiled source must be exactly typed",
+        )
+    if type(source.request) is not FinlandSourceFormulaOccurrenceRequest:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.request",
+            "compiled request must be exactly typed",
+        )
+    if source.request != population.request:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SUBJECT,
+            f"{path}.request",
+            "compiled request is not bound to the checked population",
+        )
+    formula_account = population.formula_account
+    if (
+        type(source.formula_account) is not FinlandSourceFormulaOccurrenceAccount
+        or source.formula_account != formula_account
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.formula_account",
+            "compiled formula account is not the checked formula account",
+        )
+    if formula_account is None:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.formula_account",
+            "positive terminal cannot use an absent formula account",
+        )
+    formula_occurrence = formula_account.occurrence
+    witness_root = formula_account.source_witness_record_leaf_hash
+    if (
+        formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED
+        or type(formula_occurrence) is not FinlandSourceRevisionPhysicalOccurrence
+        or witness_root is None
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.formula_account",
+            "positive terminal requires one verified formula occurrence",
+        )
+    if len(formula_occurrence.source_evidence_refs) > _MAX_SOURCE_EVIDENCE_REFS:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.formula_account.occurrence.source_evidence_refs",
+            "formula evidence references exceed the bounded profile",
+        )
+    if source.member != member.member_reference:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.member",
+            "compiled source member is not the checked member",
+        )
+    if source.coordinate != member.coordinate_member:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.coordinate",
+            "compiled source coordinate is not the checked coordinate",
+        )
+    if source.payload_binding_observation != member.payload_binding_observation:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_binding_observation",
+            "compiled payload observation is not the checked observation",
+        )
+    source_member = source.member
+    coordinate = source.coordinate
+    observation = source.payload_binding_observation
+    if (
+        type(source_member) is not SourceExpressionMemberReference
+        or type(coordinate) is not FinlandSourceCoordinateMember
+        or type(observation) is not FinlandMemberPayloadBindingObservation
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            path,
+            "compiled positive source is incomplete",
+        )
+    if source_member.source_order != coordinate.source_order or source_member.label != coordinate.label:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            path,
+            "compiled member and source coordinate do not join",
+        )
+    binding = observation.binding
+    if type(binding) is not PayloadRealizationBinding:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_binding_observation.binding",
+            "compiled binding must be exactly typed",
+        )
+    expected_target = LegalAddress(path=(("section", source_member.label),))
+    query = observation.lookup.query
+    if (
+        binding.binding_status is not PayloadRealizationBindingStatus.PROVED
+        or binding.relation is not PayloadRealizationRelation.IDENTICAL_ADDRESS
+        or observation.operation_address != expected_target
+        or binding.legal_target != expected_target
+        or binding.payload_source_address != expected_target
+        or binding.payload_expression_ref.address != expected_target
+        or query.unit_kind != "section"
+        or query.label != source_member.label
+        or query.chapter != source_member.chapter_scope.value
+        or query.part != source_member.part_scope.value
+        or observation.lookup.candidate_unit_ids != (binding.payload_source_unit_id,)
+        or observation.lookup.lookup_status != "unique"
+        or observation.lookup.body_lookup_status != "unique"
+        or observation.lookup.payload_basis != "body_inventory"
+        or observation.lookup.binding != binding
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_binding_observation",
+            "compiled member and payload correspondence do not join",
+        )
+    if (
+        observation.formula_source_artifact_id != population.request.profile.source_artifact_id
+        or observation.formula_source_revision_id != formula_occurrence.source_revision_id
+        or observation.formula_manifestation_id != formula_occurrence.manifestation_id
+        or observation.formula_occurrence_id != formula_occurrence.physical_occurrence_id
+        or binding.payload_expression_ref.expression.work
+        != finland_sid_to_work_ref(population.request.profile.source_artifact_id)
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.payload_binding_observation",
+            "compiled payload correspondence does not join the selected formula",
+        )
+    binding_digest = binding.payload_subtree_digest
+    if (
+        type(binding_digest) is not DigestWitness
+        or binding_digest != observation.payload_expression_digest
+        or observation.native_source_digest.digest_algorithm != "sha256"
+        or f"sha256:{observation.native_source_digest.digest}" != formula_occurrence.source_revision_id
+        or observation.payload_expression_digest.digest_algorithm != "sha256"
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.payload_binding_observation",
+            "compiled source revision and payload digests do not join",
+        )
+    profile = source.request.profile
+    return _leaf_hash(
+        _OCCURRENCE_DOMAIN,
+        {
+            "schema": "lawvm.fi.compiled_exact_section_replace_occurrence.v1",
+            "profile": {
+                "compiled_profile_id": _COMPILED_PROFILE_ID,
+                "jurisdiction": _JURISDICTION,
+                "source_extraction_profile_id": profile.extraction_profile_id,
+                "source_construction_family": profile.construction_family,
+                "source_occurrence_discriminator": profile.occurrence_discriminator,
+            },
+            "affecting_work_id": source.request.affecting_work_id,
+            "affected_work_id": source.request.affected_work_id,
+            "formula_physical_occurrence_id": _require_root(
+                formula_occurrence.physical_occurrence_id,
+                path=f"{path}.formula_account.occurrence.physical_occurrence_id",
+            ),
+            "source_witness_record_leaf_hash": _require_root(
+                witness_root,
+                path=f"{path}.formula_account.source_witness_record_leaf_hash",
+            ),
+            "source_member": _member_projection(source_member, path=f"{path}.member"),
+            "source_coordinate": _coordinate_projection(coordinate, path=f"{path}.coordinate"),
+            "payload_correspondence": _binding_projection(
+                binding,
+                path=f"{path}.payload_binding_observation.binding",
+            ),
+        },
+    )
+
+
+def _check_claims(
+    claims: FinlandCompiledExactSectionReplaceSourceClaims,
+    *,
+    path: str,
+) -> None:
+    if type(claims) is not FinlandCompiledExactSectionReplaceSourceClaims:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_CLAIMS,
+            path,
+            "source claims must be exactly typed",
+        )
+    if (
+        claims.temporal is not FinlandCompiledSourceTemporalStatus.NOT_COMPUTED
+        or claims.applicability is not FinlandCompiledApplicabilityStatus.NOT_COMPUTED
+        or claims.lineage is not FinlandCompiledLineageStatus.NOT_ASSERTED
+        or claims.contextual_binding_need is not FinlandCompiledContextualBindingNeed.NOT_REQUIRED
+        or claims.expected_topology is not ExpectedTopologyConsequence.TOPOLOGY_PRESERVED
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_CLAIMS,
+            path,
+            "source nonclaims or expected topology spelling changed",
+        )
+
+
+def _check_construction(
+    construction: FinlandCompiledExactSectionReplaceConstruction,
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    path: str,
+) -> str:
+    if type(construction) is not FinlandCompiledExactSectionReplaceConstruction:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            path,
+            "compiled construction must be exactly typed",
+        )
+    if construction.affected_work_id != population.request.affected_work_id:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SUBJECT,
+            f"{path}.affected_work_id",
+            "compiled action names the wrong affected work",
+        )
+    label = member.label
+    if type(construction.target) is not NodeTarget:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.target",
+            "compiled target must be exactly NodeTarget",
+        )
+    _require_exact_section_address(
+        construction.target.address,
+        label=label,
+        path=f"{path}.target.address",
+    )
+    if type(construction.payload) is not IRNode:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload",
+            "compiled payload must be exactly IRNode",
+        )
+    if construction.payload.kind is not IRNodeKind.SECTION or construction.payload.label != label:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload",
+            "compiled payload must be the declared section",
+        )
+    computed_payload_root = _payload_value_root(construction.payload, path=f"{path}.payload")
+    supplied_payload_root = _require_root(
+        construction.payload_value_root,
+        path=f"{path}.payload_value_root",
+    )
+    if computed_payload_root != supplied_payload_root or supplied_payload_root != member.payload_value_root:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload_value_root",
+            "compiled payload value does not join the checked member",
+        )
+    if type(member.payload) is not IRNode:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload",
+            "checked positive member has no exact payload",
+        )
+    expected_member_payload_root = _payload_value_root(
+        member.payload,
+        path=f"{path}.checked_member_payload",
+    )
+    if computed_payload_root != expected_member_payload_root:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            f"{path}.payload",
+            "compiled payload is not the checked member payload value",
+        )
+    if construction.replace_value.target != construction.target:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.replace_value.target",
+            "compiled Replace target does not join the construction target",
+        )
+    computed_action_root = _replace_action_root(
+        construction.replace_value,
+        payload_value_root=computed_payload_root,
+        label=label,
+        path=f"{path}.replace_value",
+    )
+    supplied_action_root = _require_root(
+        construction.replace_action_root,
+        path=f"{path}.replace_action_root",
+    )
+    if (
+        computed_action_root != supplied_action_root
+        or supplied_action_root != member.replace_action_root
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.replace_action_root",
+            "compiled Replace action does not join the checked member",
+        )
+    if member.replace_intent is None:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.replace_value",
+            "checked positive member has no Replace action",
+        )
+    expected_member_action_root = _replace_action_root(
+        member.replace_intent,
+        payload_value_root=expected_member_payload_root,
+        label=label,
+        path=f"{path}.checked_member_replace",
+    )
+    if computed_action_root != expected_member_action_root:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
+            f"{path}.replace_value",
+            "compiled Replace value is not the checked member action",
+        )
+    return computed_action_root
+
+
+def _check_positive(
+    terminal: CompiledExactSectionReplace,
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    path: str,
+) -> _SuccessPair:
+    occurrence = terminal.occurrence
+    if type(occurrence) is not FinlandCompiledExactSectionReplaceOccurrence:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_EXCLUSIVITY,
+            f"{path}.occurrence",
+            "positive terminal must carry exactly one typed occurrence",
+        )
+    computed_occurrence_id = _check_source(
+        occurrence.source,
+        population=population,
+        member=member,
+        path=f"{path}.occurrence.source",
+    )
+    computed_action_root = _check_construction(
+        occurrence.construction,
+        population=population,
+        member=member,
+        path=f"{path}.occurrence.construction",
+    )
+    _check_claims(occurrence.source_claims, path=f"{path}.occurrence.source_claims")
+    supplied_occurrence_id = _require_root(
+        occurrence.occurrence_id,
+        path=f"{path}.occurrence.occurrence_id",
+    )
+    if supplied_occurrence_id != computed_occurrence_id:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
+            f"{path}.occurrence.occurrence_id",
+            "intrinsic occurrence root is stale",
+        )
+    if occurrence.construction.affected_work_id != occurrence.source.request.affected_work_id:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SUBJECT,
+            f"{path}.occurrence",
+            "compiled source and action affected works do not join",
+        )
+    return _SuccessPair(
+        occurrence_id=computed_occurrence_id,
+        replace_action_root=computed_action_root,
+    )
+
+
+def _expected_residuals(
+    population: FinlandAmendmentMemberEffectPopulation,
+) -> list[_ExpectedResidual]:
+    results: list[_ExpectedResidual] = []
+    counts: dict[_ResidualKey, int] = {}
+    lookup = population.payload_lookup_account
+    excess_attempts = sorted(
+        lookup.attempts[lookup.expected_count :],
+        key=lambda attempt: (attempt.source_order, attempt.attempt_root),
+    )
+    for attempt in excess_attempts:
+        base_key = _ResidualKey(
+            residual_kind=ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT.value,
+            source_order=attempt.source_order,
+            unit_root=attempt.attempt_root,
+            unit_occurrence_index=0,
+        )
+        occurrence_index = counts[base_key] if base_key in counts else 0
+        counts[base_key] = occurrence_index + 1
+        results.append(
+            _ExpectedResidual(
+                key=_ResidualKey(
+                    residual_kind=base_key.residual_kind,
+                    source_order=base_key.source_order,
+                    unit_root=base_key.unit_root,
+                    unit_occurrence_index=occurrence_index,
+                ),
+                excess_lookup_attempt=attempt,
+                invalid_input_commitment=None,
+            )
+        )
+    invalid_commitments = sorted(
+        population.invalid_input_commitments,
+        key=lambda commitment: (
+            commitment.input_kind.value,
+            commitment.failure_code.value,
+            commitment.commitment_root,
+        ),
+    )
+    for commitment in invalid_commitments:
+        base_key = _ResidualKey(
+            residual_kind=ConservedUpstreamResidualKind.INVALID_INPUT.value,
+            source_order=-1,
+            unit_root=commitment.commitment_root,
+            unit_occurrence_index=0,
+        )
+        occurrence_index = counts[base_key] if base_key in counts else 0
+        counts[base_key] = occurrence_index + 1
+        results.append(
+            _ExpectedResidual(
+                key=_ResidualKey(
+                    residual_kind=base_key.residual_kind,
+                    source_order=base_key.source_order,
+                    unit_root=base_key.unit_root,
+                    unit_occurrence_index=occurrence_index,
+                ),
+                excess_lookup_attempt=None,
+                invalid_input_commitment=commitment,
+            )
+        )
+    return sorted(results, key=lambda result: result.key)
+
+
+def _residual_key(
+    residual: ConservedUpstreamResidual,
+    *,
+    population_root: str,
+    path: str,
+) -> _ResidualKey:
+    if type(residual) is not ConservedUpstreamResidual:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+            path,
+            "upstream residual must be exactly typed",
+        )
+    if residual.source_population_root != population_root:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SUBJECT,
+            f"{path}.source_population_root",
+            "upstream residual is bound to another population",
+        )
+    if type(residual.unit_occurrence_index) is not int or residual.unit_occurrence_index < 0:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+            f"{path}.unit_occurrence_index",
+            "residual occurrence index must be a non-negative exact integer",
+        )
+    if residual.residual_kind is ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT:
+        attempt = residual.excess_lookup_attempt
+        if (
+            type(attempt) is not FinlandMemberPayloadLookupAttempt
+            or attempt.terminal is not FinlandMemberPayloadLookupTerminal.EXCESS
+            or residual.invalid_input_commitment is not None
+        ):
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+                path,
+                "excess residual does not carry exactly one excess attempt",
+            )
+        source_order = attempt.source_order
+        unit_root = attempt.attempt_root
+    elif residual.residual_kind is ConservedUpstreamResidualKind.INVALID_INPUT:
+        commitment = residual.invalid_input_commitment
+        if (
+            type(commitment) is not FinlandMemberInvalidInputCommitment
+            or residual.excess_lookup_attempt is not None
+        ):
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+                path,
+                "invalid-input residual does not carry exactly one commitment",
+            )
+        source_order = -1
+        unit_root = commitment.commitment_root
+    else:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+            f"{path}.residual_kind",
+            "upstream residual kind is outside the closed algebra",
+        )
+    key = _ResidualKey(
+        residual_kind=residual.residual_kind.value,
+        source_order=source_order,
+        unit_root=_require_root(unit_root, path=f"{path}.unit_root"),
+        unit_occurrence_index=residual.unit_occurrence_index,
+    )
+    computed_id = _leaf_hash(
+        _UPSTREAM_RESIDUAL_DOMAIN,
+        {
+            "source_population_root": population_root,
+            "residual_kind": key.residual_kind,
+            "unit_root": key.unit_root,
+            "unit_occurrence_index": key.unit_occurrence_index,
+        },
+    )
+    if _require_root(residual.residual_id, path=f"{path}.residual_id") != computed_id:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
+            f"{path}.residual_id",
+            "upstream residual root is stale",
+        )
+    return key
+
+
+def _check_residuals(
+    supplied: tuple[ConservedUpstreamResidual, ...],
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+) -> list[ConservedUpstreamResidual]:
+    if type(supplied) is not tuple:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PRODUCT_SPECIES,
+            "product.upstream_residuals",
+            "upstream residual collection must be a tuple",
+        )
+    supplied_rows: list[tuple[_ResidualKey, ConservedUpstreamResidual]] = []
+    for index, residual in enumerate(supplied):
+        key = _residual_key(
+            residual,
+            population_root=population.population_root,
+            path=f"product.upstream_residuals[{index}]",
+        )
+        supplied_rows.append((key, residual))
+    supplied_rows.sort(key=lambda row: row[0])
+    expected = _expected_residuals(population)
+    if len(supplied_rows) != len(expected):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+            "product.upstream_residuals",
+            "upstream residual cardinality does not equal the checked denominator",
+        )
+    ordered: list[ConservedUpstreamResidual] = []
+    for index, expected_row in enumerate(expected):
+        supplied_key, supplied_residual = supplied_rows[index]
+        if supplied_key != expected_row.key:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+                f"product.upstream_residuals[{index}]",
+                "upstream residual coordinate does not equal the checked unit",
+            )
+        if supplied_residual.excess_lookup_attempt != expected_row.excess_lookup_attempt:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+                f"product.upstream_residuals[{index}].excess_lookup_attempt",
+                "upstream residual does not retain the checked excess attempt",
+            )
+        if supplied_residual.invalid_input_commitment != expected_row.invalid_input_commitment:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.RESIDUAL_ACCOUNTING,
+                f"product.upstream_residuals[{index}].invalid_input_commitment",
+                "upstream residual does not retain the checked invalid input",
+            )
+        ordered.append(supplied_residual)
+    return ordered
+
+
+def _terminal_projection(
+    terminal: CompiledExactSectionReplace | NonPositiveMember,
+    *,
+    path: str,
+) -> dict[str, JsonValue]:
+    relation = _relation(terminal, path=path)
+    member = relation.member_effect
+    attempt = relation.lookup_attempt
+    common: dict[str, JsonValue] = {
+        "source_order": relation.source_order,
+        "label": member.label,
+        "member_effect_root": member.effect_root,
+        "member_identity": member.member_identity,
+        "source_expression_member_root": member.source_expression_member_root,
+        "coordinate_member_root": member.coordinate_member_root,
+        "lookup_attempt_root": attempt.attempt_root,
+        "lookup_terminal": attempt.terminal.value,
+        "integrity_commitment_roots": sorted(
+            commitment.commitment_root for commitment in relation.invalid_input_commitments
+        ),
+        "detail": member.detail,
+    }
+    if type(terminal) is CompiledExactSectionReplace:
+        common["terminal"] = "compiled_exact_section_replace"
+        common["disposition"] = FinlandAmendmentMemberDisposition.ACCEPTED.value
+        common["occurrence_id"] = terminal.occurrence.occurrence_id
+        common["replace_action_root"] = terminal.occurrence.construction.replace_action_root
+        return common
+    if type(terminal) is NonPositiveMember:
+        common["terminal"] = "non_positive_member"
+        common["disposition"] = terminal.disposition.value
+        common["occurrence_id"] = None
+        common["replace_action_root"] = None
+        return common
+    _fail(
+        FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_EXCLUSIVITY,
+        path,
+        "member terminal is outside the closed algebra",
+    )
+
+
+def _lookup_projection(attempt: FinlandMemberPayloadLookupAttempt) -> dict[str, JsonValue]:
+    return {
+        "source_order": attempt.source_order,
+        "member_label": attempt.member_label,
+        "terminal": attempt.terminal.value,
+        "attempt_root": attempt.attempt_root,
+        "member_root": (
+            source_expression_member_root(attempt.member_reference)
+            if attempt.member_reference is not None
+            else None
+        ),
+        "payload_binding_observation_root": (
+            attempt.payload_binding_observation.observation_root
+            if attempt.payload_binding_observation is not None
+            else None
+        ),
+        "payload_value_root": attempt.payload_value_root,
+        "failure_root": attempt.failure.failure_root if attempt.failure is not None else None,
+    }
+
+
+def _invalid_input_projection(
+    commitment: FinlandMemberInvalidInputCommitment,
+) -> dict[str, JsonValue]:
+    return {
+        "input_kind": commitment.input_kind.value,
+        "failure_code": commitment.failure_code.value,
+        "supplied_root": commitment.supplied_root,
+        "recomputed_root": commitment.recomputed_root,
+        "commitment_root": commitment.commitment_root,
+    }
+
+
+def _coverage_projection(
+    coverage: FinlandCompiledOccurrenceCoverage,
+) -> dict[str, JsonValue]:
+    return {
+        "input_member_total": coverage.input_member_total,
+        "member_terminal_total": coverage.member_terminal_total,
+        "positive_terminal_total": coverage.positive_terminal_total,
+        "non_positive_terminal_total": coverage.non_positive_terminal_total,
+        "upstream_residual_input_total": coverage.upstream_residual_input_total,
+        "upstream_residual_terminal_total": coverage.upstream_residual_terminal_total,
+        "output_terminal_total": coverage.output_terminal_total,
+    }
+
+
+def _check_coverage(
+    coverage: FinlandCompiledOccurrenceCoverage,
+    *,
+    input_member_total: int,
+    positive_terminal_total: int,
+    upstream_residual_total: int,
+) -> None:
+    if type(coverage) is not FinlandCompiledOccurrenceCoverage:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.COVERAGE,
+            "product.coverage",
+            "coverage must be exactly typed",
+        )
+    non_positive_total = input_member_total - positive_terminal_total
+    expected_counts = (
+        input_member_total,
+        input_member_total,
+        positive_terminal_total,
+        non_positive_total,
+        upstream_residual_total,
+        upstream_residual_total,
+        input_member_total + upstream_residual_total,
+    )
+    supplied_counts = (
+        coverage.input_member_total,
+        coverage.member_terminal_total,
+        coverage.positive_terminal_total,
+        coverage.non_positive_terminal_total,
+        coverage.upstream_residual_input_total,
+        coverage.upstream_residual_terminal_total,
+        coverage.output_terminal_total,
+    )
+    if any(type(count) is not int or count < 0 for count in supplied_counts):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.COVERAGE,
+            "product.coverage",
+            "coverage fields must be non-negative exact integers",
+        )
+    if supplied_counts != expected_counts:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.COVERAGE,
+            "product.coverage",
+            "coverage does not equal the reconstructed complete account",
+        )
+
+
+def _verify(
+    *,
+    checked_population: FinlandAmendmentMemberEffectPopulation,
+    product: FinlandCompiledExactSectionReplaceAccount,
+) -> FinlandCompiledExactSectionReplaceVerificationAgreement:
+    if type(checked_population) is not FinlandAmendmentMemberEffectPopulation:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PRODUCT_SPECIES,
+            "checked_population",
+            "checked population must be exactly typed",
+        )
+    check_finland_amendment_member_effect_population(checked_population)
+    if type(product) is not FinlandCompiledExactSectionReplaceAccount:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PRODUCT_SPECIES,
+            "product",
+            "compiled product must be exactly typed",
+        )
+    if type(product.source_population) is not FinlandAmendmentMemberEffectPopulation:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PRODUCT_SPECIES,
+            "product.source_population",
+            "product source population must be exactly typed",
+        )
+    if (
+        product.source_population.population_root != checked_population.population_root
+        or product.source_population != checked_population
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SUBJECT,
+            "product.source_population",
+            "compiled product is not bound to the exact checked population",
+        )
+    input_member_total = len(checked_population.members)
+    if not 1 <= input_member_total <= _MAX_DECLARED_MEMBERS:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_CARDINALITY,
+            "checked_population.members",
+            "checked member denominator is outside the compiled profile bound",
+        )
+    terminals = product.member_terminals
+    if type(terminals) is not tuple:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PRODUCT_SPECIES,
+            "product.member_terminals",
+            "member terminals must be a tuple",
+        )
+    if len(terminals) != input_member_total:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_CARDINALITY,
+            "product.member_terminals",
+            "member terminal cardinality does not equal the checked denominator",
+        )
+    terminals_by_order: dict[int, CompiledExactSectionReplace | NonPositiveMember] = {}
+    for index, terminal in enumerate(terminals):
+        path = f"product.member_terminals[{index}]"
+        if type(terminal) not in {CompiledExactSectionReplace, NonPositiveMember}:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_EXCLUSIVITY,
+                path,
+                "member terminal is outside the closed algebra",
+            )
+        relation = _relation(terminal, path=path)
+        source_order = relation.source_order
+        if type(source_order) is not int or source_order < 0 or source_order >= input_member_total:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_CARDINALITY,
+                f"{path}.source_relation.source_order",
+                "member terminal coordinate is outside the denominator",
+            )
+        if source_order in terminals_by_order:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_EXCLUSIVITY,
+                f"{path}.source_relation.source_order",
+                "two member terminals claim one declared coordinate",
+            )
+        terminals_by_order[source_order] = terminal
+    claimed_occurrence_ids: set[str] = set()
+    for source_order in range(input_member_total):
+        if source_order not in terminals_by_order:
+            continue
+        candidate = terminals_by_order[source_order]
+        if type(candidate) is not CompiledExactSectionReplace:
+            continue
+        occurrence = candidate.occurrence
+        if type(occurrence) is not FinlandCompiledExactSectionReplaceOccurrence:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_EXCLUSIVITY,
+                f"product.member_terminals.source_order[{source_order}].occurrence",
+                "positive terminal must carry exactly one typed occurrence",
+            )
+        claimed_id = _require_root(
+            occurrence.occurrence_id,
+            path=(
+                f"product.member_terminals.source_order[{source_order}]"
+                ".occurrence.occurrence_id"
+            ),
+        )
+        if claimed_id in claimed_occurrence_ids:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.INTRINSIC_COLLISION,
+                "product.member_terminals",
+                "two positive rows claim one intrinsic source occurrence",
+            )
+        claimed_occurrence_ids.add(claimed_id)
+    success_pairs: list[_SuccessPair] = []
+    ordered_terminals: list[CompiledExactSectionReplace | NonPositiveMember] = []
+    invalid_commitments = checked_population.invalid_input_commitments
+    for source_order in range(input_member_total):
+        if source_order not in terminals_by_order:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_CARDINALITY,
+                f"product.member_terminals.source_order[{source_order}]",
+                "declared member has no terminal",
+            )
+        terminal = terminals_by_order[source_order]
+        ordered_terminals.append(terminal)
+        member = checked_population.members[source_order]
+        attempt = checked_population.payload_lookup_account.attempts[source_order]
+        path = f"product.member_terminals.source_order[{source_order}]"
+        relation = _relation(terminal, path=path)
+        _check_relation(
+            relation,
+            member=member,
+            attempt=attempt,
+            invalid_commitments=invalid_commitments,
+            source_order=source_order,
+            path=f"{path}.source_relation",
+        )
+        expected_disposition = _expected_non_positive_disposition(
+            population=checked_population,
+            member=member,
+            attempt=attempt,
+        )
+        if expected_disposition is None:
+            if type(terminal) is not CompiledExactSectionReplace:
+                _fail(
+                    FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_SELECTION,
+                    path,
+                    "eligible checked member lacks its positive terminal",
+                )
+            success_pairs.append(
+                _check_positive(
+                    terminal,
+                    population=checked_population,
+                    member=member,
+                    path=path,
+                )
+            )
+        else:
+            if type(terminal) is not NonPositiveMember:
+                _fail(
+                    FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_SELECTION,
+                    path,
+                    "non-positive checked member carries an occurrence",
+                )
+            if (
+                type(terminal.disposition) is not FinlandAmendmentMemberDisposition
+                or terminal.disposition is not expected_disposition
+            ):
+                _fail(
+                    FinlandCompiledExactSectionReplaceDisagreementCode.TERMINAL_SELECTION,
+                    f"{path}.disposition",
+                    "member terminal disposition does not equal packet precedence",
+                )
+    success_pairs.sort()
+    for index in range(1, len(success_pairs)):
+        if success_pairs[index - 1].occurrence_id == success_pairs[index].occurrence_id:
+            _fail(
+                FinlandCompiledExactSectionReplaceDisagreementCode.INTRINSIC_COLLISION,
+                "product.member_terminals",
+                "two positive rows claim one intrinsic source occurrence",
+            )
+    ordered_residuals = _check_residuals(
+        product.upstream_residuals,
+        population=checked_population,
+    )
+    _check_coverage(
+        product.coverage,
+        input_member_total=input_member_total,
+        positive_terminal_total=len(success_pairs),
+        upstream_residual_total=len(ordered_residuals),
+    )
+    successful_population_root = _leaf_hash(
+        _SUCCESS_POPULATION_DOMAIN,
+        {
+            "schema": "lawvm.fi.compiled_exact_section_replace_success_population.v1",
+            "profile": _COMPILED_PROFILE_ID,
+            "count": len(success_pairs),
+            "occurrence_action_pairs": [
+                {
+                    "occurrence_id": pair.occurrence_id,
+                    "replace_action_root": pair.replace_action_root,
+                }
+                for pair in success_pairs
+            ],
+        },
+    )
+    if (
+        _require_root(
+            product.successful_population_root,
+            path="product.successful_population_root",
+        )
+        != successful_population_root
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
+            "product.successful_population_root",
+            "successful-population root is stale",
+        )
+    population = checked_population
+    invalid_rows = sorted(
+        population.invalid_input_commitments,
+        key=lambda commitment: (
+            commitment.input_kind.value,
+            commitment.failure_code.value,
+            commitment.commitment_root,
+        ),
+    )
+    account_root = _leaf_hash(
+        _ACCOUNT_DOMAIN,
+        {
+            "schema": "lawvm.fi.compiled_exact_section_replace_account.v1",
+            "profile": _COMPILED_PROFILE_ID,
+            "producer": _PRODUCER_ID,
+            "source_population_root": population.population_root,
+            "formula_account_root": population.formula_account_root,
+            "source_expression_observation_root": population.source_expression_observation_root,
+            "coordinate_observation_root": population.coordinate_observation_root,
+            "payload_lookup_account_root": population.payload_lookup_account.account_root,
+            "successful_population_root": successful_population_root,
+            "member_terminals": [
+                _terminal_projection(
+                    terminal,
+                    path=f"product.member_terminals.source_order[{source_order}]",
+                )
+                for source_order, terminal in enumerate(ordered_terminals)
+            ],
+            "lookup_attempts": [
+                _lookup_projection(attempt)
+                for attempt in population.payload_lookup_account.attempts
+            ],
+            "invalid_input_commitments": [
+                _invalid_input_projection(commitment) for commitment in invalid_rows
+            ],
+            "upstream_residuals": [
+                {
+                    "residual_id": residual.residual_id,
+                    "residual_kind": residual.residual_kind.value,
+                    "source_order": (
+                        residual.excess_lookup_attempt.source_order
+                        if residual.excess_lookup_attempt is not None
+                        else None
+                    ),
+                    "unit_occurrence_index": residual.unit_occurrence_index,
+                    "unit_root": (
+                        residual.excess_lookup_attempt.attempt_root
+                        if residual.excess_lookup_attempt is not None
+                        else residual.invalid_input_commitment.commitment_root
+                        if residual.invalid_input_commitment is not None
+                        else None
+                    ),
+                }
+                for residual in ordered_residuals
+            ],
+            "coverage": _coverage_projection(product.coverage),
+        },
+    )
+    if _require_root(product.account_root, path="product.account_root") != account_root:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
+            "product.account_root",
+            "complete-account root is stale",
+        )
+    return FinlandCompiledExactSectionReplaceVerificationAgreement(
+        checker_id=FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_ID,
+        boundary=FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_BOUNDARY,
+        checked_population_root=population.population_root,
+        occurrence_ids=tuple(pair.occurrence_id for pair in success_pairs),
+        replace_action_roots=tuple(pair.replace_action_root for pair in success_pairs),
+        successful_population_root=successful_population_root,
+        account_root=account_root,
+        input_member_total=input_member_total,
+        positive_terminal_total=len(success_pairs),
+        non_positive_terminal_total=input_member_total - len(success_pairs),
+        upstream_residual_terminal_total=len(ordered_residuals),
+    )
+
+
+def verify_finland_compiled_exact_section_replace(
+    *,
+    checked_population: FinlandAmendmentMemberEffectPopulation,
+    product: FinlandCompiledExactSectionReplaceAccount,
+) -> FinlandCompiledExactSectionReplaceVerificationResult:
+    """Reconstruct one exact-subject account, returning one typed result.
+
+    Only proposition disagreements are converted to data.  Failures from the
+    already-established upstream checker and unexpected implementation errors
+    remain loud.
+    """
+
+    try:
+        return _verify(checked_population=checked_population, product=product)
+    except _VerificationFailure as failure:
+        return FinlandCompiledExactSectionReplaceVerificationDisagreement(
+            code=failure.code,
+            path=failure.path,
+            detail=failure.detail,
+        )
+
+
+__all__ = [
+    "FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_BOUNDARY",
+    "FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_ID",
+    "FinlandCompiledExactSectionReplaceDisagreementCode",
+    "FinlandCompiledExactSectionReplaceVerificationAgreement",
+    "FinlandCompiledExactSectionReplaceVerificationDisagreement",
+    "FinlandCompiledExactSectionReplaceVerificationResult",
+    "verify_finland_compiled_exact_section_replace",
+]

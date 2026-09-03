@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 463,
+    "module_count": 464,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -70,6 +70,11 @@
       },
       "lawvm.finland.compiled_exact_section_replace": {
         "reason": "Added after the pinned full replay artifact as an internal checked occurrence/account frontier. Targeted tests exercise its deterministic construction, but production does not import it before the later integration step.",
+        "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-09-03"
+      },
+      "lawvm.finland.compiled_exact_section_replace_verification": {
+        "reason": "Added after the pinned full replay artifact as an independent internal checker for the compiled section account. Targeted tests exercise its reconstruction, but production does not import it before the checked handoff is installed.",
         "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-09-03"
       }
@@ -389,6 +394,11 @@
     },
     "lawvm.finland.compiled_exact_section_replace": {
       "stmts": 467,
+      "exec": 0,
+      "pct": 0.0
+    },
+    "lawvm.finland.compiled_exact_section_replace_verification": {
+      "stmts": 551,
       "exec": 0,
       "pct": 0.0
     },

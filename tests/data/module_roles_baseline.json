@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 304,
-    "in_scope": 542
+    "cold": 305,
+    "in_scope": 543
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -555,7 +555,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 463,
+    "module_count": 464,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -717,6 +717,7 @@
     "lawvm.finland.compile_group_scope_recovery": true,
     "lawvm.finland.compile_group_surface": true,
     "lawvm.finland.compiled_exact_section_replace": false,
+    "lawvm.finland.compiled_exact_section_replace_verification": false,
     "lawvm.finland.consolidated_artifacts": true,
     "lawvm.finland.consolidated_store": true,
     "lawvm.finland.constraints": true,

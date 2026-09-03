@@ -983,6 +983,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_amendment_member_effect.py",
         "test_fi_compiled_exact_section_replace.py",
         "test_fi_compiled_exact_section_replace_determinism.py",
+        "test_fi_compiled_exact_section_replace_verification.py",
+        "test_fi_compiled_exact_section_replace_verification_adversarial.py",
         "test_fi_exact_prestate_admission.py",
         "test_fi_structural_replace_transition.py",
         "test_fi_structural_replace_consumer.py",
