@@ -1242,6 +1242,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # and the maintained physical-occurrence account on one process seam.
         "test_fi_source_formula_carriage.py",
         "test_fi_amendment_member_effect.py",
+        "test_fi_actual_enacted_fixed_date_plan.py",
         "test_fi_compiled_exact_section_replace.py",
         "test_fi_compiled_exact_section_replace_determinism.py",
         "test_fi_compiled_exact_section_replace_verification.py",

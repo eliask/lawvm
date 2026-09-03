@@ -1519,6 +1519,29 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "these carriers."
         ),
     ),
+    FrontierOwnership(
+        module="lawvm.finland.actual_enacted_fixed_date_plan",
+        classification="dead",
+        owner="finland/fixed-date-plan",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop extending the planner before an independent checker agrees "
+            "with this finite account and the selected route can consume its "
+            "schedule without a second ordering owner."
+        ),
+        banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan.py",
+        parity_or_replacement=(
+            "The internal producer consumes one checked occurrence handoff, "
+            "conserves all inputs, and computes a nonauthorizing fixed-date "
+            "schedule without changing serving output."
+        ),
+        deletion_trigger=(
+            "Remove this frontier row when the independently checked schedule "
+            "is installed as the selected direct route's sole order and "
+            "effective-instant owner; delete the module if that installation "
+            "cannot preserve route and serving parity."
+        ),
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

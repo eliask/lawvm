@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 464,
+    "module_count": 465,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -77,6 +77,11 @@
         "reason": "Added after the pinned full replay artifact as an independent internal checker for the compiled section account. Targeted tests exercise its reconstruction, but production does not import it before the checked handoff is installed.",
         "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-09-03"
+      },
+      "lawvm.finland.actual_enacted_fixed_date_plan": {
+        "reason": "Added after the pinned full replay artifact as the internal nonauthorizing fixed-date plan producer. Targeted tests exercise its closed account, but the production route deliberately does not import it before independent checking and schedule installation.",
+        "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-09-04"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -139,6 +144,11 @@
     },
     "lawvm.finland.agreement_residual_proof_projector": {
       "stmts": 57,
+      "exec": 0,
+      "pct": 0.0
+    },
+    "lawvm.finland.actual_enacted_fixed_date_plan": {
+      "stmts": 984,
       "exec": 0,
       "pct": 0.0
     },

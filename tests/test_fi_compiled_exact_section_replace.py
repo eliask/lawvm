@@ -60,10 +60,15 @@ from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
+    FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed,
+    FinlandCompiledExactSectionReplaceHandoffAlreadyRetained,
+    FinlandCompiledExactSectionReplaceHandoffAbsent,
     FinlandCompiledExactSectionReplaceHandoffDisagreement,
+    FinlandCompiledExactSectionReplaceHandoffSlotReassignment,
     FinlandCompiledExactSectionReplaceUnknownVerificationResult,
     ProcessAmendmentSinks,
     ProcessResultBuilder,
+    _CheckedCompiledExactSectionReplaceHandoffState,
 )
 from lawvm.finland.source_coordinate_provenance import (
     build_finland_source_coordinate_provenance,
@@ -109,6 +114,7 @@ from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceDisagreementCode,
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     FinlandCompiledExactSectionReplaceVerificationDisagreement,
+    verify_finland_compiled_exact_section_replace,
 )
 from tests.test_fi_compiled_exact_section_replace_determinism import (
     _synthetic_population,
@@ -176,6 +182,7 @@ def _run_process_route(
     parent_id: str,
     request: FinlandSourceFormulaOccurrenceRequest | None,
     member_sink_present: bool,
+    source_witness_projections_out: list[FiSourceWitnessProjection] | None = None,
 ) -> tuple[_ProcessRouteSurface, tuple[FinlandAmendmentMemberEffectPopulation, ...]]:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
@@ -210,6 +217,7 @@ def _run_process_route(
             member_effect_populations_out=member_populations,
             structural_replace_transition_populations_out=transition_populations,
             structural_replace_consumer_accounts_out=transition_consumers,
+            source_witness_projections_out=source_witness_projections_out,
         ),
     )
     if request is not None:
@@ -401,7 +409,8 @@ def test_process_route_constructs_checks_and_carries_one_exact_result(
     assert member_sink == ()
     assert len(constructed) == len(checked) == len(retain_inputs) == 1
     assert len(retaining_builders) == 1
-    carried = retaining_builders[0].checked_compiled_exact_section_replace
+    assert "checked_compiled_exact_section_replace" not in vars(ProcessResultBuilder)
+    carried = retaining_builders[0]._consume_checked_compiled_exact_section_replace()
     assert type(carried) is FinlandCheckedCompiledExactSectionReplace
     assert carried is retain_inputs[0]
     assert carried.account is constructed[0]
@@ -411,6 +420,41 @@ def test_process_route_constructs_checks_and_carries_one_exact_result(
     )
     assert len(surface.transition_populations) == 1
     assert len(surface.transition_consumers) == 1
+
+
+def test_checked_handoff_consume_once_diagnostics_are_distinct() -> None:
+    population = _all_unavailable_population()
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population
+    )
+    verification = verify_finland_compiled_exact_section_replace(
+        checked_population=population,
+        product=product,
+    )
+    assert type(verification) is FinlandCompiledExactSectionReplaceVerificationAgreement
+    checked = FinlandCheckedCompiledExactSectionReplace(
+        account=product,
+        agreement=verification,
+    )
+    builder = object.__new__(ProcessResultBuilder)
+    object.__setattr__(
+        builder,
+        "_checked_compiled_exact_section_replace_state",
+        _CheckedCompiledExactSectionReplaceHandoffState.EMPTY,
+    )
+
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAbsent):
+        builder._consume_checked_compiled_exact_section_replace()
+    builder.retain_checked_compiled_exact_section_replace(checked)
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyRetained):
+        builder.retain_checked_compiled_exact_section_replace(checked)
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
+        builder._checked_compiled_exact_section_replace = checked
+    assert builder._consume_checked_compiled_exact_section_replace() is checked
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed):
+        builder._consume_checked_compiled_exact_section_replace()
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyRetained):
+        builder.retain_checked_compiled_exact_section_replace(checked)
 
 
 def test_primary_route_is_output_identical_and_sink_independent(

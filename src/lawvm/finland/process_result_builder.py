@@ -8,6 +8,7 @@ projected as registered findings.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import TYPE_CHECKING, Any, final
 
 from lawvm.finland.compiled_exact_section_replace import (
@@ -200,6 +201,33 @@ class FinlandCompiledExactSectionReplaceUnknownVerificationResult(TypeError):
     """Loud refusal of a checker result outside the closed result union."""
 
 
+@final
+class FinlandCompiledExactSectionReplaceHandoffAbsent(RuntimeError):
+    """The checked compilation handoff was consumed before retention."""
+
+
+@final
+class FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed(RuntimeError):
+    """The checked compilation handoff was consumed more than once."""
+
+
+@final
+class FinlandCompiledExactSectionReplaceHandoffAlreadyRetained(RuntimeError):
+    """The checked compilation handoff was retained more than once."""
+
+
+@final
+class FinlandCompiledExactSectionReplaceHandoffSlotReassignment(AttributeError):
+    """Ordinary direct assignment attempted to bypass the handoff boundary."""
+
+
+@final
+class _CheckedCompiledExactSectionReplaceHandoffState(Enum):
+    EMPTY = "empty"
+    RETAINED = "retained"
+    CONSUMED = "consumed"
+
+
 @dataclass(slots=True)
 class ProcessSignalBuffers:
     """Mutable per-amendment signals accumulated before PhaseResult projection."""
@@ -386,16 +414,23 @@ class ProcessResultBuilder:
     mutation_cursor: int = 0
     target_statute: str = ""
     _checked_compiled_exact_section_replace: (
-        FinlandCheckedCompiledExactSectionReplace | None
-    ) = field(default=None, init=False, repr=False)
+        FinlandCheckedCompiledExactSectionReplace
+    ) = field(init=False, repr=False)
+    _checked_compiled_exact_section_replace_state: (
+        _CheckedCompiledExactSectionReplaceHandoffState
+    ) = field(
+        default=_CheckedCompiledExactSectionReplaceHandoffState.EMPTY,
+        init=False,
+        repr=False,
+    )
 
-    @property
-    def checked_compiled_exact_section_replace(
-        self,
-    ) -> FinlandCheckedCompiledExactSectionReplace | None:
-        """Return the process-local checked handoff without granting mutation."""
-
-        return self._checked_compiled_exact_section_replace
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "_checked_compiled_exact_section_replace":
+            raise FinlandCompiledExactSectionReplaceHandoffSlotReassignment(
+                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_SLOT_REASSIGNMENT: "
+                "use the single retention and consumption operations"
+            )
+        object.__setattr__(self, name, value)
 
     def retain_checked_compiled_exact_section_replace(
         self,
@@ -405,9 +440,50 @@ class ProcessResultBuilder:
 
         if type(checked_result) is not FinlandCheckedCompiledExactSectionReplace:
             raise TypeError("compiled Replace handoff must be exactly typed")
-        if self._checked_compiled_exact_section_replace is not None:
-            raise ValueError("compiled Replace handoff may be retained only once")
-        self._checked_compiled_exact_section_replace = checked_result
+        if (
+            self._checked_compiled_exact_section_replace_state
+            is not _CheckedCompiledExactSectionReplaceHandoffState.EMPTY
+        ):
+            raise FinlandCompiledExactSectionReplaceHandoffAlreadyRetained(
+                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_ALREADY_RETAINED: "
+                "the call-local handoff may be retained only once"
+            )
+        object.__setattr__(
+            self,
+            "_checked_compiled_exact_section_replace",
+            checked_result,
+        )
+        self._checked_compiled_exact_section_replace_state = (
+            _CheckedCompiledExactSectionReplaceHandoffState.RETAINED
+        )
+
+    def _consume_checked_compiled_exact_section_replace(
+        self,
+    ) -> FinlandCheckedCompiledExactSectionReplace:
+        """Require, erase, and return the exact call-local planner handoff."""
+
+        state = self._checked_compiled_exact_section_replace_state
+        if state is _CheckedCompiledExactSectionReplaceHandoffState.EMPTY:
+            raise FinlandCompiledExactSectionReplaceHandoffAbsent(
+                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_ABSENT: "
+                "the planner requires one retained checked compilation"
+            )
+        if state is _CheckedCompiledExactSectionReplaceHandoffState.CONSUMED:
+            raise FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed(
+                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_ALREADY_CONSUMED: "
+                "the call-local handoff cannot be reused"
+            )
+        checked_result = object.__getattribute__(
+            self,
+            "_checked_compiled_exact_section_replace",
+        )
+        if type(checked_result) is not FinlandCheckedCompiledExactSectionReplace:
+            raise TypeError("retained compiled Replace handoff must be exactly typed")
+        object.__delattr__(self, "_checked_compiled_exact_section_replace")
+        self._checked_compiled_exact_section_replace_state = (
+            _CheckedCompiledExactSectionReplaceHandoffState.CONSUMED
+        )
+        return checked_result
 
     def build(self, output_state: Any) -> PhaseResult[Any]:
         """Build PhaseResult from local phase-owned signals and project compat sinks."""

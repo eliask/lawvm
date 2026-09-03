@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 124,
+    "dead": 125,
     "live": 1630,
     "test_only_live": 103
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 305,
-    "in_scope": 543
+    "cold": 306,
+    "in_scope": 544
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -36,6 +36,7 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
+    "lawvm.finland.actual_enacted_fixed_date_plan",
     "lawvm.finland.cited_scope_stage",
     "lawvm.finland.e2_index_checker",
     "lawvm.finland.e2_parity_disposition",
@@ -557,7 +558,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 464,
+    "module_count": 465,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -628,6 +629,11 @@
         "reason": "Added after the pinned full replay artifact as an independent internal checker for the compiled section account. Targeted tests exercise its reconstruction, but production does not import it before the checked handoff is installed.",
         "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-09-03"
+      },
+      "lawvm.finland.actual_enacted_fixed_date_plan": {
+        "reason": "Added after the pinned full replay artifact as the internal nonauthorizing fixed-date plan producer. Targeted tests exercise its closed account, but the production route deliberately does not import it before independent checking and schedule installation.",
+        "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-09-04"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -662,6 +668,7 @@
     "lawvm.finland._receipt_path_norm": true,
     "lawvm.finland.acquisition": true,
     "lawvm.finland.actor_mention_extractor": false,
+    "lawvm.finland.actual_enacted_fixed_date_plan": false,
     "lawvm.finland.address_parse": true,
     "lawvm.finland.agreement_residual_proof_projector": false,
     "lawvm.finland.amendment_chapter_precreate": true,
