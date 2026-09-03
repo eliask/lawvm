@@ -5312,7 +5312,8 @@ def parallel_shard_batches(
     while remaining:
         heavy = remaining.pop(0)
         heavy_rss = estimates[heavy].peak_rss_bytes_p95
-        assert heavy_rss is not None
+        if heavy_rss is None:
+            raise ValueError(f"shard {heavy!r} has no peak-RSS history for batching")
         candidate_order = sorted(
             remaining,
             key=lambda shard: (
