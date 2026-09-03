@@ -527,6 +527,24 @@ def _payload_value_root(payload: IRNode) -> str:
     )
 
 
+def _payload_values_join(
+    left: object,
+    right: object,
+    *,
+    expected_root: str | None,
+) -> bool:
+    """Compare two detached payload carriers by exact canonical value and root."""
+
+    return (
+        type(left) is IRNode
+        and type(right) is IRNode
+        and type(expected_root) is str
+        and left.to_jsonable_dict() == right.to_jsonable_dict()
+        and _payload_value_root(left) == expected_root
+        and _payload_value_root(right) == expected_root
+    )
+
+
 def _occupancy_projection(policy: OccupancyPolicy) -> dict[str, JsonValue]:
     if type(policy) is not OccupancyPolicy:
         raise TypeError("occupancy policy must be exactly OccupancyPolicy")
@@ -1367,8 +1385,14 @@ class FinlandAmendmentMemberEffect:
                 raise ValueError("an accepted member requires binding, payload, and Replace")
             if self.payload_value_root != _payload_value_root(self.payload):
                 raise ValueError("accepted payload value root is not reproducible")
-            if self.replace_intent.payload is not self.payload:
-                raise ValueError("Replace payload must be the accepted member payload object")
+            if not _payload_values_join(
+                self.replace_intent.payload,
+                self.payload,
+                expected_root=self.payload_value_root,
+            ):
+                raise ValueError(
+                    "Replace payload must equal the accepted member payload value and root"
+                )
             if type(self.replace_intent.target) is not NodeTarget:
                 raise TypeError("accepted Replace target must be NodeTarget")
             expected_target = LegalAddress(path=(("section", self.label),))

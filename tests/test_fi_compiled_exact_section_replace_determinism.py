@@ -61,6 +61,11 @@ from lawvm.finland.compiled_exact_section_replace import (
     _success_pairs,
     adapt_finland_amendment_member_effect_population,
 )
+from lawvm.finland.compiled_exact_section_replace_verification import (
+    FinlandCompiledExactSectionReplaceDisagreementCode,
+    _VerificationFailure,
+    _canonical_bytes,
+)
 from lawvm.finland.exact_replace_idempotence import (
     FinlandExactReplaceEqualityRule,
     FinlandExactReplaceIdempotenceProposition,
@@ -95,6 +100,7 @@ from lawvm.finland.source_revision_physical_occurrence import (
     FinlandSourceRevisionPhysicalOccurrence,
     FinlandSourceStructuralAnchor,
 )
+from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
 
 
 def _digest(fill: str) -> str:
@@ -603,3 +609,16 @@ print(\"|\".join(
         )
         outputs.append(completed.stdout)
     assert outputs[0] == outputs[1] == outputs[2]
+
+
+def test_checker_canonical_encoder_rejects_surrogate_mapping_keys() -> None:
+    """The checker and producer reject the same non-scalar mapping key."""
+
+    value = {"\ud800": "value"}
+
+    with pytest.raises(CanonicalJsonError, match="surrogate code point"):
+        canonical_json_bytes(value)
+
+    with pytest.raises(_VerificationFailure) as checker_error:
+        _canonical_bytes(value)
+    assert checker_error.value.code is FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE

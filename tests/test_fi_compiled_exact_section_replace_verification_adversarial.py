@@ -18,10 +18,16 @@ import pytest
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
     FinlandAmendmentMemberEffectPopulation,
+    FinlandMemberInvalidInputCode,
+    FinlandMemberInvalidInputCommitment,
+    FinlandMemberInvalidInputKind,
     FinlandMemberPayloadLookupAccount,
     FinlandMemberPayloadLookupFailure,
     FinlandMemberPayloadLookupPhase,
     FinlandMemberPayloadLookupTerminal,
+)
+from lawvm.finland.amendment_member_effect_check import (
+    check_finland_amendment_member_effect_population,
 )
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
@@ -29,6 +35,7 @@ from lawvm.finland.compiled_exact_section_replace import (
     adapt_finland_amendment_member_effect_population,
 )
 from lawvm.finland.compiled_exact_section_replace_verification import (
+    FinlandCompiledExactSectionReplaceDisagreementCode,
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     FinlandCompiledExactSectionReplaceVerificationDisagreement,
     verify_finland_compiled_exact_section_replace,
@@ -209,6 +216,194 @@ def test_valid_all_non_positive_product_enters_public_checker_and_agrees() -> No
     )
 
     assert type(result) is FinlandCompiledExactSectionReplaceVerificationAgreement
+
+
+def test_f2_same_payload_object_enters_all_production_entries() -> None:
+    population = _synthetic_population(labels=("7",))
+    member = population.members[0]
+    attempt = population.payload_lookup_account.attempts[0]
+    assert member.payload is not None
+    assert attempt.detached_payload is member.payload
+
+    check_finland_amendment_member_effect_population(population)
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    terminal = product.member_terminals[0]
+    assert type(terminal) is CompiledExactSectionReplace
+    assert terminal.occurrence.construction.payload is member.payload
+
+    result = verify_finland_compiled_exact_section_replace(
+        checked_population=population,
+        product=product,
+    )
+
+    assert type(result) is FinlandCompiledExactSectionReplaceVerificationAgreement
+
+
+def test_f2_detached_equal_payload_enters_all_production_entries() -> None:
+    population = _synthetic_population(labels=("7",))
+    member = population.members[0]
+    attempt = population.payload_lookup_account.attempts[0]
+    assert member.payload is not None
+    assert attempt.detached_payload is not None
+    detached_payload = copy.deepcopy(attempt.detached_payload)
+    assert detached_payload is not attempt.detached_payload
+    assert detached_payload is not member.payload
+    assert detached_payload.to_jsonable_dict() == member.payload.to_jsonable_dict()
+    assert attempt.payload_value_root == member.payload_value_root
+    assert member.replace_action_root is not None
+
+    object.__setattr__(attempt, "detached_payload", detached_payload)
+
+    check_finland_amendment_member_effect_population(population)
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    terminal = product.member_terminals[0]
+    assert type(terminal) is CompiledExactSectionReplace
+    assert terminal.source_relation.lookup_attempt.detached_payload is detached_payload
+    assert terminal.occurrence.construction.payload_value_root == member.payload_value_root
+    assert (
+        terminal.occurrence.construction.replace_action_root
+        == member.replace_action_root
+    )
+
+    result = verify_finland_compiled_exact_section_replace(
+        checked_population=population,
+        product=product,
+    )
+
+    assert type(result) is FinlandCompiledExactSectionReplaceVerificationAgreement
+
+
+def test_f2_different_payload_with_forged_old_root_is_upstream_refusal() -> None:
+    population = _synthetic_population(labels=("7",))
+    check_finland_amendment_member_effect_population(population)
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    member = population.members[0]
+    attempt = population.payload_lookup_account.attempts[0]
+    assert member.payload is not None
+    assert attempt.detached_payload is not None
+    forged_payload = copy.deepcopy(attempt.detached_payload)
+    object.__setattr__(forged_payload, "text", forged_payload.text + " forged")
+    assert forged_payload.to_jsonable_dict() != member.payload.to_jsonable_dict()
+    assert attempt.payload_value_root == member.payload_value_root
+    object.__setattr__(attempt, "detached_payload", forged_payload)
+
+    expected_error = "observed payload value root is not reproducible"
+    with pytest.raises(ValueError, match=expected_error):
+        check_finland_amendment_member_effect_population(population)
+    with pytest.raises(ValueError, match=expected_error):
+        adapt_finland_amendment_member_effect_population(
+            checked_population=population,
+        )
+    with pytest.raises(ValueError, match=expected_error):
+        verify_finland_compiled_exact_section_replace(
+            checked_population=population,
+            product=product,
+        )
+
+
+def test_f2_shared_payload_mutation_with_stale_roots_is_upstream_refusal() -> None:
+    population = _synthetic_population(labels=("7",))
+    check_finland_amendment_member_effect_population(population)
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    member = population.members[0]
+    attempt = population.payload_lookup_account.attempts[0]
+    assert member.payload is not None
+    assert attempt.detached_payload is member.payload
+    assert member.replace_intent is not None
+    assert member.replace_intent.payload is member.payload
+    original_payload_root = member.payload_value_root
+    object.__setattr__(member.payload, "text", member.payload.text + " stale")
+    assert member.payload_value_root == original_payload_root
+
+    expected_error = "observed payload value root is not reproducible"
+    with pytest.raises(ValueError, match=expected_error):
+        check_finland_amendment_member_effect_population(population)
+    with pytest.raises(ValueError, match=expected_error):
+        adapt_finland_amendment_member_effect_population(
+            checked_population=population,
+        )
+    with pytest.raises(ValueError, match=expected_error):
+        verify_finland_compiled_exact_section_replace(
+            checked_population=population,
+            product=product,
+        )
+
+
+def test_f1_forged_integrity_commitment_is_a_public_checker_disagreement() -> None:
+    checked_commitment = FinlandMemberInvalidInputCommitment(
+        input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,
+        failure_code=FinlandMemberInvalidInputCode.SOURCE_EXPRESSION_POPULATION_INVALID,
+        supplied_root=_root("1"),
+        recomputed_root=_root("2"),
+    )
+    population = _synthetic_population(
+        labels=("7",),
+        invalid_input_commitments=(checked_commitment,),
+    )
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    forged_commitment = FinlandMemberInvalidInputCommitment(
+        input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,
+        failure_code=FinlandMemberInvalidInputCode.SOURCE_EXPRESSION_POPULATION_INVALID,
+        supplied_root=_root("3"),
+        recomputed_root=_root("4"),
+    )
+    object.__setattr__(
+        forged_commitment,
+        "commitment_root",
+        checked_commitment.commitment_root,
+    )
+    terminal = copy.copy(product.member_terminals[0])
+    relation = copy.copy(terminal.source_relation)
+    object.__setattr__(
+        relation,
+        "invalid_input_commitments",
+        (forged_commitment,),
+    )
+    object.__setattr__(terminal, "source_relation", relation)
+    mutant = _mutated_account(product, member_terminals=(terminal,))
+
+    disagreement = _assert_disagreement(population, mutant)
+
+    assert disagreement.code is FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN
+
+
+def test_f3_malformed_payload_projection_is_a_public_checker_disagreement() -> None:
+    population, product = _primary()
+    first = product.member_terminals[0]
+    assert type(first) is CompiledExactSectionReplace
+    construction = copy.copy(first.occurrence.construction)
+    malformed_payload = copy.deepcopy(construction.payload)
+    object.__setattr__(malformed_payload, "children", object())
+    replace_value = copy.copy(construction.replace_value)
+    object.__setattr__(replace_value, "payload", malformed_payload)
+    object.__setattr__(construction, "payload", malformed_payload)
+    object.__setattr__(construction, "replace_value", replace_value)
+    occurrence = copy.copy(first.occurrence)
+    object.__setattr__(occurrence, "construction", construction)
+    mutant = _mutated_account(
+        product,
+        member_terminals=(
+            _mutated_terminal(first, occurrence=occurrence),
+            product.member_terminals[1],
+        ),
+    )
+
+    disagreement = _assert_disagreement(population, mutant)
+
+    assert disagreement.code in {
+        FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+        FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+    }
 
 
 def test_missing_member_terminal_is_a_public_checker_disagreement() -> None:

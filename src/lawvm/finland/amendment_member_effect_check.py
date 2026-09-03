@@ -147,6 +147,24 @@ def _payload_value_root(payload: IRNode) -> str:
     )
 
 
+def _payload_values_join(
+    left: object,
+    right: object,
+    *,
+    expected_root: str | None,
+) -> bool:
+    """Check exact payload species, canonical value equality, and both roots."""
+
+    return (
+        type(left) is IRNode
+        and type(right) is IRNode
+        and type(expected_root) is str
+        and left.to_jsonable_dict() == right.to_jsonable_dict()
+        and _payload_value_root(left) == expected_root
+        and _payload_value_root(right) == expected_root
+    )
+
+
 def _occupancy_projection(policy: OccupancyPolicy) -> dict[str, JsonValue]:
     if type(policy) is not OccupancyPolicy:
         raise TypeError("occupancy policy is not OccupancyPolicy")
@@ -925,7 +943,11 @@ def check_finland_amendment_member_effect_population(
                 != observation.observation_root
                 or attempt.detached_payload is None
                 or attempt.payload_value_root != member.payload_value_root
-                or attempt.detached_payload is not member.payload
+                or not _payload_values_join(
+                    attempt.detached_payload,
+                    member.payload,
+                    expected_root=member.payload_value_root,
+                )
             ):
                 raise ValueError("accepted member does not join its lookup attempt payload")
             _check_reconstructible_payload_binding_observation(
@@ -944,8 +966,14 @@ def check_finland_amendment_member_effect_population(
             intent = member.replace_intent
             if type(intent) is not Replace or intent.kind is not IntentKind.REPLACE:
                 raise ValueError("accepted intent must be exactly Replace")
-            if intent.payload is not member.payload:
-                raise ValueError("Replace payload must equal the accepted payload object")
+            if not _payload_values_join(
+                intent.payload,
+                member.payload,
+                expected_root=member.payload_value_root,
+            ):
+                raise ValueError(
+                    "Replace payload must equal the accepted payload value and root"
+                )
             if type(intent.target) is not NodeTarget:
                 raise TypeError("accepted Replace target must be NodeTarget")
             if intent.target.address != LegalAddress(path=(("section", member.label),)):

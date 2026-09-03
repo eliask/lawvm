@@ -109,13 +109,6 @@ class FinlandCompiledContextualBindingNeed(Enum):
 
 
 @final
-class ExpectedTopologyConsequence(Enum):
-    """Source-owned topology expectation, not an established consequence."""
-
-    TOPOLOGY_PRESERVED = "TopologyPreserved"
-
-
-@final
 class ConservedUpstreamResidualKind(Enum):
     """Closed account-only units outside the declared-member denominator."""
 
@@ -125,7 +118,12 @@ class ConservedUpstreamResidualKind(Enum):
 
 @dataclass(frozen=True, slots=True, order=True)
 class _ResidualCoordinate:
-    """Canonical coordinate for one occurrence of an upstream residual unit."""
+    """Account-local multiplicity coordinate for one upstream residual unit.
+
+    ``unit_occurrence_index`` is not a source occurrence ID, cross-run
+    correspondence, deduplication key, legal or operation identity, or durable
+    public identifier.
+    """
 
     residual_kind: str
     source_order: int
@@ -145,6 +143,24 @@ def _require_bounded_text(value: str, field_name: str, maximum: int = 400) -> st
     if type(value) is not str or not value or not value.strip() or value != value.strip() or len(value) > maximum:
         raise ValueError(f"{field_name} must be bounded exact non-blank text")
     return value
+
+
+def _payload_values_join(
+    left: object,
+    right: object,
+    *,
+    expected_root: str | None,
+) -> bool:
+    """Compare exact payload carriers by canonical value and their shared root."""
+
+    return (
+        type(left) is IRNode
+        and type(right) is IRNode
+        and type(expected_root) is str
+        and left.to_jsonable_dict() == right.to_jsonable_dict()
+        and _member_effect._payload_value_root(left) == expected_root
+        and _member_effect._payload_value_root(right) == expected_root
+    )
 
 
 def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
@@ -412,7 +428,11 @@ class FinlandCompiledExactSectionReplaceConstruction:
             self.replace_value.kind is not IntentKind.REPLACE
             or type(self.replace_value.target) is not NodeTarget
             or self.replace_value.target != self.target
-            or self.replace_value.payload is not self.payload
+            or not _payload_values_join(
+                self.replace_value.payload,
+                self.payload,
+                expected_root=self.payload_value_root,
+            )
             or self.replace_value.contract != _exact_section_contract()
         ):
             raise ValueError("compiled construction carries a forged Replace join")
@@ -434,7 +454,6 @@ class FinlandCompiledExactSectionReplaceSourceClaims:
     applicability: FinlandCompiledApplicabilityStatus
     lineage: FinlandCompiledLineageStatus
     contextual_binding_need: FinlandCompiledContextualBindingNeed
-    expected_topology: ExpectedTopologyConsequence
 
     def __post_init__(self) -> None:
         if self.temporal is not FinlandCompiledSourceTemporalStatus.NOT_COMPUTED:
@@ -445,8 +464,6 @@ class FinlandCompiledExactSectionReplaceSourceClaims:
             raise ValueError("compiled lineage status must be NOT_ASSERTED")
         if self.contextual_binding_need is not FinlandCompiledContextualBindingNeed.NOT_REQUIRED:
             raise ValueError("compiled contextual binding need must be NOT_REQUIRED")
-        if self.expected_topology is not ExpectedTopologyConsequence.TOPOLOGY_PRESERVED:
-            raise ValueError("compiled expected topology must be TopologyPreserved")
 
 
 def _occurrence_preimage(
@@ -569,13 +586,21 @@ class CompiledExactSectionReplace:
         if (
             attempt.member_reference != member.member_reference
             or attempt.payload_binding_observation != member.payload_binding_observation
-            or attempt.detached_payload is not member.payload
             or attempt.payload_value_root != member.payload_value_root
+            or not _payload_values_join(
+                attempt.detached_payload,
+                member.payload,
+                expected_root=member.payload_value_root,
+            )
             or member.member_reference != self.occurrence.source.member
             or member.coordinate_member != self.occurrence.source.coordinate
             or member.payload_binding_observation != self.occurrence.source.payload_binding_observation
-            or member.payload != self.occurrence.construction.payload
             or member.payload_value_root != self.occurrence.construction.payload_value_root
+            or not _payload_values_join(
+                member.payload,
+                self.occurrence.construction.payload,
+                expected_root=member.payload_value_root,
+            )
             or member.replace_intent != self.occurrence.construction.replace_value
             or member.replace_action_root != self.occurrence.construction.replace_action_root
         ):
@@ -605,7 +630,13 @@ FinlandCompiledMemberTerminal = CompiledExactSectionReplace | NonPositiveMember
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ConservedUpstreamResidual:
-    """One exact excess lookup or invalid-input unit retained in the account."""
+    """One exact excess lookup or invalid-input unit retained in the account.
+
+    ``unit_occurrence_index`` and derived ``residual_id`` are account-local
+    multiplicity coordinates only.  Neither is a source occurrence ID,
+    cross-run correspondence, deduplication key, legal or operation identity,
+    or durable public identifier.
+    """
 
     residual_kind: ConservedUpstreamResidualKind
     excess_lookup_attempt: FinlandMemberPayloadLookupAttempt | None
@@ -1080,7 +1111,6 @@ def _source_claims() -> FinlandCompiledExactSectionReplaceSourceClaims:
         applicability=FinlandCompiledApplicabilityStatus.NOT_COMPUTED,
         lineage=FinlandCompiledLineageStatus.NOT_ASSERTED,
         contextual_binding_need=FinlandCompiledContextualBindingNeed.NOT_REQUIRED,
-        expected_topology=ExpectedTopologyConsequence.TOPOLOGY_PRESERVED,
     )
 
 
@@ -1127,8 +1157,12 @@ def _accepted_row_has_closed_positive_shape(
         or attempt.member_label != member.label
         or attempt.member_reference != member_reference
         or attempt.payload_binding_observation != observation
-        or attempt.detached_payload is not payload
         or attempt.payload_value_root != payload_value_root
+        or not _payload_values_join(
+            attempt.detached_payload,
+            payload,
+            expected_root=payload_value_root,
+        )
         or not 1 <= len(coordinate_member.source_byte_span.segments) <= _MAX_SOURCE_BYTE_SEGMENTS
         or len(occurrence.source_evidence_refs) > _MAX_SOURCE_EVIDENCE_REFS
         or type(binding) is not PayloadRealizationBinding
@@ -1165,7 +1199,11 @@ def _accepted_row_has_closed_positive_shape(
         or replace_value.kind is not IntentKind.REPLACE
         or type(replace_target) is not NodeTarget
         or replace_target.address != expected_target
-        or replace_value.payload is not payload
+        or not _payload_values_join(
+            replace_value.payload,
+            payload,
+            expected_root=payload_value_root,
+        )
         or replace_value.contract != _exact_section_contract()
         or replace_action_root
         != _member_effect._replace_action_root(

@@ -7,6 +7,7 @@ It does not call the adapter, inspect source text or legal state, or authorize
 planning, replay, history, serving, or any other later phase.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
@@ -34,7 +35,9 @@ from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
     FinlandAmendmentMemberEffect,
     FinlandAmendmentMemberEffectPopulation,
+    FinlandMemberInvalidInputCode,
     FinlandMemberInvalidInputCommitment,
+    FinlandMemberInvalidInputKind,
     FinlandMemberPayloadBindingObservation,
     FinlandMemberPayloadLookupAttempt,
     FinlandMemberPayloadLookupTerminal,
@@ -46,7 +49,6 @@ from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
     ConservedUpstreamResidual,
     ConservedUpstreamResidualKind,
-    ExpectedTopologyConsequence,
     FinlandCompiledApplicabilityStatus,
     FinlandCompiledContextualBindingNeed,
     FinlandCompiledExactSectionReplaceAccount,
@@ -179,6 +181,13 @@ class _VerificationFailure(ValueError):
 
 @dataclass(frozen=True, slots=True, order=True)
 class _ResidualKey:
+    """Checker-local coordinate for account-local residual multiplicity.
+
+    The occurrence index and residual ID derived from this coordinate are not
+    source occurrence IDs, cross-run correspondence, deduplication keys, legal
+    or operation identities, or durable public identifiers.
+    """
+
     residual_kind: str
     source_order: int
     unit_root: str
@@ -196,6 +205,16 @@ class _ExpectedResidual:
 class _SuccessPair:
     occurrence_id: str
     replace_action_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class _InvalidInputCommitmentValue:
+    """Exact primitive preimage of one retained invalid-input commitment."""
+
+    input_kind: str
+    failure_code: str
+    supplied_root: str | None
+    recomputed_root: str | None
 
 
 def _fail(
@@ -285,6 +304,14 @@ def _require_exact_primitive(value: object, *, path: str) -> None:
                         f"{candidate_path}.<key>",
                         "mapping keys must be exact strings",
                     )
+                for index, character in enumerate(key):
+                    code_point = ord(character)
+                    if 0xD800 <= code_point <= 0xDFFF:
+                        _fail(
+                            FinlandCompiledExactSectionReplaceDisagreementCode.MALFORMED_PRIMITIVE,
+                            f"{candidate_path}.<key>[{index}]",
+                            "Unicode surrogate code point is forbidden",
+                        )
                 pending.append((nested, f"{candidate_path}.{key}"))
             continue
         _fail(
@@ -596,7 +623,14 @@ def _payload_value_root(payload: IRNode, *, path: str) -> str:
             path,
             "payload must be exactly IRNode",
         )
-    tree = payload.to_jsonable_dict()
+    try:
+        tree = payload.to_jsonable_dict()
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
+            path,
+            f"IRNode projection failed: {type(error).__name__}",
+        )
     _require_exact_primitive(tree, path=f"{path}.tree")
     return _leaf_hash(
         _PAYLOAD_VALUE_DOMAIN,
@@ -825,16 +859,88 @@ def _check_relation(
             f"{path}.invalid_input_commitments",
             "terminal integrity relation is not exactly typed",
         )
-    supplied_roots = sorted(
-        commitment.commitment_root for commitment in relation.invalid_input_commitments
+    supplied_values = Counter(
+        _invalid_input_commitment_value(
+            commitment,
+            path=f"{path}.invalid_input_commitments[{index}]",
+        )
+        for index, commitment in enumerate(relation.invalid_input_commitments)
     )
-    expected_roots = sorted(commitment.commitment_root for commitment in invalid_commitments)
-    if supplied_roots != expected_roots:
+    expected_values = Counter(
+        _invalid_input_commitment_value(
+            commitment,
+            path=f"checked_population.invalid_input_commitments[{index}]",
+        )
+        for index, commitment in enumerate(invalid_commitments)
+    )
+    if supplied_values != expected_values:
         _fail(
             FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
             f"{path}.invalid_input_commitments",
             "terminal relation lost or added upstream integrity evidence",
         )
+
+
+def _invalid_input_commitment_value(
+    commitment: FinlandMemberInvalidInputCommitment,
+    *,
+    path: str,
+) -> _InvalidInputCommitmentValue:
+    """Recompute one commitment from primitives before it enters a relation."""
+
+    if type(commitment) is not FinlandMemberInvalidInputCommitment:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            path,
+            "terminal integrity commitment is not exactly typed",
+        )
+    if type(commitment.input_kind) is not FinlandMemberInvalidInputKind:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.input_kind",
+            "terminal integrity input kind is not exactly typed",
+        )
+    if type(commitment.failure_code) is not FinlandMemberInvalidInputCode:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.failure_code",
+            "terminal integrity failure code is not exactly typed",
+        )
+    supplied_root = (
+        None
+        if commitment.supplied_root is None
+        else _require_root(commitment.supplied_root, path=f"{path}.supplied_root")
+    )
+    recomputed_root = (
+        None
+        if commitment.recomputed_root is None
+        else _require_root(commitment.recomputed_root, path=f"{path}.recomputed_root")
+    )
+    value = _InvalidInputCommitmentValue(
+        input_kind=commitment.input_kind.value,
+        failure_code=commitment.failure_code.value,
+        supplied_root=supplied_root,
+        recomputed_root=recomputed_root,
+    )
+    computed_commitment_root = _leaf_hash(
+        "fi.amendment_member_invalid_input.v2",
+        {
+            "input_kind": value.input_kind,
+            "failure_code": value.failure_code,
+            "supplied_root": value.supplied_root,
+            "recomputed_root": value.recomputed_root,
+        },
+    )
+    if (
+        _require_root(commitment.commitment_root, path=f"{path}.commitment_root")
+        != computed_commitment_root
+    ):
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            f"{path}.commitment_root",
+            "terminal integrity commitment root does not match its primitive preimage",
+        )
+    return value
 
 
 def _check_source(
@@ -1038,12 +1144,11 @@ def _check_claims(
         or claims.applicability is not FinlandCompiledApplicabilityStatus.NOT_COMPUTED
         or claims.lineage is not FinlandCompiledLineageStatus.NOT_ASSERTED
         or claims.contextual_binding_need is not FinlandCompiledContextualBindingNeed.NOT_REQUIRED
-        or claims.expected_topology is not ExpectedTopologyConsequence.TOPOLOGY_PRESERVED
     ):
         _fail(
             FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_CLAIMS,
             path,
-            "source nonclaims or expected topology spelling changed",
+            "source nonclaims changed",
         )
 
 

@@ -68,7 +68,6 @@ from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
     ConservedUpstreamResidual,
     ConservedUpstreamResidualKind,
-    ExpectedTopologyConsequence,
     FinlandCompiledApplicabilityStatus,
     FinlandCompiledContextualBindingNeed,
     FinlandCompiledExactSectionReplaceAccount,
@@ -348,9 +347,7 @@ def test_primary_source_member_payload_action_and_claim_joins_are_exact(
             applicability=FinlandCompiledApplicabilityStatus.NOT_COMPUTED,
             lineage=FinlandCompiledLineageStatus.NOT_ASSERTED,
             contextual_binding_need=FinlandCompiledContextualBindingNeed.NOT_REQUIRED,
-            expected_topology=ExpectedTopologyConsequence.TOPOLOGY_PRESERVED,
         )
-        assert occurrence.source_claims.expected_topology is ExpectedTopologyConsequence.TOPOLOGY_PRESERVED
         assert real_population.authorizes_mutation is False
         assert not hasattr(occurrence, "authorizes_mutation")
 
