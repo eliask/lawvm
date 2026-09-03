@@ -1602,17 +1602,7 @@ def _relation_failure_disposition(
 ) -> FinlandAmendmentMemberDisposition:
     if relation is _CompiledPositiveRelation.FORMULA_ACCOUNT:
         formula_account = population.formula_account
-        if (
-            formula_account is None
-            or population.invalid_input_commitments
-            or (
-                bool(population.members)
-                and all(
-                    candidate.disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-                    for candidate in population.members
-                )
-            )
-        ):
+        if formula_account is None or population.invalid_input_commitments:
             return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
         return FinlandAmendmentMemberDisposition.UNAVAILABLE
     if relation is _CompiledPositiveRelation.POPULATION_SOURCE_ROOTS:
@@ -1626,14 +1616,14 @@ def _relation_failure_disposition(
         if member.member_reference is None:
             return FinlandAmendmentMemberDisposition.UNACCOUNTED
         return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if relation is _CompiledPositiveRelation.LOOKUP_CARDINALITY:
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
     if relation is _CompiledPositiveRelation.MEMBER_ACCEPTED:
         return member.disposition
     if relation is _CompiledPositiveRelation.MEMBER_REFERENCE_SHAPE:
         return FinlandAmendmentMemberDisposition.UNSUPPORTED
     if relation is _CompiledPositiveRelation.MEMBER_SCOPE:
         return FinlandAmendmentMemberDisposition.AMBIGUOUS
-    if relation is _CompiledPositiveRelation.LOOKUP_CARDINALITY:
-        return FinlandAmendmentMemberDisposition.CONTRADICTION
     if relation is _CompiledPositiveRelation.MEMBER_ATTEMPT:
         if attempt.terminal in {
             FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
@@ -1659,11 +1649,12 @@ def _selected_non_positive_disposition(
 ) -> FinlandAmendmentMemberDisposition | None:
     """Select the packet-defined terminal from primitives; ``None`` is positive.
 
-    The producer-ordered global precedence is: invalid input, absent formula,
-    or aggregate source/coordinate integrity; valid but non-verified formula;
-    missing member/coordinate join; identity contradiction; and excess lookup
-    count. Existing member disposition, accepted source-shape exclusions,
-    lookup terminal, and positive-shape closure follow that global ladder.
+    The producer-ordered global precedence is: invalid input or absent formula;
+    valid but non-verified formula; verified-formula source/coordinate-root
+    integrity; missing member/coordinate join; identity contradiction; and
+    excess lookup count. Existing member disposition, accepted source-shape
+    exclusions, lookup terminal, and positive-shape closure follow that global
+    ladder.
     """
 
     for result in _accepted_row_positive_relation_results(

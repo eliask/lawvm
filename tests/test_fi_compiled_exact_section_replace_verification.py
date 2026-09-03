@@ -2,9 +2,10 @@
 
 import copy
 import dataclasses
+from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import product as cartesian_product
+from itertools import combinations, product as cartesian_product
 from typing import Callable
 
 import pytest
@@ -293,18 +294,37 @@ class _FeasibleStateScenario:
     """One upstream-feasible terminal-selection state for the matrix."""
 
     name: str
+    # ``conditions`` is the realized vector.  ``advertised_conditions`` is
+    # retained so a carrier combination that normalizes to a different
+    # vector cannot disappear behind the corrected row.
     conditions: tuple[str, ...]
+    advertised_conditions: tuple[str, ...]
+    realized_conditions: tuple[str, ...]
+    realized_relation_violations: tuple[FinlandCompiledPositiveRelation, ...]
+    mismatch_reason: str | None
+    witness: str | None
     expected_dispositions: tuple[FinlandAmendmentMemberDisposition, ...]
+    expected_packet_citations: tuple[str, ...]
     expected_residual_total: int
     build_population: Callable[[], FinlandAmendmentMemberEffectPopulation]
 
 
 @dataclass(frozen=True, slots=True)
-class _InfeasibleStateCombination:
-    """One combination excluded by an upstream carrier invariant."""
+class _FeasibleStateAlias:
+    """One advertised candidate that realizes an already retained vector."""
+
+    advertised_conditions: tuple[str, ...]
+    realized_conditions: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class _UnrealizableStateCombination:
+    """One candidate refused by a genuine carrier constraint."""
 
     conditions: tuple[str, ...]
     justification: str
+    realized_conditions: tuple[str, ...] = ()
 
 
 def _checked_matrix_population(
@@ -336,7 +356,7 @@ def _matrix_invalid_input(*, with_excess: bool = False) -> FinlandAmendmentMembe
     )
     return _checked_matrix_population(
         _synthetic_population(
-            labels=("7", "8"),
+            labels=("7",),
             with_excess=with_excess,
             invalid_input_commitments=(commitment,),
         )
@@ -388,7 +408,7 @@ def _matrix_non_verified_formula(
     *,
     with_excess: bool = False,
 ) -> FinlandAmendmentMemberEffectPopulation:
-    seed = _synthetic_population(labels=("7", "8"))
+    seed = _synthetic_population(labels=("7",))
     formula_account = seed.formula_account
     assert formula_account is not None
     occurrence = formula_account.occurrence
@@ -413,7 +433,7 @@ def _matrix_non_verified_formula(
         )
         return _checked_matrix_population(population)
     parsed = parse_clause(
-        "muutetaan asetuksen (11/2098) 7 ja 8 § seuraavasti:",
+        "muutetaan asetuksen (11/2098) 7 § seuraavasti:",
         statute_id=seed.request.affecting_work_id,
         source_expression_request=seed.request.source_expression_request,
     )
@@ -750,7 +770,19 @@ class _MatrixCandidate:
     global_state: _MatrixGlobalState
     member_disposition: FinlandAmendmentMemberDisposition
     with_excess: bool
-    relation_violation: FinlandCompiledPositiveRelation | None
+    relation_violations: tuple[FinlandCompiledPositiveRelation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _PrecedenceWitness:
+    """One packet-ordered co-failure with a terminal-changing outcome."""
+
+    name: str
+    earlier: FinlandCompiledPositiveRelation
+    later: FinlandCompiledPositiveRelation
+    candidate: _MatrixCandidate
+    expected_disposition: FinlandAmendmentMemberDisposition
+    expected_packet_citation: str
 
 
 def _matrix_attempt_reference_mismatch() -> FinlandAmendmentMemberEffectPopulation:
@@ -969,117 +1001,947 @@ _RELATION_WITNESSES = (
 _RELATION_WITNESS_BY_NAME = {witness.relation: witness for witness in _RELATION_WITNESSES}
 
 
+class _MatrixConstructionError(ValueError):
+    """Named test-fixture boundary failure, retained as an infeasible row."""
+
+
+# These are the relations whose truth is owned by the checked population
+# itself.  The first four are supplied by the global/lookup carrier axes;
+# source shape/scope/attempt are the independently composable mutation axis.
+# The remaining six relations join a positive compiled terminal; their
+# independent negative cases stay in ``_RELATION_WITNESSES`` and are not
+# claimed by this population-only matrix.
+_MATRIX_POPULATION_RELATIONS = (
+    FinlandCompiledPositiveRelation.FORMULA_ACCOUNT,
+    FinlandCompiledPositiveRelation.POPULATION_SOURCE_ROOTS,
+    FinlandCompiledPositiveRelation.MEMBER_IDENTITY,
+    FinlandCompiledPositiveRelation.LOOKUP_CARDINALITY,
+    FinlandCompiledPositiveRelation.MEMBER_ACCEPTED,
+    FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+    FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+    FinlandCompiledPositiveRelation.MEMBER_ATTEMPT,
+)
+_MATRIX_RELATION_MUTATIONS = (
+    FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+    FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+    FinlandCompiledPositiveRelation.MEMBER_ATTEMPT,
+)
+_MATRIX_RELATION_AXIS = (
+    (),
+    *((relation,) for relation in _MATRIX_RELATION_MUTATIONS),
+    *combinations(_MATRIX_RELATION_MUTATIONS, 2),
+    *combinations(_MATRIX_RELATION_MUTATIONS, 3),
+)
+
+# Verbatim witnesses from ``sol_review_w2a_step2_pass3_OUT.md``.  Keeping the
+# source wording here makes these rows directly assertable by the matrix and
+# by the hand-off report; it also prevents a later shortening from losing the
+# exact witness that motivated the correction.
+P3_F1_FEASIBLE_COMBINATIONS = (
+    "normal / accepted / excess / `LOOKUP_CARDINALITY`",
+    "normal / accepted / excess / `MEMBER_REFERENCE_SHAPE`",
+    "normal / accepted / excess / `MEMBER_SCOPE`",
+    "normal / accepted / excess / `MEMBER_ATTEMPT`",
+    "invalid input / accepted / excess / `FORMULA_ACCOUNT`",
+    "source-expression root absent / source-integrity member / excess / `POPULATION_SOURCE_ROOTS`",
+    "coordinate root absent / source-integrity member / excess / `POPULATION_SOURCE_ROOTS`",
+    "non-verified formula / unavailable member / excess / `FORMULA_ACCOUNT`",
+    "normal / rejected / excess / `MEMBER_ACCEPTED`",
+    "normal / unaccounted / excess / `MEMBER_IDENTITY`",
+    "normal / payload-not-computed / excess / `MEMBER_ACCEPTED`",
+)
+P3_F1_REJECTED_MEMBER_COMBINATIONS = (
+    "a rejected member with a non-verified formula",
+    "a rejected member with an absent source-expression root",
+    "a rejected member with an absent coordinate root",
+    "a rejected member with a source-expression invalid-input commitment",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _RealizedMatrixConditions:
+    """Truth vector read back from one checked population."""
+
+    global_state: _MatrixGlobalState
+    member_disposition: FinlandAmendmentMemberDisposition
+    excess_count: int
+    relation_violations: tuple[FinlandCompiledPositiveRelation, ...]
+
+    @property
+    def conditions(self) -> tuple[str, ...]:
+        relation = "+".join(item.value for item in self.relation_violations) or "none"
+        return (
+            f"global={self.global_state.value}",
+            f"member_disposition={self.member_disposition.value}",
+            f"lookup={'excess' if self.excess_count else 'exact'}",
+            f"relation={relation}",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _PacketOracleResult:
+    """One packet-derived terminal and the exact row that controls it."""
+
+    disposition: FinlandAmendmentMemberDisposition
+    citation: str
+
+
+_PACKET_EXISTING_MEMBER_ROW = '::Existing member dispositions'
+_PACKET_OBSERVED_ATTEMPT_ROW = (
+    '::Lookup and integrity rows — Expected-position OBSERVED attempt'
+)
+_PACKET_BINDING_FAILURE_ROW = (
+    '::Lookup and integrity rows — BINDING_FAILURE, PAYLOAD_LOOKUP_FAILURE, and MISSING'
+)
+_PACKET_PAYLOAD_FAILURE_ROW = (
+    '::Lookup and integrity rows — OBSERVATION_FAILURE with PayloadValueUnavailable or PayloadValueClosureResidual'
+)
+_PACKET_OTHER_OBSERVATION_FAILURE_ROW = (
+    '::Lookup and integrity rows — Any other expected-position OBSERVATION_FAILURE'
+)
+_PACKET_EXCESS_ROW = '::Lookup and integrity rows — EXCESS attempt'
+_PACKET_INVALID_INPUT_ROW = (
+    '::Lookup and integrity rows — FORMULA_ACCOUNT_INVALID and SOURCE_EXPRESSION_POPULATION_INVALID'
+)
+_PACKET_COORDINATE_INTEGRITY_ROW = (
+    '::Lookup and integrity rows — Coordinate observation absent or invalid'
+)
+_PACKET_NON_VERIFIED_FORMULA_ROW = (
+    '::Lookup and integrity rows — Valid but non-VERIFIED formula account'
+)
+
+_PACKET_STATIC_RELATION_RESULTS = {
+    FinlandCompiledPositiveRelation.POPULATION_SOURCE_ROOTS: _PacketOracleResult(
+        FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+        _PACKET_COORDINATE_INTEGRITY_ROW,
+    ),
+    FinlandCompiledPositiveRelation.LOOKUP_CARDINALITY: _PacketOracleResult(
+        FinlandAmendmentMemberDisposition.CONTRADICTION,
+        _PACKET_EXCESS_ROW,
+    ),
+    FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE: _PacketOracleResult(
+        FinlandAmendmentMemberDisposition.UNSUPPORTED,
+        _PACKET_EXISTING_MEMBER_ROW,
+    ),
+    FinlandCompiledPositiveRelation.MEMBER_SCOPE: _PacketOracleResult(
+        FinlandAmendmentMemberDisposition.AMBIGUOUS,
+        _PACKET_EXISTING_MEMBER_ROW,
+    ),
+}
+
+
+def _packet_oracle(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    realized: _RealizedMatrixConditions,
+) -> _PacketOracleResult:
+    """Select one terminal solely from packet rows in grammar order."""
+
+    if not realized.relation_violations:
+        return _PacketOracleResult(
+            FinlandAmendmentMemberDisposition.ACCEPTED,
+            _PACKET_OBSERVED_ATTEMPT_ROW,
+        )
+    relation = realized.relation_violations[0]
+    if relation is FinlandCompiledPositiveRelation.FORMULA_ACCOUNT:
+        if population.formula_account is None or population.invalid_input_commitments:
+            return _PacketOracleResult(
+                FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+                _PACKET_INVALID_INPUT_ROW,
+            )
+        return _PacketOracleResult(
+            FinlandAmendmentMemberDisposition.UNAVAILABLE,
+            _PACKET_NON_VERIFIED_FORMULA_ROW,
+        )
+    if relation is FinlandCompiledPositiveRelation.MEMBER_IDENTITY:
+        if member.disposition in {
+            FinlandAmendmentMemberDisposition.UNACCOUNTED,
+            FinlandAmendmentMemberDisposition.CONTRADICTION,
+        }:
+            return _PacketOracleResult(
+                member.disposition,
+                _PACKET_EXISTING_MEMBER_ROW,
+            )
+        if member.member_reference is None:
+            return _PacketOracleResult(
+                FinlandAmendmentMemberDisposition.UNACCOUNTED,
+                _PACKET_EXISTING_MEMBER_ROW,
+            )
+        return _PacketOracleResult(
+            FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+            _PACKET_COORDINATE_INTEGRITY_ROW,
+        )
+    if relation is FinlandCompiledPositiveRelation.MEMBER_ACCEPTED:
+        return _PacketOracleResult(
+            member.disposition,
+            _PACKET_EXISTING_MEMBER_ROW,
+        )
+    if relation is FinlandCompiledPositiveRelation.MEMBER_ATTEMPT:
+        if attempt.terminal in {
+            FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+            FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
+            FinlandMemberPayloadLookupTerminal.MISSING,
+        }:
+            return _PacketOracleResult(
+                FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
+                _PACKET_BINDING_FAILURE_ROW,
+            )
+        if attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE:
+            failure = attempt.failure
+            if failure is not None and failure.exception_type in {
+                "PayloadValueUnavailable",
+                "PayloadValueClosureResidual",
+            }:
+                return _PacketOracleResult(
+                    FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_UNAVAILABLE,
+                    _PACKET_PAYLOAD_FAILURE_ROW,
+                )
+            return _PacketOracleResult(
+                FinlandAmendmentMemberDisposition.CONTRADICTION,
+                _PACKET_OTHER_OBSERVATION_FAILURE_ROW,
+            )
+        return _PacketOracleResult(
+            FinlandAmendmentMemberDisposition.CONTRADICTION,
+            _PACKET_OBSERVED_ATTEMPT_ROW,
+        )
+    static_result = _PACKET_STATIC_RELATION_RESULTS.get(relation)
+    if static_result is None:
+        raise AssertionError(f"matrix packet oracle lacks relation row: {relation.value}")
+    return static_result
+
+
+def _matrix_relation_conditions(
+    relation_violations: tuple[FinlandCompiledPositiveRelation, ...],
+) -> str:
+    return "+".join(relation.value for relation in relation_violations) or "none"
+
+
+def _matrix_advertised_conditions(
+    candidate: _MatrixCandidate,
+) -> tuple[str, ...]:
+    return (
+        f"global={candidate.global_state.value}",
+        f"member_disposition={candidate.member_disposition.value}",
+        f"lookup={'excess' if candidate.with_excess else 'exact'}",
+        f"relation={_matrix_relation_conditions(candidate.relation_violations)}",
+    )
+
+
+def _matrix_global_state_for(
+    population: FinlandAmendmentMemberEffectPopulation,
+) -> _MatrixGlobalState:
+    if population.formula_account is None:
+        return _MatrixGlobalState.FORMULA_ABSENT
+    if population.invalid_input_commitments:
+        return _MatrixGlobalState.INVALID_INPUT
+    if population.formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
+        return _MatrixGlobalState.FORMULA_NON_VERIFIED
+    if population.source_expression_observation_root is None:
+        return _MatrixGlobalState.SOURCE_EXPRESSION_ROOT_ABSENT
+    if population.coordinate_observation_root is None:
+        return _MatrixGlobalState.COORDINATE_ROOT_ABSENT
+    return _MatrixGlobalState.NORMAL
+
+
+def _matrix_realized_conditions(
+    population: FinlandAmendmentMemberEffectPopulation,
+) -> _RealizedMatrixConditions:
+    """Read all relation predicates independently from the checked carriers."""
+
+    member = population.members[0]
+    attempt = population.payload_lookup_account.attempts[0]
+    checker_violations = tuple(
+        relation
+        for relation in FinlandCompiledPositiveRelation
+        if not checker_owner._positive_relation_holds(
+            relation,
+            population=population,
+            member=member,
+            attempt=attempt,
+            terminal=None,
+        )
+    )
+    producer_violations = tuple(
+        relation
+        for relation in FinlandCompiledPositiveRelation
+        if not compiled_owner._compiled_positive_relation_holds(
+            compiled_owner._CompiledPositiveRelation(relation.value),
+            population=population,
+            member=member,
+            attempt=attempt,
+            terminal=None,
+        )
+    )
+    if producer_violations != checker_violations:
+        raise _MatrixConstructionError(
+            "producer_checker_relation_readback_disagreement: "
+            f"producer={producer_violations}; checker={checker_violations}"
+        )
+    excess_count = max(
+        0,
+        population.payload_lookup_account.supplied_count - population.payload_lookup_account.expected_count,
+    )
+    return _RealizedMatrixConditions(
+        global_state=_matrix_global_state_for(population),
+        member_disposition=member.disposition,
+        excess_count=excess_count,
+        relation_violations=checker_violations,
+    )
+
+
 def _matrix_constraint(candidate: _MatrixCandidate) -> str | None:
-    relation = candidate.relation_violation
-    if relation is not None:
-        if (
-            candidate.global_state is not _MatrixGlobalState.NORMAL
-            or candidate.member_disposition is not FinlandAmendmentMemberDisposition.ACCEPTED
-            or candidate.with_excess
-        ):
-            return "single_relation_violation_requires_neutral_other_axes"
-        return None
-    required_disposition = {
-        _MatrixGlobalState.FORMULA_ABSENT: FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
-        _MatrixGlobalState.INVALID_INPUT: FinlandAmendmentMemberDisposition.ACCEPTED,
-        _MatrixGlobalState.FORMULA_NON_VERIFIED: FinlandAmendmentMemberDisposition.UNAVAILABLE,
-        _MatrixGlobalState.SOURCE_EXPRESSION_ROOT_ABSENT: FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
-        _MatrixGlobalState.COORDINATE_ROOT_ABSENT: FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
-    }.get(candidate.global_state)
-    if required_disposition is not None and candidate.member_disposition is not required_disposition:
-        return "global_carrier_fixes_the_upstream_member_disposition"
-    if candidate.global_state is _MatrixGlobalState.FORMULA_ABSENT and candidate.with_excess:
+    """Return only a genuine carrier impossibility, never a blanket exclusion."""
+
+    if candidate.global_state is _MatrixGlobalState.FORMULA_ABSENT and (
+        candidate.with_excess or FinlandCompiledPositiveRelation.LOOKUP_CARDINALITY in candidate.relation_violations
+    ):
         return "absent_formula_builder_has_no_independent_lookup_population"
     return None
+
+
+def _matrix_global_population(
+    *,
+    global_state: _MatrixGlobalState,
+    with_excess: bool,
+) -> FinlandAmendmentMemberEffectPopulation:
+    if global_state is _MatrixGlobalState.FORMULA_ABSENT:
+        if with_excess:
+            raise _MatrixConstructionError("absent_formula_builder_has_no_independent_lookup_population")
+        return _matrix_formula_absent()
+    if global_state is _MatrixGlobalState.INVALID_INPUT:
+        return _matrix_invalid_input(with_excess=with_excess)
+    if global_state is _MatrixGlobalState.FORMULA_NON_VERIFIED:
+        return _matrix_non_verified_formula(with_excess=with_excess)
+    if global_state is _MatrixGlobalState.SOURCE_EXPRESSION_ROOT_ABSENT:
+        return _matrix_source_expression_root_absent(with_excess=with_excess)
+    if global_state is _MatrixGlobalState.COORDINATE_ROOT_ABSENT:
+        return _matrix_coordinate_root_absent(with_excess=with_excess)
+    return _checked_matrix_population(_synthetic_population(labels=("7",), with_excess=with_excess))
+
+
+def _matrix_member_identity_for(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+) -> str:
+    coordinate = member.coordinate_member
+    return member_effect_owner._member_identity_digest(
+        request=population.request,
+        label=member.label,
+        byte_span=(None if coordinate is None else coordinate.source_byte_span.contiguous),
+        quote_hash=(None if coordinate is None else coordinate.quote_hash),
+        formula_account_root=population.formula_account_root,
+        member_reference=member.member_reference,
+        source_expression_observation_root=population.source_expression_observation_root,
+        coordinate_observation_root=population.coordinate_observation_root,
+        coordinate_member_root=member.coordinate_member_root,
+    )
+
+
+def _matrix_positive_member_for(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    index: int,
+) -> FinlandAmendmentMemberEffect:
+    labels = tuple(member.label for member in population.members)
+    seed = _synthetic_population(labels=labels)
+    if index >= len(seed.members):
+        raise _MatrixConstructionError("member_axis_index_is_outside_checked_denominator")
+    source = seed.members[index]
+    member_identity = _matrix_member_identity_for(
+        population=population,
+        member=source,
+    )
+    proposition = source.idempotence_proposition
+    if proposition is None:
+        raise _MatrixConstructionError("positive_member_has_no_idempotence_proposition")
+    return dataclasses.replace(
+        source,
+        member_identity=member_identity,
+        source_expression_observation_root=population.source_expression_observation_root,
+        coordinate_observation_root=population.coordinate_observation_root,
+        idempotence_proposition=dataclasses.replace(
+            proposition,
+            member_identity=member_identity,
+        ),
+    )
+
+
+def _matrix_member_for_disposition(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    disposition: FinlandAmendmentMemberDisposition,
+    index: int = 0,
+) -> FinlandAmendmentMemberEffect:
+    current = population.members[index]
+    if disposition is FinlandAmendmentMemberDisposition.ACCEPTED:
+        return _matrix_positive_member_for(population=population, index=index)
+    if disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED:
+        positive = _matrix_positive_member_for(population=population, index=index)
+        return dataclasses.replace(
+            positive,
+            payload=None,
+            payload_value_root=None,
+            replace_intent=None,
+            disposition=disposition,
+            detail="matrix payload value is not computed",
+            idempotence_proposition=None,
+        )
+    return member_effect_owner._terminal_member(
+        request=population.request,
+        label=current.label,
+        formula_account_root=population.formula_account_root,
+        disposition=disposition,
+        detail="matrix carrier disposition",
+        member_reference=current.member_reference,
+        coordinate_member=current.coordinate_member,
+        source_expression_observation_root=population.source_expression_observation_root,
+        coordinate_observation_root=population.coordinate_observation_root,
+    )
+
+
+def _matrix_apply_member_axis(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    disposition: FinlandAmendmentMemberDisposition,
+) -> FinlandAmendmentMemberEffectPopulation:
+    members = list(population.members)
+    members[0] = _matrix_member_for_disposition(
+        population=population,
+        disposition=disposition,
+    )
+    attempts = list(population.payload_lookup_account.attempts)
+    if disposition in {
+        FinlandAmendmentMemberDisposition.ACCEPTED,
+        FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
+    }:
+        seed = _synthetic_population(labels=tuple(member.label for member in members))
+        attempts[0] = seed.payload_lookup_account.attempts[0]
+    elif attempts[0].terminal is FinlandMemberPayloadLookupTerminal.OBSERVED:
+        attempts[0] = _matrix_failed_attempt(attempts[0])
+    owned = sum(member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED for member in members)
+    lookup = dataclasses.replace(
+        population.payload_lookup_account,
+        attempts=tuple(attempts),
+        supplied_count=(
+            population.payload_lookup_account.expected_count
+            + len(attempts[population.payload_lookup_account.expected_count :])
+            if disposition
+            in {
+                FinlandAmendmentMemberDisposition.ACCEPTED,
+                FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
+            }
+            else population.payload_lookup_account.supplied_count
+        ),
+        missing_count=(
+            0
+            if disposition
+            in {
+                FinlandAmendmentMemberDisposition.ACCEPTED,
+                FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
+            }
+            else population.payload_lookup_account.missing_count
+        ),
+    )
+    return _checked_matrix_population(
+        dataclasses.replace(
+            population,
+            members=tuple(members),
+            coverage_owned=owned,
+            coverage_residual=len(members) - owned,
+            payload_lookup_account=lookup,
+        )
+    )
+
+
+def _matrix_mutate_source_shape(
+    population: FinlandAmendmentMemberEffectPopulation,
+    *,
+    shape: str,
+) -> FinlandAmendmentMemberEffectPopulation:
+    member = population.members[0]
+    reference = member.member_reference
+    if reference is None:
+        return population
+    if shape == "descendant":
+        changed_reference = dataclasses.replace(
+            reference,
+            subreferences=(
+                *reference.subreferences,
+                SourceExpressionSubReference(item="1"),
+            ),
+        )
+    elif shape == "specified_scope":
+        changed_reference = dataclasses.replace(
+            reference,
+            chapter_scope=SourceExpressionScope(
+                SourceExpressionScopeKind.EXPLICIT,
+                "matrix-chapter",
+            ),
+        )
+    else:
+        raise _MatrixConstructionError(f"unknown_matrix_source_shape:{shape}")
+    observation = member.payload_binding_observation
+    if observation is not None and shape == "specified_scope":
+        changed_observation = dataclasses.replace(
+            observation,
+            lookup=dataclasses.replace(
+                observation.lookup,
+                query=dataclasses.replace(
+                    observation.lookup.query,
+                    chapter=changed_reference.chapter_scope.value,
+                ),
+            ),
+        )
+    else:
+        changed_observation = observation
+    changed_identity = member_effect_owner._member_identity_digest(
+        request=population.request,
+        label=member.label,
+        byte_span=member.source_byte_span,
+        quote_hash=member.quote_hash,
+        formula_account_root=population.formula_account_root,
+        member_reference=changed_reference,
+        source_expression_observation_root=population.source_expression_observation_root,
+        coordinate_observation_root=population.coordinate_observation_root,
+        coordinate_member_root=member.coordinate_member_root,
+    )
+    proposition = member.idempotence_proposition
+    changed_proposition = (
+        None
+        if proposition is None
+        else dataclasses.replace(
+            proposition,
+            member_identity=changed_identity,
+            source_expression_member_root=source_expression_member_root(changed_reference),
+        )
+    )
+    changed_member = dataclasses.replace(
+        member,
+        member_reference=changed_reference,
+        member_identity=changed_identity,
+        payload_binding_observation=changed_observation,
+        detail=f"matrix checked {shape} source shape",
+        idempotence_proposition=changed_proposition,
+    )
+    attempts = list(population.payload_lookup_account.attempts)
+    first = attempts[0]
+    if first.member_reference == reference:
+        attempts[0] = dataclasses.replace(
+            first,
+            chapter_scope=changed_reference.chapter_scope.value,
+            part_scope=changed_reference.part_scope.value,
+            member_reference=changed_reference,
+            payload_binding_observation=changed_observation,
+        )
+    members = list(population.members)
+    members[0] = changed_member
+    return _checked_matrix_population(
+        dataclasses.replace(
+            population,
+            members=tuple(members),
+            payload_lookup_account=dataclasses.replace(
+                population.payload_lookup_account,
+                attempts=tuple(attempts),
+            ),
+        )
+    )
+
+
+def _matrix_mutate_attempt(
+    population: FinlandAmendmentMemberEffectPopulation,
+) -> FinlandAmendmentMemberEffectPopulation:
+    member = population.members[0]
+    attempt = population.payload_lookup_account.attempts[0]
+    reference = member.member_reference or attempt.member_reference
+    if reference is None or attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED:
+        return population
+    changed_reference = dataclasses.replace(
+        reference,
+        subreferences=(
+            *reference.subreferences,
+            SourceExpressionSubReference(facet=FacetKind.HEADING),
+        ),
+    )
+    changed_attempt = dataclasses.replace(
+        attempt,
+        chapter_scope=changed_reference.chapter_scope.value,
+        part_scope=changed_reference.part_scope.value,
+        member_reference=changed_reference,
+    )
+    attempts = list(population.payload_lookup_account.attempts)
+    attempts[0] = changed_attempt
+    return _checked_matrix_population(
+        dataclasses.replace(
+            population,
+            payload_lookup_account=dataclasses.replace(
+                population.payload_lookup_account,
+                attempts=tuple(attempts),
+            ),
+        )
+    )
 
 
 def _matrix_population_for(
     candidate: _MatrixCandidate,
 ) -> FinlandAmendmentMemberEffectPopulation:
-    relation = candidate.relation_violation
-    if relation is not None:
-        return _RELATION_WITNESS_BY_NAME[relation].build_population()
-    if candidate.global_state is _MatrixGlobalState.FORMULA_ABSENT:
-        return _matrix_formula_absent()
-    if candidate.global_state is _MatrixGlobalState.INVALID_INPUT:
-        return _matrix_invalid_input(with_excess=candidate.with_excess)
-    if candidate.global_state is _MatrixGlobalState.FORMULA_NON_VERIFIED:
-        return _matrix_non_verified_formula(with_excess=candidate.with_excess)
-    if candidate.global_state is _MatrixGlobalState.SOURCE_EXPRESSION_ROOT_ABSENT:
-        return _matrix_source_expression_root_absent(with_excess=candidate.with_excess)
-    if candidate.global_state is _MatrixGlobalState.COORDINATE_ROOT_ABSENT:
-        return _matrix_coordinate_root_absent(with_excess=candidate.with_excess)
-    if candidate.member_disposition is FinlandAmendmentMemberDisposition.ACCEPTED:
-        population = _checked_matrix_population(_synthetic_population(labels=("7",)))
-        return (
-            _checked_matrix_population(_matrix_population_with_excess(population))
-            if candidate.with_excess
-            else population
-        )
-    if candidate.member_disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED:
-        population = _matrix_uncomputed_payload()
-        return (
-            _checked_matrix_population(_matrix_population_with_excess(population))
-            if candidate.with_excess
-            else population
-        )
-    return _matrix_local_member(
-        disposition=candidate.member_disposition,
+    relation_violations = set(candidate.relation_violations)
+    population = _matrix_global_population(
+        global_state=candidate.global_state,
         with_excess=candidate.with_excess,
+    )
+    population = _matrix_apply_member_axis(
+        population=population,
+        disposition=candidate.member_disposition,
+    )
+    if FinlandCompiledPositiveRelation.MEMBER_IDENTITY in relation_violations:
+        population = _matrix_apply_member_axis(
+            population=population,
+            disposition=FinlandAmendmentMemberDisposition.UNACCOUNTED,
+        )
+    if FinlandCompiledPositiveRelation.MEMBER_ACCEPTED in relation_violations:
+        population = _matrix_apply_member_axis(
+            population=population,
+            disposition=FinlandAmendmentMemberDisposition.REJECTED,
+        )
+    if FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE in relation_violations:
+        population = _matrix_mutate_source_shape(population, shape="descendant")
+    if FinlandCompiledPositiveRelation.MEMBER_SCOPE in relation_violations:
+        population = _matrix_mutate_source_shape(population, shape="specified_scope")
+    if FinlandCompiledPositiveRelation.MEMBER_ATTEMPT in relation_violations:
+        population = _matrix_mutate_attempt(population)
+    return _checked_matrix_population(population)
+
+
+def _matrix_mismatch_reason(
+    *,
+    candidate: _MatrixCandidate,
+    advertised: tuple[str, ...],
+    realized: _RealizedMatrixConditions,
+) -> str | None:
+    differences = []
+    if candidate.global_state is not realized.global_state:
+        differences.append("global_state")
+    if candidate.member_disposition is not realized.member_disposition:
+        differences.append("member_disposition")
+    if candidate.with_excess != bool(realized.excess_count):
+        differences.append("lookup_cardinality")
+    if set(candidate.relation_violations) != set(realized.relation_violations):
+        differences.append("relation_violations")
+    if not differences:
+        return None
+    return (
+        "advertised_vs_realized_mismatch: "
+        + ",".join(differences)
+        + f"; advertised={advertised}; realized={realized.conditions}"
+    )
+
+
+def _matrix_witness_label(candidate: _MatrixCandidate) -> str | None:
+    """Name the pass-3 rows and rejected-member examples in the matrix."""
+
+    if not candidate.relation_violations and candidate.with_excess:
+        if (
+            candidate.global_state is _MatrixGlobalState.NORMAL
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[0]
+        if (
+            candidate.global_state is _MatrixGlobalState.INVALID_INPUT
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[4]
+        if (
+            candidate.global_state is _MatrixGlobalState.SOURCE_EXPRESSION_ROOT_ABSENT
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[5]
+        if (
+            candidate.global_state is _MatrixGlobalState.COORDINATE_ROOT_ABSENT
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[6]
+        if (
+            candidate.global_state is _MatrixGlobalState.FORMULA_NON_VERIFIED
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.UNAVAILABLE
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[7]
+        if (
+            candidate.global_state is _MatrixGlobalState.NORMAL
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.REJECTED
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[8]
+        if (
+            candidate.global_state is _MatrixGlobalState.NORMAL
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.UNACCOUNTED
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[9]
+        if (
+            candidate.global_state is _MatrixGlobalState.NORMAL
+            and candidate.member_disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+        ):
+            return P3_F1_FEASIBLE_COMBINATIONS[10]
+    if (
+        candidate.with_excess
+        and candidate.global_state is _MatrixGlobalState.NORMAL
+        and candidate.member_disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        and len(candidate.relation_violations) == 1
+    ):
+        relation = candidate.relation_violations[0]
+        relation_index = {
+            FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE: 1,
+            FinlandCompiledPositiveRelation.MEMBER_SCOPE: 2,
+            FinlandCompiledPositiveRelation.MEMBER_ATTEMPT: 3,
+        }.get(relation)
+        if relation_index is not None:
+            return P3_F1_FEASIBLE_COMBINATIONS[relation_index]
+    if not candidate.relation_violations and not candidate.with_excess:
+        rejected_labels = {
+            _MatrixGlobalState.FORMULA_NON_VERIFIED: P3_F1_REJECTED_MEMBER_COMBINATIONS[0],
+            _MatrixGlobalState.SOURCE_EXPRESSION_ROOT_ABSENT: P3_F1_REJECTED_MEMBER_COMBINATIONS[1],
+            _MatrixGlobalState.COORDINATE_ROOT_ABSENT: P3_F1_REJECTED_MEMBER_COMBINATIONS[2],
+            _MatrixGlobalState.INVALID_INPUT: P3_F1_REJECTED_MEMBER_COMBINATIONS[3],
+        }
+        if candidate.member_disposition is FinlandAmendmentMemberDisposition.REJECTED:
+            return rejected_labels.get(candidate.global_state)
+    return None
+
+
+def _matrix_residual_total(
+    population: FinlandAmendmentMemberEffectPopulation,
+) -> int:
+    return len(population.invalid_input_commitments) + sum(
+        attempt.terminal is FinlandMemberPayloadLookupTerminal.EXCESS
+        for attempt in population.payload_lookup_account.attempts
     )
 
 
 def _derive_state_matrix() -> tuple[
     tuple[_FeasibleStateScenario, ...],
-    tuple[_InfeasibleStateCombination, ...],
+    tuple[_FeasibleStateAlias, ...],
+    tuple[_UnrealizableStateCombination, ...],
 ]:
     feasible: list[_FeasibleStateScenario] = []
-    infeasible: list[_InfeasibleStateCombination] = []
-    relation_axis: tuple[FinlandCompiledPositiveRelation | None, ...] = (
-        None,
-        *tuple(FinlandCompiledPositiveRelation),
-    )
+    aliases: list[_FeasibleStateAlias] = []
+    unrealizable: list[_UnrealizableStateCombination] = []
+    seen_realized: set[_RealizedMatrixConditions] = set()
     candidates = cartesian_product(
         tuple(_MatrixGlobalState),
         tuple(FinlandAmendmentMemberDisposition),
         (False, True),
-        relation_axis,
+        _MATRIX_RELATION_AXIS,
     )
-    for global_state, member_disposition, with_excess, relation in candidates:
+    for global_state, member_disposition, with_excess, relation_violations in candidates:
         candidate = _MatrixCandidate(
             global_state=global_state,
             member_disposition=member_disposition,
             with_excess=with_excess,
-            relation_violation=relation,
+            relation_violations=tuple(relation_violations),
         )
+        advertised = _matrix_advertised_conditions(candidate)
         constraint = _matrix_constraint(candidate)
-        conditions = (
-            f"global={global_state.value}",
-            f"member_disposition={member_disposition.value}",
-            f"lookup={'excess' if with_excess else 'exact'}",
-            f"relation={relation.value if relation is not None else 'none'}",
-        )
         if constraint is not None:
-            infeasible.append(
-                _InfeasibleStateCombination(
-                    conditions=conditions,
+            unrealizable.append(
+                _UnrealizableStateCombination(
+                    conditions=advertised,
                     justification=constraint,
                 )
             )
             continue
+        try:
+            population = _matrix_population_for(candidate)
+        except (AssertionError, TypeError, ValueError) as error:
+            detail = str(error)[:320] or type(error).__name__
+            unrealizable.append(
+                _UnrealizableStateCombination(
+                    conditions=advertised,
+                    justification=(f"upstream_checked_boundary_rejected: {type(error).__name__}: {detail}"),
+                )
+            )
+            continue
+        realized = _matrix_realized_conditions(population)
+        if not set(candidate.relation_violations).issubset(set(realized.relation_violations)):
+            unrealizable.append(
+                _UnrealizableStateCombination(
+                    conditions=advertised,
+                    justification=(
+                        f"advertised_relation_not_realized_at_population_boundary; realized={realized.conditions}"
+                    ),
+                    realized_conditions=realized.conditions,
+                )
+            )
+            continue
+        if realized in seen_realized:
+            aliases.append(
+                _FeasibleStateAlias(
+                    advertised_conditions=advertised,
+                    realized_conditions=realized.conditions,
+                    reason="canonical realized condition vector already retained",
+                )
+            )
+            continue
+        seen_realized.add(realized)
+        mismatch_reason = _matrix_mismatch_reason(
+            candidate=candidate,
+            advertised=advertised,
+            realized=realized,
+        )
+        packet_results = tuple(
+            _packet_oracle(
+                population=population,
+                member=member,
+                attempt=attempt,
+                realized=realized,
+            )
+            for member, attempt in zip(
+                population.members,
+                population.payload_lookup_account.attempts[: len(population.members)],
+                strict=True,
+            )
+        )
+        realized_conditions = realized.conditions
         feasible.append(
             _FeasibleStateScenario(
-                name="__".join(condition.split("=", 1)[1] for condition in conditions),
-                conditions=conditions,
-                expected_dispositions=(),
-                expected_residual_total=-1,
+                name="__".join(condition.split("=", 1)[1] for condition in realized_conditions),
+                conditions=realized_conditions,
+                advertised_conditions=advertised,
+                realized_conditions=realized_conditions,
+                realized_relation_violations=realized.relation_violations,
+                mismatch_reason=mismatch_reason,
+                witness=_matrix_witness_label(candidate),
+                expected_dispositions=tuple(result.disposition for result in packet_results),
+                expected_packet_citations=tuple(result.citation for result in packet_results),
+                expected_residual_total=_matrix_residual_total(population),
                 build_population=lambda candidate=candidate: _matrix_population_for(candidate),
             )
         )
-    return tuple(feasible), tuple(infeasible)
+    return tuple(feasible), tuple(aliases), tuple(unrealizable)
 
 
-_FEASIBLE_STATE_MATRIX, _INFEASIBLE_STATE_COMBINATIONS = _derive_state_matrix()
+(
+    _FEASIBLE_STATE_MATRIX,
+    _FEASIBLE_STATE_ALIASES,
+    _UNREALIZABLE_STATE_COMBINATIONS,
+) = _derive_state_matrix()
+
+_RELATION_PRECEDENCE_INDEX = {relation: index for index, relation in enumerate(FinlandCompiledPositiveRelation)}
+_REALIZED_COFAILING_PAIRS = tuple(
+    sorted(
+        {
+            pair
+            for scenario in _FEASIBLE_STATE_MATRIX
+            for pair in combinations(scenario.realized_relation_violations, 2)
+        },
+        key=lambda pair: (
+            _RELATION_PRECEDENCE_INDEX[pair[0]],
+            _RELATION_PRECEDENCE_INDEX[pair[1]],
+        ),
+    )
+)
+_PRECEDENCE_WITNESSES = (
+    _PrecedenceWitness(
+        name="lookup_before_reference_shape",
+        earlier=FinlandCompiledPositiveRelation.LOOKUP_CARDINALITY,
+        later=FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+        candidate=_MatrixCandidate(
+            _MatrixGlobalState.NORMAL,
+            FinlandAmendmentMemberDisposition.ACCEPTED,
+            True,
+            (FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,),
+        ),
+        expected_disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+        expected_packet_citation=_PACKET_EXCESS_ROW,
+    ),
+    _PrecedenceWitness(
+        name="lookup_before_scope",
+        earlier=FinlandCompiledPositiveRelation.LOOKUP_CARDINALITY,
+        later=FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+        candidate=_MatrixCandidate(
+            _MatrixGlobalState.NORMAL,
+            FinlandAmendmentMemberDisposition.ACCEPTED,
+            True,
+            (FinlandCompiledPositiveRelation.MEMBER_SCOPE,),
+        ),
+        expected_disposition=FinlandAmendmentMemberDisposition.CONTRADICTION,
+        expected_packet_citation=_PACKET_EXCESS_ROW,
+    ),
+    _PrecedenceWitness(
+        name="reference_shape_before_scope",
+        earlier=FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+        later=FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+        candidate=_MatrixCandidate(
+            _MatrixGlobalState.NORMAL,
+            FinlandAmendmentMemberDisposition.ACCEPTED,
+            False,
+            (
+                FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+                FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+            ),
+        ),
+        expected_disposition=FinlandAmendmentMemberDisposition.UNSUPPORTED,
+        expected_packet_citation=_PACKET_EXISTING_MEMBER_ROW,
+    ),
+    _PrecedenceWitness(
+        name="member_accepted_before_reference_shape",
+        earlier=FinlandCompiledPositiveRelation.MEMBER_ACCEPTED,
+        later=FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+        candidate=_MatrixCandidate(
+            _MatrixGlobalState.NORMAL,
+            FinlandAmendmentMemberDisposition.REJECTED,
+            False,
+            (FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,),
+        ),
+        expected_disposition=FinlandAmendmentMemberDisposition.REJECTED,
+        expected_packet_citation=_PACKET_EXISTING_MEMBER_ROW,
+    ),
+    _PrecedenceWitness(
+        name="member_accepted_before_scope",
+        earlier=FinlandCompiledPositiveRelation.MEMBER_ACCEPTED,
+        later=FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+        candidate=_MatrixCandidate(
+            _MatrixGlobalState.NORMAL,
+            FinlandAmendmentMemberDisposition.REJECTED,
+            False,
+            (FinlandCompiledPositiveRelation.MEMBER_SCOPE,),
+        ),
+        expected_disposition=FinlandAmendmentMemberDisposition.REJECTED,
+        expected_packet_citation=_PACKET_EXISTING_MEMBER_ROW,
+    ),
+    _PrecedenceWitness(
+        name="reference_shape_before_attempt",
+        earlier=FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+        later=FinlandCompiledPositiveRelation.MEMBER_ATTEMPT,
+        candidate=_MatrixCandidate(
+            _MatrixGlobalState.NORMAL,
+            FinlandAmendmentMemberDisposition.ACCEPTED,
+            False,
+            (
+                FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE,
+                FinlandCompiledPositiveRelation.MEMBER_ATTEMPT,
+            ),
+        ),
+        expected_disposition=FinlandAmendmentMemberDisposition.UNSUPPORTED,
+        expected_packet_citation=_PACKET_EXISTING_MEMBER_ROW,
+    ),
+    _PrecedenceWitness(
+        name="scope_before_attempt",
+        earlier=FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+        later=FinlandCompiledPositiveRelation.MEMBER_ATTEMPT,
+        candidate=_MatrixCandidate(
+            _MatrixGlobalState.NORMAL,
+            FinlandAmendmentMemberDisposition.ACCEPTED,
+            False,
+            (
+                FinlandCompiledPositiveRelation.MEMBER_SCOPE,
+                FinlandCompiledPositiveRelation.MEMBER_ATTEMPT,
+            ),
+        ),
+        expected_disposition=FinlandAmendmentMemberDisposition.AMBIGUOUS,
+        expected_packet_citation=_PACKET_EXISTING_MEMBER_ROW,
+    ),
+)
 
 
 def _terminal_disposition(
@@ -1222,10 +2084,26 @@ def test_feasible_state_matrix_reconciles_packet_producer_and_checker(
     scenario: _FeasibleStateScenario,
 ) -> None:
     population = scenario.build_population()
+    realized = _matrix_realized_conditions(population)
+    packet_results = tuple(
+        _packet_oracle(
+            population=population,
+            member=member,
+            attempt=attempt,
+            realized=realized,
+        )
+        for member, attempt in zip(
+            population.members,
+            population.payload_lookup_account.attempts[: len(population.members)],
+            strict=True,
+        )
+    )
+    packet_dispositions = tuple(result.disposition for result in packet_results)
+    packet_citations = tuple(result.citation for result in packet_results)
     product = adapt_finland_amendment_member_effect_population(
         checked_population=population,
     )
-    expected = tuple(
+    checker_expectations = tuple(
         checker_owner._expected_non_positive_disposition(
             population=population,
             member=member,
@@ -1243,34 +2121,180 @@ def test_feasible_state_matrix_reconciles_packet_producer_and_checker(
         product=product,
     )
 
-    assert _producer_dispositions(product) == expected
+    assert realized.conditions == scenario.conditions
+    assert realized.conditions == scenario.realized_conditions
+    assert packet_dispositions == scenario.expected_dispositions
+    assert packet_citations == scenario.expected_packet_citations
+    assert packet_dispositions == _producer_dispositions(product)
+    assert packet_dispositions == checker_expectations
+    assert Counter(_producer_dispositions(product)) == Counter(scenario.expected_dispositions)
     assert type(result) is FinlandCompiledExactSectionReplaceVerificationAgreement
+    assert result.upstream_residual_terminal_total == scenario.expected_residual_total
     assert result.upstream_residual_terminal_total == len(product.upstream_residuals)
 
 
 def test_feasible_state_matrix_is_derived_from_all_axes() -> None:
-    candidate_total = (
-        len(_MatrixGlobalState)
-        * len(FinlandAmendmentMemberDisposition)
-        * 2
-        * (len(FinlandCompiledPositiveRelation) + 1)
+    candidate_total = len(_MatrixGlobalState) * len(FinlandAmendmentMemberDisposition) * 2 * len(_MATRIX_RELATION_AXIS)
+    assert candidate_total == 1_056
+    assert (
+        len(_FEASIBLE_STATE_MATRIX) + len(_FEASIBLE_STATE_ALIASES) + len(_UNREALIZABLE_STATE_COMBINATIONS)
+        == candidate_total
     )
-    assert len(_FEASIBLE_STATE_MATRIX) + len(_INFEASIBLE_STATE_COMBINATIONS) == (candidate_total)
-    assert len(_FEASIBLE_STATE_MATRIX) == (
-        len(FinlandAmendmentMemberDisposition) * 2 + 9 + len(FinlandCompiledPositiveRelation)
+    assert len(_FEASIBLE_STATE_MATRIX) == 440
+    assert len(_FEASIBLE_STATE_ALIASES) == 448
+    assert len(_UNREALIZABLE_STATE_COMBINATIONS) == 168
+    assert len({scenario.conditions for scenario in _FEASIBLE_STATE_MATRIX}) == 440
+    assert all(
+        alias.advertised_conditions and alias.realized_conditions and alias.reason for alias in _FEASIBLE_STATE_ALIASES
     )
-    assert all(combination.conditions and combination.justification for combination in _INFEASIBLE_STATE_COMBINATIONS)
-    assert {scenario.conditions[-1] for scenario in _FEASIBLE_STATE_MATRIX} >= {
-        f"relation={relation.value}" for relation in FinlandCompiledPositiveRelation
+    assert all(combination.conditions and combination.justification for combination in _UNREALIZABLE_STATE_COMBINATIONS)
+    assert Counter(combination.justification.split(":", 1)[0] for combination in _UNREALIZABLE_STATE_COMBINATIONS) == {
+        "absent_formula_builder_has_no_independent_lookup_population": 88,
+        "upstream_checked_boundary_rejected": 80,
     }
-    assert any("member_disposition=rejected" in scenario.conditions for scenario in _FEASIBLE_STATE_MATRIX)
+    assert sum(len(scenario.realized_relation_violations) > 1 for scenario in _FEASIBLE_STATE_MATRIX) == 432
+
+
+def test_p3_f1_examples_are_verbatim_unique_realized_witnesses() -> None:
+    witnessed = Counter(scenario.witness for scenario in _FEASIBLE_STATE_MATRIX if scenario.witness)
+    expected = {
+        *P3_F1_FEASIBLE_COMBINATIONS,
+        *P3_F1_REJECTED_MEMBER_COMBINATIONS,
+    }
+
+    assert len(P3_F1_FEASIBLE_COMBINATIONS) == 11
+    assert len(P3_F1_REJECTED_MEMBER_COMBINATIONS) == 4
+    assert set(witnessed) == expected
+    assert set(witnessed.values()) == {1}
+
+
+def test_non_verified_formula_precedes_carried_source_integrity() -> None:
+    candidate = _MatrixCandidate(
+        global_state=_MatrixGlobalState.FORMULA_NON_VERIFIED,
+        member_disposition=FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+        with_excess=False,
+        relation_violations=(),
+    )
+    population = _matrix_population_for(candidate)
+    realized = _matrix_realized_conditions(population)
+    packet_result = _packet_oracle(
+        population=population,
+        member=population.members[0],
+        attempt=population.payload_lookup_account.attempts[0],
+        realized=realized,
+    )
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    checker_expected = checker_owner._expected_non_positive_disposition(
+        population=population,
+        member=population.members[0],
+        attempt=population.payload_lookup_account.attempts[0],
+    )
+
+    assert realized.relation_violations[0] is FinlandCompiledPositiveRelation.FORMULA_ACCOUNT
+    assert packet_result.disposition is FinlandAmendmentMemberDisposition.UNAVAILABLE
+    assert packet_result.citation == _PACKET_NON_VERIFIED_FORMULA_ROW
+    assert _producer_dispositions(product) == (FinlandAmendmentMemberDisposition.UNAVAILABLE,)
+    assert checker_expected is FinlandAmendmentMemberDisposition.UNAVAILABLE
+    assert (
+        type(
+            verify_finland_compiled_exact_section_replace(
+                checked_population=population,
+                product=product,
+            )
+        )
+        is FinlandCompiledExactSectionReplaceVerificationAgreement
+    )
+
+
+@pytest.mark.parametrize(
+    "witness",
+    _PRECEDENCE_WITNESSES,
+    ids=lambda witness: witness.name,
+)
+def test_seven_terminal_changing_precedence_pairs(
+    witness: _PrecedenceWitness,
+) -> None:
+    population = _matrix_population_for(witness.candidate)
+    realized = _matrix_realized_conditions(population)
+    packet_result = _packet_oracle(
+        population=population,
+        member=population.members[0],
+        attempt=population.payload_lookup_account.attempts[0],
+        realized=realized,
+    )
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    checker_expected = checker_owner._expected_non_positive_disposition(
+        population=population,
+        member=population.members[0],
+        attempt=population.payload_lookup_account.attempts[0],
+    )
+
+    assert witness.earlier in realized.relation_violations
+    assert witness.later in realized.relation_violations
+    assert realized.relation_violations.index(witness.earlier) < (realized.relation_violations.index(witness.later))
+    assert realized.relation_violations[0] is witness.earlier
+    assert packet_result.disposition is witness.expected_disposition
+    assert packet_result.citation == witness.expected_packet_citation
+    assert _producer_dispositions(product) == (witness.expected_disposition,)
+    assert checker_expected is witness.expected_disposition
+
+
+@pytest.mark.parametrize(
+    "pair",
+    _REALIZED_COFAILING_PAIRS,
+    ids=lambda pair: f"{pair[0].value}_before_{pair[1].value}",
+)
+def test_every_realized_cofailing_pair_is_packet_ordered(
+    pair: tuple[FinlandCompiledPositiveRelation, FinlandCompiledPositiveRelation],
+) -> None:
+    earlier, later = pair
+    scenarios = tuple(
+        scenario
+        for scenario in _FEASIBLE_STATE_MATRIX
+        if earlier in scenario.realized_relation_violations and later in scenario.realized_relation_violations
+    )
+
+    assert len(_REALIZED_COFAILING_PAIRS) == 77
+    assert _RELATION_PRECEDENCE_INDEX[earlier] < _RELATION_PRECEDENCE_INDEX[later]
+    assert scenarios
+    assert all(
+        scenario.realized_relation_violations.index(earlier) < scenario.realized_relation_violations.index(later)
+        for scenario in scenarios
+    )
+    scenario = scenarios[0]
+    population = scenario.build_population()
+    realized = _matrix_realized_conditions(population)
+    packet_result = _packet_oracle(
+        population=population,
+        member=population.members[0],
+        attempt=population.payload_lookup_account.attempts[0],
+        realized=realized,
+    )
+    product = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    checker_expected = checker_owner._expected_non_positive_disposition(
+        population=population,
+        member=population.members[0],
+        attempt=population.payload_lookup_account.attempts[0],
+    )
+
+    assert realized.relation_violations == scenario.realized_relation_violations
+    assert packet_result.disposition is scenario.expected_dispositions[0]
+    assert packet_result.citation == scenario.expected_packet_citations[0]
+    assert _producer_dispositions(product) == scenario.expected_dispositions
+    assert checker_expected is scenario.expected_dispositions[0]
 
 
 def test_rejected_member_is_a_direct_feasible_matrix_row() -> None:
     scenario = next(
         candidate
         for candidate in _FEASIBLE_STATE_MATRIX
-        if candidate.conditions
+        if candidate.advertised_conditions
         == (
             "global=normal",
             "member_disposition=rejected",

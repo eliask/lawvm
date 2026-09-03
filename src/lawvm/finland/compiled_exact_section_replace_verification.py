@@ -1203,17 +1203,7 @@ def _positive_relation_failure_disposition(
 ) -> FinlandAmendmentMemberDisposition:
     if relation is FinlandCompiledPositiveRelation.FORMULA_ACCOUNT:
         formula_account = population.formula_account
-        if (
-            formula_account is None
-            or population.invalid_input_commitments
-            or (
-                bool(population.members)
-                and all(
-                    candidate.disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-                    for candidate in population.members
-                )
-            )
-        ):
+        if formula_account is None or population.invalid_input_commitments:
             return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
         return FinlandAmendmentMemberDisposition.UNAVAILABLE
     if relation is FinlandCompiledPositiveRelation.POPULATION_SOURCE_ROOTS:
