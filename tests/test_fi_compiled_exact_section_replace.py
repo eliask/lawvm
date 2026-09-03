@@ -14,13 +14,18 @@ import pytest
 from lawvm.core.canonical_intent import IntentKind, NodeTarget
 from lawvm.core.expression_account import LanguageTag
 from lawvm.core.ir import IRNode, LegalAddress
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.finland import amendment_member_effect as member_effect_owner
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
+    FinlandAmendmentMemberEffect,
     FinlandAmendmentMemberEffectPopulation,
     FinlandMemberEffectCompileInputs,
+    FinlandMemberInvalidInputCode,
+    FinlandMemberInvalidInputCommitment,
+    FinlandMemberInvalidInputKind,
     FinlandMemberPayloadLookupAccount,
+    FinlandMemberPayloadLookupAttempt,
     FinlandMemberPayloadLookupFailure,
     FinlandMemberPayloadLookupPhase,
     FinlandMemberPayloadLookupTerminal,
@@ -33,6 +38,12 @@ from lawvm.finland.amendment_member_effect_check import (
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause import parse_clause
+from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionScope,
+    SourceExpressionScopeKind,
+    SourceExpressionSubReference,
+    source_expression_member_root,
+)
 from lawvm.finland.metadata import (
     get_johtolause_from_tree,
     get_johtolause_source_selection,
@@ -47,6 +58,7 @@ from lawvm.finland.source_coordinate_provenance import (
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceRequest,
 )
+from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandPhysicalOccurrenceDisposition,
     build_finland_source_formula_occurrence_terminal_account,
@@ -73,6 +85,9 @@ from lawvm.finland.compiled_exact_section_replace import (
     _compile_positive_terminal,
     _success_pairs,
     adapt_finland_amendment_member_effect_population,
+)
+from tests.test_fi_compiled_exact_section_replace_determinism import (
+    _synthetic_population,
 )
 
 
@@ -325,13 +340,9 @@ def test_primary_source_member_payload_action_and_claim_joins_are_exact(
         assert construction.replace_value is member.replace_intent
         assert construction.replace_value.kind is IntentKind.REPLACE
         assert type(construction.replace_value.target) is NodeTarget
-        assert construction.replace_value.target.address == LegalAddress(
-            path=(("section", member.label),)
-        )
+        assert construction.replace_value.target.address == LegalAddress(path=(("section", member.label),))
         assert construction.replace_action_root == member.replace_action_root
-        assert source.payload_binding_observation.binding.legal_target == (
-            construction.replace_value.target.address
-        )
+        assert source.payload_binding_observation.binding.legal_target == (construction.replace_value.target.address)
         assert occurrence.source_claims == FinlandCompiledExactSectionReplaceSourceClaims(
             temporal=FinlandCompiledSourceTemporalStatus.NOT_COMPUTED,
             applicability=FinlandCompiledApplicabilityStatus.NOT_COMPUTED,
@@ -393,10 +404,7 @@ def test_mixed_positive_and_binding_failure_conserves_both_member_terminals() ->
     positive_terminal, non_positive_terminal = account.member_terminals
     assert type(positive_terminal) is CompiledExactSectionReplace
     assert type(non_positive_terminal) is NonPositiveMember
-    assert (
-        non_positive_terminal.disposition
-        is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
-    )
+    assert non_positive_terminal.disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
     assert account.coverage.positive_terminal_total == 1
     assert account.coverage.non_positive_terminal_total == 1
     assert account.coverage.output_terminal_total == 2
@@ -404,39 +412,58 @@ def test_mixed_positive_and_binding_failure_conserves_both_member_terminals() ->
 
 
 def test_excess_lookup_attempt_is_one_account_residual_and_no_occurrence() -> None:
-    formula_account, source_population, coordinate, lookup_account, _population = _real_components()
-    excess = _excess_attempt(lookup_account.attempts[0], order=2)
-    lookup_with_excess = FinlandMemberPayloadLookupAccount(
-        expected_count=2,
-        supplied_count=3,
-        missing_count=0,
-        attempts=(*lookup_account.attempts, excess),
-    )
-    population = build_finland_amendment_member_effect_population(
-        request=_request(),
-        formula_account=formula_account,
-        source_expression_population=source_population,
-        coordinate_observation=coordinate,
-        payload_lookup_account=lookup_with_excess,
-    )
+    population = _synthetic_population(labels=("7", "8"), with_excess=True)
     check_finland_amendment_member_effect_population(population)
     account = adapt_finland_amendment_member_effect_population(checked_population=population)
-    assert all(type(terminal) is NonPositiveMember for terminal in account.member_terminals)
-    for terminal in account.member_terminals:
-        assert type(terminal) is NonPositiveMember
-        assert (
-            terminal.disposition
-            is FinlandAmendmentMemberDisposition.CONTRADICTION
-        )
+    _assert_complete_non_positive_account(
+        account=account,
+        population=population,
+        expected_dispositions=(
+            FinlandAmendmentMemberDisposition.CONTRADICTION,
+            FinlandAmendmentMemberDisposition.CONTRADICTION,
+        ),
+        upstream_residual_total=1,
+    )
     assert len(account.upstream_residuals) == 1
     residual = account.upstream_residuals[0]
     assert type(residual) is ConservedUpstreamResidual
     assert residual.residual_kind is ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT
-    assert residual.excess_lookup_attempt is excess
+    assert residual.excess_lookup_attempt is population.payload_lookup_account.attempts[2]
     assert residual.invalid_input_commitment is None
     assert account.coverage.upstream_residual_input_total == 1
     assert account.coverage.upstream_residual_terminal_total == 1
     assert account.coverage.output_terminal_total == 3
+
+
+def test_invalid_input_commitment_drives_integrity_terminals_and_residual() -> None:
+    commitment = FinlandMemberInvalidInputCommitment(
+        input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,
+        failure_code=FinlandMemberInvalidInputCode.SOURCE_EXPRESSION_POPULATION_INVALID,
+        supplied_root="sha256:" + "1" * 64,
+        recomputed_root="sha256:" + "2" * 64,
+    )
+    population = _synthetic_population(
+        labels=("7", "8"),
+        invalid_input_commitments=(commitment,),
+    )
+    check_finland_amendment_member_effect_population(population)
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    _assert_complete_non_positive_account(
+        account=account,
+        population=population,
+        expected_dispositions=(
+            FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+            FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+        ),
+        upstream_residual_total=1,
+    )
+    residual = account.upstream_residuals[0]
+    assert type(residual) is ConservedUpstreamResidual
+    assert residual.residual_kind is ConservedUpstreamResidualKind.INVALID_INPUT
+    assert residual.invalid_input_commitment is commitment
+    assert residual.excess_lookup_attempt is None
 
 
 def test_attrs_are_part_of_payload_value_commitment(
@@ -525,41 +552,20 @@ def test_equal_action_distinct_source_members_have_distinct_occurrence_ids(
     ).member_terminals[0]
     assert type(baseline) is CompiledExactSectionReplace
     source = baseline.occurrence.source
-    from lawvm.finland.johtolause.source_expression_population import (
-        SourceExpressionScope,
-        SourceExpressionScopeKind,
-    )
-
-    distinct_member = dataclasses.replace(
-        source.member,
-        chapter_scope=SourceExpressionScope(
-            SourceExpressionScopeKind.EXPLICIT,
-            "synthetic-distinct-source-scope",
-        ),
-    )
-    distinct_query = dataclasses.replace(
-        source.payload_binding_observation.lookup.query,
-        chapter="synthetic-distinct-source-scope",
-    )
-    distinct_lookup = dataclasses.replace(
-        source.payload_binding_observation.lookup,
-        query=distinct_query,
-    )
-    distinct_observation = dataclasses.replace(
-        source.payload_binding_observation,
-        lookup=distinct_lookup,
+    distinct_coordinate = dataclasses.replace(
+        source.coordinate,
+        quote_hash="sha256:" + "3" * 64,
     )
     distinct_source = dataclasses.replace(
         source,
-        member=distinct_member,
-        payload_binding_observation=distinct_observation,
+        coordinate=distinct_coordinate,
     )
     distinct_occurrence = dataclasses.replace(
         baseline.occurrence,
         source=distinct_source,
         construction=dataclasses.replace(baseline.occurrence.construction),
     )
-    assert distinct_member != source.member
+    assert distinct_coordinate != source.coordinate
     assert distinct_occurrence.construction.replace_value == baseline.occurrence.construction.replace_value
     assert distinct_occurrence.construction.replace_action_root == baseline.occurrence.construction.replace_action_root
     assert distinct_occurrence.occurrence_id != baseline.occurrence.occurrence_id
@@ -711,104 +717,427 @@ def test_source_constructor_rejects_member_shape_and_unbounded_dynamic_values(
     assert coverage is positive.occurrence.construction
 
 
+def _checked_disposition_population(
+    *,
+    disposition: FinlandAmendmentMemberDisposition,
+) -> FinlandAmendmentMemberEffectPopulation:
+    """Build checker-accepted rows for one existing non-positive disposition."""
+
+    population = _synthetic_population(labels=("7", "8"))
+    members: list[FinlandAmendmentMemberEffect] = []
+    attempts: list[FinlandMemberPayloadLookupAttempt] = []
+    for member, attempt in zip(
+        population.members,
+        population.payload_lookup_account.attempts,
+        strict=True,
+    ):
+        failure = FinlandMemberPayloadLookupFailure(
+            phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
+            exception_type="SyntheticNonPositiveDisposition",
+            detail="checked member retains an existing non-positive disposition",
+        )
+        members.append(
+            dataclasses.replace(
+                member,
+                payload_binding_observation=None,
+                payload=None,
+                payload_value_root=None,
+                replace_intent=None,
+                disposition=disposition,
+                detail=f"checked non-positive disposition {disposition.value}",
+                idempotence_proposition=None,
+            )
+        )
+        attempts.append(
+            dataclasses.replace(
+                attempt,
+                payload_binding_observation=None,
+                detached_payload=None,
+                payload_value_root=None,
+                failure=failure,
+                terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
+            )
+        )
+    lookup_account = dataclasses.replace(
+        population.payload_lookup_account,
+        attempts=tuple(attempts),
+    )
+    return dataclasses.replace(
+        population,
+        members=tuple(members),
+        coverage_owned=0,
+        coverage_residual=len(members),
+        payload_lookup_account=lookup_account,
+    )
+
+
+def _checked_action_family_population(
+    *,
+    clause: str,
+    source_action: SourceVerb,
+    labels: tuple[str, ...],
+) -> FinlandAmendmentMemberEffectPopulation:
+    """Build the checked boundary from a typed outside-profile source action."""
+
+    baseline = _synthetic_population(labels=labels)
+    formula_account = baseline.formula_account
+    assert formula_account is not None
+    parsed = parse_clause(
+        clause,
+        statute_id=baseline.request.affecting_work_id,
+        source_expression_request=baseline.request.source_expression_request,
+    )
+    source_population = parsed.source_expression_population
+    assert source_population is not None
+    assert source_population.observed_actions == (source_action,)
+    population = build_finland_amendment_member_effect_population(
+        request=baseline.request,
+        formula_account=formula_account,
+        source_expression_population=source_population,
+        coordinate_observation=None,
+    )
+    check_finland_amendment_member_effect_population(population)
+    return population
+
+
+def _checked_source_shape_population(
+    *,
+    family_name: str,
+) -> FinlandAmendmentMemberEffectPopulation:
+    """Retain accepted rows while changing only a checked source shape."""
+
+    population = _synthetic_population(labels=("7", "8"))
+    formula_account = population.formula_account
+    assert formula_account is not None
+    members: list[FinlandAmendmentMemberEffect] = []
+    attempts: list[FinlandMemberPayloadLookupAttempt] = []
+    for member, attempt in zip(
+        population.members,
+        population.payload_lookup_account.attempts,
+        strict=True,
+    ):
+        reference = member.member_reference
+        assert reference is not None
+        if family_name == "descendant":
+            changed_reference = dataclasses.replace(
+                reference,
+                subreferences=(SourceExpressionSubReference(item="1"),),
+            )
+        elif family_name == "facet":
+            changed_reference = dataclasses.replace(
+                reference,
+                subreferences=(SourceExpressionSubReference(facet=FacetKind.HEADING),),
+            )
+        elif family_name == "ambiguous_scope":
+            changed_reference = dataclasses.replace(
+                reference,
+                chapter_scope=SourceExpressionScope(
+                    SourceExpressionScopeKind.EXPLICIT,
+                    "synthetic-chapter",
+                ),
+            )
+        else:
+            raise AssertionError(f"unknown source shape family: {family_name}")
+        binding_observation = member.payload_binding_observation
+        assert binding_observation is not None
+        if family_name == "ambiguous_scope":
+            changed_query = dataclasses.replace(
+                binding_observation.lookup.query,
+                chapter=changed_reference.chapter_scope.value,
+            )
+            changed_lookup = dataclasses.replace(
+                binding_observation.lookup,
+                query=changed_query,
+            )
+            changed_binding_observation = dataclasses.replace(
+                binding_observation,
+                lookup=changed_lookup,
+            )
+        else:
+            changed_binding_observation = binding_observation
+        changed_identity = member_effect_owner._member_identity_digest(
+            request=population.request,
+            label=member.label,
+            byte_span=member.source_byte_span,
+            quote_hash=member.quote_hash,
+            formula_account_root=formula_account.evidence_root,
+            member_reference=changed_reference,
+            source_expression_observation_root=(member.source_expression_observation_root),
+            coordinate_observation_root=member.coordinate_observation_root,
+            coordinate_member_root=member.coordinate_member_root,
+        )
+        idempotence_proposition = member.idempotence_proposition
+        assert idempotence_proposition is not None
+        members.append(
+            dataclasses.replace(
+                member,
+                member_reference=changed_reference,
+                payload_binding_observation=changed_binding_observation,
+                member_identity=changed_identity,
+                detail=f"accepted row has checked {family_name} source shape",
+                idempotence_proposition=dataclasses.replace(
+                    idempotence_proposition,
+                    member_identity=changed_identity,
+                    source_expression_member_root=source_expression_member_root(changed_reference),
+                ),
+            )
+        )
+        attempts.append(
+            dataclasses.replace(
+                attempt,
+                chapter_scope=changed_reference.chapter_scope.value,
+                part_scope=changed_reference.part_scope.value,
+                member_reference=changed_reference,
+                payload_binding_observation=(
+                    changed_binding_observation
+                    if family_name == "ambiguous_scope"
+                    else attempt.payload_binding_observation
+                ),
+            )
+        )
+    lookup_account = dataclasses.replace(
+        population.payload_lookup_account,
+        attempts=tuple(attempts),
+    )
+    return dataclasses.replace(
+        population,
+        members=tuple(members),
+        payload_lookup_account=lookup_account,
+    )
+
+
+def _checked_uncomputed_payload_population() -> FinlandAmendmentMemberEffectPopulation:
+    """Retain binding evidence while withholding every detached payload value."""
+
+    population = _synthetic_population(labels=("7", "8"))
+    members = tuple(
+        dataclasses.replace(
+            member,
+            payload=None,
+            payload_value_root=None,
+            replace_intent=None,
+            disposition=(FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED),
+            detail="checked payload value is deliberately not computed",
+            idempotence_proposition=None,
+        )
+        for member in population.members
+    )
+    return dataclasses.replace(
+        population,
+        members=members,
+        coverage_owned=0,
+        coverage_residual=len(members),
+    )
+
+
+def _assert_complete_non_positive_account(
+    *,
+    account: FinlandCompiledExactSectionReplaceAccount,
+    population: FinlandAmendmentMemberEffectPopulation,
+    expected_dispositions: tuple[FinlandAmendmentMemberDisposition, ...] | None = None,
+    upstream_residual_total: int = 0,
+) -> None:
+    """Assert the adapter's complete negative account, including cardinalities."""
+
+    member_count = len(population.members)
+    assert len(account.member_terminals) == member_count
+    assert all(type(terminal) is NonPositiveMember for terminal in account.member_terminals)
+    assert not any(type(terminal) is CompiledExactSectionReplace for terminal in account.member_terminals)
+    assert all(not hasattr(terminal, "occurrence") for terminal in account.member_terminals)
+    if expected_dispositions is not None:
+        assert (
+            tuple(terminal.disposition for terminal in account.member_terminals if type(terminal) is NonPositiveMember)
+            == expected_dispositions
+        )
+    assert account.coverage == FinlandCompiledOccurrenceCoverage(
+        input_member_total=member_count,
+        member_terminal_total=member_count,
+        positive_terminal_total=0,
+        non_positive_terminal_total=member_count,
+        upstream_residual_input_total=upstream_residual_total,
+        upstream_residual_terminal_total=upstream_residual_total,
+        output_terminal_total=member_count + upstream_residual_total,
+    )
+    assert len(account.upstream_residuals) == upstream_residual_total
+
+
 @pytest.mark.parametrize(
-    ("case_name", "disposition"),
+    "disposition",
     (
-        ("insert", FinlandAmendmentMemberDisposition.UNSUPPORTED),
-        ("repeal", FinlandAmendmentMemberDisposition.UNSUPPORTED),
-        ("text_patch", FinlandAmendmentMemberDisposition.UNSUPPORTED),
-        ("move", FinlandAmendmentMemberDisposition.UNSUPPORTED),
-        ("descendant", FinlandAmendmentMemberDisposition.REJECTED),
-        ("facet", FinlandAmendmentMemberDisposition.REJECTED),
-        ("ambiguous_scope", FinlandAmendmentMemberDisposition.AMBIGUOUS),
-        ("unavailable", FinlandAmendmentMemberDisposition.UNAVAILABLE),
-        ("unaccounted", FinlandAmendmentMemberDisposition.UNACCOUNTED),
-        ("contradiction", FinlandAmendmentMemberDisposition.CONTRADICTION),
-        (
-            "source_account_integrity",
-            FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
-        ),
-        (
-            "binding_unavailable",
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
-        ),
-        (
-            "payload_value_unavailable",
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_UNAVAILABLE,
-        ),
+        FinlandAmendmentMemberDisposition.REJECTED,
+        FinlandAmendmentMemberDisposition.UNSUPPORTED,
+        FinlandAmendmentMemberDisposition.AMBIGUOUS,
+        FinlandAmendmentMemberDisposition.UNAVAILABLE,
+        FinlandAmendmentMemberDisposition.UNACCOUNTED,
+        FinlandAmendmentMemberDisposition.CONTRADICTION,
+        FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+        FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE,
+        FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_UNAVAILABLE,
     ),
 )
-def test_nearby_action_scope_and_residual_cases_are_typed_non_positive(
-    case_name: str,
+def test_checked_non_positive_disposition_crosswalk_is_adapter_total(
     disposition: FinlandAmendmentMemberDisposition,
 ) -> None:
-    population = _all_unavailable_population()
-    member = dataclasses.replace(
-        population.members[0],
+    population = _checked_disposition_population(
         disposition=disposition,
-        detail=f"nearby {case_name} case remains outside positive compilation",
     )
-    relation = FinlandCompiledMemberSourceRelation(
-        source_order=0,
-        member_effect=member,
-        lookup_attempt=population.payload_lookup_account.attempts[0],
-        invalid_input_commitments=(),
+    check_finland_amendment_member_effect_population(population)
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
     )
-    terminal = NonPositiveMember(source_relation=relation, disposition=disposition)
-    assert terminal.disposition is disposition
-    assert not hasattr(terminal, "occurrence")
+    _assert_complete_non_positive_account(
+        account=account,
+        population=population,
+        expected_dispositions=(disposition, disposition),
+    )
+    assert all(
+        terminal.source_relation.member_effect.disposition is disposition
+        for terminal in account.member_terminals
+        if type(terminal) is NonPositiveMember
+    )
 
 
-def test_uncomputed_payload_value_is_a_typed_non_positive_terminal(
-    real_population: FinlandAmendmentMemberEffectPopulation,
-) -> None:
-    accepted = real_population.members[0]
-    member = dataclasses.replace(
-        accepted,
-        payload=None,
-        payload_value_root=None,
-        replace_intent=None,
-        disposition=(
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+@pytest.mark.parametrize(
+    ("family_name", "source_action", "clause", "labels"),
+    (
+        (
+            "insert",
+            SourceVerb.LISATA,
+            "lisätään asetukseen (11/2098) 7 ja 8 § seuraavasti:",
+            ("7", "8"),
         ),
-        detail="payload value is deliberately not computed",
-        idempotence_proposition=None,
-    )
-    relation = FinlandCompiledMemberSourceRelation(
-        source_order=0,
-        member_effect=member,
-        lookup_attempt=real_population.payload_lookup_account.attempts[0],
-        invalid_input_commitments=(),
-    )
-    terminal = NonPositiveMember(
-        source_relation=relation,
-        disposition=member.disposition,
-    )
-    assert (
-        terminal.disposition
-        is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
-    )
-    assert not hasattr(terminal, "occurrence")
-
-
-def test_descendant_or_facet_source_member_is_not_a_positive_occurrence(
-    real_population: FinlandAmendmentMemberEffectPopulation,
+        (
+            "repeal",
+            SourceVerb.KUMOTA,
+            "kumotaan asetuksen (11/2098) 7 ja 8 §:",
+            ("7", "8"),
+        ),
+        (
+            "text_patch",
+            SourceVerb.MUUTTAA,
+            "muutetaan asetuksen (11/2098) 7 §:n 1 momentti seuraavasti:",
+            ("7",),
+        ),
+        (
+            "move",
+            SourceVerb.SIIRTAA,
+            "siirretään asetuksen (11/2098) 7 ja 8 § seuraavasti:",
+            ("7", "8"),
+        ),
+    ),
+    ids=("insert", "repeal", "text_patch", "move"),
+)
+def test_checked_outside_action_family_is_adapter_total(
+    family_name: str,
+    source_action: SourceVerb,
+    clause: str,
+    labels: tuple[str, ...],
 ) -> None:
-    positive = adapt_finland_amendment_member_effect_population(
-        checked_population=real_population,
-    ).member_terminals[0]
-    assert type(positive) is CompiledExactSectionReplace
-    source = positive.occurrence.source
-    from lawvm.finland.johtolause.source_expression_population import (
-        SourceExpressionSubReference,
+    population = _checked_action_family_population(
+        clause=clause,
+        source_action=source_action,
+        labels=labels,
+    )
+    assert population.invalid_input_commitments
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    _assert_complete_non_positive_account(
+        account=account,
+        population=population,
+        expected_dispositions=(FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,) * len(labels),
+        upstream_residual_total=len(population.invalid_input_commitments),
+    )
+    assert all(
+        residual.residual_kind is ConservedUpstreamResidualKind.INVALID_INPUT for residual in account.upstream_residuals
+    ), family_name
+
+
+@pytest.mark.parametrize(
+    "family_name",
+    ("descendant", "facet", "ambiguous_scope"),
+    ids=("descendant", "facet", "ambiguous_scope"),
+)
+def test_checked_descendant_facet_and_scope_rows_are_adapter_non_positive(
+    family_name: str,
+) -> None:
+    population = _checked_source_shape_population(family_name=family_name)
+    check_finland_amendment_member_effect_population(population)
+    assert all(member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED for member in population.members)
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    _assert_complete_non_positive_account(account=account, population=population)
+    assert all(
+        terminal.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED
+        for terminal in account.member_terminals
+        if type(terminal) is NonPositiveMember
+    )
+    expected_disposition = (
+        FinlandAmendmentMemberDisposition.AMBIGUOUS
+        if family_name == "ambiguous_scope"
+        else FinlandAmendmentMemberDisposition.UNSUPPORTED
+    )
+    assert all(
+        terminal.disposition is expected_disposition
+        for terminal in account.member_terminals
+        if type(terminal) is NonPositiveMember
     )
 
-    descendant = dataclasses.replace(
-        source.member,
-        subreferences=(SourceExpressionSubReference(item="1"),),
+
+@pytest.mark.parametrize(
+    "family_name",
+    ("descendant", "facet", "ambiguous_scope"),
+    ids=("descendant", "facet", "ambiguous_scope"),
+)
+def test_positive_source_constructor_keeps_shape_invariants_as_backstops(
+    family_name: str,
+) -> None:
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=_synthetic_population(),
     )
-    with pytest.raises(ValueError, match="cannot have subreferences"):
-        dataclasses.replace(source, member=descendant)
+    terminal = account.member_terminals[0]
+    assert type(terminal) is CompiledExactSectionReplace
+    source = terminal.occurrence.source
+    if family_name == "descendant":
+        changed_member = dataclasses.replace(
+            source.member,
+            subreferences=(SourceExpressionSubReference(item="1"),),
+        )
+        message = "cannot have subreferences"
+    elif family_name == "facet":
+        changed_member = dataclasses.replace(
+            source.member,
+            subreferences=(SourceExpressionSubReference(facet=FacetKind.HEADING),),
+        )
+        message = "cannot have subreferences"
+    else:
+        changed_member = dataclasses.replace(
+            source.member,
+            chapter_scope=SourceExpressionScope(
+                SourceExpressionScopeKind.EXPLICIT,
+                "synthetic-chapter",
+            ),
+        )
+        message = "requires unspecified scope"
+    with pytest.raises(ValueError, match=message):
+        dataclasses.replace(source, member=changed_member)
+
+
+def test_checked_uncomputed_payload_is_adapter_non_positive() -> None:
+    population = _checked_uncomputed_payload_population()
+    check_finland_amendment_member_effect_population(population)
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    _assert_complete_non_positive_account(
+        account=account,
+        population=population,
+        expected_dispositions=(
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
+        ),
+    )
 
 
 def test_no_plan_state_admission_outcome_authorization_or_public_codec_fields() -> None:

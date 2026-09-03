@@ -53,8 +53,11 @@ from lawvm.finland.amendment_member_effect_check import (
 )
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
+    ConservedUpstreamResidual,
+    ConservedUpstreamResidualKind,
     FinlandCompiledExactSectionReplaceAccount,
     FinlandCompiledOccurrenceIntrinsicCollision,
+    NonPositiveMember,
     _success_pairs,
     adapt_finland_amendment_member_effect_population,
 )
@@ -92,6 +95,8 @@ from lawvm.finland.source_revision_physical_occurrence import (
     FinlandSourceRevisionPhysicalOccurrence,
     FinlandSourceStructuralAnchor,
 )
+
+
 def _digest(fill: str) -> str:
     return "sha256:" + fill * 64
 
@@ -412,10 +417,7 @@ def test_equal_action_source_members_have_distinct_occurrences() -> None:
     assert first_occurrence.source.coordinate != second_occurrence.source.coordinate
     assert first_occurrence.source.coordinate.quote_hash != second_occurrence.source.coordinate.quote_hash
     assert first_occurrence.construction.replace_value == second_occurrence.construction.replace_value
-    assert (
-        first_occurrence.construction.replace_action_root
-        == second_occurrence.construction.replace_action_root
-    )
+    assert first_occurrence.construction.replace_action_root == second_occurrence.construction.replace_action_root
     assert first_occurrence.occurrence_id != second_occurrence.occurrence_id
     assert first.coverage.positive_terminal_total == 1
     assert second.coverage.positive_terminal_total == 1
@@ -444,9 +446,7 @@ def test_success_root_sorts_positive_pairs_and_account_sorts_residual_storage() 
         )
     )
     assert len(account.upstream_residuals) == 3
-    assert _success_pairs(tuple(reversed(account.member_terminals))) == _success_pairs(
-        account.member_terminals
-    )
+    assert _success_pairs(tuple(reversed(account.member_terminals))) == _success_pairs(account.member_terminals)
 
     reordered = FinlandCompiledExactSectionReplaceAccount(
         source_population=account.source_population,
@@ -456,6 +456,68 @@ def test_success_root_sorts_positive_pairs_and_account_sorts_residual_storage() 
     )
     assert reordered.successful_population_root == account.successful_population_root
     assert reordered.account_root == account.account_root
+
+
+def test_duplicate_invalid_input_residuals_have_distinct_occurrences() -> None:
+    """Duplicate checked residual units remain distinct account terminals."""
+
+    commitment = FinlandMemberInvalidInputCommitment(
+        input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,
+        failure_code=FinlandMemberInvalidInputCode.SOURCE_EXPRESSION_POPULATION_INVALID,
+        supplied_root=_digest("1"),
+        recomputed_root=_digest("2"),
+    )
+    population = _synthetic_population(
+        labels=("7", "8"),
+        invalid_input_commitments=(commitment, commitment),
+    )
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+
+    assert len(account.member_terminals) == len(population.members)
+    assert all(type(terminal) is NonPositiveMember for terminal in account.member_terminals)
+    assert [terminal.disposition for terminal in account.member_terminals if type(terminal) is NonPositiveMember] == [
+        FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    ] * len(population.members)
+    assert not any(type(terminal) is CompiledExactSectionReplace for terminal in account.member_terminals)
+
+    residuals = account.upstream_residuals
+    assert len(residuals) == 2
+    assert all(type(residual) is ConservedUpstreamResidual for residual in residuals)
+    assert all(residual.residual_kind is ConservedUpstreamResidualKind.INVALID_INPUT for residual in residuals)
+    assert [residual.unit_occurrence_index for residual in residuals] == [0, 1]
+    assert len({residual.residual_id for residual in residuals}) == 2
+    assert [residual.invalid_input_commitment for residual in residuals] == [commitment, commitment]
+    assert all(residual.excess_lookup_attempt is None for residual in residuals)
+
+    assert account.coverage.input_member_total == len(population.members)
+    assert account.coverage.member_terminal_total == len(population.members)
+    assert account.coverage.positive_terminal_total == 0
+    assert account.coverage.non_positive_terminal_total == len(population.members)
+    assert account.coverage.upstream_residual_input_total == 2
+    assert account.coverage.upstream_residual_terminal_total == 2
+    assert account.coverage.output_terminal_total == len(population.members) + 2
+
+    repeated = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    assert repeated.account_root == account.account_root
+    assert repeated.successful_population_root == account.successful_population_root
+    assert [residual.unit_occurrence_index for residual in repeated.upstream_residuals] == [0, 1]
+    assert [residual.residual_id for residual in repeated.upstream_residuals] == [
+        residual.residual_id for residual in residuals
+    ]
+
+    reordered = FinlandCompiledExactSectionReplaceAccount(
+        source_population=account.source_population,
+        member_terminals=account.member_terminals,
+        upstream_residuals=tuple(reversed(residuals)),
+        coverage=account.coverage,
+    )
+    assert sorted(residual.unit_occurrence_index for residual in reordered.upstream_residuals) == [0, 1]
+    assert reordered.account_root == account.account_root
+    assert reordered.successful_population_root == account.successful_population_root
 
 
 def test_attrs_are_included_in_payload_action_and_account_commitments() -> None:
@@ -482,10 +544,7 @@ def test_attrs_are_included_in_payload_action_and_account_commitments() -> None:
     )
     assert baseline.account_root != perturbed.account_root
     # The source occurrence domain excludes the action root by contract.
-    assert (
-        baseline_terminal.occurrence.occurrence_id
-        == perturbed_terminal.occurrence.occurrence_id
-    )
+    assert baseline_terminal.occurrence.occurrence_id == perturbed_terminal.occurrence.occurrence_id
 
 
 def test_family_generic_request_is_eligible_without_statute_dispatch() -> None:
@@ -504,9 +563,7 @@ def test_family_generic_request_is_eligible_without_statute_dispatch() -> None:
 
 
 def test_duplicate_intrinsic_source_member_is_collision_not_ordinal_repair() -> None:
-    account = adapt_finland_amendment_member_effect_population(
-        checked_population=_synthetic_population()
-    )
+    account = adapt_finland_amendment_member_effect_population(checked_population=_synthetic_population())
     terminal = _accepted_terminal(account)
     with pytest.raises(
         FinlandCompiledOccurrenceIntrinsicCollision,

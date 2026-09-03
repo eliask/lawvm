@@ -38,6 +38,7 @@ from lawvm.finland.amendment_member_effect_check import (
 )
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionMemberReference,
+    SourceExpressionScopeKind,
     SourceExpressionSubReference,
     source_expression_member_root,
 )
@@ -62,19 +63,13 @@ from lawvm.finland.source_revision_physical_occurrence import (
 
 
 _OCCURRENCE_DOMAIN = "fi.compiled_exact_section_replace_occurrence.v1"
-_SUCCESS_POPULATION_DOMAIN = (
-    "fi.compiled_exact_section_replace_success_population.v1"
-)
+_SUCCESS_POPULATION_DOMAIN = "fi.compiled_exact_section_replace_success_population.v1"
 _ACCOUNT_DOMAIN = "fi.compiled_exact_section_replace_account.v1"
+_UPSTREAM_RESIDUAL_DOMAIN = "fi.compiled_exact_section_replace_residual.v1"
 _COMPILED_PROFILE_ID = "lawvm.fi.compiled_exact_whole_section_replace.v1"
-_PRODUCER_ID = (
-    "lawvm.finland.member_effect_to_compiled_exact_section_replace_adapter.v1"
-)
+_PRODUCER_ID = "lawvm.finland.member_effect_to_compiled_exact_section_replace_adapter.v1"
 _JURISDICTION = "FI"
 _MAX_DECLARED_MEMBERS = 64
-_MAX_INVALID_INPUT_COMMITMENTS = 2
-_MAX_UPSTREAM_RESIDUALS = 66
-_MAX_OUTPUT_TERMINALS = _MAX_DECLARED_MEMBERS + _MAX_UPSTREAM_RESIDUALS
 _MAX_SOURCE_BYTE_SEGMENTS = 64
 _MAX_SOURCE_EVIDENCE_REFS = 64
 _MAX_BINDING_PROOF_REFS = 64
@@ -128,6 +123,16 @@ class ConservedUpstreamResidualKind(Enum):
     INVALID_INPUT = "invalid_input"
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class _ResidualCoordinate:
+    """Canonical coordinate for one occurrence of an upstream residual unit."""
+
+    residual_kind: str
+    source_order: int
+    unit_root: str
+    unit_occurrence_index: int
+
+
 def _require_sha256(value: str, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise ValueError(f"{field_name} must be a sha256 digest")
@@ -137,13 +142,7 @@ def _require_sha256(value: str, field_name: str) -> str:
 
 
 def _require_bounded_text(value: str, field_name: str, maximum: int = 400) -> str:
-    if (
-        type(value) is not str
-        or not value
-        or not value.strip()
-        or value != value.strip()
-        or len(value) > maximum
-    ):
+    if type(value) is not str or not value or not value.strip() or value != value.strip() or len(value) > maximum:
         raise ValueError(f"{field_name} must be bounded exact non-blank text")
     return value
 
@@ -187,9 +186,7 @@ def _subreference_projection(
         "facet": reference.facet.value if reference.facet is not None else None,
         "special": reference.special,
         "dotted_coordinate": (
-            list(reference.dotted_coordinate.parts)
-            if reference.dotted_coordinate is not None
-            else None
+            list(reference.dotted_coordinate.parts) if reference.dotted_coordinate is not None else None
         ),
     }
 
@@ -199,11 +196,14 @@ def _intrinsic_member_projection(
 ) -> dict[str, JsonValue]:
     if type(member) is not SourceExpressionMemberReference:
         raise TypeError("compiled source member must be exactly typed")
-    subreferences = [
-        _subreference_projection(reference) for reference in member.subreferences
-    ]
+    subreferences = [_subreference_projection(reference) for reference in member.subreferences]
     if subreferences:
         raise ValueError("exact whole-section source member cannot have subreferences")
+    if (
+        member.chapter_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+        or member.part_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+    ):
+        raise ValueError("exact whole-section source member requires unspecified scope")
     return {
         "label": member.label,
         "scope": _scope_projection(member),
@@ -217,9 +217,7 @@ def _coordinate_projection(
     if type(coordinate) is not FinlandSourceCoordinateMember:
         raise TypeError("compiled source coordinate must be exactly typed")
     return {
-        "source_byte_segments": [
-            list(segment) for segment in sorted(coordinate.source_byte_span.segments)
-        ],
+        "source_byte_segments": [list(segment) for segment in sorted(coordinate.source_byte_span.segments)],
         "quote_hash": coordinate.quote_hash,
     }
 
@@ -245,9 +243,7 @@ def _binding_projection(binding: PayloadRealizationBinding) -> dict[str, JsonVal
             "language": expression.language.value,
             "address": _address_projection(binding.payload_expression_ref.address),
         },
-        "payload_source_address": _address_projection(
-            binding.payload_source_address
-        ),
+        "payload_source_address": _address_projection(binding.payload_source_address),
         "payload_source_unit_id": binding.payload_source_unit_id,
         "relation": binding.relation.value,
         "binding_status": binding.binding_status.value,
@@ -304,8 +300,7 @@ class FinlandCompiledExactSectionReplaceSource:
         )
         occurrence = self.formula_account.occurrence
         if (
-            self.formula_account.disposition
-            is not FinlandPhysicalOccurrenceDisposition.VERIFIED
+            self.formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED
             or occurrence is None
             or self.formula_account.source_witness_record_leaf_hash is None
         ):
@@ -322,15 +317,9 @@ class FinlandCompiledExactSectionReplaceSource:
         binding = observation.binding
         _intrinsic_member_projection(member)
         expected_labels = self.request.source_expression_request.expected_labels
-        if (
-            member.source_order != coordinate.source_order
-            or member.label != coordinate.label
-        ):
+        if member.source_order != coordinate.source_order or member.label != coordinate.label:
             raise ValueError("compiled source member and coordinate do not join")
-        if (
-            member.source_order >= len(expected_labels)
-            or expected_labels[member.source_order] != member.label
-        ):
+        if member.source_order >= len(expected_labels) or expected_labels[member.source_order] != member.label:
             raise ValueError("compiled source member is outside the request denominator")
         if not 1 <= len(coordinate.source_byte_span.segments) <= _MAX_SOURCE_BYTE_SEGMENTS:
             raise ValueError("compiled source byte segments exceed the bounded shape")
@@ -356,8 +345,7 @@ class FinlandCompiledExactSectionReplaceSource:
             or query.label != member.label
             or query.chapter != member.chapter_scope.value
             or query.part != member.part_scope.value
-            or observation.lookup.candidate_unit_ids
-            != (binding.payload_source_unit_id,)
+            or observation.lookup.candidate_unit_ids != (binding.payload_source_unit_id,)
             or observation.lookup.lookup_status != "unique"
             or observation.lookup.body_lookup_status != "unique"
             or observation.lookup.payload_basis != "body_inventory"
@@ -365,8 +353,7 @@ class FinlandCompiledExactSectionReplaceSource:
         ):
             raise ValueError("compiled source payload correspondence does not join member")
         if (
-            observation.formula_source_artifact_id
-            != self.request.profile.source_artifact_id
+            observation.formula_source_artifact_id != self.request.profile.source_artifact_id
             or observation.formula_source_revision_id != occurrence.source_revision_id
             or observation.formula_manifestation_id != occurrence.manifestation_id
             or observation.formula_occurrence_id != occurrence.physical_occurrence_id
@@ -378,8 +365,7 @@ class FinlandCompiledExactSectionReplaceSource:
             binding.payload_subtree_digest is None
             or binding.payload_subtree_digest != observation.payload_expression_digest
             or observation.native_source_digest.digest_algorithm != "sha256"
-            or f"sha256:{observation.native_source_digest.digest}"
-            != occurrence.source_revision_id
+            or f"sha256:{observation.native_source_digest.digest}" != occurrence.source_revision_id
             or observation.payload_expression_digest.digest_algorithm != "sha256"
         ):
             raise ValueError("compiled source digest correspondence is not exact")
@@ -457,15 +443,9 @@ class FinlandCompiledExactSectionReplaceSourceClaims:
             raise ValueError("compiled applicability status must be NOT_COMPUTED")
         if self.lineage is not FinlandCompiledLineageStatus.NOT_ASSERTED:
             raise ValueError("compiled lineage status must be NOT_ASSERTED")
-        if (
-            self.contextual_binding_need
-            is not FinlandCompiledContextualBindingNeed.NOT_REQUIRED
-        ):
+        if self.contextual_binding_need is not FinlandCompiledContextualBindingNeed.NOT_REQUIRED:
             raise ValueError("compiled contextual binding need must be NOT_REQUIRED")
-        if (
-            self.expected_topology
-            is not ExpectedTopologyConsequence.TOPOLOGY_PRESERVED
-        ):
+        if self.expected_topology is not ExpectedTopologyConsequence.TOPOLOGY_PRESERVED:
             raise ValueError("compiled expected topology must be TopologyPreserved")
 
 
@@ -493,9 +473,7 @@ def _occurrence_preimage(
         "source_witness_record_leaf_hash": witness_root,
         "source_member": _intrinsic_member_projection(source.member),
         "source_coordinate": _coordinate_projection(source.coordinate),
-        "payload_correspondence": _binding_projection(
-            source.payload_binding_observation.binding
-        ),
+        "payload_correspondence": _binding_projection(source.payload_binding_observation.binding),
     }
 
 
@@ -554,37 +532,19 @@ class FinlandCompiledMemberSourceRelation:
         if self.lookup_attempt.source_order != self.source_order:
             raise ValueError("compiled member lookup source order does not join")
         member_reference = self.member_effect.member_reference
-        if (
-            member_reference is not None
-            and member_reference.source_order != self.source_order
-        ):
+        if member_reference is not None and member_reference.source_order != self.source_order:
             raise ValueError("compiled member reference source order does not join")
         if (
             self.lookup_attempt.member_label != self.member_effect.label
-            and self.member_effect.disposition
-            is not FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+            and self.member_effect.disposition is not FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
         ):
             raise ValueError("compiled member lookup label does not join effect")
         if type(self.invalid_input_commitments) is not tuple:
             raise TypeError("compiled member integrity commitments must be a tuple")
-        if len(self.invalid_input_commitments) > _MAX_INVALID_INPUT_COMMITMENTS:
-            raise ValueError("compiled member integrity commitments exceed the bound")
         if any(
-            type(commitment) is not FinlandMemberInvalidInputCommitment
-            for commitment in self.invalid_input_commitments
+            type(commitment) is not FinlandMemberInvalidInputCommitment for commitment in self.invalid_input_commitments
         ):
             raise TypeError("compiled member integrity commitment is not typed")
-        commitment_roots = sorted(
-            commitment.commitment_root
-            for commitment in self.invalid_input_commitments
-        )
-        for index in range(1, len(commitment_roots)):
-            previous = commitment_roots[index - 1]
-            current = commitment_roots[index]
-            if previous == current:
-                raise FinlandCompiledOccurrenceIntrinsicCollision(
-                    "duplicate invalid-input commitment has no intrinsic coordinate"
-                )
 
 
 @final
@@ -608,20 +568,16 @@ class CompiledExactSectionReplace:
             raise ValueError("positive terminal requires an observed lookup attempt")
         if (
             attempt.member_reference != member.member_reference
-            or attempt.payload_binding_observation
-            != member.payload_binding_observation
+            or attempt.payload_binding_observation != member.payload_binding_observation
             or attempt.detached_payload is not member.payload
             or attempt.payload_value_root != member.payload_value_root
             or member.member_reference != self.occurrence.source.member
             or member.coordinate_member != self.occurrence.source.coordinate
-            or member.payload_binding_observation
-            != self.occurrence.source.payload_binding_observation
+            or member.payload_binding_observation != self.occurrence.source.payload_binding_observation
             or member.payload != self.occurrence.construction.payload
-            or member.payload_value_root
-            != self.occurrence.construction.payload_value_root
+            or member.payload_value_root != self.occurrence.construction.payload_value_root
             or member.replace_intent != self.occurrence.construction.replace_value
-            or member.replace_action_root
-            != self.occurrence.construction.replace_action_root
+            or member.replace_action_root != self.occurrence.construction.replace_action_root
         ):
             raise ValueError("positive terminal occurrence does not join member effect")
 
@@ -629,7 +585,7 @@ class CompiledExactSectionReplace:
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class NonPositiveMember:
-    """Declared-member terminal that cannot carry a compiled occurrence."""
+    """Adapter-selected member terminal that cannot carry an occurrence."""
 
     source_relation: FinlandCompiledMemberSourceRelation
     disposition: FinlandAmendmentMemberDisposition
@@ -641,8 +597,6 @@ class NonPositiveMember:
             raise TypeError("non-positive terminal disposition must be exactly typed")
         if self.disposition is FinlandAmendmentMemberDisposition.ACCEPTED:
             raise ValueError("accepted disposition cannot enter a non-positive terminal")
-        if self.source_relation.member_effect.disposition is not self.disposition:
-            raise ValueError("non-positive terminal disposition does not join member")
 
 
 FinlandCompiledMemberTerminal = CompiledExactSectionReplace | NonPositiveMember
@@ -656,26 +610,51 @@ class ConservedUpstreamResidual:
     residual_kind: ConservedUpstreamResidualKind
     excess_lookup_attempt: FinlandMemberPayloadLookupAttempt | None
     invalid_input_commitment: FinlandMemberInvalidInputCommitment | None
+    source_population_root: str
+    unit_occurrence_index: int
+    residual_id: str = field(init=False)
 
     def __post_init__(self) -> None:
         if type(self.residual_kind) is not ConservedUpstreamResidualKind:
             raise TypeError("upstream residual kind must be exactly typed")
         if self.residual_kind is ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT:
             if (
-                type(self.excess_lookup_attempt)
-                is not FinlandMemberPayloadLookupAttempt
-                or self.excess_lookup_attempt.terminal
-                is not FinlandMemberPayloadLookupTerminal.EXCESS
+                type(self.excess_lookup_attempt) is not FinlandMemberPayloadLookupAttempt
+                or self.excess_lookup_attempt.terminal is not FinlandMemberPayloadLookupTerminal.EXCESS
                 or self.invalid_input_commitment is not None
             ):
                 raise ValueError("excess residual must carry only one excess attempt")
         elif self.residual_kind is ConservedUpstreamResidualKind.INVALID_INPUT:
             if (
-                type(self.invalid_input_commitment)
-                is not FinlandMemberInvalidInputCommitment
+                type(self.invalid_input_commitment) is not FinlandMemberInvalidInputCommitment
                 or self.excess_lookup_attempt is not None
             ):
                 raise ValueError("invalid-input residual must carry only one commitment")
+        _require_sha256(self.source_population_root, "residual source population root")
+        if type(self.unit_occurrence_index) is not int or self.unit_occurrence_index < 0:
+            raise ValueError("residual unit occurrence index must be non-negative")
+        unit_root = (
+            self.excess_lookup_attempt.attempt_root
+            if self.excess_lookup_attempt is not None
+            else self.invalid_input_commitment.commitment_root
+            if self.invalid_input_commitment is not None
+            else None
+        )
+        if unit_root is None:
+            raise ValueError("upstream residual has no retained unit")
+        object.__setattr__(
+            self,
+            "residual_id",
+            leaf_hash(
+                _UPSTREAM_RESIDUAL_DOMAIN,
+                {
+                    "source_population_root": self.source_population_root,
+                    "residual_kind": self.residual_kind.value,
+                    "unit_root": unit_root,
+                    "unit_occurrence_index": self.unit_occurrence_index,
+                },
+            ),
+        )
 
 
 @final
@@ -705,26 +684,13 @@ class FinlandCompiledOccurrenceCoverage:
             raise ValueError("compiled occurrence coverage counts must be non-negative ints")
         if not 1 <= self.input_member_total <= _MAX_DECLARED_MEMBERS:
             raise ValueError("compiled occurrence member count is outside its bound")
-        if self.upstream_residual_input_total > _MAX_UPSTREAM_RESIDUALS:
-            raise ValueError("compiled occurrence upstream residual count exceeds its bound")
-        if self.output_terminal_total > _MAX_OUTPUT_TERMINALS:
-            raise ValueError("compiled occurrence output count exceeds its bound")
         if self.member_terminal_total != self.input_member_total:
             raise ValueError("compiled occurrence member denominator is not conserved")
-        if (
-            self.positive_terminal_total + self.non_positive_terminal_total
-            != self.member_terminal_total
-        ):
+        if self.positive_terminal_total + self.non_positive_terminal_total != self.member_terminal_total:
             raise ValueError("compiled occurrence member terminals do not partition input")
-        if (
-            self.upstream_residual_terminal_total
-            != self.upstream_residual_input_total
-        ):
+        if self.upstream_residual_terminal_total != self.upstream_residual_input_total:
             raise ValueError("compiled occurrence upstream residuals are not conserved")
-        if (
-            self.output_terminal_total
-            != self.member_terminal_total + self.upstream_residual_terminal_total
-        ):
+        if self.output_terminal_total != self.member_terminal_total + self.upstream_residual_terminal_total:
             raise ValueError("compiled occurrence output terminal count is not total")
 
 
@@ -762,8 +728,7 @@ def _terminal_projection(
         "lookup_attempt_root": attempt.attempt_root,
         "lookup_terminal": attempt.terminal.value,
         "integrity_commitment_roots": sorted(
-            commitment.commitment_root
-            for commitment in relation.invalid_input_commitments
+            commitment.commitment_root for commitment in relation.invalid_input_commitments
         ),
         "detail": member.detail,
     }
@@ -771,9 +736,7 @@ def _terminal_projection(
         common["terminal"] = "compiled_exact_section_replace"
         common["disposition"] = FinlandAmendmentMemberDisposition.ACCEPTED.value
         common["occurrence_id"] = terminal.occurrence.occurrence_id
-        common["replace_action_root"] = (
-            terminal.occurrence.construction.replace_action_root
-        )
+        common["replace_action_root"] = terminal.occurrence.construction.replace_action_root
         return common
     if type(terminal) is NonPositiveMember:
         common["terminal"] = "non_positive_member"
@@ -795,9 +758,7 @@ def _lookup_attempt_projection(
         "terminal": attempt.terminal.value,
         "attempt_root": attempt.attempt_root,
         "member_root": (
-            source_expression_member_root(attempt.member_reference)
-            if attempt.member_reference is not None
-            else None
+            source_expression_member_root(attempt.member_reference) if attempt.member_reference is not None else None
         ),
         "payload_binding_observation_root": (
             attempt.payload_binding_observation.observation_root
@@ -835,21 +796,33 @@ def _invalid_input_sort_key(
     )
 
 
-def _residual_sort_key(
+def _residual_coordinate(
     residual: ConservedUpstreamResidual,
-) -> tuple[str, int, str]:
+) -> _ResidualCoordinate:
     if type(residual) is not ConservedUpstreamResidual:
         raise TypeError("compiled upstream residual must be exactly typed")
     if residual.excess_lookup_attempt is not None:
-        return (
-            residual.residual_kind.value,
-            residual.excess_lookup_attempt.source_order,
-            residual.excess_lookup_attempt.attempt_root,
+        return _ResidualCoordinate(
+            residual_kind=residual.residual_kind.value,
+            source_order=residual.excess_lookup_attempt.source_order,
+            unit_root=residual.excess_lookup_attempt.attempt_root,
+            unit_occurrence_index=residual.unit_occurrence_index,
         )
     commitment = residual.invalid_input_commitment
     if commitment is None:
         raise ValueError("compiled upstream residual has no retained unit")
-    return (residual.residual_kind.value, -1, commitment.commitment_root)
+    return _ResidualCoordinate(
+        residual_kind=residual.residual_kind.value,
+        source_order=-1,
+        unit_root=commitment.commitment_root,
+        unit_occurrence_index=residual.unit_occurrence_index,
+    )
+
+
+def _residual_sort_key(
+    residual: ConservedUpstreamResidual,
+) -> _ResidualCoordinate:
+    return _residual_coordinate(residual)
 
 
 def _coverage_projection(
@@ -894,22 +867,50 @@ def _expected_upstream_residuals(
     population: FinlandAmendmentMemberEffectPopulation,
 ) -> tuple[ConservedUpstreamResidual, ...]:
     account = population.payload_lookup_account
-    residuals = [
-        ConservedUpstreamResidual(
-            residual_kind=ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT,
-            excess_lookup_attempt=attempt,
-            invalid_input_commitment=None,
+    occurrence_counts: dict[_ResidualCoordinate, int] = {}
+    residuals: list[ConservedUpstreamResidual] = []
+    for excess_attempt in sorted(
+        account.attempts[account.expected_count :],
+        key=lambda attempt: (attempt.source_order, attempt.attempt_root),
+    ):
+        unit_key = _ResidualCoordinate(
+            residual_kind=ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT.value,
+            source_order=excess_attempt.source_order,
+            unit_root=excess_attempt.attempt_root,
+            unit_occurrence_index=0,
         )
-        for attempt in account.attempts[account.expected_count :]
-    ]
-    residuals.extend(
-        ConservedUpstreamResidual(
-            residual_kind=ConservedUpstreamResidualKind.INVALID_INPUT,
-            excess_lookup_attempt=None,
-            invalid_input_commitment=commitment,
+        unit_occurrence_index = occurrence_counts.get(unit_key, 0)
+        occurrence_counts[unit_key] = unit_occurrence_index + 1
+        residuals.append(
+            ConservedUpstreamResidual(
+                residual_kind=ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT,
+                excess_lookup_attempt=excess_attempt,
+                invalid_input_commitment=None,
+                source_population_root=population.population_root,
+                unit_occurrence_index=unit_occurrence_index,
+            )
         )
-        for commitment in population.invalid_input_commitments
-    )
+    for invalid_commitment in sorted(
+        population.invalid_input_commitments,
+        key=_invalid_input_sort_key,
+    ):
+        unit_key = _ResidualCoordinate(
+            residual_kind=ConservedUpstreamResidualKind.INVALID_INPUT.value,
+            source_order=-1,
+            unit_root=invalid_commitment.commitment_root,
+            unit_occurrence_index=0,
+        )
+        unit_occurrence_index = occurrence_counts.get(unit_key, 0)
+        occurrence_counts[unit_key] = unit_occurrence_index + 1
+        residuals.append(
+            ConservedUpstreamResidual(
+                residual_kind=ConservedUpstreamResidualKind.INVALID_INPUT,
+                excess_lookup_attempt=None,
+                invalid_input_commitment=invalid_commitment,
+                source_population_root=population.population_root,
+                unit_occurrence_index=unit_occurrence_index,
+            )
+        )
     return tuple(sorted(residuals, key=_residual_sort_key))
 
 
@@ -934,70 +935,56 @@ class FinlandCompiledExactSectionReplaceAccount:
         if len(self.member_terminals) > _MAX_DECLARED_MEMBERS:
             raise ValueError("compiled account member terminals exceed the bound")
         if any(
-            type(terminal) not in (CompiledExactSectionReplace, NonPositiveMember)
-            for terminal in self.member_terminals
+            type(terminal) not in (CompiledExactSectionReplace, NonPositiveMember) for terminal in self.member_terminals
         ):
             raise TypeError("compiled account member terminal is outside the algebra")
         if type(self.upstream_residuals) is not tuple:
             raise TypeError("compiled account upstream residuals must be a tuple")
-        if len(self.upstream_residuals) > _MAX_UPSTREAM_RESIDUALS:
-            raise ValueError("compiled account upstream residuals exceed the bound")
-        if any(
-            type(residual) is not ConservedUpstreamResidual
-            for residual in self.upstream_residuals
-        ):
+        if any(type(residual) is not ConservedUpstreamResidual for residual in self.upstream_residuals):
             raise TypeError("compiled account upstream residual is outside the algebra")
         if type(self.coverage) is not FinlandCompiledOccurrenceCoverage:
             raise TypeError("compiled account coverage must be exactly typed")
 
         ordered_terminals = sorted(self.member_terminals, key=_terminal_source_order)
-        if [
-            _terminal_source_order(terminal) for terminal in ordered_terminals
-        ] != list(range(len(self.source_population.members))):
+        if [_terminal_source_order(terminal) for terminal in ordered_terminals] != list(
+            range(len(self.source_population.members))
+        ):
             raise ValueError("compiled account member terminal coordinates are not exact")
         invalid_roots = sorted(
-            commitment.commitment_root
-            for commitment in self.source_population.invalid_input_commitments
+            commitment.commitment_root for commitment in self.source_population.invalid_input_commitments
         )
         for terminal, member, attempt in zip(
             ordered_terminals,
             self.source_population.members,
-            self.source_population.payload_lookup_account.attempts[
-                : len(self.source_population.members)
-            ],
+            self.source_population.payload_lookup_account.attempts[: len(self.source_population.members)],
             strict=True,
         ):
             relation = _terminal_relation(terminal)
             if relation.member_effect != member or relation.lookup_attempt != attempt:
                 raise ValueError("compiled account terminal does not join source population")
-            if sorted(
-                commitment.commitment_root
-                for commitment in relation.invalid_input_commitments
-            ) != invalid_roots:
+            if sorted(commitment.commitment_root for commitment in relation.invalid_input_commitments) != invalid_roots:
                 raise ValueError("compiled account terminal lost integrity evidence")
-            if type(terminal) is CompiledExactSectionReplace:
+            selected_disposition = _selected_non_positive_disposition(
+                population=self.source_population,
+                member=member,
+                attempt=attempt,
+            )
+            if selected_disposition is None:
+                if type(terminal) is not CompiledExactSectionReplace:
+                    raise ValueError("compiled account lost an eligible positive member")
                 occurrence = terminal.occurrence
                 if (
                     occurrence.source.request != self.source_population.request
-                    or occurrence.source.formula_account
-                    != self.source_population.formula_account
+                    or occurrence.source.formula_account != self.source_population.formula_account
                 ):
                     raise ValueError("compiled occurrence does not join source population")
+            elif type(terminal) is not NonPositiveMember or terminal.disposition is not selected_disposition:
+                raise ValueError("compiled account member terminal selection is not exact")
 
         expected_residuals = _expected_upstream_residuals(self.source_population)
-        supplied_residuals = tuple(
-            sorted(self.upstream_residuals, key=_residual_sort_key)
-        )
+        supplied_residuals = tuple(sorted(self.upstream_residuals, key=_residual_sort_key))
         if supplied_residuals != expected_residuals:
             raise ValueError("compiled account upstream residual population is not exact")
-        residual_keys = [_residual_sort_key(residual) for residual in supplied_residuals]
-        for index in range(1, len(residual_keys)):
-            previous = residual_keys[index - 1]
-            current = residual_keys[index]
-            if previous == current:
-                raise FinlandCompiledOccurrenceIntrinsicCollision(
-                    "duplicate upstream residual has no intrinsic coordinate"
-                )
 
         success_pairs = _success_pairs(self.member_terminals)
         positive_count = len(success_pairs)
@@ -1009,18 +996,14 @@ class FinlandCompiledExactSectionReplaceAccount:
             non_positive_terminal_total=non_positive_count,
             upstream_residual_input_total=len(expected_residuals),
             upstream_residual_terminal_total=len(self.upstream_residuals),
-            output_terminal_total=(
-                len(self.member_terminals) + len(self.upstream_residuals)
-            ),
+            output_terminal_total=(len(self.member_terminals) + len(self.upstream_residuals)),
         )
         if self.coverage != expected_coverage:
             raise ValueError("compiled account coverage does not match its population")
         successful_population_root = leaf_hash(
             _SUCCESS_POPULATION_DOMAIN,
             {
-                "schema": (
-                    "lawvm.fi.compiled_exact_section_replace_success_population.v1"
-                ),
+                "schema": ("lawvm.fi.compiled_exact_section_replace_success_population.v1"),
                 "profile": _COMPILED_PROFILE_ID,
                 "count": len(success_pairs),
                 "occurrence_action_pairs": [
@@ -1050,21 +1033,13 @@ class FinlandCompiledExactSectionReplaceAccount:
                     "producer": _PRODUCER_ID,
                     "source_population_root": population.population_root,
                     "formula_account_root": population.formula_account_root,
-                    "source_expression_observation_root": (
-                        population.source_expression_observation_root
-                    ),
+                    "source_expression_observation_root": (population.source_expression_observation_root),
                     "coordinate_observation_root": population.coordinate_observation_root,
-                    "payload_lookup_account_root": (
-                        population.payload_lookup_account.account_root
-                    ),
+                    "payload_lookup_account_root": (population.payload_lookup_account.account_root),
                     "successful_population_root": successful_population_root,
-                    "member_terminals": [
-                        _terminal_projection(terminal)
-                        for terminal in ordered_terminals
-                    ],
+                    "member_terminals": [_terminal_projection(terminal) for terminal in ordered_terminals],
                     "lookup_attempts": [
-                        _lookup_attempt_projection(attempt)
-                        for attempt in population.payload_lookup_account.attempts
+                        _lookup_attempt_projection(attempt) for attempt in population.payload_lookup_account.attempts
                     ],
                     "invalid_input_commitments": [
                         _invalid_input_projection(commitment)
@@ -1075,12 +1050,14 @@ class FinlandCompiledExactSectionReplaceAccount:
                     ],
                     "upstream_residuals": [
                         {
+                            "residual_id": residual.residual_id,
                             "residual_kind": residual.residual_kind.value,
                             "source_order": (
                                 residual.excess_lookup_attempt.source_order
                                 if residual.excess_lookup_attempt is not None
                                 else None
                             ),
+                            "unit_occurrence_index": residual.unit_occurrence_index,
                             "unit_root": (
                                 residual.excess_lookup_attempt.attempt_root
                                 if residual.excess_lookup_attempt is not None
@@ -1105,6 +1082,162 @@ def _source_claims() -> FinlandCompiledExactSectionReplaceSourceClaims:
         contextual_binding_need=FinlandCompiledContextualBindingNeed.NOT_REQUIRED,
         expected_topology=ExpectedTopologyConsequence.TOPOLOGY_PRESERVED,
     )
+
+
+def _accepted_row_has_closed_positive_shape(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+) -> bool:
+    """Recheck every positive-constructor prerequisite from checked primitives."""
+
+    formula_account = population.formula_account
+    member_reference = member.member_reference
+    coordinate_member = member.coordinate_member
+    observation = member.payload_binding_observation
+    payload = member.payload
+    payload_value_root = member.payload_value_root
+    replace_value = member.replace_intent
+    replace_action_root = member.replace_action_root
+    if (
+        type(formula_account) is not FinlandSourceFormulaOccurrenceAccount
+        or formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED
+        or formula_account.occurrence is None
+        or formula_account.source_witness_record_leaf_hash is None
+        or type(member_reference) is not SourceExpressionMemberReference
+        or type(coordinate_member) is not FinlandSourceCoordinateMember
+        or type(observation) is not FinlandMemberPayloadBindingObservation
+        or type(payload) is not IRNode
+        or type(payload_value_root) is not str
+        or type(replace_value) is not Replace
+        or type(replace_action_root) is not str
+        or attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED
+    ):
+        return False
+    occurrence = formula_account.occurrence
+    binding = observation.binding
+    expected_target = LegalAddress(path=(("section", member.label),))
+    replace_target = replace_value.target
+    if (
+        member_reference.source_order != coordinate_member.source_order
+        or member_reference.label != coordinate_member.label
+        or member_reference.label != member.label
+        or member_reference.source_order != attempt.source_order
+        or attempt.member_label != member.label
+        or attempt.member_reference != member_reference
+        or attempt.payload_binding_observation != observation
+        or attempt.detached_payload is not payload
+        or attempt.payload_value_root != payload_value_root
+        or not 1 <= len(coordinate_member.source_byte_span.segments) <= _MAX_SOURCE_BYTE_SEGMENTS
+        or len(occurrence.source_evidence_refs) > _MAX_SOURCE_EVIDENCE_REFS
+        or type(binding) is not PayloadRealizationBinding
+        or not 1 <= len(binding.proof_refs) <= _MAX_BINDING_PROOF_REFS
+        or binding.binding_status is not PayloadRealizationBindingStatus.PROVED
+        or binding.relation is not PayloadRealizationRelation.IDENTICAL_ADDRESS
+        or observation.operation_address != expected_target
+        or binding.legal_target != expected_target
+        or binding.payload_source_address != expected_target
+        or binding.payload_expression_ref.address != expected_target
+        or observation.lookup.query.unit_kind != "section"
+        or observation.lookup.query.label != member.label
+        or observation.lookup.query.chapter != member_reference.chapter_scope.value
+        or observation.lookup.query.part != member_reference.part_scope.value
+        or observation.lookup.candidate_unit_ids != (binding.payload_source_unit_id,)
+        or observation.lookup.lookup_status != "unique"
+        or observation.lookup.body_lookup_status != "unique"
+        or observation.lookup.payload_basis != "body_inventory"
+        or observation.lookup.binding != binding
+        or observation.formula_source_artifact_id != population.request.profile.source_artifact_id
+        or observation.formula_source_revision_id != occurrence.source_revision_id
+        or observation.formula_manifestation_id != occurrence.manifestation_id
+        or observation.formula_occurrence_id != occurrence.physical_occurrence_id
+        or binding.payload_expression_ref.expression.work
+        != finland_sid_to_work_ref(population.request.profile.source_artifact_id)
+        or binding.payload_subtree_digest is None
+        or binding.payload_subtree_digest != observation.payload_expression_digest
+        or observation.native_source_digest.digest_algorithm != "sha256"
+        or f"sha256:{observation.native_source_digest.digest}" != occurrence.source_revision_id
+        or observation.payload_expression_digest.digest_algorithm != "sha256"
+        or payload.kind is not IRNodeKind.SECTION
+        or payload.label != member.label
+        or payload_value_root != _member_effect._payload_value_root(payload)
+        or replace_value.kind is not IntentKind.REPLACE
+        or type(replace_target) is not NodeTarget
+        or replace_target.address != expected_target
+        or replace_value.payload is not payload
+        or replace_value.contract != _exact_section_contract()
+        or replace_action_root
+        != _member_effect._replace_action_root(
+            intent=replace_value,
+            payload_value_root=payload_value_root,
+        )
+    ):
+        return False
+    expected_labels = population.request.source_expression_request.expected_labels
+    return (
+        member_reference.source_order < len(expected_labels)
+        and expected_labels[member_reference.source_order] == member.label
+    )
+
+
+def _selected_non_positive_disposition(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+) -> FinlandAmendmentMemberDisposition | None:
+    """Select the packet-defined terminal from primitives; ``None`` is positive."""
+
+    if population.invalid_input_commitments:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    lookup_account = population.payload_lookup_account
+    if lookup_account.supplied_count > lookup_account.expected_count:
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    formula_account = population.formula_account
+    if formula_account is None:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
+        return FinlandAmendmentMemberDisposition.UNAVAILABLE
+    if population.source_expression_observation_root is None or population.coordinate_observation_root is None:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
+        return member.disposition
+    member_reference = member.member_reference
+    if member_reference is None:
+        return FinlandAmendmentMemberDisposition.UNACCOUNTED
+    if member.coordinate_member is None:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if member_reference.subreferences:
+        return FinlandAmendmentMemberDisposition.UNSUPPORTED
+    if (
+        member_reference.chapter_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+        or member_reference.part_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+    ):
+        return FinlandAmendmentMemberDisposition.AMBIGUOUS
+    if attempt.terminal in {
+        FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+        FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
+        FinlandMemberPayloadLookupTerminal.MISSING,
+    }:
+        return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+    if attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE:
+        failure = attempt.failure
+        if failure is not None and failure.exception_type in {
+            "PayloadValueUnavailable",
+            "PayloadValueClosureResidual",
+        }:
+            return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_UNAVAILABLE
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    if attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED:
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    if not _accepted_row_has_closed_positive_shape(
+        population=population,
+        member=member,
+        attempt=attempt,
+    ):
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    return None
 
 
 def _compile_positive_terminal(
@@ -1175,16 +1308,19 @@ def adapt_finland_amendment_member_effect_population(
     member_count = len(checked_population.members)
     expected_attempts = checked_population.payload_lookup_account.attempts[:member_count]
     terminals: list[FinlandCompiledMemberTerminal] = []
-    for source_order, (member, attempt) in enumerate(
-        zip(checked_population.members, expected_attempts, strict=True)
-    ):
+    for source_order, (member, attempt) in enumerate(zip(checked_population.members, expected_attempts, strict=True)):
         relation = FinlandCompiledMemberSourceRelation(
             source_order=source_order,
             member_effect=member,
             lookup_attempt=attempt,
             invalid_input_commitments=checked_population.invalid_input_commitments,
         )
-        if member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED:
+        selected_disposition = _selected_non_positive_disposition(
+            population=checked_population,
+            member=member,
+            attempt=attempt,
+        )
+        if selected_disposition is None:
             terminals.append(
                 _compile_positive_terminal(
                     population=checked_population,
@@ -1195,13 +1331,11 @@ def adapt_finland_amendment_member_effect_population(
             terminals.append(
                 NonPositiveMember(
                     source_relation=relation,
-                    disposition=member.disposition,
+                    disposition=selected_disposition,
                 )
             )
     upstream_residuals = _expected_upstream_residuals(checked_population)
-    positive_count = sum(
-        type(terminal) is CompiledExactSectionReplace for terminal in terminals
-    )
+    positive_count = sum(type(terminal) is CompiledExactSectionReplace for terminal in terminals)
     coverage = FinlandCompiledOccurrenceCoverage(
         input_member_total=member_count,
         member_terminal_total=len(terminals),
