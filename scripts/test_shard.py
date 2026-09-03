@@ -291,6 +291,8 @@ class _PeakRssState:
 
     peak_bytes: int = 0
     cgroup_paths: tuple[Path, ...] | None = None
+    pid: int = 0
+    use_cgroup: bool = True
 
 
 def _proc_cgroup_path(pid: int) -> Path | None:
@@ -477,6 +479,42 @@ def _process_tree_rss_bytes(pid: int) -> int | None:
     return total if measured else None
 
 
+def _observe_peak_rss_bytes(
+    pid: int,
+    state: _PeakRssState,
+    *,
+    include_tree_floor: bool,
+) -> int | None:
+    """Observe cgroup peak first, with an optional live-tree floor.
+
+    ``memory.peak`` is the only source that survives a child exit, so it is
+    the primary observation whenever a readable cgroup is available.  A live
+    procfs tree is also sampled for the synchronous finishing observation:
+    cgroup accounting can lag the resident pages visible in ``VmRSS`` by a
+    small amount, and the latter is the lower-bound sanity check needed by the
+    sampler's upper-bound-ish contract.
+    """
+
+    cgroup_peak: int | None = None
+    if state.use_cgroup:
+        if state.cgroup_paths is None:
+            paths = _cgroup_memory_peak_paths(pid)
+            # Do not retain a parent service cgroup before systemd has moved a
+            # transient launcher into its private ``*.scope``.
+            if any(path.name.endswith(".scope") for path in paths):
+                state.cgroup_paths = paths
+            cgroup_peak = _read_cgroup_memory_peak(paths)
+        else:
+            cgroup_peak = _read_cgroup_memory_peak(state.cgroup_paths)
+
+    if cgroup_peak is not None:
+        if not include_tree_floor:
+            return cgroup_peak
+        tree_rss = _process_tree_rss_bytes(pid)
+        return max(cgroup_peak, tree_rss or 0)
+    return _process_tree_rss_bytes(pid)
+
+
 def _start_peak_rss_sampler(
     pid: int,
     *,
@@ -485,30 +523,15 @@ def _start_peak_rss_sampler(
     """Start a bounded sampler for one child process tree or cgroup."""
 
     stop = threading.Event()
-    state = _PeakRssState()
-
-    def observed_rss() -> int | None:
-        if use_cgroup:
-            if state.cgroup_paths is None:
-                paths = _cgroup_memory_peak_paths(pid)
-                # Do not retain a parent service cgroup before systemd has
-                # moved a transient launcher into its private *.scope.
-                if any(path.name.endswith(".scope") for path in paths):
-                    state.cgroup_paths = paths
-                observed = _read_cgroup_memory_peak(paths)
-            else:
-                observed = _read_cgroup_memory_peak(state.cgroup_paths)
-            if observed is not None:
-                return observed
-        return _process_tree_rss_bytes(pid)
+    state = _PeakRssState(pid=pid, use_cgroup=use_cgroup)
 
     def sample() -> None:
         while True:
-            observed = observed_rss()
+            observed = _observe_peak_rss_bytes(pid, state, include_tree_floor=False)
             if observed is not None:
                 state.peak_bytes = max(state.peak_bytes, observed)
             if stop.wait(0.05):
-                observed = observed_rss()
+                observed = _observe_peak_rss_bytes(pid, state, include_tree_floor=True)
                 if observed is not None:
                     state.peak_bytes = max(state.peak_bytes, observed)
                 return
@@ -528,8 +551,26 @@ def _finish_peak_rss_sampler(
     """Stop one sampler and return ``None`` when procfs gave no measurement."""
 
     stop, thread, state = sampler
+    # Capture a synchronous live-tree floor before waiting for the sampler
+    # thread.  Callers that have not reaped their child yet therefore get a
+    # final resident-page observation, while cgroup.peak still covers the
+    # normal post-reap path.
+    observed = _observe_peak_rss_bytes(
+        state.pid,
+        state,
+        include_tree_floor=True,
+    )
+    if observed is not None:
+        state.peak_bytes = max(state.peak_bytes, observed)
     stop.set()
     thread.join(timeout=1.0)
+    observed = _observe_peak_rss_bytes(
+        state.pid,
+        state,
+        include_tree_floor=True,
+    )
+    if observed is not None:
+        state.peak_bytes = max(state.peak_bytes, observed)
     return state.peak_bytes or None
 
 
@@ -5416,6 +5457,12 @@ def run_shard_batch(
             shard, process, started, sampler = process_entry
             try:
                 output, _ = process.communicate()
+                # Freeze each child's elapsed time as soon as its own wait
+                # completes.  Sampler shutdown is telemetry cleanup and may
+                # include procfs work that varies by child; charging it here
+                # can make a short child appear to have the same duration as
+                # its longer sibling after timing values are rounded.
+                elapsed_seconds = time.perf_counter() - started
             finally:
                 peak_rss_bytes = _finish_peak_rss_sampler(sampler)
             exit_code = process.returncode
@@ -5426,11 +5473,7 @@ def run_shard_batch(
             return ParallelShardResult(
                 shard=shard,
                 file_count=len(assignments[shard]),
-                # Collection runs concurrently in one bounded worker per
-                # child.  Recording this timestamp inside the worker avoids
-                # charging a short shard for time spent waiting on an earlier
-                # lexical sibling's output.
-                elapsed_seconds=time.perf_counter() - started,
+                elapsed_seconds=elapsed_seconds,
                 exit_code=exit_code,
                 output=output,
                 output_ordinal=canonical_ordinals[shard],
