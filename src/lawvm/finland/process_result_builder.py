@@ -6,9 +6,17 @@ legacy out-parameter sinks are populated, and mutation-boundary reports are
 projected as registered findings.
 """
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
 from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, final
+
+from lawvm.finland.compiled_exact_section_replace import (
+    FinlandCompiledExactSectionReplaceAccount,
+)
+from lawvm.finland.compiled_exact_section_replace_verification import (
+    FinlandCompiledExactSectionReplaceVerificationAgreement,
+    FinlandCompiledExactSectionReplaceVerificationDisagreement,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.source_read_result import SourceReadResult
@@ -111,6 +119,86 @@ _APPLY_FALLBACK_FINDING_KINDS: tuple[str, ...] = (
     "APPLY.SAME_WAVE_MIGRATION_REBASE",
     "APPLY.RESOLVER_BINDING_CONTRACT_ERROR",
 )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandCheckedCompiledExactSectionReplace:
+    """Private checked compilation result retained for the next planner seam.
+
+    This process-local carrier is not part of ``PhaseResult`` or a caller-owned
+    sink.  It has no execution, state, history, timeline, or serving authority.
+    """
+
+    account: FinlandCompiledExactSectionReplaceAccount
+    agreement: FinlandCompiledExactSectionReplaceVerificationAgreement
+
+    def __post_init__(self) -> None:
+        if type(self.account) is not FinlandCompiledExactSectionReplaceAccount:
+            raise TypeError("checked compiled Replace account must be exactly typed")
+        if (
+            type(self.agreement)
+            is not FinlandCompiledExactSectionReplaceVerificationAgreement
+        ):
+            raise TypeError("checked compiled Replace agreement must be exactly typed")
+        if (
+            self.agreement.checked_population_root
+            != self.account.source_population.population_root
+        ):
+            raise ValueError("checked compiled Replace source population does not join")
+        if (
+            self.agreement.successful_population_root
+            != self.account.successful_population_root
+        ):
+            raise ValueError("checked compiled Replace successful population does not join")
+        if self.agreement.account_root != self.account.account_root:
+            raise ValueError("checked compiled Replace account root does not join")
+        if self.agreement.input_member_total != self.account.coverage.input_member_total:
+            raise ValueError("checked compiled Replace input cardinality does not join")
+        if (
+            self.agreement.positive_terminal_total
+            != self.account.coverage.positive_terminal_total
+        ):
+            raise ValueError("checked compiled Replace positive cardinality does not join")
+        if (
+            self.agreement.non_positive_terminal_total
+            != self.account.coverage.non_positive_terminal_total
+        ):
+            raise ValueError("checked compiled Replace non-positive cardinality does not join")
+        if (
+            self.agreement.upstream_residual_terminal_total
+            != self.account.coverage.upstream_residual_terminal_total
+        ):
+            raise ValueError("checked compiled Replace residual cardinality does not join")
+
+
+@final
+class FinlandCompiledExactSectionReplaceHandoffDisagreement(ValueError):
+    """Loud refusal to retain a checked compilation disagreement."""
+
+    disagreement: FinlandCompiledExactSectionReplaceVerificationDisagreement
+
+    def __init__(
+        self,
+        disagreement: FinlandCompiledExactSectionReplaceVerificationDisagreement,
+    ) -> None:
+        if (
+            type(disagreement)
+            is not FinlandCompiledExactSectionReplaceVerificationDisagreement
+        ):
+            raise TypeError("handoff disagreement must be exactly typed")
+        self.disagreement = disagreement
+        super().__init__(
+            "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_DISAGREEMENT: "
+            f"{disagreement.code.value} at {disagreement.path}: "
+            f"{disagreement.detail}"
+        )
+
+
+@final
+class FinlandCompiledExactSectionReplaceUnknownVerificationResult(TypeError):
+    """Loud refusal of a checker result outside the closed result union."""
+
 
 @dataclass(slots=True)
 class ProcessSignalBuffers:
@@ -297,6 +385,29 @@ class ProcessResultBuilder:
     sinks: ProcessCompatSinks
     mutation_cursor: int = 0
     target_statute: str = ""
+    _checked_compiled_exact_section_replace: (
+        FinlandCheckedCompiledExactSectionReplace | None
+    ) = field(default=None, init=False, repr=False)
+
+    @property
+    def checked_compiled_exact_section_replace(
+        self,
+    ) -> FinlandCheckedCompiledExactSectionReplace | None:
+        """Return the process-local checked handoff without granting mutation."""
+
+        return self._checked_compiled_exact_section_replace
+
+    def retain_checked_compiled_exact_section_replace(
+        self,
+        checked_result: FinlandCheckedCompiledExactSectionReplace,
+    ) -> None:
+        """Retain exactly one checked result for the call-local planner seam."""
+
+        if type(checked_result) is not FinlandCheckedCompiledExactSectionReplace:
+            raise TypeError("compiled Replace handoff must be exactly typed")
+        if self._checked_compiled_exact_section_replace is not None:
+            raise ValueError("compiled Replace handoff may be retained only once")
+        self._checked_compiled_exact_section_replace = checked_result
 
     def build(self, output_state: Any) -> PhaseResult[Any]:
         """Build PhaseResult from local phase-owned signals and project compat sinks."""

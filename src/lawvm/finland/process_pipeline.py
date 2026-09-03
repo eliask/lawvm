@@ -13,6 +13,9 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
     from lawvm.finland.johtolause.api import ClauseParseResult
     from lawvm.finland.fi_section_apply_capture import FiSectionApplyObservation
     from lawvm.finland.fi_local_execution_admission import (
@@ -83,6 +86,14 @@ from lawvm.finland.citation_routing import (
     johtolause_cited_target_ids,
 )
 from lawvm.finland.compile_amendment import compile_amendment_ops
+from lawvm.finland.compiled_exact_section_replace import (
+    adapt_finland_amendment_member_effect_population,
+)
+from lawvm.finland.compiled_exact_section_replace_verification import (
+    FinlandCompiledExactSectionReplaceVerificationAgreement,
+    FinlandCompiledExactSectionReplaceVerificationDisagreement,
+    verify_finland_compiled_exact_section_replace,
+)
 from lawvm.finland.constraints import muutos_node_lookup_cache_scope
 from lawvm.finland.elaboration_rule_dispatch import (
     PROCESS_AMENDMENT_PIPELINE,
@@ -112,7 +123,13 @@ from lawvm.finland.process_failed_op_governance import ProcessFailedOpGovernance
 from lawvm.finland.process_frontend_normalization import ProcessFrontendNormalizationContext
 from lawvm.finland.process_precompile_selection import ProcessPrecompileSelectionContext
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks, ProcessResultBuilder
+from lawvm.finland.process_result_builder import (
+    FinlandCheckedCompiledExactSectionReplace,
+    FinlandCompiledExactSectionReplaceHandoffDisagreement,
+    FinlandCompiledExactSectionReplaceUnknownVerificationResult,
+    ProcessAmendmentSinks,
+    ProcessResultBuilder,
+)
 from lawvm.finland.process_route_rejection import ProcessRouteRejectionContext
 from lawvm.finland.process_runtime import build_process_runtime
 from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
@@ -504,6 +521,47 @@ def _finish_process_amendment(
         amendment_id=amendment_id,
     )
     return result
+
+
+def _retain_checked_compiled_exact_section_replace(
+    *,
+    population: "FinlandAmendmentMemberEffectPopulation",
+    result_builder: ProcessResultBuilder,
+) -> None:
+    """Construct, independently check, and retain one process-local result."""
+
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
+    from lawvm.finland.amendment_member_effect_check import (
+        check_finland_amendment_member_effect_population,
+    )
+
+    if type(population) is not FinlandAmendmentMemberEffectPopulation:
+        raise TypeError("compiled Replace route population must be exactly typed")
+    check_finland_amendment_member_effect_population(population)
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    verification = verify_finland_compiled_exact_section_replace(
+        checked_population=population,
+        product=account,
+    )
+    if type(verification) is FinlandCompiledExactSectionReplaceVerificationAgreement:
+        result_builder.retain_checked_compiled_exact_section_replace(
+            FinlandCheckedCompiledExactSectionReplace(
+                account=account,
+                agreement=verification,
+            )
+        )
+        return
+    if type(verification) is FinlandCompiledExactSectionReplaceVerificationDisagreement:
+        raise FinlandCompiledExactSectionReplaceHandoffDisagreement(verification)
+    raise FinlandCompiledExactSectionReplaceUnknownVerificationResult(
+        "FI_COMPILED_EXACT_SECTION_REPLACE_UNKNOWN_VERIFICATION_RESULT: "
+        f"checker returned {type(verification).__module__}."
+        f"{type(verification).__qualname__}"
+    )
 
 
 def _accepted_route_should_use_vts_side_repeal_only(
@@ -2095,6 +2153,10 @@ def process_muutoslaki_resolved(
                         f"population, got {len(call_member_effect_populations)}"
                     )
                 population = call_member_effect_populations[0]
+                _retain_checked_compiled_exact_section_replace(
+                    population=population,
+                    result_builder=result_builder,
+                )
                 before_root = _ConsumerBeforeSnapshot(
                     exclusively_owned_root=state.ir
                 ).snapshot_root

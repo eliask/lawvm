@@ -12,9 +12,15 @@ from pathlib import Path
 import pytest
 
 from lawvm.core.canonical_intent import IntentKind, NodeTarget
+from lawvm.core.effect_lifecycle import EffectLifecycleEvent, EffectRef, EffectRelation
 from lawvm.core.expression_account import LanguageTag
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.phase_result import Finding
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.stage_result import StageResult
+from lawvm.core.temporal import TemporalEvent
 from lawvm.finland import amendment_member_effect as member_effect_owner
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
@@ -48,15 +54,23 @@ from lawvm.finland.metadata import (
     get_johtolause_from_tree,
     get_johtolause_source_selection,
 )
+from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.process_result_builder import (
+    FinlandCheckedCompiledExactSectionReplace,
+    FinlandCompiledExactSectionReplaceHandoffDisagreement,
+    FinlandCompiledExactSectionReplaceUnknownVerificationResult,
+    ProcessAmendmentSinks,
+    ProcessResultBuilder,
+)
 from lawvm.finland.source_coordinate_provenance import (
     build_finland_source_coordinate_provenance,
 )
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceRequest,
+    FinlandSourceFormulaOccurrenceResult,
 )
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.source_revision_physical_occurrence import (
@@ -64,6 +78,12 @@ from lawvm.finland.source_revision_physical_occurrence import (
     build_finland_source_formula_occurrence_terminal_account,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionPopulation,
+)
+from lawvm.finland.structural_replace_transition_consumer import (
+    FinlandStructuralReplaceConsumerAccount,
+)
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
     ConservedUpstreamResidual,
@@ -84,6 +104,11 @@ from lawvm.finland.compiled_exact_section_replace import (
     _compile_positive_terminal,
     _success_pairs,
     adapt_finland_amendment_member_effect_population,
+)
+from lawvm.finland.compiled_exact_section_replace_verification import (
+    FinlandCompiledExactSectionReplaceDisagreementCode,
+    FinlandCompiledExactSectionReplaceVerificationAgreement,
+    FinlandCompiledExactSectionReplaceVerificationDisagreement,
 )
 from tests.test_fi_compiled_exact_section_replace_determinism import (
     _synthetic_population,
@@ -111,6 +136,581 @@ def _farchive_available() -> bool:
 
 def _request() -> FinlandSourceFormulaOccurrenceRequest:
     return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ProcessRouteSurface:
+    """Incumbent process outputs that the private checked rail cannot change."""
+
+    canonical_stages: tuple[StageResult[list[ResolvedOp]], ...]
+    legal_operations: tuple[LegalOperation, ...]
+    transition_populations: tuple[FinlandStructuralReplaceTransitionPopulation, ...]
+    transition_consumers: tuple[FinlandStructuralReplaceConsumerAccount, ...]
+    state_root: str
+    state_revision: int
+    findings: tuple[Finding, ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    source_effects: tuple[EffectRef, ...]
+    effect_relations: tuple[EffectRelation, ...]
+    effect_lifecycle_events: tuple[EffectLifecycleEvent, ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ProcessRouteFailureSurface:
+    """Visible prefix-state when the incumbent direct consumer refuses."""
+
+    canonical_stages: tuple[StageResult[list[ResolvedOp]], ...]
+    legal_operations: tuple[LegalOperation, ...]
+    transition_populations: tuple[FinlandStructuralReplaceTransitionPopulation, ...]
+    initial_state_root: str
+    final_state_root: str
+    state_revision: int
+    exception_type: type[Exception]
+    exception_detail: str
+
+
+def _run_process_route(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    request: FinlandSourceFormulaOccurrenceRequest | None,
+    member_sink_present: bool,
+) -> tuple[_ProcessRouteSurface, tuple[FinlandAmendmentMemberEffectPopulation, ...]]:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source(parent_id)
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
+    legal_operations: list[LegalOperation] = []
+    member_populations: list[FinlandAmendmentMemberEffectPopulation] | None = (
+        [] if member_sink_present else None
+    )
+    transition_populations: list[FinlandStructuralReplaceTransitionPopulation] = []
+    transition_consumers: list[FinlandStructuralReplaceConsumerAccount] = []
+    result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=corpus,
+            source_formula_occurrence_request=request,
+        ),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=(
+                formula_rows if request is not None else None
+            ),
+            canonical_op_stages=canonical_stages,
+            lo_ops_out=legal_operations,
+            member_effect_populations_out=member_populations,
+            structural_replace_transition_populations_out=transition_populations,
+            structural_replace_consumer_accounts_out=transition_consumers,
+        ),
+    )
+    if request is not None:
+        assert len(formula_rows) == 1
+    state_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=result.output.ir
+    ).snapshot_root
+    return (
+        _ProcessRouteSurface(
+            canonical_stages=tuple(canonical_stages),
+            legal_operations=tuple(legal_operations),
+            transition_populations=tuple(transition_populations),
+            transition_consumers=tuple(transition_consumers),
+            state_root=state_root,
+            state_revision=result.output.revision,
+            findings=result.findings(),
+            temporal_events=result.temporal_events,
+            migration_events=result.migration_events,
+            source_effects=result.source_effects,
+            effect_relations=result.effect_relations,
+            effect_lifecycle_events=result.effect_lifecycle_events,
+        ),
+        tuple(member_populations or ()),
+    )
+
+
+def _run_failing_primary_route() -> _ProcessRouteFailureSurface:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    state = ReplayState(ir=copy.deepcopy(context.base_ir))
+    initial_state_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=state.ir
+    ).snapshot_root
+    formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
+    legal_operations: list[LegalOperation] = []
+    transition_populations: list[FinlandStructuralReplaceTransitionPopulation] = []
+    try:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=state,
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request(),
+            ),
+            ProcessAmendmentSinks(
+                source_formula_occurrence_results_out=formula_rows,
+                canonical_op_stages=canonical_stages,
+                lo_ops_out=legal_operations,
+                structural_replace_transition_populations_out=transition_populations,
+            ),
+        )
+    except ValueError as error:
+        assert len(formula_rows) == 1
+        assert "consumer refuses residual sealed terminals" in str(error)
+        final_state_root = ImmutableIRStateSnapshot(
+            exclusively_owned_root=state.ir
+        ).snapshot_root
+        assert final_state_root == initial_state_root
+        assert state.revision == 0
+        return _ProcessRouteFailureSurface(
+            canonical_stages=tuple(canonical_stages),
+            legal_operations=tuple(legal_operations),
+            transition_populations=tuple(transition_populations),
+            initial_state_root=initial_state_root,
+            final_state_root=final_state_root,
+            state_revision=state.revision,
+            exception_type=type(error),
+            exception_detail=str(error),
+        )
+    raise AssertionError("incumbent residual transition consumer must refuse")
+
+
+def _run_before_and_after_checked_route(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    amendment_id: str,
+    parent_id: str,
+    request: FinlandSourceFormulaOccurrenceRequest,
+) -> tuple[_ProcessRouteSurface, _ProcessRouteSurface]:
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    installer = process_pipeline._retain_checked_compiled_exact_section_replace
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_checked_compiled_exact_section_replace",
+        lambda **_kwargs: None,
+    )
+    before, _ = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=request,
+        member_sink_present=False,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_checked_compiled_exact_section_replace",
+        installer,
+    )
+    after, _ = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=request,
+        member_sink_present=False,
+    )
+    return before, after
+
+
+def test_process_route_constructs_checks_and_carries_one_exact_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production liveness covers construction, checking, and owned carriage."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    assert (
+        "checked_compiled_exact_section_replace"
+        not in inspect.signature(ProcessResultBuilder).parameters
+    )
+    constructed: list[FinlandCompiledExactSectionReplaceAccount] = []
+    checked: list[FinlandCompiledExactSectionReplaceVerificationAgreement] = []
+    retain_inputs: list[FinlandCheckedCompiledExactSectionReplace] = []
+    retaining_builders: list[ProcessResultBuilder] = []
+    original_adapter = process_pipeline.adapt_finland_amendment_member_effect_population
+    original_checker = process_pipeline.verify_finland_compiled_exact_section_replace
+    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+
+    def recording_adapter(
+        *,
+        checked_population: FinlandAmendmentMemberEffectPopulation,
+    ) -> FinlandCompiledExactSectionReplaceAccount:
+        account = original_adapter(checked_population=checked_population)
+        constructed.append(account)
+        return account
+
+    def recording_checker(
+        *,
+        checked_population: FinlandAmendmentMemberEffectPopulation,
+        product: FinlandCompiledExactSectionReplaceAccount,
+    ) -> (
+        FinlandCompiledExactSectionReplaceVerificationAgreement
+        | FinlandCompiledExactSectionReplaceVerificationDisagreement
+    ):
+        result = original_checker(
+            checked_population=checked_population,
+            product=product,
+        )
+        assert type(result) is FinlandCompiledExactSectionReplaceVerificationAgreement
+        checked.append(result)
+        return result
+
+    def recording_retain(
+        self: ProcessResultBuilder,
+        checked_result: FinlandCheckedCompiledExactSectionReplace,
+    ) -> None:
+        original_retain(self, checked_result)
+        retain_inputs.append(checked_result)
+        retaining_builders.append(self)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "adapt_finland_amendment_member_effect_population",
+        recording_adapter,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "verify_finland_compiled_exact_section_replace",
+        recording_checker,
+    )
+    monkeypatch.setattr(
+        ProcessResultBuilder,
+        "retain_checked_compiled_exact_section_replace",
+        recording_retain,
+    )
+    surface, member_sink = _run_process_route(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+        member_sink_present=False,
+    )
+
+    assert member_sink == ()
+    assert len(constructed) == len(checked) == len(retain_inputs) == 1
+    assert len(retaining_builders) == 1
+    carried = retaining_builders[0].checked_compiled_exact_section_replace
+    assert type(carried) is FinlandCheckedCompiledExactSectionReplace
+    assert carried is retain_inputs[0]
+    assert carried.account is constructed[0]
+    assert carried.agreement is checked[0]
+    assert carried.agreement.checked_population_root == (
+        carried.account.source_population.population_root
+    )
+    assert len(surface.transition_populations) == 1
+    assert len(surface.transition_consumers) == 1
+
+
+def test_primary_route_is_output_identical_and_sink_independent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
+    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+
+    def recording_retain(
+        self: ProcessResultBuilder,
+        checked_result: FinlandCheckedCompiledExactSectionReplace,
+    ) -> None:
+        captured.append(checked_result)
+        original_retain(self, checked_result)
+
+    monkeypatch.setattr(
+        ProcessResultBuilder,
+        "retain_checked_compiled_exact_section_replace",
+        recording_retain,
+    )
+    before, after = _run_before_and_after_checked_route(
+        monkeypatch,
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+    )
+    with_sink, observed_members = _run_process_route(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+        member_sink_present=True,
+    )
+
+    assert before == after == with_sink
+    assert len(observed_members) == 1
+    assert len(captured) == 2
+    assert captured[0] == captured[1]
+    assert captured[0].agreement.positive_terminal_total == 2
+    assert captured[0].agreement.non_positive_terminal_total == 0
+
+
+def test_replication_route_is_output_identical(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id="2026/100",
+        affected_work_id="2024/716",
+        labels=("1",),
+    )
+    before, after = _run_before_and_after_checked_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=request,
+    )
+    assert before == after
+
+
+def test_observer_failure_non_positive_route_is_output_identical(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    def fail_population_builder(**_kwargs):
+        raise RuntimeError("synthetic member-effect observer failure")
+
+    monkeypatch.setattr(
+        member_effect_owner,
+        "build_finland_amendment_member_effect_population",
+        fail_population_builder,
+    )
+    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
+    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+
+    def recording_retain(
+        self: ProcessResultBuilder,
+        checked_result: FinlandCheckedCompiledExactSectionReplace,
+    ) -> None:
+        captured.append(checked_result)
+        original_retain(self, checked_result)
+
+    monkeypatch.setattr(
+        ProcessResultBuilder,
+        "retain_checked_compiled_exact_section_replace",
+        recording_retain,
+    )
+    installer = process_pipeline._retain_checked_compiled_exact_section_replace
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_checked_compiled_exact_section_replace",
+        lambda **_kwargs: None,
+    )
+    before = _run_failing_primary_route()
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_checked_compiled_exact_section_replace",
+        installer,
+    )
+    after = _run_failing_primary_route()
+
+    assert before == after
+    assert len(captured) == 1
+    assert captured[0].agreement.positive_terminal_total == 0
+    assert captured[0].agreement.non_positive_terminal_total == 2
+
+
+def test_mixed_terminal_route_is_output_identical(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    original_binding = AmendmentSourceModel.payload_realization_binding
+
+    def fail_second_binding(self, *args, **kwargs):
+        if args[1] == "4":
+            raise RuntimeError("synthetic second-member binding failure")
+        return original_binding(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "payload_realization_binding",
+        fail_second_binding,
+    )
+    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
+    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+
+    def recording_retain(
+        self: ProcessResultBuilder,
+        checked_result: FinlandCheckedCompiledExactSectionReplace,
+    ) -> None:
+        captured.append(checked_result)
+        original_retain(self, checked_result)
+
+    monkeypatch.setattr(
+        ProcessResultBuilder,
+        "retain_checked_compiled_exact_section_replace",
+        recording_retain,
+    )
+    installer = process_pipeline._retain_checked_compiled_exact_section_replace
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_checked_compiled_exact_section_replace",
+        lambda **_kwargs: None,
+    )
+    before = _run_failing_primary_route()
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_checked_compiled_exact_section_replace",
+        installer,
+    )
+    after = _run_failing_primary_route()
+
+    assert before == after
+    assert len(captured) == 1
+    assert captured[0].agreement.positive_terminal_total == 1
+    assert captured[0].agreement.non_positive_terminal_total == 1
+
+
+def test_near_miss_route_does_not_construct_or_carry_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    calls: list[FinlandAmendmentMemberEffectPopulation] = []
+    original_installer = process_pipeline._retain_checked_compiled_exact_section_replace
+
+    def recording_installer(
+        *,
+        population: FinlandAmendmentMemberEffectPopulation,
+        result_builder: ProcessResultBuilder,
+    ) -> None:
+        calls.append(population)
+        original_installer(population=population, result_builder=result_builder)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_checked_compiled_exact_section_replace",
+        recording_installer,
+    )
+    first, _ = _run_process_route(
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request(),
+        member_sink_present=False,
+    )
+    second, _ = _run_process_route(
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request(),
+        member_sink_present=True,
+    )
+
+    assert first == second
+    assert calls == []
+
+
+def test_unrelated_process_activity_cannot_change_checked_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
+    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+
+    def recording_retain(
+        self: ProcessResultBuilder,
+        checked_result: FinlandCheckedCompiledExactSectionReplace,
+    ) -> None:
+        captured.append(checked_result)
+        original_retain(self, checked_result)
+
+    monkeypatch.setattr(
+        ProcessResultBuilder,
+        "retain_checked_compiled_exact_section_replace",
+        recording_retain,
+    )
+    _run_process_route(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+        member_sink_present=False,
+    )
+    _run_process_route(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=None,
+        member_sink_present=False,
+    )
+    _run_process_route(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+        member_sink_present=False,
+    )
+
+    assert len(captured) == 2
+    assert captured[0] == captured[1]
+
+
+@pytest.mark.parametrize(
+    ("checker_result", "expected_exception"),
+    (
+        (
+            FinlandCompiledExactSectionReplaceVerificationDisagreement(
+                code=FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
+                path="product.account_root",
+                detail="synthetic disagreement",
+            ),
+            FinlandCompiledExactSectionReplaceHandoffDisagreement,
+        ),
+        (None, FinlandCompiledExactSectionReplaceUnknownVerificationResult),
+    ),
+)
+def test_non_agreement_is_loud_non_retaining_and_pre_execution(
+    monkeypatch: pytest.MonkeyPatch,
+    checker_result,
+    expected_exception: type[Exception],
+) -> None:
+    import lawvm.finland.process_pipeline as process_pipeline
+    import lawvm.finland.structural_replace_transition as transition
+
+    retained: list[FinlandCheckedCompiledExactSectionReplace] = []
+    sealed: list[FinlandAmendmentMemberEffectPopulation] = []
+    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+
+    def recording_retain(
+        self: ProcessResultBuilder,
+        checked_result: FinlandCheckedCompiledExactSectionReplace,
+    ) -> None:
+        retained.append(checked_result)
+        original_retain(self, checked_result)
+
+    def forbidden_seal(*_args, **_kwargs):
+        sealed.append(_kwargs["member_effect_population"])
+        raise AssertionError("transition seal must remain unreachable")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "verify_finland_compiled_exact_section_replace",
+        lambda **_kwargs: checker_result,
+    )
+    monkeypatch.setattr(
+        ProcessResultBuilder,
+        "retain_checked_compiled_exact_section_replace",
+        recording_retain,
+    )
+    monkeypatch.setattr(
+        transition,
+        "seal_finland_structural_replace_transition_population",
+        forbidden_seal,
+    )
+
+    with pytest.raises(expected_exception):
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    assert retained == []
+    assert sealed == []
 
 
 def _real_components():

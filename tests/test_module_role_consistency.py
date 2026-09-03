@@ -59,18 +59,6 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "coverage; production CLI wiring is intentionally deferred until the "
         "holdout corpus list and runtime budget are settled."
     ),
-    "lawvm.finland.compiled_exact_section_replace": (
-        "Internal nonauthorizing Finland occurrence/account frontier; test-exercised "
-        "and intentionally not production-imported until the later checked "
-        "production handoff. Delete when direct checked source-unit production "
-        "replaces it after parity and production-liveness evidence."
-    ),
-    "lawvm.finland.compiled_exact_section_replace_verification": (
-        "Independent nonauthorizing checker for the internal Finland compiled "
-        "section account; test-exercised and intentionally unwired in this step. "
-        "Remove this exception when step 2A-3 imports the checker at the checked "
-        "member-effect handoff; delete the checker if that handoff is abandoned."
-    ),
     # UNITED STATES (#205, EIGHTH + final jurisdiction) anchor manifest is no longer
     # here — the ``--- UNITED STATES ---`` section of ``core.ctsf_gate`` now statically
     # imports ``score_us_real_corpus`` / ``load_us_baseline`` /
@@ -312,26 +300,6 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
-    FrontierOwnership(
-        module="lawvm.finland.compiled_exact_section_replace",
-        classification="test_only_live",
-        owner="finland/compiled-section-account",
-        expires_on=date(2026, 9, 30),
-        stop_condition=(
-            "Stop extending the compiled account and checker until the checked "
-            "production handoff is installed."
-        ),
-        banked_artifact="tests/test_fi_compiled_exact_section_replace_verification.py",
-        parity_or_replacement=(
-            "The account remains an internal, nonauthorizing compilation product; "
-            "the independent checker is its only new consumer in this step."
-        ),
-        deletion_trigger=(
-            "Remove this frontier when the checked production handoff imports the "
-            "account, or delete it after direct checked source-unit production "
-            "replaces the adapter with parity and production-liveness evidence."
-        ),
-    ),
     FrontierOwnership(
         module="lawvm.core.public_reliance",
         classification="test_only_live",
