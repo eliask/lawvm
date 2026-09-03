@@ -1111,23 +1111,43 @@ _PACKET_NON_VERIFIED_FORMULA_ROW = (
 )
 
 _PACKET_STATIC_RELATION_RESULTS = {
-    FinlandCompiledPositiveRelation.POPULATION_SOURCE_ROOTS: _PacketOracleResult(
+    "population_source_roots": _PacketOracleResult(
         FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
         _PACKET_COORDINATE_INTEGRITY_ROW,
     ),
-    FinlandCompiledPositiveRelation.LOOKUP_CARDINALITY: _PacketOracleResult(
+    "lookup_cardinality": _PacketOracleResult(
         FinlandAmendmentMemberDisposition.CONTRADICTION,
         _PACKET_EXCESS_ROW,
     ),
-    FinlandCompiledPositiveRelation.MEMBER_REFERENCE_SHAPE: _PacketOracleResult(
+    "member_reference_shape": _PacketOracleResult(
         FinlandAmendmentMemberDisposition.UNSUPPORTED,
         _PACKET_EXISTING_MEMBER_ROW,
     ),
-    FinlandCompiledPositiveRelation.MEMBER_SCOPE: _PacketOracleResult(
+    "member_scope": _PacketOracleResult(
         FinlandAmendmentMemberDisposition.AMBIGUOUS,
         _PACKET_EXISTING_MEMBER_ROW,
     ),
 }
+
+# The packet's precedence is a test-oracle fact, independent of either
+# producer/checker enum's iteration order.  The enum order is mirrored by a
+# separate assertion below.
+_PACKET_PRECEDENCE = (
+    "formula_account",
+    "population_source_roots",
+    "member_identity",
+    "lookup_cardinality",
+    "member_accepted",
+    "member_reference_shape",
+    "member_scope",
+    "formula_source",
+    "member_coordinate",
+    "member_attempt",
+    "payload_binding",
+    "payload_value",
+    "replace_action",
+    "source_claims",
+)
 
 
 def _packet_oracle(
@@ -1137,15 +1157,25 @@ def _packet_oracle(
     attempt: FinlandMemberPayloadLookupAttempt,
     realized: _RealizedMatrixConditions,
 ) -> _PacketOracleResult:
-    """Select one terminal solely from packet rows in grammar order."""
+    """Select one terminal solely from packet rows in packet order."""
 
-    if not realized.relation_violations:
+    violating_relation_names = frozenset(
+        relation.value for relation in realized.relation_violations
+    )
+    relation_name = next(
+        (
+            candidate
+            for candidate in _PACKET_PRECEDENCE
+            if candidate in violating_relation_names
+        ),
+        None,
+    )
+    if relation_name is None:
         return _PacketOracleResult(
             FinlandAmendmentMemberDisposition.ACCEPTED,
             _PACKET_OBSERVED_ATTEMPT_ROW,
         )
-    relation = realized.relation_violations[0]
-    if relation is FinlandCompiledPositiveRelation.FORMULA_ACCOUNT:
+    if relation_name == "formula_account":
         if population.formula_account is None or population.invalid_input_commitments:
             return _PacketOracleResult(
                 FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
@@ -1155,7 +1185,7 @@ def _packet_oracle(
             FinlandAmendmentMemberDisposition.UNAVAILABLE,
             _PACKET_NON_VERIFIED_FORMULA_ROW,
         )
-    if relation is FinlandCompiledPositiveRelation.MEMBER_IDENTITY:
+    if relation_name == "member_identity":
         if member.disposition in {
             FinlandAmendmentMemberDisposition.UNACCOUNTED,
             FinlandAmendmentMemberDisposition.CONTRADICTION,
@@ -1173,12 +1203,12 @@ def _packet_oracle(
             FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
             _PACKET_COORDINATE_INTEGRITY_ROW,
         )
-    if relation is FinlandCompiledPositiveRelation.MEMBER_ACCEPTED:
+    if relation_name == "member_accepted":
         return _PacketOracleResult(
             member.disposition,
             _PACKET_EXISTING_MEMBER_ROW,
         )
-    if relation is FinlandCompiledPositiveRelation.MEMBER_ATTEMPT:
+    if relation_name == "member_attempt":
         if attempt.terminal in {
             FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
             FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
@@ -1206,9 +1236,9 @@ def _packet_oracle(
             FinlandAmendmentMemberDisposition.CONTRADICTION,
             _PACKET_OBSERVED_ATTEMPT_ROW,
         )
-    static_result = _PACKET_STATIC_RELATION_RESULTS.get(relation)
+    static_result = _PACKET_STATIC_RELATION_RESULTS.get(relation_name)
     if static_result is None:
-        raise AssertionError(f"matrix packet oracle lacks relation row: {relation.value}")
+        raise AssertionError(f"matrix packet oracle lacks relation row: {relation_name}")
     return static_result
 
 
@@ -2155,6 +2185,32 @@ def test_feasible_state_matrix_is_derived_from_all_axes() -> None:
     assert sum(len(scenario.realized_relation_violations) > 1 for scenario in _FEASIBLE_STATE_MATRIX) == 432
 
 
+def test_absent_formula_rejects_independent_excess_binding_at_checked_join() -> None:
+    absent_formula = _matrix_formula_absent()
+    seed = _synthetic_population(labels=("7",))
+    expected_attempt = _matrix_failed_attempt(seed.payload_lookup_account.attempts[0])
+    excess_attempt = _with_excess_lookup(seed.payload_lookup_account).attempts[-1]
+    lookup_account = FinlandMemberPayloadLookupAccount(
+        expected_count=1,
+        supplied_count=2,
+        missing_count=0,
+        attempts=(expected_attempt, excess_attempt),
+    )
+    candidate = dataclasses.replace(
+        absent_formula,
+        payload_lookup_account=lookup_account,
+    )
+
+    assert candidate.formula_account is None
+    assert candidate.payload_lookup_account.attempts[-1].terminal is FinlandMemberPayloadLookupTerminal.EXCESS
+    assert candidate.payload_lookup_account.attempts[-1].payload_binding_observation is not None
+    with pytest.raises(
+        ValueError,
+        match=r"^payload binding observation does not join its member$",
+    ):
+        check_finland_amendment_member_effect_population(candidate)
+
+
 def test_p3_f1_examples_are_verbatim_unique_realized_witnesses() -> None:
     witnessed = Counter(scenario.witness for scenario in _FEASIBLE_STATE_MATRIX if scenario.witness)
     expected = {
@@ -2241,6 +2297,26 @@ def test_seven_terminal_changing_precedence_pairs(
     assert packet_result.citation == witness.expected_packet_citation
     assert _producer_dispositions(product) == (witness.expected_disposition,)
     assert checker_expected is witness.expected_disposition
+
+
+def test_packet_oracle_uses_literal_precedence_for_unordered_readback() -> None:
+    witness = _PRECEDENCE_WITNESSES[0]
+    population = _matrix_population_for(witness.candidate)
+    realized = _matrix_realized_conditions(population)
+    unordered_readback = dataclasses.replace(
+        realized,
+        relation_violations=tuple(reversed(realized.relation_violations)),
+    )
+
+    packet_result = _packet_oracle(
+        population=population,
+        member=population.members[0],
+        attempt=population.payload_lookup_account.attempts[0],
+        realized=unordered_readback,
+    )
+
+    assert packet_result.disposition is witness.expected_disposition
+    assert packet_result.citation == witness.expected_packet_citation
 
 
 @pytest.mark.parametrize(
@@ -2402,6 +2478,7 @@ def test_positive_relation_inventory_is_closed_and_reconciled_by_name() -> None:
     assert FINLAND_COMPILED_POSITIVE_RELATION_NAMES == tuple(
         relation.value for relation in FinlandCompiledPositiveRelation
     )
+    assert tuple(relation.value for relation in FinlandCompiledPositiveRelation) == _PACKET_PRECEDENCE
     assert len(_RELATION_WITNESSES) == len(FinlandCompiledPositiveRelation)
     assert set(_RELATION_WITNESS_BY_NAME) == set(FinlandCompiledPositiveRelation)
 
