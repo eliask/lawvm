@@ -7,8 +7,9 @@ operation, or write timeline output.  Its result is an internal,
 non-authorizing input for a later planning step.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import final
 
 from lawvm.core.canonical_intent import (
@@ -73,6 +74,34 @@ _MAX_DECLARED_MEMBERS = 64
 _MAX_SOURCE_BYTE_SEGMENTS = 64
 _MAX_SOURCE_EVIDENCE_REFS = 64
 _MAX_BINDING_PROOF_REFS = 64
+
+
+class _CompiledPositiveRelation(StrEnum):
+    """Producer copy of the checker-owned closed positive grammar."""
+
+    FORMULA_ACCOUNT = "formula_account"
+    POPULATION_SOURCE_ROOTS = "population_source_roots"
+    MEMBER_IDENTITY = "member_identity"
+    LOOKUP_CARDINALITY = "lookup_cardinality"
+    MEMBER_ACCEPTED = "member_accepted"
+    MEMBER_REFERENCE_SHAPE = "member_reference_shape"
+    MEMBER_SCOPE = "member_scope"
+    FORMULA_SOURCE = "formula_source"
+    MEMBER_COORDINATE = "member_coordinate"
+    MEMBER_ATTEMPT = "member_attempt"
+    PAYLOAD_BINDING = "payload_binding"
+    PAYLOAD_VALUE = "payload_value"
+    REPLACE_ACTION = "replace_action"
+    SOURCE_CLAIMS = "source_claims"
+
+
+COMPILED_EXACT_SECTION_POSITIVE_RELATION_NAMES = tuple(relation.value for relation in _CompiledPositiveRelation)
+
+
+@dataclass(frozen=True, slots=True)
+class _CompiledPositiveRelationResult:
+    relation: _CompiledPositiveRelation
+    holds: bool
 
 
 @final
@@ -1114,58 +1143,222 @@ def _source_claims() -> FinlandCompiledExactSectionReplaceSourceClaims:
     )
 
 
-def _accepted_row_has_closed_positive_shape(
+def _formula_account_relation_holds(
     *,
     population: FinlandAmendmentMemberEffectPopulation,
     member: FinlandAmendmentMemberEffect,
     attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
 ) -> bool:
-    """Recheck every positive-constructor prerequisite from checked primitives."""
-
+    del member, attempt, terminal
     formula_account = population.formula_account
+    return (
+        type(formula_account) is FinlandSourceFormulaOccurrenceAccount
+        and not population.invalid_input_commitments
+        and formula_account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+        and formula_account.occurrence is not None
+        and formula_account.source_witness_record_leaf_hash is not None
+    )
+
+
+def _population_source_roots_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del member, attempt, terminal
+    return (
+        population.source_expression_observation_root is not None and population.coordinate_observation_root is not None
+    )
+
+
+def _member_identity_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del population, attempt, terminal
+    return (
+        member.disposition
+        not in {
+            FinlandAmendmentMemberDisposition.UNACCOUNTED,
+            FinlandAmendmentMemberDisposition.CONTRADICTION,
+        }
+        and member.member_reference is not None
+        and member.coordinate_member is not None
+    )
+
+
+def _lookup_cardinality_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del member, attempt, terminal
+    lookup_account = population.payload_lookup_account
+    return lookup_account.supplied_count <= lookup_account.expected_count
+
+
+def _member_accepted_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del population, attempt, terminal
+    return member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+
+
+def _member_reference_shape_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del population, attempt, terminal
     member_reference = member.member_reference
-    coordinate_member = member.coordinate_member
-    observation = member.payload_binding_observation
-    payload = member.payload
-    payload_value_root = member.payload_value_root
-    replace_value = member.replace_intent
-    replace_action_root = member.replace_action_root
+    return type(member_reference) is SourceExpressionMemberReference and not member_reference.subreferences
+
+
+def _member_scope_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del population, attempt, terminal
+    member_reference = member.member_reference
+    return (
+        type(member_reference) is SourceExpressionMemberReference
+        and member_reference.chapter_scope.kind is SourceExpressionScopeKind.UNSPECIFIED
+        and member_reference.part_scope.kind is SourceExpressionScopeKind.UNSPECIFIED
+    )
+
+
+def _formula_source_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del member, attempt
+    formula_account = population.formula_account
+    if type(formula_account) is not FinlandSourceFormulaOccurrenceAccount:
+        return False
+    occurrence = formula_account.occurrence
+    if occurrence is None or len(occurrence.source_evidence_refs) > _MAX_SOURCE_EVIDENCE_REFS:
+        return False
+    if terminal is None:
+        return True
     if (
-        type(formula_account) is not FinlandSourceFormulaOccurrenceAccount
-        or formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED
-        or formula_account.occurrence is None
-        or formula_account.source_witness_record_leaf_hash is None
-        or type(member_reference) is not SourceExpressionMemberReference
-        or type(coordinate_member) is not FinlandSourceCoordinateMember
-        or type(observation) is not FinlandMemberPayloadBindingObservation
-        or type(payload) is not IRNode
-        or type(payload_value_root) is not str
-        or type(replace_value) is not Replace
-        or type(replace_action_root) is not str
-        or attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED
+        type(terminal) is not CompiledExactSectionReplace
+        or type(terminal.occurrence) is not FinlandCompiledExactSectionReplaceOccurrence
+        or type(terminal.occurrence.source) is not FinlandCompiledExactSectionReplaceSource
     ):
+        return False
+    source = terminal.occurrence.source
+    return source.request == population.request and source.formula_account == formula_account
+
+
+def _member_coordinate_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del attempt
+    member_reference = member.member_reference
+    coordinate = member.coordinate_member
+    expected_labels = population.request.source_expression_request.expected_labels
+    if (
+        type(member_reference) is not SourceExpressionMemberReference
+        or type(coordinate) is not FinlandSourceCoordinateMember
+        or member_reference.source_order != coordinate.source_order
+        or member_reference.label != coordinate.label
+        or member_reference.label != member.label
+        or member_reference.source_order >= len(expected_labels)
+        or expected_labels[member_reference.source_order] != member.label
+        or not 1 <= len(coordinate.source_byte_span.segments) <= _MAX_SOURCE_BYTE_SEGMENTS
+    ):
+        return False
+    if terminal is None:
+        return True
+    if (
+        type(terminal) is not CompiledExactSectionReplace
+        or type(terminal.occurrence) is not FinlandCompiledExactSectionReplaceOccurrence
+        or type(terminal.occurrence.source) is not FinlandCompiledExactSectionReplaceSource
+    ):
+        return False
+    source = terminal.occurrence.source
+    return source.member == member_reference and source.coordinate == coordinate
+
+
+def _member_attempt_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    member_reference = member.member_reference
+    if (
+        type(member_reference) is not SourceExpressionMemberReference
+        or attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED
+        or member_reference.source_order != attempt.source_order
+        or attempt.member_label != member.label
+        or attempt.member_reference != member_reference
+    ):
+        return False
+    if terminal is None:
+        return True
+    if type(terminal) is not CompiledExactSectionReplace:
+        return False
+    relation = terminal.source_relation
+    return (
+        type(relation) is FinlandCompiledMemberSourceRelation
+        and relation.source_order == member_reference.source_order
+        and relation.member_effect == member
+        and relation.lookup_attempt == attempt
+        and type(relation.invalid_input_commitments) is tuple
+        and Counter(relation.invalid_input_commitments) == Counter(population.invalid_input_commitments)
+    )
+
+
+def _payload_binding_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    member_reference = member.member_reference
+    observation = member.payload_binding_observation
+    if (
+        type(member_reference) is not SourceExpressionMemberReference
+        or type(observation) is not FinlandMemberPayloadBindingObservation
+        or attempt.payload_binding_observation != observation
+    ):
+        return False
+    formula_account = population.formula_account
+    if type(formula_account) is not FinlandSourceFormulaOccurrenceAccount or formula_account.occurrence is None:
         return False
     occurrence = formula_account.occurrence
     binding = observation.binding
     expected_target = LegalAddress(path=(("section", member.label),))
-    replace_target = replace_value.target
+    query = observation.lookup.query
     if (
-        member_reference.source_order != coordinate_member.source_order
-        or member_reference.label != coordinate_member.label
-        or member_reference.label != member.label
-        or member_reference.source_order != attempt.source_order
-        or attempt.member_label != member.label
-        or attempt.member_reference != member_reference
-        or attempt.payload_binding_observation != observation
-        or attempt.payload_value_root != payload_value_root
-        or not _payload_values_join(
-            attempt.detached_payload,
-            payload,
-            expected_root=payload_value_root,
-        )
-        or not 1 <= len(coordinate_member.source_byte_span.segments) <= _MAX_SOURCE_BYTE_SEGMENTS
-        or len(occurrence.source_evidence_refs) > _MAX_SOURCE_EVIDENCE_REFS
-        or type(binding) is not PayloadRealizationBinding
+        type(binding) is not PayloadRealizationBinding
         or not 1 <= len(binding.proof_refs) <= _MAX_BINDING_PROOF_REFS
         or binding.binding_status is not PayloadRealizationBindingStatus.PROVED
         or binding.relation is not PayloadRealizationRelation.IDENTICAL_ADDRESS
@@ -1173,10 +1366,10 @@ def _accepted_row_has_closed_positive_shape(
         or binding.legal_target != expected_target
         or binding.payload_source_address != expected_target
         or binding.payload_expression_ref.address != expected_target
-        or observation.lookup.query.unit_kind != "section"
-        or observation.lookup.query.label != member.label
-        or observation.lookup.query.chapter != member_reference.chapter_scope.value
-        or observation.lookup.query.part != member_reference.part_scope.value
+        or query.unit_kind != "section"
+        or query.label != member.label
+        or query.chapter != member_reference.chapter_scope.value
+        or query.part != member_reference.part_scope.value
         or observation.lookup.candidate_unit_ids != (binding.payload_source_unit_id,)
         or observation.lookup.lookup_status != "unique"
         or observation.lookup.body_lookup_status != "unique"
@@ -1193,12 +1386,80 @@ def _accepted_row_has_closed_positive_shape(
         or observation.native_source_digest.digest_algorithm != "sha256"
         or f"sha256:{observation.native_source_digest.digest}" != occurrence.source_revision_id
         or observation.payload_expression_digest.digest_algorithm != "sha256"
+    ):
+        return False
+    if terminal is None:
+        return True
+    if (
+        type(terminal) is not CompiledExactSectionReplace
+        or type(terminal.occurrence) is not FinlandCompiledExactSectionReplaceOccurrence
+        or type(terminal.occurrence.source) is not FinlandCompiledExactSectionReplaceSource
+    ):
+        return False
+    return terminal.occurrence.source.payload_binding_observation == observation
+
+
+def _payload_value_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del population
+    payload = member.payload
+    payload_value_root = member.payload_value_root
+    if (
+        type(payload) is not IRNode
+        or type(payload_value_root) is not str
         or payload.kind is not IRNodeKind.SECTION
         or payload.label != member.label
         or payload_value_root != _member_effect._payload_value_root(payload)
+        or attempt.payload_value_root != payload_value_root
+        or not _payload_values_join(
+            attempt.detached_payload,
+            payload,
+            expected_root=payload_value_root,
+        )
+    ):
+        return False
+    if terminal is None:
+        return True
+    if (
+        type(terminal) is not CompiledExactSectionReplace
+        or type(terminal.occurrence) is not FinlandCompiledExactSectionReplaceOccurrence
+        or type(terminal.occurrence.construction) is not FinlandCompiledExactSectionReplaceConstruction
+    ):
+        return False
+    construction = terminal.occurrence.construction
+    return construction.payload_value_root == payload_value_root and _payload_values_join(
+        construction.payload,
+        payload,
+        expected_root=payload_value_root,
+    )
+
+
+def _replace_action_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del attempt
+    payload = member.payload
+    payload_value_root = member.payload_value_root
+    replace_value = member.replace_intent
+    replace_action_root = member.replace_action_root
+    expected_target = LegalAddress(path=(("section", member.label),))
+    if (
+        type(payload) is not IRNode
+        or type(payload_value_root) is not str
+        or type(replace_value) is not Replace
+        or type(replace_action_root) is not str
         or replace_value.kind is not IntentKind.REPLACE
-        or type(replace_target) is not NodeTarget
-        or replace_target.address != expected_target
+        or type(replace_value.target) is not NodeTarget
+        or replace_value.target.address != expected_target
         or not _payload_values_join(
             replace_value.payload,
             payload,
@@ -1212,11 +1473,182 @@ def _accepted_row_has_closed_positive_shape(
         )
     ):
         return False
-    expected_labels = population.request.source_expression_request.expected_labels
+    if terminal is None:
+        return True
+    if (
+        type(terminal) is not CompiledExactSectionReplace
+        or type(terminal.occurrence) is not FinlandCompiledExactSectionReplaceOccurrence
+        or type(terminal.occurrence.construction) is not FinlandCompiledExactSectionReplaceConstruction
+        or type(terminal.occurrence.source) is not FinlandCompiledExactSectionReplaceSource
+    ):
+        return False
+    occurrence = terminal.occurrence
+    construction = occurrence.construction
     return (
-        member_reference.source_order < len(expected_labels)
-        and expected_labels[member_reference.source_order] == member.label
+        construction.affected_work_id == population.request.affected_work_id
+        and construction.target == replace_value.target
+        and construction.replace_value == replace_value
+        and construction.replace_action_root == replace_action_root
+        and occurrence.source.payload_binding_observation.operation_address == construction.target.address
+        and occurrence.source.payload_binding_observation.binding.legal_target == construction.target.address
     )
+
+
+def _source_claims_relation_holds(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    del population, member, attempt
+    if terminal is None:
+        return True
+    if (
+        type(terminal) is not CompiledExactSectionReplace
+        or type(terminal.occurrence) is not FinlandCompiledExactSectionReplaceOccurrence
+    ):
+        return False
+    claims = terminal.occurrence.source_claims
+    return (
+        type(claims) is FinlandCompiledExactSectionReplaceSourceClaims
+        and claims.temporal is FinlandCompiledSourceTemporalStatus.NOT_COMPUTED
+        and claims.applicability is FinlandCompiledApplicabilityStatus.NOT_COMPUTED
+        and claims.lineage is FinlandCompiledLineageStatus.NOT_ASSERTED
+        and claims.contextual_binding_need is FinlandCompiledContextualBindingNeed.NOT_REQUIRED
+    )
+
+
+def _compiled_positive_relation_holds(
+    relation: _CompiledPositiveRelation,
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None,
+) -> bool:
+    predicates = {
+        _CompiledPositiveRelation.FORMULA_ACCOUNT: _formula_account_relation_holds,
+        _CompiledPositiveRelation.POPULATION_SOURCE_ROOTS: _population_source_roots_relation_holds,
+        _CompiledPositiveRelation.MEMBER_IDENTITY: _member_identity_relation_holds,
+        _CompiledPositiveRelation.LOOKUP_CARDINALITY: _lookup_cardinality_relation_holds,
+        _CompiledPositiveRelation.MEMBER_ACCEPTED: _member_accepted_relation_holds,
+        _CompiledPositiveRelation.MEMBER_REFERENCE_SHAPE: _member_reference_shape_relation_holds,
+        _CompiledPositiveRelation.MEMBER_SCOPE: _member_scope_relation_holds,
+        _CompiledPositiveRelation.FORMULA_SOURCE: _formula_source_relation_holds,
+        _CompiledPositiveRelation.MEMBER_COORDINATE: _member_coordinate_relation_holds,
+        _CompiledPositiveRelation.MEMBER_ATTEMPT: _member_attempt_relation_holds,
+        _CompiledPositiveRelation.PAYLOAD_BINDING: _payload_binding_relation_holds,
+        _CompiledPositiveRelation.PAYLOAD_VALUE: _payload_value_relation_holds,
+        _CompiledPositiveRelation.REPLACE_ACTION: _replace_action_relation_holds,
+        _CompiledPositiveRelation.SOURCE_CLAIMS: _source_claims_relation_holds,
+    }
+    return predicates[relation](
+        population=population,
+        member=member,
+        attempt=attempt,
+        terminal=terminal,
+    )
+
+
+def _accepted_row_positive_relation_results(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+    terminal: CompiledExactSectionReplace | None = None,
+) -> tuple[_CompiledPositiveRelationResult, ...]:
+    """Evaluate the producer copy of every checker-owned relation by name."""
+
+    results: list[_CompiledPositiveRelationResult] = []
+    applicable = True
+    for relation in _CompiledPositiveRelation:
+        holds = not applicable or _compiled_positive_relation_holds(
+            relation,
+            population=population,
+            member=member,
+            attempt=attempt,
+            terminal=terminal,
+        )
+        results.append(_CompiledPositiveRelationResult(relation=relation, holds=holds))
+        applicable = applicable and holds
+    return tuple(results)
+
+
+def _accepted_row_has_closed_positive_shape(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+) -> bool:
+    """Return true only when every named producer relation closes."""
+
+    return all(
+        result.holds
+        for result in _accepted_row_positive_relation_results(
+            population=population,
+            member=member,
+            attempt=attempt,
+        )
+    )
+
+
+def _relation_failure_disposition(
+    relation: _CompiledPositiveRelation,
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    member: FinlandAmendmentMemberEffect,
+    attempt: FinlandMemberPayloadLookupAttempt,
+) -> FinlandAmendmentMemberDisposition:
+    if relation is _CompiledPositiveRelation.FORMULA_ACCOUNT:
+        formula_account = population.formula_account
+        if (
+            formula_account is None
+            or population.invalid_input_commitments
+            or (
+                bool(population.members)
+                and all(
+                    candidate.disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+                    for candidate in population.members
+                )
+            )
+        ):
+            return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+        return FinlandAmendmentMemberDisposition.UNAVAILABLE
+    if relation is _CompiledPositiveRelation.POPULATION_SOURCE_ROOTS:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if relation is _CompiledPositiveRelation.MEMBER_IDENTITY:
+        if member.disposition in {
+            FinlandAmendmentMemberDisposition.UNACCOUNTED,
+            FinlandAmendmentMemberDisposition.CONTRADICTION,
+        }:
+            return member.disposition
+        if member.member_reference is None:
+            return FinlandAmendmentMemberDisposition.UNACCOUNTED
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    if relation is _CompiledPositiveRelation.MEMBER_ACCEPTED:
+        return member.disposition
+    if relation is _CompiledPositiveRelation.MEMBER_REFERENCE_SHAPE:
+        return FinlandAmendmentMemberDisposition.UNSUPPORTED
+    if relation is _CompiledPositiveRelation.MEMBER_SCOPE:
+        return FinlandAmendmentMemberDisposition.AMBIGUOUS
+    if relation is _CompiledPositiveRelation.LOOKUP_CARDINALITY:
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    if relation is _CompiledPositiveRelation.MEMBER_ATTEMPT:
+        if attempt.terminal in {
+            FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+            FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
+            FinlandMemberPayloadLookupTerminal.MISSING,
+        }:
+            return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+        if attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE:
+            failure = attempt.failure
+            if failure is not None and failure.exception_type in {
+                "PayloadValueUnavailable",
+                "PayloadValueClosureResidual",
+            }:
+                return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_UNAVAILABLE
+    return FinlandAmendmentMemberDisposition.CONTRADICTION
 
 
 def _selected_non_positive_disposition(
@@ -1234,69 +1666,18 @@ def _selected_non_positive_disposition(
     lookup terminal, and positive-shape closure follow that global ladder.
     """
 
-    formula_account = population.formula_account
-    if formula_account is None:
-        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-    aggregate_source_account_integrity = bool(
-        population.invalid_input_commitments
-        or (
-            bool(population.members)
-            and all(
-                candidate.disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-                for candidate in population.members
-            )
-        )
-    )
-    if aggregate_source_account_integrity:
-        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-    if formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
-        return FinlandAmendmentMemberDisposition.UNAVAILABLE
-    if population.source_expression_observation_root is None or population.coordinate_observation_root is None:
-        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-    if member.disposition in {
-        FinlandAmendmentMemberDisposition.UNACCOUNTED,
-        FinlandAmendmentMemberDisposition.CONTRADICTION,
-    }:
-        return member.disposition
-    member_reference = member.member_reference
-    if member_reference is None:
-        return FinlandAmendmentMemberDisposition.UNACCOUNTED
-    if member.coordinate_member is None:
-        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-    lookup_account = population.payload_lookup_account
-    if lookup_account.supplied_count > lookup_account.expected_count:
-        return FinlandAmendmentMemberDisposition.CONTRADICTION
-    if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
-        return member.disposition
-    if member_reference.subreferences:
-        return FinlandAmendmentMemberDisposition.UNSUPPORTED
-    if (
-        member_reference.chapter_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
-        or member_reference.part_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
-    ):
-        return FinlandAmendmentMemberDisposition.AMBIGUOUS
-    if attempt.terminal in {
-        FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
-        FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
-        FinlandMemberPayloadLookupTerminal.MISSING,
-    }:
-        return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
-    if attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE:
-        failure = attempt.failure
-        if failure is not None and failure.exception_type in {
-            "PayloadValueUnavailable",
-            "PayloadValueClosureResidual",
-        }:
-            return FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_UNAVAILABLE
-        return FinlandAmendmentMemberDisposition.CONTRADICTION
-    if attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED:
-        return FinlandAmendmentMemberDisposition.CONTRADICTION
-    if not _accepted_row_has_closed_positive_shape(
+    for result in _accepted_row_positive_relation_results(
         population=population,
         member=member,
         attempt=attempt,
     ):
-        return FinlandAmendmentMemberDisposition.CONTRADICTION
+        if not result.holds:
+            return _relation_failure_disposition(
+                result.relation,
+                population=population,
+                member=member,
+                attempt=attempt,
+            )
     return None
 
 
