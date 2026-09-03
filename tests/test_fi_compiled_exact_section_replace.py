@@ -435,6 +435,141 @@ def test_excess_lookup_attempt_is_one_account_residual_and_no_occurrence() -> No
     assert account.coverage.output_terminal_total == 3
 
 
+def test_builder_integrity_residualization_precedes_excess_selection() -> None:
+    baseline = _synthetic_population(labels=("7", "8"))
+    formula_account = baseline.formula_account
+    assert formula_account is not None
+    parsed = parse_clause(
+        "muutetaan asetuksen (11/2098) 7 ja 8 § seuraavasti:",
+        statute_id=baseline.request.affecting_work_id,
+        source_expression_request=baseline.request.source_expression_request,
+    )
+    source_population = parsed.source_expression_population
+    assert source_population is not None
+    observed_attempts = baseline.payload_lookup_account.attempts
+    lookup_account = FinlandMemberPayloadLookupAccount(
+        expected_count=2,
+        supplied_count=3,
+        missing_count=0,
+        attempts=(
+            *observed_attempts,
+            _excess_attempt(observed_attempts[0], order=2),
+        ),
+    )
+    assert tuple(attempt.terminal for attempt in lookup_account.attempts) == (
+        FinlandMemberPayloadLookupTerminal.OBSERVED,
+        FinlandMemberPayloadLookupTerminal.OBSERVED,
+        FinlandMemberPayloadLookupTerminal.EXCESS,
+    )
+
+    population = build_finland_amendment_member_effect_population(
+        request=baseline.request,
+        formula_account=formula_account,
+        source_expression_population=source_population,
+        coordinate_observation=None,
+        payload_lookup_account=lookup_account,
+    )
+    assert tuple(attempt.terminal for attempt in population.payload_lookup_account.attempts) == (
+        FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
+        FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
+        FinlandMemberPayloadLookupTerminal.EXCESS,
+    )
+    for attempt in population.payload_lookup_account.attempts[:2]:
+        assert attempt.failure is not None
+        assert attempt.failure.exception_type == "SourceAccountIntegrity"
+    check_finland_amendment_member_effect_population(population)
+
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    _assert_complete_non_positive_account(
+        account=account,
+        population=population,
+        expected_dispositions=(
+            FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+            FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+        ),
+        upstream_residual_total=1,
+    )
+    for terminal, member, attempt in zip(
+        account.member_terminals,
+        population.members,
+        population.payload_lookup_account.attempts[:2],
+        strict=True,
+    ):
+        assert type(terminal) is NonPositiveMember
+        assert terminal.source_relation.member_effect is member
+        assert terminal.source_relation.lookup_attempt is attempt
+    residual = account.upstream_residuals[0]
+    assert residual.residual_kind is ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT
+    assert residual.excess_lookup_attempt is population.payload_lookup_account.attempts[2]
+
+
+def test_non_verified_formula_precedes_excess_selection() -> None:
+    baseline = _synthetic_population(labels=("7", "8"))
+    formula_account = baseline.formula_account
+    assert formula_account is not None
+    occurrence = formula_account.occurrence
+    assert occurrence is not None
+    parsed = parse_clause(
+        "muutetaan asetuksen (11/2098) 7 ja 8 § seuraavasti:",
+        statute_id=baseline.request.affecting_work_id,
+        source_expression_request=baseline.request.source_expression_request,
+    )
+    source_population = parsed.source_expression_population
+    assert source_population is not None
+    unverified_formula_account = dataclasses.replace(
+        formula_account,
+        occurrence=dataclasses.replace(
+            occurrence,
+            disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD,
+            detail="synthetic formula occurrence is withheld",
+        ),
+        disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD,
+        coverage=dataclasses.replace(
+            formula_account.coverage,
+            owned=0,
+            residual=1,
+        ),
+        detail="synthetic formula account is not verified",
+    )
+    observed_attempts = baseline.payload_lookup_account.attempts
+    lookup_account = FinlandMemberPayloadLookupAccount(
+        expected_count=2,
+        supplied_count=3,
+        missing_count=0,
+        attempts=(
+            _binding_failure_attempt(observed_attempts[0]),
+            _binding_failure_attempt(observed_attempts[1]),
+            _excess_attempt(observed_attempts[0], order=2),
+        ),
+    )
+    population = build_finland_amendment_member_effect_population(
+        request=baseline.request,
+        formula_account=unverified_formula_account,
+        source_expression_population=source_population,
+        coordinate_observation=None,
+        payload_lookup_account=lookup_account,
+    )
+    check_finland_amendment_member_effect_population(population)
+
+    account = adapt_finland_amendment_member_effect_population(
+        checked_population=population,
+    )
+    _assert_complete_non_positive_account(
+        account=account,
+        population=population,
+        expected_dispositions=(
+            FinlandAmendmentMemberDisposition.UNAVAILABLE,
+            FinlandAmendmentMemberDisposition.UNAVAILABLE,
+        ),
+        upstream_residual_total=1,
+    )
+    residual = account.upstream_residuals[0]
+    assert residual.residual_kind is ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT
+    assert residual.excess_lookup_attempt is population.payload_lookup_account.attempts[2]
+
+
 def test_invalid_input_commitment_drives_integrity_terminals_and_residual() -> None:
     commitment = FinlandMemberInvalidInputCommitment(
         input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,

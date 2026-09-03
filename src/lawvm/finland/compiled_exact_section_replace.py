@@ -1187,27 +1187,49 @@ def _selected_non_positive_disposition(
     member: FinlandAmendmentMemberEffect,
     attempt: FinlandMemberPayloadLookupAttempt,
 ) -> FinlandAmendmentMemberDisposition | None:
-    """Select the packet-defined terminal from primitives; ``None`` is positive."""
+    """Select the packet-defined terminal from primitives; ``None`` is positive.
 
-    if population.invalid_input_commitments:
-        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-    lookup_account = population.payload_lookup_account
-    if lookup_account.supplied_count > lookup_account.expected_count:
-        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    The producer-ordered global precedence is: invalid input, absent formula,
+    or aggregate source/coordinate integrity; valid but non-verified formula;
+    missing member/coordinate join; identity contradiction; and excess lookup
+    count. Existing member disposition, accepted source-shape exclusions,
+    lookup terminal, and positive-shape closure follow that global ladder.
+    """
+
     formula_account = population.formula_account
     if formula_account is None:
+        return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    aggregate_source_account_integrity = bool(
+        population.invalid_input_commitments
+        or (
+            bool(population.members)
+            and all(
+                candidate.disposition is FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+                for candidate in population.members
+            )
+        )
+    )
+    if aggregate_source_account_integrity:
         return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
     if formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
         return FinlandAmendmentMemberDisposition.UNAVAILABLE
     if population.source_expression_observation_root is None or population.coordinate_observation_root is None:
         return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
-    if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
+    if member.disposition in {
+        FinlandAmendmentMemberDisposition.UNACCOUNTED,
+        FinlandAmendmentMemberDisposition.CONTRADICTION,
+    }:
         return member.disposition
     member_reference = member.member_reference
     if member_reference is None:
         return FinlandAmendmentMemberDisposition.UNACCOUNTED
     if member.coordinate_member is None:
         return FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+    lookup_account = population.payload_lookup_account
+    if lookup_account.supplied_count > lookup_account.expected_count:
+        return FinlandAmendmentMemberDisposition.CONTRADICTION
+    if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
+        return member.disposition
     if member_reference.subreferences:
         return FinlandAmendmentMemberDisposition.UNSUPPORTED
     if (
