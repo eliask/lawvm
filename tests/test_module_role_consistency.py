@@ -1531,9 +1531,11 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
         banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan.py",
         parity_or_replacement=(
-            "The internal producer consumes one checked occurrence handoff, "
-            "conserves all inputs, and computes a nonauthorizing fixed-date "
-            "schedule without changing serving output."
+            "The internal producer accepts only the one consume-once checked "
+            "occurrence handoff, conserves all inputs, and computes a "
+            "nonauthorizing fixed-date schedule without changing serving "
+            "output. Same-handoff whole-section conflicts are unrealizable; "
+            "cross-source conflicts remain whole-work NOT_COMPUTED."
         ),
         deletion_trigger=(
             "Remove this frontier row when the independently checked schedule "

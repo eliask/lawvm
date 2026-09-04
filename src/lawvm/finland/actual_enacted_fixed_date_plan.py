@@ -1,9 +1,18 @@
 """Internal Finland actual-enacted fixed-date planning account.
 
-This module consumes the checked exact-section Replace handoff and produces a
+This module consumes one checked exact-section Replace handoff and produces a
 closed, nonauthorizing plan account.  It joins already-owned typed source and
 temporal facts; it does not parse source text, accept legacy operations, read
 mutable legal state, bind targets, apply mutations, or write history/PIT.
+
+The retained same-date conflict relation is general, but conflict is not
+realizable inside this single-handoff whole-section profile: equal write
+regions require duplicate member labels, which the upstream handoff rejects,
+and identity-distinct whole sections cannot contain one another. Cross-source
+same-date conflict belongs to the whole-work programme recorded here as
+``NOT_COMPUTED``. Consequently the typed ``Withheld`` arm is retained for the
+closed algebra but is unreachable in this profile until a withholding input
+owner exists.
 """
 
 import datetime as dt
@@ -12,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import combinations
-from typing import final
+from typing import cast, final
 
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -21,12 +30,13 @@ from lawvm.core.branch_authority import (
     ENACTED_AUTHORITY,
     UNKNOWN_AUTHORITY_CONTEXT,
 )
+from lawvm.core.canonical_intent import NodeTarget
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
-from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.temporal import ActivationRule, TemporalEventBindingMode
 from lawvm.core.timeline_temporal_events import (
     TemporalStandaloneEvent,
@@ -34,12 +44,20 @@ from lawvm.core.timeline_temporal_events import (
 )
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
+    ConservedUpstreamResidual,
     FinlandCompiledApplicabilityStatus,
+    FinlandCompiledContextualBindingNeed,
     FinlandCompiledExactSectionReplaceAccount,
+    FinlandCompiledExactSectionReplaceConstruction,
+    FinlandCompiledExactSectionReplaceOccurrence,
+    FinlandCompiledExactSectionReplaceSource,
     FinlandCompiledExactSectionReplaceSourceClaims,
+    FinlandCompiledLineageStatus,
+    FinlandCompiledOccurrenceCoverage,
     FinlandCompiledSourceTemporalStatus,
     NonPositiveMember,
 )
+from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
 from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     verify_finland_compiled_exact_section_replace,
@@ -72,12 +90,15 @@ from lawvm.finland.source_revision_physical_occurrence import (
     FINLAND_SOURCE_FORMULA_CONSTRUCTION_FAMILY,
     FINLAND_SOURCE_FORMULA_EXTRACTION_PROFILE,
     FINLAND_SOURCE_FORMULA_OCCURRENCE_DISCRIMINATOR,
+    FinlandSourceFormulaOccurrenceAccount,
     FinlandSourceFormulaOccurrenceProfile,
 )
+from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.source import (
     Availability,
+    Locator,
     LogicalKind,
     SourceManifestation,
     SourceRecord,
@@ -92,8 +113,8 @@ _PLAN_PRODUCER_ID = "lawvm.finland.actual_enacted_fixed_date_plan_producer.v1"
 _JOIN_RULE_ID = "fi.actual_enacted_fixed_date_occurrence_join.v1"
 _DEPENDENCY_RULE_ID = "fi.actual_enacted_fixed_date.same_date_dependency.v1"
 _CONFLICT_RULE_ID = "fi.actual_enacted_fixed_date.overlapping_write_region.v1"
-_INPUT_SUBJECT_DOMAIN = "fi.actual_enacted_fixed_date_plan.input_subject.v2"
-_INPUT_CARRIER_DOMAIN = "fi.actual_enacted_fixed_date_plan.input_carrier.v3"
+_INPUT_SUBJECT_DOMAIN = "fi.actual_enacted_fixed_date_plan.input_subject.v3"
+_INPUT_CARRIER_DOMAIN = "fi.actual_enacted_fixed_date_plan.input_carrier.v4"
 _JOIN_FACT_POPULATION_DOMAIN = "fi.actual_enacted_fixed_date_plan.join_facts.v1"
 _JOIN_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_join.v1"
 _OCCURRENCE_TERMINAL_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_terminal.v1"
@@ -1780,60 +1801,463 @@ _JOIN_PRECEDENCE = (
 )
 
 
-def _nested_authority_runtime_type_failures(
+type _RelationRuntimeElement = (
+    ActivationRule
+    | AmendmentTemporalAuthority
+    | BranchContext
+    | CompiledExactSectionReplace
+    | ConservedUpstreamResidual
+    | CrossSourceCommencementTrigger
+    | dt.date
+    | ExcludedTargetStateCommencement
+    | FiSourceWitnessProjection
+    | FinlandActualEnactedFixedDatePlanProfile
+    | FinlandAmendmentMemberEffectPopulation
+    | FinlandCheckedCompiledExactSectionReplace
+    | FinlandCompiledApplicabilityStatus
+    | FinlandCompiledContextualBindingNeed
+    | FinlandCompiledExactSectionReplaceAccount
+    | FinlandCompiledExactSectionReplaceConstruction
+    | FinlandCompiledExactSectionReplaceOccurrence
+    | FinlandCompiledExactSectionReplaceSource
+    | FinlandCompiledExactSectionReplaceSourceClaims
+    | FinlandCompiledExactSectionReplaceVerificationAgreement
+    | FinlandCompiledLineageStatus
+    | FinlandCompiledOccurrenceCoverage
+    | FinlandCompiledSourceTemporalStatus
+    | FinlandSourceFormulaOccurrenceAccount
+    | FinlandSourceFormulaOccurrenceProfile
+    | FinlandSourceFormulaOccurrenceRequest
+    | FixedEntryIntoForceAuthority
+    | FixedEntryIntoForceQualification
+    | FixedEntryIntoForceQualificationStatus
+    | LegalAddress
+    | Locator
+    | MetaClauseScope
+    | MetaClauseTemporalShape
+    | NodeTarget
+    | NonPositiveMember
+    | PromotionResidual
+    | SourceAnchor
+    | SourceLaneAttempt
+    | SourceLaneSelectionEvidence
+    | SourceLocatorRef
+    | SourceManifestation
+    | SourceRecord
+    | SourceUnit
+    | SourceWitnessRecord
+    | bool
+)
+type _RelationRuntimeTuple = tuple[_RelationRuntimeElement, ...]
+type _RelationRuntimeValue = _RelationRuntimeElement | _RelationRuntimeTuple | None
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _RelationRuntimeTypeShapeRow:
+    """One ordered edge in the join relation's closed runtime type graph."""
+
+    path: str
+    parent_paths: tuple[str, ...]
+    reader: Callable[[], _RelationRuntimeValue]
+    exact_types: tuple[type[_RelationRuntimeElement] | type[_RelationRuntimeTuple], ...]
+    allow_none: bool = False
+    element_types: tuple[type[_RelationRuntimeElement], ...] = ()
+
+    def accepts(self, value: _RelationRuntimeValue) -> bool:
+        if value is None:
+            return self.allow_none
+        if type(value) not in self.exact_types:
+            return False
+        if not self.element_types:
+            return True
+        if type(value) is not tuple:
+            return False
+        return all(type(element) in self.element_types for element in value)
+
+
+def _fixed_authority_type_shape(
+    *,
+    path: str,
+    reader: Callable[[], _RelationRuntimeValue],
+) -> tuple[_RelationRuntimeTypeShapeRow, ...]:
+    def authority() -> FixedEntryIntoForceAuthority:
+        return cast(FixedEntryIntoForceAuthority, reader())
+
+    return (
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.source_anchor",
+            parent_paths=(path,),
+            reader=lambda: authority().source_anchor,
+            exact_types=(SourceAnchor,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.activation_rule",
+            parent_paths=(path,),
+            reader=lambda: authority().activation_rule,
+            exact_types=(ActivationRule,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.scope",
+            parent_paths=(path,),
+            reader=lambda: authority().scope,
+            exact_types=(MetaClauseScope,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.temporal_shape",
+            parent_paths=(path,),
+            reader=lambda: authority().temporal_shape,
+            exact_types=(MetaClauseTemporalShape,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.effective_date",
+            parent_paths=(path,),
+            reader=lambda: authority().effective_date,
+            exact_types=(dt.date,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.excluded_target_state_commencements",
+            parent_paths=(path,),
+            reader=lambda: authority().excluded_target_state_commencements,
+            exact_types=(tuple,),
+            element_types=(ExcludedTargetStateCommencement,),
+        ),
+    )
+
+
+def _cross_source_trigger_type_shape(
+    *,
+    path: str,
+    reader: Callable[[], _RelationRuntimeValue],
+) -> tuple[_RelationRuntimeTypeShapeRow, ...]:
+    def trigger() -> CrossSourceCommencementTrigger:
+        return cast(CrossSourceCommencementTrigger, reader())
+
+    return (
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.source_anchor",
+            parent_paths=(path,),
+            reader=lambda: trigger().source_anchor,
+            exact_types=(SourceAnchor,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.activation_rule",
+            parent_paths=(path,),
+            reader=lambda: trigger().activation_rule,
+            exact_types=(ActivationRule,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.effective_date",
+            parent_paths=(path,),
+            reader=lambda: trigger().effective_date,
+            exact_types=(dt.date,),
+        ),
+    )
+
+
+def _relation_runtime_type_failures(
+    *,
+    checked: FinlandCheckedCompiledExactSectionReplace,
+    occurrence: CompiledExactSectionReplace,
+    source_witness: FiSourceWitnessProjection | None,
     qualification: FixedEntryIntoForceQualification | None,
     temporal_authority: AmendmentTemporalAuthority | None,
+    policy: BranchContext,
+    profile: FinlandActualEnactedFixedDatePlanProfile,
+    aggregate_root_matches: bool,
 ) -> tuple[str, ...]:
-    """Validate every nested authority carrier before relation dereference."""
+    """Validate the closed input graph before any of the nine checks run."""
 
-    invalid: list[str] = []
+    def witness_record() -> SourceWitnessRecord:
+        projection = cast(FiSourceWitnessProjection, source_witness)
+        return cast(SourceWitnessRecord, projection.record)
 
-    def fixed_authority(
-        authority: FixedEntryIntoForceAuthority | None,
-        field_name: str,
-    ) -> None:
-        if authority is None:
-            return
-        if type(authority) is not FixedEntryIntoForceAuthority:
-            invalid.append(field_name)
-            return
-        if type(authority.source_anchor) is not SourceAnchor:
-            invalid.append(f"{field_name}.source_anchor")
-        if type(authority.activation_rule) is not ActivationRule:
-            invalid.append(f"{field_name}.activation_rule")
+    def qualification_authority() -> _RelationRuntimeValue:
+        return cast(FixedEntryIntoForceQualification, qualification).authority
 
-    def cross_source_trigger(
-        trigger: CrossSourceCommencementTrigger | None,
-        field_name: str,
-    ) -> None:
-        if trigger is None:
-            return
-        if type(trigger) is not CrossSourceCommencementTrigger:
-            invalid.append(field_name)
-            return
-        if type(trigger.source_anchor) is not SourceAnchor:
-            invalid.append(f"{field_name}.source_anchor")
-        if type(trigger.activation_rule) is not ActivationRule:
-            invalid.append(f"{field_name}.activation_rule")
+    def qualification_trigger() -> _RelationRuntimeValue:
+        value = cast(FixedEntryIntoForceQualification, qualification)
+        return value.cross_source_commencement_trigger
 
-    if type(qualification) is FixedEntryIntoForceQualification:
-        fixed_authority(qualification.authority, "qualification.authority")
-        cross_source_trigger(
-            qualification.cross_source_commencement_trigger,
-            "qualification.cross_source_commencement_trigger",
-        )
-    if type(temporal_authority) is AmendmentTemporalAuthority:
-        if type(temporal_authority.primary_activation_rule) is not ActivationRule:
-            invalid.append("temporal_authority.primary_activation_rule")
-        fixed_authority(
-            temporal_authority.fixed_entry_into_force_authority,
-            "temporal_authority.fixed_entry_into_force_authority",
-        )
-        cross_source_trigger(
-            temporal_authority.cross_source_commencement_trigger,
-            "temporal_authority.cross_source_commencement_trigger",
-        )
-    return tuple(invalid)
+    def temporal_fixed_authority() -> _RelationRuntimeValue:
+        value = cast(AmendmentTemporalAuthority, temporal_authority)
+        return value.fixed_entry_into_force_authority
+
+    def temporal_trigger() -> _RelationRuntimeValue:
+        value = cast(AmendmentTemporalAuthority, temporal_authority)
+        return value.cross_source_commencement_trigger
+
+    rows = (
+        _RelationRuntimeTypeShapeRow(
+            path="checked", parent_paths=(), reader=lambda: checked,
+            exact_types=(FinlandCheckedCompiledExactSectionReplace,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.account", parent_paths=("checked",),
+            reader=lambda: checked.account,
+            exact_types=(FinlandCompiledExactSectionReplaceAccount,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.agreement", parent_paths=("checked",),
+            reader=lambda: checked.agreement,
+            exact_types=(FinlandCompiledExactSectionReplaceVerificationAgreement,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.account.source_population",
+            parent_paths=("checked.account",),
+            reader=lambda: checked.account.source_population,
+            exact_types=(FinlandAmendmentMemberEffectPopulation,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.account.member_terminals",
+            parent_paths=("checked.account",),
+            reader=lambda: checked.account.member_terminals,
+            exact_types=(tuple,),
+            element_types=(CompiledExactSectionReplace, NonPositiveMember),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.account.upstream_residuals",
+            parent_paths=("checked.account",),
+            reader=lambda: checked.account.upstream_residuals,
+            exact_types=(tuple,),
+            element_types=(ConservedUpstreamResidual,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.account.coverage",
+            parent_paths=("checked.account",),
+            reader=lambda: checked.account.coverage,
+            exact_types=(FinlandCompiledOccurrenceCoverage,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence", parent_paths=(), reader=lambda: occurrence,
+            exact_types=(CompiledExactSectionReplace,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence", parent_paths=("occurrence",),
+            reader=lambda: occurrence.occurrence,
+            exact_types=(FinlandCompiledExactSectionReplaceOccurrence,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source",
+            parent_paths=("occurrence.occurrence",),
+            reader=lambda: occurrence.occurrence.source,
+            exact_types=(FinlandCompiledExactSectionReplaceSource,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.construction",
+            parent_paths=("occurrence.occurrence",),
+            reader=lambda: occurrence.occurrence.construction,
+            exact_types=(FinlandCompiledExactSectionReplaceConstruction,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source_claims",
+            parent_paths=("occurrence.occurrence",),
+            reader=lambda: occurrence.occurrence.source_claims,
+            exact_types=(FinlandCompiledExactSectionReplaceSourceClaims,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source.request",
+            parent_paths=("occurrence.occurrence.source",),
+            reader=lambda: occurrence.occurrence.source.request,
+            exact_types=(FinlandSourceFormulaOccurrenceRequest,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source.formula_account",
+            parent_paths=("occurrence.occurrence.source",),
+            reader=lambda: occurrence.occurrence.source.formula_account,
+            exact_types=(FinlandSourceFormulaOccurrenceAccount,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source.request.profile",
+            parent_paths=("occurrence.occurrence.source.request",),
+            reader=lambda: occurrence.occurrence.source.request.profile,
+            exact_types=(FinlandSourceFormulaOccurrenceProfile,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.construction.target",
+            parent_paths=("occurrence.occurrence.construction",),
+            reader=lambda: occurrence.occurrence.construction.target,
+            exact_types=(NodeTarget,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.construction.target.address",
+            parent_paths=("occurrence.occurrence.construction.target",),
+            reader=lambda: occurrence.occurrence.construction.target.address,
+            exact_types=(LegalAddress,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source_claims.temporal",
+            parent_paths=("occurrence.occurrence.source_claims",),
+            reader=lambda: occurrence.occurrence.source_claims.temporal,
+            exact_types=(FinlandCompiledSourceTemporalStatus,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source_claims.applicability",
+            parent_paths=("occurrence.occurrence.source_claims",),
+            reader=lambda: occurrence.occurrence.source_claims.applicability,
+            exact_types=(FinlandCompiledApplicabilityStatus,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source_claims.lineage",
+            parent_paths=("occurrence.occurrence.source_claims",),
+            reader=lambda: occurrence.occurrence.source_claims.lineage,
+            exact_types=(FinlandCompiledLineageStatus,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source_claims.contextual_binding_need",
+            parent_paths=("occurrence.occurrence.source_claims",),
+            reader=lambda: occurrence.occurrence.source_claims.contextual_binding_need,
+            exact_types=(FinlandCompiledContextualBindingNeed,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness", parent_paths=(), reader=lambda: source_witness,
+            exact_types=(FiSourceWitnessProjection,), allow_none=True,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record", parent_paths=("source_witness",),
+            reader=lambda: cast(FiSourceWitnessProjection, source_witness).record,
+            exact_types=(SourceWitnessRecord,), allow_none=True,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.residuals", parent_paths=("source_witness",),
+            reader=lambda: cast(FiSourceWitnessProjection, source_witness).residuals,
+            exact_types=(tuple,), element_types=(PromotionResidual,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.source_record",
+            parent_paths=("source_witness.record",),
+            reader=lambda: witness_record().source_record,
+            exact_types=(SourceRecord,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.source_unit",
+            parent_paths=("source_witness.record",),
+            reader=lambda: witness_record().source_unit,
+            exact_types=(SourceUnit,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.manifestation",
+            parent_paths=("source_witness.record",),
+            reader=lambda: witness_record().manifestation,
+            exact_types=(SourceManifestation,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.lane_selection",
+            parent_paths=("source_witness.record",),
+            reader=lambda: witness_record().lane_selection,
+            exact_types=(SourceLaneSelectionEvidence,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.residuals",
+            parent_paths=("source_witness.record",),
+            reader=lambda: witness_record().residuals,
+            exact_types=(tuple,), element_types=(PromotionResidual,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.source_unit.source_locator",
+            parent_paths=("source_witness.record.source_unit",),
+            reader=lambda: witness_record().source_unit.source_locator,
+            exact_types=(SourceLocatorRef,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.manifestation.locator",
+            parent_paths=("source_witness.record.manifestation",),
+            reader=lambda: witness_record().manifestation.locator,
+            exact_types=(Locator,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.lane_selection.attempts",
+            parent_paths=("source_witness.record.lane_selection",),
+            reader=lambda: witness_record().lane_selection.attempts,
+            exact_types=(tuple,), element_types=(SourceLaneAttempt,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="qualification", parent_paths=(), reader=lambda: qualification,
+            exact_types=(FixedEntryIntoForceQualification,), allow_none=True,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="qualification.qualification_status",
+            parent_paths=("qualification",),
+            reader=lambda: cast(
+                FixedEntryIntoForceQualification, qualification
+            ).qualification_status,
+            exact_types=(FixedEntryIntoForceQualificationStatus,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="qualification.authority", parent_paths=("qualification",),
+            reader=qualification_authority,
+            exact_types=(FixedEntryIntoForceAuthority,), allow_none=True,
+        ),
+        *_fixed_authority_type_shape(
+            path="qualification.authority", reader=qualification_authority,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="qualification.cross_source_commencement_trigger",
+            parent_paths=("qualification",), reader=qualification_trigger,
+            exact_types=(CrossSourceCommencementTrigger,), allow_none=True,
+        ),
+        *_cross_source_trigger_type_shape(
+            path="qualification.cross_source_commencement_trigger",
+            reader=qualification_trigger,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="temporal_authority", parent_paths=(),
+            reader=lambda: temporal_authority,
+            exact_types=(AmendmentTemporalAuthority,), allow_none=True,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="temporal_authority.primary_activation_rule",
+            parent_paths=("temporal_authority",),
+            reader=lambda: cast(
+                AmendmentTemporalAuthority, temporal_authority
+            ).primary_activation_rule,
+            exact_types=(ActivationRule,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="temporal_authority.fixed_entry_into_force_authority",
+            parent_paths=("temporal_authority",), reader=temporal_fixed_authority,
+            exact_types=(FixedEntryIntoForceAuthority,), allow_none=True,
+        ),
+        *_fixed_authority_type_shape(
+            path="temporal_authority.fixed_entry_into_force_authority",
+            reader=temporal_fixed_authority,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="temporal_authority.cross_source_commencement_trigger",
+            parent_paths=("temporal_authority",), reader=temporal_trigger,
+            exact_types=(CrossSourceCommencementTrigger,), allow_none=True,
+        ),
+        *_cross_source_trigger_type_shape(
+            path="temporal_authority.cross_source_commencement_trigger",
+            reader=temporal_trigger,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="policy", parent_paths=(), reader=lambda: policy,
+            exact_types=(BranchContext,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="profile", parent_paths=(), reader=lambda: profile,
+            exact_types=(FinlandActualEnactedFixedDatePlanProfile,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="aggregate_root_matches", parent_paths=(),
+            reader=lambda: aggregate_root_matches, exact_types=(bool,),
+        ),
+    )
+    blocked_paths: set[str] = set()
+    invalid_paths: list[str] = []
+    for row in rows:
+        if any(parent in blocked_paths for parent in row.parent_paths):
+            blocked_paths.add(row.path)
+            continue
+        value = row.reader()
+        if value is None and row.allow_none:
+            blocked_paths.add(row.path)
+            continue
+        if not row.accepts(value):
+            invalid_paths.append(row.path)
+            blocked_paths.add(row.path)
+    return tuple(invalid_paths)
 
 
 def join_finland_actual_enacted_fixed_date_occurrence(
@@ -1849,40 +2273,18 @@ def join_finland_actual_enacted_fixed_date_occurrence(
 ) -> FinlandActualEnactedFixedDateOccurrenceJoin:
     """Evaluate the fixed nine-check relation without minting authority."""
 
-    runtime_invalid_inputs: list[str] = []
-    if type(checked) is not FinlandCheckedCompiledExactSectionReplace:
-        runtime_invalid_inputs.append("checked")
-    if type(occurrence) is not CompiledExactSectionReplace:
-        runtime_invalid_inputs.append("occurrence")
-    if (
-        source_witness is not None
-        and type(source_witness) is not FiSourceWitnessProjection
-    ):
-        runtime_invalid_inputs.append("source_witness")
-    if (
-        qualification is not None
-        and type(qualification) is not FixedEntryIntoForceQualification
-    ):
-        runtime_invalid_inputs.append("qualification")
-    if (
-        temporal_authority is not None
-        and type(temporal_authority) is not AmendmentTemporalAuthority
-    ):
-        runtime_invalid_inputs.append("temporal_authority")
-    if type(policy) is not BranchContext:
-        runtime_invalid_inputs.append("policy")
-    if type(profile) is not FinlandActualEnactedFixedDatePlanProfile:
-        runtime_invalid_inputs.append("profile")
-    if type(aggregate_root_matches) is not bool:
-        runtime_invalid_inputs.append("aggregate_root_matches")
-    runtime_invalid_inputs.extend(
-        _nested_authority_runtime_type_failures(
-            qualification,
-            temporal_authority,
-        )
+    runtime_invalid_inputs = _relation_runtime_type_failures(
+        checked=checked,
+        occurrence=occurrence,
+        source_witness=source_witness,
+        qualification=qualification,
+        temporal_authority=temporal_authority,
+        policy=policy,
+        profile=profile,
+        aggregate_root_matches=aggregate_root_matches,
     )
 
-    if type(occurrence) is CompiledExactSectionReplace:
+    if not runtime_invalid_inputs:
         occurrence_id = occurrence.occurrence.occurrence_id
         replace_action_root = occurrence.occurrence.construction.replace_action_root
     else:
@@ -2379,10 +2781,6 @@ class FinlandActualEnactedFixedDatePlanInput:
     committed_contributions: (
         FinlandActualEnactedFixedDateCommittedContributionPopulation
     )
-    supplemental_checked_handoffs: tuple[
-        FinlandCheckedCompiledExactSectionReplace, ...
-    ] = ()
-
     def __post_init__(self) -> None:
         expected_types = (
             type(self.checked_handoff) is FinlandCheckedCompiledExactSectionReplace,
@@ -2395,29 +2793,9 @@ class FinlandActualEnactedFixedDatePlanInput:
             is FinlandActualEnactedFixedDateMigrationPopulation,
             type(self.committed_contributions)
             is FinlandActualEnactedFixedDateCommittedContributionPopulation,
-            type(self.supplemental_checked_handoffs) is tuple,
         )
-        if not all(expected_types) or any(
-            type(checked) is not FinlandCheckedCompiledExactSectionReplace
-            for checked in self.supplemental_checked_handoffs
-        ):
+        if not all(expected_types):
             raise TypeError("plan input requires exact immutable carriers")
-        if self.supplemental_checked_handoffs != tuple(
-            sorted(
-                self.supplemental_checked_handoffs,
-                key=lambda checked: checked.account.account_root,
-            )
-        ):
-            raise ValueError("supplemental checked handoffs must be canonical")
-        account_roots = tuple(
-            checked.account.account_root
-            for checked in (
-                self.checked_handoff,
-                *self.supplemental_checked_handoffs,
-            )
-        )
-        if len(account_roots) != len(set(account_roots)):
-            raise ValueError("plan input checked handoffs must be identity-distinct")
 
 
 @final
@@ -2568,9 +2946,6 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
     committed_contributions: (
         FinlandActualEnactedFixedDateCommittedContributionPopulation
     )
-    supplemental_checked_handoffs: tuple[
-        FinlandCheckedCompiledExactSectionReplace, ...
-    ]
     positive_occurrences: tuple[
         FinlandActualEnactedFixedDateCheckedOccurrenceInput, ...
     ]
@@ -2590,15 +2965,10 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
             is FinlandActualEnactedFixedDateMigrationPopulation,
             type(self.committed_contributions)
             is FinlandActualEnactedFixedDateCommittedContributionPopulation,
-            type(self.supplemental_checked_handoffs) is tuple,
             type(self.positive_occurrences) is tuple,
         )
         if (
             not all(expected_types)
-            or any(
-                type(checked) is not FinlandCheckedCompiledExactSectionReplace
-                for checked in self.supplemental_checked_handoffs
-            )
             or any(
                 type(occurrence)
                 is not FinlandActualEnactedFixedDateCheckedOccurrenceInput
@@ -2625,24 +2995,14 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
             sorted(self.committed_contributions.unit_refs)
         ):
             raise ValueError("plan input carrier contributions must be canonical")
-        handoffs = (self.checked_handoff, *self.supplemental_checked_handoffs)
-        if self.supplemental_checked_handoffs != tuple(
-            sorted(
-                self.supplemental_checked_handoffs,
-                key=lambda checked: checked.account.account_root,
-            )
-        ):
-            raise ValueError("retained supplemental handoffs must be canonical")
         expected_occurrences = tuple(
             sorted(
                 (
-                    _checked_occurrence_input(terminal, checked)
-                    for checked in handoffs
-                    for terminal in checked.account.member_terminals
+                    _checked_occurrence_input(terminal, self.checked_handoff)
+                    for terminal in self.checked_handoff.account.member_terminals
                     if type(terminal) is CompiledExactSectionReplace
                 ),
                 key=lambda retained: (
-                    retained.checked_handoff.account.account_root,
                     retained.source_member_order,
                     retained.occurrence.occurrence.occurrence_id,
                 ),
@@ -2666,20 +3026,14 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
     ) -> "FinlandActualEnactedFixedDatePlanInputCarrier":
         if type(plan_input) is not FinlandActualEnactedFixedDatePlanInput:
             raise TypeError("plan input carrier requires the exact plan input")
-        handoffs = (
-            plan_input.checked_handoff,
-            *plan_input.supplemental_checked_handoffs,
-        )
         positives = tuple(
             sorted(
                 (
-                    _checked_occurrence_input(terminal, checked)
-                    for checked in handoffs
-                    for terminal in checked.account.member_terminals
+                    _checked_occurrence_input(terminal, plan_input.checked_handoff)
+                    for terminal in plan_input.checked_handoff.account.member_terminals
                     if type(terminal) is CompiledExactSectionReplace
                 ),
                 key=lambda retained: (
-                    retained.checked_handoff.account.account_root,
                     retained.source_member_order,
                     retained.occurrence.occurrence.occurrence_id,
                 ),
@@ -2721,9 +3075,6 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
                     ),
                 )
             ),
-            supplemental_checked_handoffs=(
-                plan_input.supplemental_checked_handoffs
-            ),
             positive_occurrences=positives,
         )
 
@@ -2744,7 +3095,6 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
             policy=self.policy,
             migrations=self.migrations,
             committed_contributions=self.committed_contributions,
-            supplemental_checked_handoffs=self.supplemental_checked_handoffs,
         )
 
 
@@ -2780,15 +3130,9 @@ def _input_carrier_projection(
         }
 
     return {
-        "schema": "lawvm.fi.actual_enacted_fixed_date_input_carrier.v3",
+        "schema": "lawvm.fi.actual_enacted_fixed_date_input_carrier.v4",
         "input_subject_root": carrier.input_subject_root,
-        "checked_handoffs": [
-            checked_projection(checked)
-            for checked in (
-                carrier.checked_handoff,
-                *carrier.supplemental_checked_handoffs,
-            )
-        ],
+        "checked_handoff": checked_projection(carrier.checked_handoff),
         "date_facts": {
             "claimed_population_root": carrier.date_facts.claimed_population_root,
             "recomputed_population_root": carrier.date_facts.recompute_population_root(),
@@ -2872,33 +3216,26 @@ def _input_subject_root(
         | FinlandActualEnactedFixedDatePlanInputCarrier
     ),
 ) -> str:
-    handoffs = (
-        plan_input.checked_handoff,
-        *plan_input.supplemental_checked_handoffs,
-    )
     return leaf_hash(
         _INPUT_SUBJECT_DOMAIN,
         {
-            "schema": "lawvm.fi.actual_enacted_fixed_date_plan_input.v2",
+            "schema": "lawvm.fi.actual_enacted_fixed_date_plan_input.v3",
             "profile": _profile_projection(plan_input.profile),
             "policy": _policy_projection(plan_input.policy),
             "policy_root": _policy_root(plan_input.policy),
-            "w2a_handoffs": [
-                {
-                    "account_root": checked.account.account_root,
-                    "agreement": {
-                        "checker_id": checked.agreement.checker_id,
-                        "checked_population_root": (
-                            checked.agreement.checked_population_root
-                        ),
-                        "successful_population_root": (
-                            checked.agreement.successful_population_root
-                        ),
-                        "account_root": checked.agreement.account_root,
-                    },
-                }
-                for checked in handoffs
-            ],
+            "w2a_handoff": {
+                "account_root": plan_input.checked_handoff.account.account_root,
+                "agreement": {
+                    "checker_id": plan_input.checked_handoff.agreement.checker_id,
+                    "checked_population_root": (
+                        plan_input.checked_handoff.agreement.checked_population_root
+                    ),
+                    "successful_population_root": (
+                        plan_input.checked_handoff.agreement.successful_population_root
+                    ),
+                    "account_root": plan_input.checked_handoff.agreement.account_root,
+                },
+            },
             "date_fact_population_root": plan_input.date_facts.claimed_population_root,
             "standalone_event_population_root": (
                 plan_input.standalone_events.claimed_population_root
@@ -3509,32 +3846,27 @@ def produce_finland_actual_enacted_fixed_date_plan(
     input_carrier = FinlandActualEnactedFixedDatePlanInputCarrier.from_plan_input(
         plan_input
     )
-    checked_handoffs = (
-        input_carrier.checked_handoff,
-        *input_carrier.supplemental_checked_handoffs,
-    )
-    accounts = tuple(checked.account for checked in checked_handoffs)
+    checked = input_carrier.checked_handoff
+    account = checked.account
     input_subject_root = input_carrier.input_subject_root
     residuals: list[FinlandActualEnactedFixedDatePlanResidual] = []
 
-    for checked in checked_handoffs:
-        account = checked.account
-        try:
-            w2a_verification = verify_finland_compiled_exact_section_replace(
-                checked_population=account.source_population,
-                product=account,
+    try:
+        w2a_verification = verify_finland_compiled_exact_section_replace(
+            checked_population=account.source_population,
+            product=account,
+        )
+        w2a_valid = w2a_verification == checked.agreement
+    except (TypeError, ValueError):
+        w2a_valid = False
+    if not w2a_valid:
+        residuals.append(
+            FinlandActualEnactedFixedDatePlanResidual(
+                reason=FinlandActualEnactedFixedDatePlanReason.JOIN_INVALID,
+                unit_ref=account.account_root,
+                contradicted=False,
             )
-            w2a_valid = w2a_verification == checked.agreement
-        except (TypeError, ValueError):
-            w2a_valid = False
-        if not w2a_valid:
-            residuals.append(
-                FinlandActualEnactedFixedDatePlanResidual(
-                    reason=FinlandActualEnactedFixedDatePlanReason.JOIN_INVALID,
-                    unit_ref=account.account_root,
-                    contradicted=False,
-                )
-            )
+        )
     positive_inputs = input_carrier.positive_occurrences
     positives = tuple(checked_input.occurrence for checked_input in positive_inputs)
 
@@ -3838,7 +4170,6 @@ def produce_finland_actual_enacted_fixed_date_plan(
         sorted(
             (
                 row
-                for account in accounts
                 for row in _crosswalk(account)
             ),
             key=lambda row: (row.owner_kind.value, row.input_ref, row.owner_ref),
@@ -3942,8 +4273,8 @@ def produce_finland_actual_enacted_fixed_date_plan(
         else None
     )
     coverage = FinlandActualEnactedFixedDatePlanCoverage(
-        w2a_member_inputs=sum(len(account.member_terminals) for account in accounts),
-        w2a_residual_inputs=sum(len(account.upstream_residuals) for account in accounts),
+        w2a_member_inputs=len(account.member_terminals),
+        w2a_residual_inputs=len(account.upstream_residuals),
         crosswalk_rows=len(crosswalk),
         positive_occurrences=len(positives),
         occurrence_terminals=len(terminal_rows_tuple),
