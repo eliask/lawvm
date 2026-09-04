@@ -124,9 +124,10 @@ def _formula_account(
     request: FinlandSourceFormulaOccurrenceRequest,
     *,
     label: str,
+    source_witness_record_leaf_hash: str | None = None,
 ) -> FinlandSourceFormulaOccurrenceAccount:
     revision_id = _digest("a")
-    witness_root = _digest("b")
+    witness_root = source_witness_record_leaf_hash or _digest("b")
     coordinate_root = _digest("c")
     source_node = IRNode(
         kind=IRNodeKind.SECTION,
@@ -175,13 +176,18 @@ def _synthetic_population(
     invalid_input_commitments: tuple[FinlandMemberInvalidInputCommitment, ...] = (),
     affecting_work_id: str = "2099/17",
     affected_work_id: str = "2098/11",
+    source_witness_record_leaf_hash: str | None = None,
 ) -> FinlandAmendmentMemberEffectPopulation:
     request = _request(
         affecting_work_id=affecting_work_id,
         affected_work_id=affected_work_id,
         labels=labels,
     )
-    formula_account = _formula_account(request, label=labels[0])
+    formula_account = _formula_account(
+        request,
+        label=labels[0],
+        source_witness_record_leaf_hash=source_witness_record_leaf_hash,
+    )
     source_expression_root = _digest("e")
     coordinate_observation_root = formula_account.coordinate_observation_root
     assert coordinate_observation_root is not None

@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import typing
+from collections.abc import Mapping
 from pathlib import Path
 
 import lxml.etree as etree
@@ -16,6 +17,7 @@ import pytest
 
 import lawvm.finland.actual_enacted_fixed_date_plan as plan_owner
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.temporal import (
@@ -106,6 +108,9 @@ from tests.test_fi_compiled_exact_section_replace import (
     _request,
     _run_process_route,
 )
+from tests.test_fi_compiled_exact_section_replace_determinism import (
+    _synthetic_population,
+)
 
 
 def _checked(population) -> FinlandCheckedCompiledExactSectionReplace:
@@ -140,6 +145,9 @@ def _plan_input(
     contributions: (
         FinlandActualEnactedFixedDateCommittedContributionPopulation | None
     ) = None,
+    supplemental_checked_handoffs: tuple[
+        FinlandCheckedCompiledExactSectionReplace, ...
+    ] = (),
 ) -> FinlandActualEnactedFixedDatePlanInput:
     return FinlandActualEnactedFixedDatePlanInput(
         checked_handoff=checked,
@@ -167,6 +175,7 @@ def _plan_input(
             if contributions is not None
             else FinlandActualEnactedFixedDateCommittedContributionPopulation.empty()
         ),
+        supplemental_checked_handoffs=supplemental_checked_handoffs,
     )
 
 
@@ -216,6 +225,95 @@ def _real_input(
     return _plan_input(checked, facts=facts)
 
 
+def _synthetic_source_projection(
+    template: FiSourceWitnessProjection,
+    *,
+    source_statute: str,
+) -> FiSourceWitnessProjection:
+    assert template.record is not None
+    record = template.record
+    selected_locator = f"finlex://sd/{source_statute}/fin/main.xml"
+    source_record = dataclasses.replace(
+        record.source_record,
+        logical_key=source_statute,
+        work_id_hint=source_statute,
+    )
+    manifestation = dataclasses.replace(
+        record.manifestation,
+        source_record_id=source_record.source_record_id,
+        locator=dataclasses.replace(
+            record.manifestation.locator,
+            value=selected_locator,
+        ),
+    )
+    source_unit = dataclasses.replace(
+        record.source_unit,
+        manifestation_id=manifestation.manifestation_id,
+        source_record_id=source_record.source_record_id,
+        work_id=source_statute,
+        source_locator=dataclasses.replace(
+            record.source_unit.source_locator,
+            source_id=source_statute,
+        ),
+        semantic_metadata=(
+            dict(record.source_unit.semantic_metadata)
+            if record.source_unit.semantic_metadata is not None
+            else None
+        ),
+    )
+    lane_selection = dataclasses.replace(
+        record.lane_selection,
+        selected_locator=selected_locator,
+        attempts=tuple(
+            dataclasses.replace(attempt, locator=selected_locator)
+            if attempt.lane == record.lane_selection.selected_lane
+            else attempt
+            for attempt in record.lane_selection.attempts
+        ),
+    )
+    return FiSourceWitnessProjection(
+        source_statute=source_statute,
+        record=SourceWitnessRecord(
+            source_record=source_record,
+            source_unit=source_unit,
+            manifestation=manifestation,
+            lane_selection=lane_selection,
+        ),
+    )
+
+
+def _retarget_fixed_date_fact(
+    template: FinlandActualEnactedFixedDateFactInput,
+    *,
+    occurrence: CompiledExactSectionReplace,
+    source_witness: FiSourceWitnessProjection,
+) -> FinlandActualEnactedFixedDateFactInput:
+    qualification = template.qualification
+    temporal = template.temporal_authority
+    assert qualification is not None and qualification.authority is not None
+    assert temporal is not None
+    authority = dataclasses.replace(
+        qualification.authority,
+        source_ref=source_witness.source_statute,
+        source_anchor=dataclasses.replace(
+            qualification.authority.source_anchor,
+            source_artifact_id=source_witness.source_statute,
+        ),
+    )
+    return FinlandActualEnactedFixedDateFactInput(
+        occurrence=occurrence,
+        source_witness=source_witness,
+        qualification=dataclasses.replace(
+            qualification,
+            authority=authority,
+        ),
+        temporal_authority=dataclasses.replace(
+            temporal,
+            fixed_entry_into_force_authority=authority,
+        ),
+    )
+
+
 @pytest.fixture(scope="module")
 def primary_input() -> FinlandActualEnactedFixedDatePlanInput:
     return _real_input(
@@ -235,6 +333,45 @@ def replication_input() -> FinlandActualEnactedFixedDatePlanInput:
             affected_work_id="2024/716",
             labels=("1",),
         ),
+    )
+
+
+@pytest.fixture(scope="module")
+def conflict_input(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> FinlandActualEnactedFixedDatePlanInput:
+    template_fact = primary_input.date_facts.facts[0]
+    assert template_fact.source_witness is not None
+    synthetic_source = _synthetic_source_projection(
+        template_fact.source_witness,
+        source_statute="2099/18",
+    )
+    assert synthetic_source.record is not None
+    synthetic_checked = _checked(
+        _synthetic_population(
+            labels=("3",),
+            affecting_work_id=synthetic_source.source_statute,
+            affected_work_id="2023/127",
+            source_witness_record_leaf_hash=(
+                synthetic_source.record.record_leaf_hash
+            ),
+        )
+    )
+    synthetic_occurrences = tuple(
+        terminal
+        for terminal in synthetic_checked.account.member_terminals
+        if type(terminal) is CompiledExactSectionReplace
+    )
+    assert len(synthetic_occurrences) == 1
+    synthetic_fact = _retarget_fixed_date_fact(
+        template_fact,
+        occurrence=synthetic_occurrences[0],
+        source_witness=synthetic_source,
+    )
+    return _plan_input(
+        primary_input.checked_handoff,
+        facts=(*primary_input.date_facts.facts, synthetic_fact),
+        supplemental_checked_handoffs=(synthetic_checked,),
     )
 
 
@@ -300,7 +437,9 @@ def _input_with_exclusion_value(
 @dataclasses.dataclass(frozen=True, slots=True)
 class _AccountInputReconstruction:
     input_subject_root: str
-    w2a_agreement: FinlandCompiledExactSectionReplaceVerificationAgreement
+    w2a_agreements: tuple[
+        FinlandCompiledExactSectionReplaceVerificationAgreement, ...
+    ]
     joins: tuple[plan_owner.FinlandActualEnactedFixedDateOccurrenceJoin, ...]
     occurrence_terminals: tuple[
         plan_owner.FinlandActualEnactedFixedDateOccurrenceTerminalRow, ...
@@ -323,19 +462,34 @@ def _reconstruct_from_account_input(
     """Recompute required valid vectors from only the retained input carrier."""
 
     carrier = account.input_carrier
-    checked = carrier.checked_handoff
-    w2a_account = checked.account
-    verification = verify_finland_compiled_exact_section_replace(
-        checked_population=w2a_account.source_population,
-        product=w2a_account,
+    checked_handoffs = (
+        carrier.checked_handoff,
+        *carrier.supplemental_checked_handoffs,
     )
-    assert type(verification) is FinlandCompiledExactSectionReplaceVerificationAgreement
-    assert verification == checked.agreement
+    w2a_accounts = tuple(checked.account for checked in checked_handoffs)
+    verification_rows: list[
+        FinlandCompiledExactSectionReplaceVerificationAgreement
+    ] = []
+    for checked in checked_handoffs:
+        verification = verify_finland_compiled_exact_section_replace(
+            checked_population=checked.account.source_population,
+            product=checked.account,
+        )
+        assert (
+            type(verification)
+            is FinlandCompiledExactSectionReplaceVerificationAgreement
+        )
+        verification_rows.append(verification)
+    verifications = tuple(verification_rows)
+    assert verifications == tuple(
+        checked.agreement for checked in checked_handoffs
+    )
     assert carrier.carrier_root == carrier.recompute_carrier_root()
     input_subject_root = carrier.recompute_input_subject_root()
 
     facts_by_key: dict[
-        tuple[str, str], tuple[FinlandActualEnactedFixedDateFactInput, ...]
+        tuple[str, str],
+        tuple[plan_owner.FinlandActualEnactedFixedDateRetainedFactInput, ...],
     ] = {}
     for fact in carrier.date_facts.facts:
         key = (
@@ -363,9 +517,13 @@ def _reconstruct_from_account_input(
         assert len(matching_facts) == 1
         fact = matching_facts[0]
         joined = join_finland_actual_enacted_fixed_date_occurrence(
-            checked=checked,
+            checked=checked_occurrence.checked_handoff,
             occurrence=positive,
-            source_witness=fact.source_witness,
+            source_witness=(
+                fact.source_witness.restore()
+                if fact.source_witness is not None
+                else None
+            ),
             qualification=fact.qualification,
             temporal_authority=fact.temporal_authority,
             policy=carrier.policy,
@@ -502,7 +660,16 @@ def _reconstruct_from_account_input(
     terminal_rows_tuple = tuple(
         sorted(terminal_rows, key=lambda row: row.occurrence_id)
     )
-    crosswalk = plan_owner._crosswalk(w2a_account)
+    crosswalk = tuple(
+        sorted(
+            (
+                row
+                for w2a_account in w2a_accounts
+                for row in plan_owner._crosswalk(w2a_account)
+            ),
+            key=lambda row: (row.owner_kind.value, row.input_ref, row.owner_ref),
+        )
+    )
 
     occurrence_terminal_root = plan_owner._rooted_rows(
         plan_owner._OCCURRENCE_TERMINAL_DOMAIN,
@@ -581,8 +748,12 @@ def _reconstruct_from_account_input(
         else None
     )
     coverage = plan_owner.FinlandActualEnactedFixedDatePlanCoverage(
-        w2a_member_inputs=len(w2a_account.member_terminals),
-        w2a_residual_inputs=len(w2a_account.upstream_residuals),
+        w2a_member_inputs=sum(
+            len(w2a_account.member_terminals) for w2a_account in w2a_accounts
+        ),
+        w2a_residual_inputs=sum(
+            len(w2a_account.upstream_residuals) for w2a_account in w2a_accounts
+        ),
         crosswalk_rows=len(crosswalk),
         positive_occurrences=len(carrier.positive_occurrences),
         occurrence_terminals=len(terminal_rows_tuple),
@@ -636,7 +807,7 @@ def _reconstruct_from_account_input(
     )
     return _AccountInputReconstruction(
         input_subject_root=input_subject_root,
-        w2a_agreement=verification,
+        w2a_agreements=verifications,
         joins=joins_tuple,
         occurrence_terminals=terminal_rows_tuple,
         members=members,
@@ -657,7 +828,13 @@ def _assert_account_input_reconstructs(
 ) -> None:
     reconstructed = _reconstruct_from_account_input(account)
     assert reconstructed.input_subject_root == account.input_subject_root
-    assert reconstructed.w2a_agreement == account.input_carrier.checked_handoff.agreement
+    assert reconstructed.w2a_agreements == tuple(
+        checked.agreement
+        for checked in (
+            account.input_carrier.checked_handoff,
+            *account.input_carrier.supplemental_checked_handoffs,
+        )
+    )
     assert reconstructed.joins == account.joins
     assert tuple(joined.terminal for joined in reconstructed.joins) == tuple(
         joined.terminal for joined in account.joins
@@ -681,6 +858,100 @@ def _attempt_frozen_assignment(
     replacement: object,
 ) -> None:
     setattr(carrier, field_name, replacement)
+
+
+def _assert_entire_object_graph_is_deeply_immutable(root: object) -> None:
+    """Walk every retained value; no mutable container/dataclass may survive."""
+
+    pending: list[tuple[str, object]] = [("input_carrier", root)]
+    visited: set[int] = set()
+    while pending:
+        path, value = pending.pop()
+        if id(value) in visited:
+            continue
+        visited.add(id(value))
+        if isinstance(value, (dict, list, set)):
+            raise AssertionError(f"mutable {type(value).__name__} reachable at {path}")
+        if dataclasses.is_dataclass(value):
+            parameters = vars(type(value))["__dataclass_params__"]
+            assert parameters.frozen, f"non-frozen dataclass reachable at {path}"
+            pending.extend(
+                (f"{path}.{field.name}", getattr(value, field.name))
+                for field in dataclasses.fields(value)
+            )
+            continue
+        if isinstance(value, Mapping):
+            pending.extend(
+                (f"{path}[{key!r}]", nested)
+                for key, nested in value.items()
+            )
+            continue
+        if isinstance(value, (tuple, frozenset)):
+            pending.extend(
+                (f"{path}[{index}]", nested)
+                for index, nested in enumerate(value)
+            )
+
+
+def test_retained_input_is_deeply_immutable_and_exactly_restorable(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    outcome = produce_finland_actual_enacted_fixed_date_plan(
+        plan_input=primary_input
+    )
+    assert type(outcome) is Produced
+    carrier = outcome.account.input_carrier
+    _assert_entire_object_graph_is_deeply_immutable(carrier)
+
+    retained_fact = carrier.date_facts.facts[0]
+    snapshot = retained_fact.source_witness
+    assert snapshot is not None and snapshot.record is not None
+    metadata = snapshot.record.source_unit.semantic_metadata
+    assert type(metadata) is FrozenDict
+    carrier_root = carrier.carrier_root
+    subject_root = carrier.input_subject_root
+    with pytest.raises(TypeError, match="immutable"):
+        metadata["language"] = "sv"
+
+    assert carrier.recompute_carrier_root() == carrier_root
+    assert carrier.recompute_input_subject_root() == subject_root
+    _assert_account_input_reconstructs(outcome.account)
+
+    restored_first = carrier.restore_plan_input()
+    restored_second = carrier.restore_plan_input()
+    assert type(restored_first) is FinlandActualEnactedFixedDatePlanInput
+    assert type(restored_second) is FinlandActualEnactedFixedDatePlanInput
+    first_projection = restored_first.date_facts.facts[0].source_witness
+    second_projection = restored_second.date_facts.facts[0].source_witness
+    assert type(first_projection) is FiSourceWitnessProjection
+    assert type(second_projection) is FiSourceWitnessProjection
+    assert first_projection == second_projection
+    assert first_projection is not second_projection
+    assert first_projection.record is not None
+    assert second_projection.record is not None
+    assert first_projection.record is not second_projection.record
+    assert type(first_projection.record.source_unit.semantic_metadata) is dict
+
+    changed_metadata = FrozenDict(
+        {**dict(metadata), "retained_value_probe": "changed"}
+    )
+    changed_unit = dataclasses.replace(
+        snapshot.record.source_unit,
+        semantic_metadata=changed_metadata,
+    )
+    changed_record = dataclasses.replace(snapshot.record, source_unit=changed_unit)
+    changed_snapshot = dataclasses.replace(snapshot, record=changed_record)
+    changed_fact = dataclasses.replace(
+        retained_fact,
+        source_witness=changed_snapshot,
+    )
+    changed_population = dataclasses.replace(
+        carrier.date_facts,
+        facts=(changed_fact, *carrier.date_facts.facts[1:]),
+    )
+    changed_carrier = dataclasses.replace(carrier, date_facts=changed_population)
+    assert changed_carrier.input_subject_root == carrier.input_subject_root
+    assert changed_carrier.carrier_root != carrier.carrier_root
 
 
 def test_typed_authority_exclusions_are_injective_in_fact_and_account_identity(
@@ -1126,6 +1397,98 @@ def test_join_runtime_type_inputs_are_total_invalid_terminals(
 
 
 @pytest.mark.parametrize(
+    "malformed_path",
+    (
+        "qualification.authority",
+        "qualification.authority.source_anchor",
+        "qualification.authority.activation_rule",
+        "qualification.cross_source_commencement_trigger",
+        "temporal_authority.primary_activation_rule",
+        "temporal_authority.fixed_entry_into_force_authority",
+        "temporal_authority.fixed_entry_into_force_authority.source_anchor",
+        "temporal_authority.cross_source_commencement_trigger",
+    ),
+)
+def test_nested_authority_runtime_types_are_total_nine_row_invalid_accounts(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    malformed_path: str,
+) -> None:
+    fact = primary_input.date_facts.facts[0]
+    qualification = copy.copy(fact.qualification)
+    temporal = copy.copy(fact.temporal_authority)
+    assert qualification is not None
+    assert temporal is not None
+    authority = copy.copy(qualification.authority)
+    temporal_authority = copy.copy(temporal.fixed_entry_into_force_authority)
+    assert authority is not None
+    assert temporal_authority is not None
+
+    if malformed_path == "qualification.authority":
+        object.__setattr__(qualification, "authority", object())
+    elif malformed_path == "qualification.authority.source_anchor":
+        object.__setattr__(authority, "source_anchor", object())
+        object.__setattr__(qualification, "authority", authority)
+    elif malformed_path == "qualification.authority.activation_rule":
+        object.__setattr__(authority, "activation_rule", object())
+        object.__setattr__(qualification, "authority", authority)
+    elif malformed_path == "qualification.cross_source_commencement_trigger":
+        object.__setattr__(
+            qualification,
+            "cross_source_commencement_trigger",
+            object(),
+        )
+    elif malformed_path == "temporal_authority.primary_activation_rule":
+        object.__setattr__(temporal, "primary_activation_rule", object())
+    elif malformed_path == "temporal_authority.fixed_entry_into_force_authority":
+        object.__setattr__(
+            temporal,
+            "fixed_entry_into_force_authority",
+            object(),
+        )
+    elif (
+        malformed_path
+        == "temporal_authority.fixed_entry_into_force_authority.source_anchor"
+    ):
+        object.__setattr__(temporal_authority, "source_anchor", object())
+        object.__setattr__(
+            temporal,
+            "fixed_entry_into_force_authority",
+            temporal_authority,
+        )
+    else:
+        assert malformed_path == "temporal_authority.cross_source_commencement_trigger"
+        object.__setattr__(
+            temporal,
+            "cross_source_commencement_trigger",
+            object(),
+        )
+
+    joined = join_finland_actual_enacted_fixed_date_occurrence(
+        checked=primary_input.checked_handoff,
+        occurrence=fact.occurrence,
+        source_witness=fact.source_witness,
+        qualification=qualification,
+        temporal_authority=temporal,
+        policy=primary_input.policy,
+        profile=primary_input.profile,
+    )
+    assert type(joined.terminal) is ActualEnactedFixedDateFactInvalid
+    assert (
+        joined.terminal.reason
+        is FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE
+    )
+    assert len(joined.check_results) == 9
+    assert tuple(row.check for row in joined.check_results) == tuple(
+        FinlandActualEnactedFixedDateJoinCheck
+    )
+    assert all(
+        row.disposition is FinlandActualEnactedFixedDateJoinDisposition.INVALID
+        and row.reason is FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE
+        for row in joined.check_results
+    )
+
+
+@pytest.mark.parametrize(
     "role",
     (SourceRole.PREPARATORY, SourceRole.CURRENT_CONSOLIDATION_ORACLE),
 )
@@ -1344,27 +1707,43 @@ def test_containment_conflict_is_symmetric_in_identity_and_witness(
 
 
 def test_conflict_terminals_force_the_outer_withheld_arm(
-    primary_input: FinlandActualEnactedFixedDatePlanInput,
-    monkeypatch: pytest.MonkeyPatch,
+    conflict_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
-    monkeypatch.setattr(plan_owner, "_addresses_overlap", lambda _left, _right: True)
     result = produce_finland_actual_enacted_fixed_date_plan(
-        plan_input=primary_input
+        plan_input=conflict_input
     )
     assert type(result) is Withheld
-    assert result.account.members == ()
     assert result.account.plan_value_root is None
     assert len(result.account.conflicts) == 1
-    assert all(
-        type(row.terminal) is Conflicting
-        for row in result.account.occurrence_terminals
+    conflict = result.account.conflicts[0]
+    assert conflict.first < conflict.second
+    assert conflict.connects(conflict.first, conflict.second)
+    assert conflict.connects(conflict.second, conflict.first)
+    assert conflict.witness.overlapping_addresses == (
+        LegalAddress(path=(("section", "3"),)),
     )
+    conflicting_rows = tuple(
+        row
+        for row in result.account.occurrence_terminals
+        if type(row.terminal) is Conflicting
+    )
+    assert len(conflicting_rows) == 2
+    retained_conflict_refs: set[str] = set()
+    for row in conflicting_rows:
+        assert type(row.terminal) is Conflicting
+        retained_conflict_refs.update(row.terminal.conflict_refs)
+    assert retained_conflict_refs == {conflict.conflict_ref}
+    assert len(result.account.members) == 1
+    assert result.account.members[0].write_regions == (
+        LegalAddress(path=(("section", "4"),)),
+    )
+    _assert_account_input_reconstructs(result.account)
 
 
 def test_account_input_carrier_reconstructs_required_plan_vectors(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
     replication_input: FinlandActualEnactedFixedDatePlanInput,
-    monkeypatch: pytest.MonkeyPatch,
+    conflict_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
     primary = produce_finland_actual_enacted_fixed_date_plan(
         plan_input=primary_input
@@ -1382,21 +1761,15 @@ def test_account_input_carrier_reconstructs_required_plan_vectors(
             ),
         )
     )
+    conflict = produce_finland_actual_enacted_fixed_date_plan(
+        plan_input=conflict_input
+    )
     assert type(primary) is Produced
     assert type(replication) is Produced
     assert type(all_excluded) is Produced
-    for outcome in (primary, replication, all_excluded):
+    assert type(conflict) is Withheld
+    for outcome in (primary, replication, all_excluded, conflict):
         _assert_account_input_reconstructs(outcome.account)
-
-    with monkeypatch.context() as conflict_context:
-        conflict_context.setattr(
-            plan_owner, "_addresses_overlap", lambda _left, _right: True
-        )
-        conflict = produce_finland_actual_enacted_fixed_date_plan(
-            plan_input=primary_input
-        )
-        assert type(conflict) is Withheld
-        _assert_account_input_reconstructs(conflict.account)
 
 
 def test_standalone_event_terminal_algebra_is_total(
