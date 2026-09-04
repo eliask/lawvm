@@ -85,12 +85,13 @@ from lawvm.substrate.source import (
 
 
 _PLAN_PROFILE_ID = "lawvm.fi.actual_enacted_fixed_date_plan.v1"
-_CLOSURE_PRODUCER_ID = "lawvm.finland.actual_enacted_fixed_date_closure.v1"
+_CLOSURE_PRODUCER_ID = "lawvm.finland.actual_enacted_fixed_date_closure.v2"
 _PLAN_PRODUCER_ID = "lawvm.finland.actual_enacted_fixed_date_plan_producer.v2"
 _FACT_POPULATION_DOMAIN = "fi.actual_enacted_fixed_date_plan.boundary_facts.v2"
+_FACT_COMMITMENT_DOMAIN = "fi.actual_enacted_fixed_date_plan.boundary_fact.v1"
 _FIXED_DATE_RELATION_DOMAIN = "fi.actual_enacted_fixed_date_plan.fixed_date_relation.v1"
-_RELATION_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_relation.v2"
-_CLOSED_INPUT_DOMAIN = "fi.actual_enacted_fixed_date_plan.closed_input.v1"
+_RELATION_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_relation.v3"
+_CLOSED_INPUT_DOMAIN = "fi.actual_enacted_fixed_date_plan.closed_input.v2"
 _INPUT_CROSSWALK_DOMAIN = "fi.actual_enacted_fixed_date_plan.input_crosswalk.v2"
 _OCCURRENCE_TERMINAL_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_terminal.v2"
 _MEMBER_REF_DOMAIN = "fi.actual_enacted_fixed_date_plan.member_ref.v3"
@@ -569,6 +570,29 @@ def _fact_population_root(
     )
 
 
+def _fact_commitment_root(fact: FinlandActualEnactedFixedDateFactInput) -> str:
+    try:
+        fact_projection: dict[str, JsonValue] = {
+            "projection_status": "projected",
+            "fact": _fact_projection(fact),
+        }
+    except (TypeError, ValueError) as error:
+        fact_projection = {
+            "projection_status": "invalid_boundary_fact",
+            "occurrence_id": fact.occurrence_id,
+            "replace_action_root": fact.replace_action_root,
+            "diagnostic_type": type(error).__name__,
+            "diagnostic": str(error),
+        }
+    return leaf_hash(
+        _FACT_COMMITMENT_DOMAIN,
+        {
+            "schema": "lawvm.fi.actual_enacted_fixed_date_boundary_fact.v1",
+            "fact_commitment": fact_projection,
+        },
+    )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FinlandActualEnactedFixedDateFactPopulation:
@@ -599,12 +623,15 @@ class FinlandActualEnactedFixedDatePlanInput:
 
     checked_handoff: FinlandCheckedCompiledExactSectionReplace
     date_facts: FinlandActualEnactedFixedDateFactPopulation
+    law_wide_effective_date: dt.date | None = None
     profile: FinlandActualEnactedFixedDatePlanProfile = FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE
     policy: BranchContext = DEFAULT_ENACTED_CONTEXT
 
     def __post_init__(self) -> None:
         if type(self.date_facts) is not FinlandActualEnactedFixedDateFactPopulation:
             raise TypeError("closure input requires the exact date fact population")
+        if self.law_wide_effective_date is not None and type(self.law_wide_effective_date) is not dt.date:
+            raise TypeError("closure input law-wide effective date must be an exact date or absent")
         if type(self.profile) is not FinlandActualEnactedFixedDatePlanProfile:
             raise TypeError("closure input requires the exact plan profile")
         if type(self.policy) is not BranchContext:
@@ -628,11 +655,16 @@ class FinlandActualEnactedFixedDateClosureReason(Enum):
     SOURCE_SUBJECT_DISAGREEMENT = "source_subject_disagreement"
     QUALIFICATION_UNRESOLVED = "qualification_unresolved"
     TEMPORAL_AUTHORITY_DISAGREEMENT = "temporal_authority_disagreement"
+    LAW_WIDE_FIXED_DATE_DISAGREEMENT = "law_wide_fixed_date_disagreement"
     SOURCE_DOMAIN_EXCLUDED = "source_domain_excluded"
     OCCURRENCE_PROFILE_EXCLUDED = "occurrence_profile_excluded"
     TEMPORAL_FAMILY_EXCLUDED = "temporal_family_excluded"
     POLICY_EXCLUDED = "policy_excluded"
     EXACT_MEMBER = "exact_member"
+
+
+class FinlandActualEnactedFixedDatePlanInvariantError(RuntimeError):
+    """A nominal closed-plan carrier violates its constructor-owned algebra."""
 
 
 class FinlandPlanInputOwnerKind(Enum):
@@ -738,11 +770,14 @@ def _validate_nonmember_terminal(
     subject: FinlandActualEnactedFixedDateOccurrenceSubject,
     reason_code: FinlandActualEnactedFixedDateClosureReason,
     witness_refs: tuple[str, ...],
+    allowed_reasons: frozenset[FinlandActualEnactedFixedDateClosureReason],
 ) -> None:
     if type(subject) is not FinlandActualEnactedFixedDateOccurrenceSubject:
         raise TypeError("nonmember terminal requires an exact nominal subject")
     if type(reason_code) is not FinlandActualEnactedFixedDateClosureReason:
         raise TypeError("nonmember terminal reason must be exactly typed")
+    if reason_code not in allowed_reasons:
+        raise FinlandActualEnactedFixedDatePlanInvariantError("nonmember terminal reason is outside its closed subset")
     if type(witness_refs) is not tuple or any(type(ref) is not str or not ref for ref in witness_refs):
         raise TypeError("nonmember terminal witnesses must be exact text")
 
@@ -759,6 +794,7 @@ class ExcludedHistoryDomain:
             subject=self.subject,
             reason_code=self.reason_code,
             witness_refs=self.witness_refs,
+            allowed_reasons=_HISTORY_EXCLUDED_REASONS,
         )
 
 
@@ -774,6 +810,7 @@ class ExcludedApplicability:
             subject=self.subject,
             reason_code=self.reason_code,
             witness_refs=self.witness_refs,
+            allowed_reasons=_APPLICABILITY_EXCLUDED_REASONS,
         )
 
 
@@ -789,6 +826,7 @@ class UnavailableFixedDateFact:
             subject=self.subject,
             reason_code=self.reason_code,
             witness_refs=self.witness_refs,
+            allowed_reasons=_UNAVAILABLE_REASONS,
         )
 
 
@@ -804,6 +842,7 @@ class ContradictedFixedDateFact:
             subject=self.subject,
             reason_code=self.reason_code,
             witness_refs=self.witness_refs,
+            allowed_reasons=_CONTRADICTED_REASONS,
         )
 
 
@@ -819,6 +858,7 @@ class InvalidBoundaryInput:
             subject=self.subject,
             reason_code=self.reason_code,
             witness_refs=self.witness_refs,
+            allowed_reasons=_INVALID_REASONS,
         )
 
 
@@ -919,7 +959,6 @@ class FinlandActualEnactedFixedDateOccurrenceRelation:
     relation_root: str = field(init=False)
 
     def __post_init__(self) -> None:
-        _terminal_subject(self.terminal)
         if type(self.observations) is not tuple or not self.observations:
             raise ValueError("occurrence relation requires evaluated observations")
         if any(
@@ -930,6 +969,7 @@ class FinlandActualEnactedFixedDateOccurrenceRelation:
         keys = [(observation.reason_code.value, observation.witness_refs) for observation in self.observations]
         if keys != sorted(set(keys)):
             raise ValueError("occurrence relation observations must be canonical")
+        _validate_relation_terminal(self.terminal, self.observations)
         object.__setattr__(
             self,
             "relation_root",
@@ -1059,6 +1099,7 @@ class FinlandActualEnactedFixedDateClosedInput:
     profile_id: str
     profile_root: str
     policy_root: str
+    law_wide_effective_date: str | None
     relations: tuple[FinlandActualEnactedFixedDateOccurrenceRelation, ...]
     input_crosswalk: tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...]
     residuals: tuple[FinlandActualEnactedFixedDateClosureResidual, ...]
@@ -1076,6 +1117,8 @@ class FinlandActualEnactedFixedDateClosedInput:
         _require_text(self.profile_id, "closed profile id")
         _require_root(self.profile_root, "closed profile root")
         _require_root(self.policy_root, "closed policy root")
+        if self.law_wide_effective_date is not None:
+            _require_date(self.law_wide_effective_date, "closed law-wide effective date")
         if type(self.relations) is not tuple or any(
             type(relation) is not FinlandActualEnactedFixedDateOccurrenceRelation for relation in self.relations
         ):
@@ -1088,15 +1131,33 @@ class FinlandActualEnactedFixedDateClosedInput:
             type(residual) is not FinlandActualEnactedFixedDateClosureResidual for residual in self.residuals
         ):
             raise TypeError("closed input residuals must be an exact tuple")
+        for relation in self.relations:
+            _validate_relation_terminal(relation.terminal, relation.observations)
+            if relation.relation_root != leaf_hash(_RELATION_DOMAIN, _relation_projection(relation)):
+                raise FinlandActualEnactedFixedDatePlanInvariantError(
+                    "closed input contains an inconsistent occurrence relation"
+                )
         relation_keys = [
             (
                 _terminal_subject(relation.terminal).source_member_order,
                 _terminal_subject(relation.terminal).occurrence_id,
+                _terminal_subject(relation.terminal).replace_action_root,
             )
             for relation in self.relations
         ]
         if relation_keys != sorted(relation_keys):
-            raise ValueError("closed input relations must use source-member order")
+            raise FinlandActualEnactedFixedDatePlanInvariantError("closed input relations must be canonically ordered")
+        relation_identities = [
+            (
+                _terminal_subject(relation.terminal).occurrence_id,
+                _terminal_subject(relation.terminal).replace_action_root,
+            )
+            for relation in self.relations
+        ]
+        if len(relation_identities) != len(set(relation_identities)):
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "closed input relations must have unique occurrence identities"
+            )
         crosswalk_keys = [_crosswalk_sort_key(row) for row in self.input_crosswalk]
         if crosswalk_keys != sorted(crosswalk_keys):
             raise ValueError("closed input crosswalk must be canonical")
@@ -1106,11 +1167,16 @@ class FinlandActualEnactedFixedDateClosedInput:
             self.w2a_binding.input_member_total + self.w2a_binding.upstream_residual_terminal_total
         ):
             raise ValueError("closed input does not conserve the W2A denominator")
-        positive_crosswalk = {
+        positive_crosswalk_items = [
             (row.input_ref, row.owner_ref)
             for row in self.input_crosswalk
             if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
-        }
+        ]
+        if len(positive_crosswalk_items) != len(set(positive_crosswalk_items)):
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "closed input crosswalk repeats a positive occurrence identity"
+            )
+        positive_crosswalk = set(positive_crosswalk_items)
         relation_subjects = {
             (
                 _terminal_subject(relation.terminal).occurrence_id,
@@ -1120,6 +1186,15 @@ class FinlandActualEnactedFixedDateClosedInput:
         }
         if positive_crosswalk != relation_subjects:
             raise ValueError("closed relations disagree with the W2A crosswalk")
+        included_dates = {
+            relation.terminal.effective_date
+            for relation in self.relations
+            if type(relation.terminal) is IncludedFixedDateOccurrence
+        }
+        if included_dates and included_dates != {self.law_wide_effective_date}:
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "included relations disagree with the handoff law-wide effective date"
+            )
         if self.event_population_root != _EMPTY_EVENT_ROOT:
             raise ValueError("first fixed-date profile requires exact-empty events")
         if self.migration_population_root != _EMPTY_MIGRATION_ROOT:
@@ -1141,12 +1216,13 @@ def _closed_input_projection(
     closed_input: FinlandActualEnactedFixedDateClosedInput,
 ) -> dict[str, JsonValue]:
     return {
-        "schema": "lawvm.fi.actual_enacted_fixed_date_closed_input.v1",
+        "schema": "lawvm.fi.actual_enacted_fixed_date_closed_input.v2",
         "closure_producer_id": closed_input.closure_producer_id,
         "w2a_binding": _binding_projection(closed_input.w2a_binding),
         "profile_id": closed_input.profile_id,
         "profile_root": closed_input.profile_root,
         "policy_root": closed_input.policy_root,
+        "law_wide_effective_date": closed_input.law_wide_effective_date,
         "relations": [
             {**_relation_projection(relation), "relation_root": relation.relation_root}
             for relation in closed_input.relations
@@ -1270,6 +1346,7 @@ def _checked_binding(
                 key=lambda item: (
                     item.source_relation.source_order,
                     item.occurrence.occurrence_id,
+                    item.occurrence.construction.replace_action_root,
                 ),
             )
         ),
@@ -1833,6 +1910,7 @@ _CONTRADICTED_REASONS = frozenset(
         FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT,
         FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED,
         FinlandActualEnactedFixedDateClosureReason.TEMPORAL_AUTHORITY_DISAGREEMENT,
+        FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
     }
 )
 _HISTORY_EXCLUDED_REASONS = frozenset(
@@ -1862,6 +1940,82 @@ def _winning_observation(
     )
 
 
+def _validate_relation_terminal(
+    terminal: FinlandActualEnactedFixedDateOccurrenceTerminal,
+    observations: tuple[FinlandActualEnactedFixedDateRelationObservation, ...],
+) -> None:
+    """Require the terminal to equal the finite precedence winner."""
+
+    subject = _terminal_subject(terminal)
+    exact = _winning_observation(
+        observations,
+        frozenset({FinlandActualEnactedFixedDateClosureReason.EXACT_MEMBER}),
+    )
+    invalid = _winning_observation(observations, _INVALID_REASONS)
+    if invalid is not None:
+        if (
+            type(terminal) is not InvalidBoundaryInput
+            or terminal.reason_code is not invalid.reason_code
+            or terminal.witness_refs != invalid.witness_refs
+        ):
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "relation terminal disagrees with the invalid-boundary winner"
+            )
+        return
+    unavailable = _winning_observation(observations, _UNAVAILABLE_REASONS)
+    if unavailable is not None:
+        if (
+            type(terminal) is not UnavailableFixedDateFact
+            or terminal.reason_code is not unavailable.reason_code
+            or terminal.witness_refs != unavailable.witness_refs
+        ):
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "relation terminal disagrees with the unavailable winner"
+            )
+        return
+    contradicted = _winning_observation(observations, _CONTRADICTED_REASONS)
+    if contradicted is not None:
+        if (
+            type(terminal) is not ContradictedFixedDateFact
+            or terminal.reason_code is not contradicted.reason_code
+            or terminal.witness_refs != contradicted.witness_refs
+        ):
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "relation terminal disagrees with the contradicted winner"
+            )
+        return
+    history = _winning_observation(observations, _HISTORY_EXCLUDED_REASONS)
+    if history is not None:
+        if (
+            type(terminal) is not ExcludedHistoryDomain
+            or terminal.reason_code is not history.reason_code
+            or terminal.witness_refs != history.witness_refs
+        ):
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "relation terminal disagrees with the history-domain winner"
+            )
+        return
+    applicability = _winning_observation(observations, _APPLICABILITY_EXCLUDED_REASONS)
+    if applicability is not None:
+        if (
+            type(terminal) is not ExcludedApplicability
+            or terminal.reason_code is not applicability.reason_code
+            or terminal.witness_refs != applicability.witness_refs
+        ):
+            raise FinlandActualEnactedFixedDatePlanInvariantError(
+                "relation terminal disagrees with the applicability winner"
+            )
+        return
+    if exact is None:
+        raise FinlandActualEnactedFixedDatePlanInvariantError(
+            "relation observations do not select one of the six terminals"
+        )
+    if type(terminal) is not IncludedFixedDateOccurrence:
+        raise FinlandActualEnactedFixedDatePlanInvariantError("relation terminal disagrees with the included winner")
+    if exact.witness_refs != (subject.occurrence_id, subject.replace_action_root):
+        raise FinlandActualEnactedFixedDatePlanInvariantError("included terminal witnesses disagree with its subject")
+
+
 def _relation_terminal(
     *,
     subject: FinlandActualEnactedFixedDateOccurrenceSubject,
@@ -1871,6 +2025,7 @@ def _relation_terminal(
     profile: FinlandActualEnactedFixedDatePlanProfile,
     policy: BranchContext,
     fact: FinlandActualEnactedFixedDateFactInput | None,
+    law_wide_effective_date: dt.date | None,
 ) -> FinlandActualEnactedFixedDateOccurrenceTerminal:
     for terminal_type, reasons in (
         (InvalidBoundaryInput, _INVALID_REASONS),
@@ -1886,7 +2041,7 @@ def _relation_terminal(
                 reason_code=winner.reason_code,
                 witness_refs=winner.witness_refs,
             )
-    if authority is None or source_use_evidence_root is None or fact is None:
+    if authority is None or source_use_evidence_root is None or fact is None or law_wide_effective_date is None:
         raise RuntimeError("closure classified an incomplete fact as included")
     fixed_date_relation_root = leaf_hash(
         _FIXED_DATE_RELATION_DOMAIN,
@@ -1901,7 +2056,7 @@ def _relation_terminal(
     )
     return IncludedFixedDateOccurrence(
         subject=subject,
-        effective_date=authority.effective_date.isoformat(),
+        effective_date=law_wide_effective_date.isoformat(),
         profile_id=profile.profile_id,
         profile_root=_profile_root(profile),
         policy_root=_policy_root(policy),
@@ -1918,16 +2073,29 @@ def _close_positive(
     policy: BranchContext,
     w2a_binding_valid: bool,
     fact_population_valid: bool,
+    law_wide_effective_date: dt.date | None,
 ) -> FinlandActualEnactedFixedDateOccurrenceRelation:
     subject = _positive_subject(positive)
     matching = tuple(
-        fact
-        for fact in facts
-        if type(fact) is FinlandActualEnactedFixedDateFactInput
-        and fact.occurrence_id == subject.occurrence_id
-        and fact.replace_action_root == subject.replace_action_root
+        sorted(
+            (
+                fact
+                for fact in facts
+                if type(fact) is FinlandActualEnactedFixedDateFactInput
+                and fact.occurrence_id == subject.occurrence_id
+                and fact.replace_action_root == subject.replace_action_root
+            ),
+            key=_fact_commitment_root,
+        )
     )
     observations: list[FinlandActualEnactedFixedDateRelationObservation] = []
+    if law_wide_effective_date is not None and type(law_wide_effective_date) is not dt.date:
+        observations.append(
+            _observation(
+                FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
+                subject.occurrence_id,
+            )
+        )
     if not w2a_binding_valid:
         observations.append(
             _observation(
@@ -1950,22 +2118,23 @@ def _close_positive(
                 subject.replace_action_root,
             )
         )
-        fact = None
+        selected_fact = None
     else:
-        fact = matching[0]
+        selected_fact = matching[0] if len(matching) == 1 else None
         if len(matching) > 1:
             observations.append(
                 _observation(
                     FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
                     subject.occurrence_id,
                     subject.replace_action_root,
+                    *(_fact_commitment_root(fact) for fact in matching),
                 )
             )
     authority: FixedEntryIntoForceAuthority | None = None
     trigger: CrossSourceCommencementTrigger | None = None
     source_use_evidence_root: str | None = None
-    if fact is not None:
-        qualification = fact.qualification
+    for matching_fact in matching:
+        qualification = matching_fact.qualification
         authority_source_ref = (
             qualification.authority.source_ref
             if type(qualification) is FixedEntryIntoForceQualification
@@ -1979,7 +2148,7 @@ def _close_positive(
         )
         source_observations, source_use_evidence_root = _source_observations(
             subject=subject,
-            source_witness=fact.source_witness,
+            source_witness=matching_fact.source_witness,
             profile=profile,
             authority_source_ref=authority_source_ref,
         )
@@ -1993,12 +2162,34 @@ def _close_positive(
         observations.extend(
             _temporal_observations(
                 subject=subject,
-                temporal=fact.temporal_authority,
+                temporal=matching_fact.temporal_authority,
                 authority=authority,
                 trigger=trigger,
             )
         )
+        if authority is not None and law_wide_effective_date is None:
+            observations.append(
+                _observation(
+                    FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT,
+                    subject.occurrence_id,
+                )
+            )
+        elif (
+            authority is not None
+            and type(law_wide_effective_date) is dt.date
+            and authority.effective_date != law_wide_effective_date
+        ):
+            observations.append(
+                _observation(
+                    FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
+                    law_wide_effective_date.isoformat(),
+                    authority.effective_date.isoformat(),
+                )
+            )
         observations.extend(_policy_observations(policy))
+        if len(matching) > 1:
+            authority = None
+            source_use_evidence_root = None
     if not observations:
         observations.append(
             _observation(
@@ -2016,7 +2207,8 @@ def _close_positive(
             source_use_evidence_root=source_use_evidence_root,
             profile=profile,
             policy=policy,
-            fact=fact,
+            fact=selected_fact,
+            law_wide_effective_date=(law_wide_effective_date if type(law_wide_effective_date) is dt.date else None),
         ),
         observations=canonical,
     )
@@ -2047,6 +2239,7 @@ def close_finland_actual_enacted_fixed_date_plan_input(
             policy=plan_input.policy,
             w2a_binding_valid=w2a_binding_valid,
             fact_population_valid=fact_population_valid,
+            law_wide_effective_date=plan_input.law_wide_effective_date,
         )
         for positive in positives
     )
@@ -2081,13 +2274,7 @@ def close_finland_actual_enacted_fixed_date_plan_input(
             residuals.append(
                 FinlandActualEnactedFixedDateClosureResidual(
                     reason_code=FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
-                    fact_ref=leaf_hash(
-                        _FACT_POPULATION_DOMAIN + ".extra.v1",
-                        {
-                            "occurrence_id": fact.occurrence_id,
-                            "replace_action_root": fact.replace_action_root,
-                        },
-                    ),
+                    fact_ref=_fact_commitment_root(fact),
                     witness_refs=(fact.occurrence_id, fact.replace_action_root),
                 )
             )
@@ -2097,9 +2284,16 @@ def close_finland_actual_enacted_fixed_date_plan_input(
         profile_id=plan_input.profile.profile_id,
         profile_root=_profile_root(plan_input.profile),
         policy_root=_policy_root(plan_input.policy),
+        law_wide_effective_date=(
+            plan_input.law_wide_effective_date.isoformat()
+            if type(plan_input.law_wide_effective_date) is dt.date
+            else None
+        ),
         relations=relations,
         input_crosswalk=crosswalk,
-        residuals=tuple(sorted(residuals, key=lambda residual: residual.fact_ref)),
+        residuals=tuple(
+            sorted(residuals, key=lambda residual: canonical_json_bytes(_closure_residual_projection(residual)))
+        ),
         event_population_root=_EMPTY_EVENT_ROOT,
         migration_population_root=_EMPTY_MIGRATION_ROOT,
         committed_contribution_population_root=_EMPTY_CONTRIBUTION_ROOT,
@@ -2153,10 +2347,8 @@ class FinlandActualEnactedFixedDateWave:
             raise ValueError("a fixed-date wave requires members")
         if any(not _is_root(ref) for ref in self.member_refs):
             raise ValueError("wave member refs must be sha256 digests")
-        if type(self.effective_dates) is not tuple or not self.effective_dates:
-            raise ValueError("a fixed-date wave requires dates")
-        if tuple(sorted(set(self.effective_dates))) != self.effective_dates:
-            raise ValueError("wave dates must be canonical")
+        if type(self.effective_dates) is not tuple or len(self.effective_dates) != 1:
+            raise ValueError("a fixed-date wave requires exactly one law-wide date")
         for value in self.effective_dates:
             _require_date(value, "wave effective date")
 
@@ -2308,11 +2500,18 @@ class FinlandActualEnactedFixedDatePlan:
             type(wave) is not FinlandActualEnactedFixedDateWave for wave in self.waves
         ):
             raise TypeError("plan waves must be an exact tuple")
-        member_keys = [(member.source_member_order, member.occurrence_id) for member in self.members]
+        member_keys = [
+            (member.source_member_order, member.occurrence_id, member.replace_action_root) for member in self.members
+        ]
         if member_keys != sorted(member_keys):
             raise ValueError("plan members must use source-member serialization")
         if len(self.waves) != (1 if self.members else 0):
             raise ValueError("first profile requires one nonempty wave or no wave")
+        if self.members:
+            wave = self.waves[0]
+            member_dates = {member.effective_date for member in self.members}
+            if member_dates != set(wave.effective_dates):
+                raise ValueError("plan members and the law-wide wave date disagree")
 
 
 @final
@@ -2390,10 +2589,6 @@ class PlanContradicted:
 type FinlandActualEnactedFixedDatePlanResult = Produced | PlanUnavailable | PlanContradicted
 
 
-class FinlandActualEnactedFixedDatePlanInvariantError(RuntimeError):
-    """A successfully closed nominal carrier was corrupted afterward."""
-
-
 def _assert_closed_input_integrity(
     closed_input: FinlandActualEnactedFixedDateClosedInput,
 ) -> None:
@@ -2460,14 +2655,18 @@ def _roots_and_plan(
             "member_refs": [member.member_ref for member in members],
         },
     )
+    if members and closed_input.law_wide_effective_date is None:
+        raise FinlandActualEnactedFixedDatePlanInvariantError(
+            "included membership lacks its handoff law-wide effective date"
+        )
     waves = (
         (
             FinlandActualEnactedFixedDateWave(
                 member_refs=tuple(member.member_ref for member in members),
-                effective_dates=tuple(sorted({member.effective_date for member in members})),
+                effective_dates=(closed_input.law_wide_effective_date,),
             ),
         )
-        if members
+        if members and closed_input.law_wide_effective_date is not None
         else ()
     )
     wave_root = leaf_hash(
@@ -2530,11 +2729,11 @@ def _coverage(
 def _result_reason(
     closed_input: FinlandActualEnactedFixedDateClosedInput,
 ) -> FinlandActualEnactedFixedDatePlanResultReason:
-    reasons = {observation.reason_code for relation in closed_input.relations for observation in relation.observations}
+    terminal_types = {type(relation.terminal) for relation in closed_input.relations}
     residual_reasons = {residual.reason_code for residual in closed_input.residuals}
-    if reasons & _CONTRADICTED_REASONS:
+    if ContradictedFixedDateFact in terminal_types:
         return FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_CONTRADICTED
-    if reasons & (_UNAVAILABLE_REASONS | _INVALID_REASONS) or residual_reasons:
+    if UnavailableFixedDateFact in terminal_types or InvalidBoundaryInput in terminal_types or residual_reasons:
         return FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_UNAVAILABLE
     return FinlandActualEnactedFixedDatePlanResultReason.PRODUCED
 

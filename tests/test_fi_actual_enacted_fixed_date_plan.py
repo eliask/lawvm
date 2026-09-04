@@ -100,6 +100,7 @@ def _plan_input(
     profile: FinlandActualEnactedFixedDatePlanProfile = (FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE),
     policy: BranchContext = DEFAULT_ENACTED_CONTEXT,
     fact_population: FinlandActualEnactedFixedDateFactPopulation | None = None,
+    law_wide_effective_date: dt.date | None = None,
 ) -> FinlandActualEnactedFixedDatePlanInput:
     return FinlandActualEnactedFixedDatePlanInput(
         checked_handoff=checked,
@@ -108,6 +109,7 @@ def _plan_input(
             if fact_population is not None
             else FinlandActualEnactedFixedDateFactPopulation.from_facts(facts)
         ),
+        law_wide_effective_date=law_wide_effective_date,
         profile=profile,
         policy=policy,
     )
@@ -168,7 +170,11 @@ def _real_input(
         for terminal in checked.account.member_terminals
         if type(terminal) is CompiledExactSectionReplace
     )
-    return _plan_input(checked, facts=facts)
+    return _plan_input(
+        checked,
+        facts=facts,
+        law_wide_effective_date=authority.effective_date,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -494,7 +500,323 @@ def test_terminal_precedence_preserves_nonwinning_reason_codes(
     assert FinlandActualEnactedFixedDateClosureReason.SOURCE_PROJECTION_ABSENT in reasons
     assert FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED in reasons
     assert FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED not in reasons
-    assert type(produce_finland_actual_enacted_fixed_date_plan(closed)) is PlanContradicted
+    assert type(produce_finland_actual_enacted_fixed_date_plan(closed)) is PlanUnavailable
+
+
+def test_duplicate_fact_set_is_canonical_and_order_independent(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    qualified = primary_input.date_facts.facts[0]
+    unresolved = dataclasses.replace(
+        qualified,
+        qualification=FixedEntryIntoForceQualification(
+            qualification_status=FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            reason_code="fi_entry_into_force_act_ambiguous",
+        ),
+        temporal_authority=None,
+    )
+    second = primary_input.date_facts.facts[1]
+    populations = (
+        FinlandActualEnactedFixedDateFactPopulation.from_facts((qualified, unresolved, second)),
+        FinlandActualEnactedFixedDateFactPopulation.from_facts((unresolved, qualified, second)),
+    )
+    closed = tuple(_close(dataclasses.replace(primary_input, date_facts=population)) for population in populations)
+    results = tuple(produce_finland_actual_enacted_fixed_date_plan(item) for item in closed)
+
+    assert populations[0].claimed_population_root == populations[1].claimed_population_root
+    assert type(closed[0].relations[0].terminal) is InvalidBoundaryInput
+    assert type(closed[1].relations[0].terminal) is InvalidBoundaryInput
+    assert closed[0].relations[0].observations == closed[1].relations[0].observations
+    assert tuple(relation.relation_root for relation in closed[0].relations) == tuple(
+        relation.relation_root for relation in closed[1].relations
+    )
+    assert closed[0].closed_input_root == closed[1].closed_input_root
+    assert type(results[0]) is PlanUnavailable and type(results[1]) is PlanUnavailable
+    assert results[0].account.account_root == results[1].account.account_root
+    assert results[0] == results[1]
+
+
+def test_extra_fact_is_conserved_as_an_unavailable_population_residual(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    extra = dataclasses.replace(
+        primary_input.date_facts.facts[0],
+        occurrence_id="sha256:" + "9" * 64,
+    )
+    changed = dataclasses.replace(
+        primary_input,
+        date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts((*primary_input.date_facts.facts, extra)),
+    )
+    closed = _close(changed)
+    result = produce_finland_actual_enacted_fixed_date_plan(closed)
+
+    assert type(result) is PlanUnavailable
+    assert len(closed.residuals) == 1
+    assert closed.residuals[0].reason_code is FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT
+    assert closed.residuals[0].fact_ref == plan_owner._fact_commitment_root(extra)
+
+
+def test_mixed_occurrence_dates_contradict_the_handoff_date(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    first = _fact_with_effective_date(primary_input.date_facts.facts[0], dt.date(2026, 1, 27))
+    mixed = _replace_first_fact(primary_input, first)
+    closed = _close(mixed)
+    result = produce_finland_actual_enacted_fixed_date_plan(closed)
+
+    assert [type(relation.terminal) for relation in closed.relations] == [
+        ContradictedFixedDateFact,
+        IncludedFixedDateOccurrence,
+    ]
+    assert closed.law_wide_effective_date == "2026-01-26"
+    assert type(result) is PlanContradicted
+    assert result.account.plan_value_root is None
+
+
+def test_invalid_boundary_terminal_rejects_exact_member_reason(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    terminal = _relation_for_first(primary_input).terminal
+    assert type(terminal) is IncludedFixedDateOccurrence
+    observation = plan_owner.FinlandActualEnactedFixedDateRelationObservation(
+        reason_code=FinlandActualEnactedFixedDateClosureReason.EXACT_MEMBER,
+        witness_refs=(terminal.subject.occurrence_id,),
+    )
+
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="outside its closed subset",
+    ):
+        InvalidBoundaryInput(
+            subject=terminal.subject,
+            reason_code=observation.reason_code,
+            witness_refs=observation.witness_refs,
+        )
+
+
+@pytest.mark.parametrize(
+    ("terminal_type", "wrong_reason"),
+    [
+        (ExcludedHistoryDomain, FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED),
+        (ExcludedApplicability, FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED),
+        (UnavailableFixedDateFact, FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED),
+        (ContradictedFixedDateFact, FinlandActualEnactedFixedDateClosureReason.MISSING_FACT),
+    ],
+)
+def test_nonmember_terminal_constructors_reject_reasons_outside_closed_subset(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    terminal_type: (
+        type[ExcludedHistoryDomain]
+        | type[ExcludedApplicability]
+        | type[UnavailableFixedDateFact]
+        | type[ContradictedFixedDateFact]
+    ),
+    wrong_reason: FinlandActualEnactedFixedDateClosureReason,
+) -> None:
+    included = _relation_for_first(primary_input).terminal
+    assert type(included) is IncludedFixedDateOccurrence
+
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="outside its closed subset",
+    ):
+        terminal_type(
+            subject=included.subject,
+            reason_code=wrong_reason,
+            witness_refs=(included.subject.occurrence_id,),
+        )
+
+
+def test_included_terminal_relation_rejects_a_nonmember_winner(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    included = _relation_for_first(primary_input).terminal
+    assert type(included) is IncludedFixedDateOccurrence
+    observation = plan_owner.FinlandActualEnactedFixedDateRelationObservation(
+        reason_code=FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED,
+        witness_refs=(included.subject.occurrence_id,),
+    )
+
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="applicability winner",
+    ):
+        FinlandActualEnactedFixedDateOccurrenceRelation(
+            terminal=included,
+            observations=(observation,),
+        )
+
+
+@pytest.mark.parametrize(
+    ("higher_reason", "lower_reason"),
+    [
+        (
+            FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
+            FinlandActualEnactedFixedDateClosureReason.MISSING_FACT,
+        ),
+        (
+            FinlandActualEnactedFixedDateClosureReason.MISSING_FACT,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT,
+        ),
+        (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED,
+        ),
+        (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED,
+            FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED,
+        ),
+        (
+            FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED,
+            FinlandActualEnactedFixedDateClosureReason.EXACT_MEMBER,
+        ),
+    ],
+)
+def test_relation_constructor_rejects_each_adjacent_lower_precedence_terminal(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    higher_reason: FinlandActualEnactedFixedDateClosureReason,
+    lower_reason: FinlandActualEnactedFixedDateClosureReason | None,
+) -> None:
+    included = _relation_for_first(primary_input).terminal
+    assert type(included) is IncludedFixedDateOccurrence
+    subject = included.subject
+    witness_refs = (subject.occurrence_id,)
+    observations = [
+        plan_owner.FinlandActualEnactedFixedDateRelationObservation(
+            reason_code=higher_reason,
+            witness_refs=witness_refs,
+        )
+    ]
+    if lower_reason is FinlandActualEnactedFixedDateClosureReason.MISSING_FACT:
+        lower = UnavailableFixedDateFact(
+            subject=subject,
+            reason_code=lower_reason,
+            witness_refs=witness_refs,
+        )
+    elif lower_reason is FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT:
+        lower = ContradictedFixedDateFact(
+            subject=subject,
+            reason_code=lower_reason,
+            witness_refs=witness_refs,
+        )
+    elif lower_reason is FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED:
+        lower = ExcludedHistoryDomain(
+            subject=subject,
+            reason_code=lower_reason,
+            witness_refs=witness_refs,
+        )
+    elif lower_reason is FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED:
+        lower = ExcludedApplicability(
+            subject=subject,
+            reason_code=lower_reason,
+            witness_refs=witness_refs,
+        )
+    else:
+        lower = included
+    if lower_reason is not None:
+        lower_witness_refs = (
+            (subject.occurrence_id, subject.replace_action_root)
+            if lower_reason is FinlandActualEnactedFixedDateClosureReason.EXACT_MEMBER
+            else witness_refs
+        )
+        observations.append(
+            plan_owner.FinlandActualEnactedFixedDateRelationObservation(
+                reason_code=lower_reason,
+                witness_refs=lower_witness_refs,
+            )
+        )
+    canonical = tuple(sorted(observations, key=lambda item: (item.reason_code.value, item.witness_refs)))
+
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="relation terminal disagrees",
+    ):
+        FinlandActualEnactedFixedDateOccurrenceRelation(
+            terminal=lower,
+            observations=canonical,
+        )
+
+
+def test_relation_constructor_rejects_reason_and_witness_mismatches(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    included = _relation_for_first(primary_input).terminal
+    assert type(included) is IncludedFixedDateOccurrence
+    subject = included.subject
+    duplicate = plan_owner.FinlandActualEnactedFixedDateRelationObservation(
+        reason_code=FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
+        witness_refs=(subject.occurrence_id,),
+    )
+    stale = plan_owner.FinlandActualEnactedFixedDateRelationObservation(
+        reason_code=FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING,
+        witness_refs=(subject.occurrence_id,),
+    )
+    wrong_reason = InvalidBoundaryInput(
+        subject=subject,
+        reason_code=FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING,
+        witness_refs=stale.witness_refs,
+    )
+    wrong_witness = InvalidBoundaryInput(
+        subject=subject,
+        reason_code=FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
+        witness_refs=(subject.replace_action_root,),
+    )
+
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="invalid-boundary winner"):
+        FinlandActualEnactedFixedDateOccurrenceRelation(
+            terminal=wrong_reason,
+            observations=tuple(sorted((duplicate, stale), key=lambda item: item.reason_code.value)),
+        )
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="invalid-boundary winner"):
+        FinlandActualEnactedFixedDateOccurrenceRelation(
+            terminal=wrong_witness,
+            observations=(duplicate,),
+        )
+
+
+def test_closed_input_constructor_rejects_an_inconsistent_relation_population(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    inconsistent = copy.copy(closed.relations[0])
+    object.__setattr__(
+        inconsistent,
+        "observations",
+        (
+            plan_owner.FinlandActualEnactedFixedDateRelationObservation(
+                reason_code=FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED,
+                witness_refs=(inconsistent.terminal.subject.occurrence_id,),
+            ),
+        ),
+    )
+
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="applicability winner"):
+        dataclasses.replace(
+            closed,
+            relations=(inconsistent, *closed.relations[1:]),
+        )
+
+
+def test_closed_input_constructor_rejects_an_included_date_outside_the_handoff(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    relation = closed.relations[0]
+    terminal = relation.terminal
+    assert type(terminal) is IncludedFixedDateOccurrence
+    changed_relation = FinlandActualEnactedFixedDateOccurrenceRelation(
+        terminal=dataclasses.replace(terminal, effective_date="2026-01-27"),
+        observations=relation.observations,
+    )
+
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="handoff law-wide effective date",
+    ):
+        dataclasses.replace(
+            closed,
+            relations=(changed_relation, *closed.relations[1:]),
+        )
 
 
 def test_missing_facts_preserve_stale_w2a_invalidity(
@@ -809,9 +1131,20 @@ def _input_with_effective_date(
     plan_input: FinlandActualEnactedFixedDatePlanInput,
     value: dt.date,
 ) -> FinlandActualEnactedFixedDatePlanInput:
-    first = plan_input.date_facts.facts[0]
-    qualification = first.qualification
-    temporal = first.temporal_authority
+    changed_facts = tuple(_fact_with_effective_date(fact, value) for fact in plan_input.date_facts.facts)
+    return dataclasses.replace(
+        plan_input,
+        date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(changed_facts),
+        law_wide_effective_date=value,
+    )
+
+
+def _fact_with_effective_date(
+    fact: FinlandActualEnactedFixedDateFactInput,
+    value: dt.date,
+) -> FinlandActualEnactedFixedDateFactInput:
+    qualification = fact.qualification
+    temporal = fact.temporal_authority
     assert qualification is not None and qualification.authority is not None
     assert temporal is not None
     rule = dataclasses.replace(
@@ -823,20 +1156,14 @@ def _input_with_effective_date(
         effective_date=value,
         activation_rule=rule,
     )
-    return _replace_first_fact(
-        plan_input,
-        dataclasses.replace(
-            first,
-            qualification=dataclasses.replace(
-                qualification,
-                authority=authority,
-            ),
-            temporal_authority=dataclasses.replace(
-                temporal,
-                effective_date=value,
-                primary_activation_rule=rule,
-                fixed_entry_into_force_authority=authority,
-            ),
+    return dataclasses.replace(
+        fact,
+        qualification=dataclasses.replace(qualification, authority=authority),
+        temporal_authority=dataclasses.replace(
+            temporal,
+            effective_date=value,
+            primary_activation_rule=rule,
+            fixed_entry_into_force_authority=authority,
         ),
     )
 
@@ -878,9 +1205,18 @@ def _closed_with_first_subject_change(
     old_subject = terminal.subject
     new_subject = dataclasses.replace(old_subject, **changes)
     new_terminal = dataclasses.replace(terminal, subject=new_subject)
+    observations = tuple(
+        dataclasses.replace(
+            observation,
+            witness_refs=(new_subject.occurrence_id, new_subject.replace_action_root),
+        )
+        if observation.reason_code is FinlandActualEnactedFixedDateClosureReason.EXACT_MEMBER
+        else observation
+        for observation in relation.observations
+    )
     new_relation = FinlandActualEnactedFixedDateOccurrenceRelation(
         terminal=new_terminal,
-        observations=relation.observations,
+        observations=observations,
     )
     rows = []
     for row in closed.input_crosswalk:
@@ -1123,6 +1459,68 @@ r = produce_finland_actual_enacted_fixed_date_plan(
     close_finland_actual_enacted_fixed_date_plan_input(i)
 )
 print(r.plan.plan_value_root, r.account.closed_input_root, r.account.account_root)
+"""
+    outputs = []
+    for seed in ("1", "17", "101"):
+        environment = os.environ.copy()
+        environment["PYTHONHASHSEED"] = seed
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=Path(__file__).parents[1],
+            env=environment,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        outputs.append(completed.stdout.strip())
+    assert len(set(outputs)) == 1
+
+
+def test_duplicate_fact_permutations_are_stable_across_three_hash_seeds() -> None:
+    script = """
+import dataclasses
+from lawvm.finland.actual_enacted_fixed_date_plan import (
+    FinlandActualEnactedFixedDateFactPopulation,
+    PlanUnavailable,
+    close_finland_actual_enacted_fixed_date_plan_input,
+    produce_finland_actual_enacted_fixed_date_plan,
+)
+from lawvm.finland.effective_date_authority import (
+    FixedEntryIntoForceQualification,
+    FixedEntryIntoForceQualificationStatus,
+)
+from tests.test_fi_actual_enacted_fixed_date_plan import _real_input
+from tests.test_fi_compiled_exact_section_replace import _request
+i = _real_input(amendment_id="2026/87", parent_id="2023/127", request=_request())
+qualified = i.date_facts.facts[0]
+unresolved = dataclasses.replace(
+    qualified,
+    qualification=FixedEntryIntoForceQualification(
+        qualification_status=FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+        reason_code="fi_entry_into_force_act_ambiguous",
+    ),
+    temporal_authority=None,
+)
+second = i.date_facts.facts[1]
+populations = (
+    FinlandActualEnactedFixedDateFactPopulation.from_facts((qualified, unresolved, second)),
+    FinlandActualEnactedFixedDateFactPopulation.from_facts((unresolved, qualified, second)),
+)
+closed = tuple(
+    close_finland_actual_enacted_fixed_date_plan_input(dataclasses.replace(i, date_facts=p))
+    for p in populations
+)
+results = tuple(produce_finland_actual_enacted_fixed_date_plan(item) for item in closed)
+assert closed[0].closed_input_root == closed[1].closed_input_root
+assert closed[0].relations[0].observations == closed[1].relations[0].observations
+assert type(results[0]) is PlanUnavailable and type(results[1]) is PlanUnavailable
+assert results[0].account.account_root == results[1].account.account_root
+print(
+    populations[0].claimed_population_root,
+    closed[0].closed_input_root,
+    results[0].account.account_root,
+    type(results[0]).__name__,
+)
 """
     outputs = []
     for seed in ("1", "17", "101"):

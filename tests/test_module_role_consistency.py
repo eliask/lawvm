@@ -1532,10 +1532,13 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan.py",
         parity_or_replacement=(
             "One closure accepts one exact W2A handoff and projects each "
-            "positive into one of six terminals. The first profile conserves "
-            "the handoff with exact-empty event, migration, and contribution "
-            "arms; whole-work and base-origin remain NOT_COMPUTED. Planning "
-            "does not change the selected route or serving output."
+            "positive into one constructor-enforced terminal after canonically "
+            "accounting every matching fact commitment. The handoff owns one "
+            "law-wide fixed date; occurrence disagreement is contradictory. "
+            "The first profile conserves the handoff with exact-empty event, "
+            "migration, and contribution arms; whole-work and base-origin "
+            "remain NOT_COMPUTED. Planning does not change the selected route "
+            "or serving output."
         ),
         deletion_trigger=(
             "Remove this frontier row when 2B-3 direct-route wiring installs "
