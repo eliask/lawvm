@@ -189,7 +189,13 @@ def mixed_positive_non_positive_input(
     )
     checked = _checked(mixed_population)
     valid_fact = primary_input.date_facts.facts[0]
-    probe = _close(_plan_input(checked, facts=(valid_fact,)))
+    probe = _close(
+        _plan_input(
+            checked,
+            facts=(valid_fact,),
+            law_wide_effective_date=primary_input.law_wide_effective_date,
+        )
+    )
     non_positive_rows = tuple(
         row
         for row in probe.input_crosswalk
@@ -202,7 +208,11 @@ def mixed_positive_non_positive_input(
         occurrence_id=non_positive_row.input_ref,
         replace_action_root=non_positive_row.owner_ref,
     )
-    return _plan_input(checked, facts=(valid_fact, non_positive_fact))
+    return _plan_input(
+        checked,
+        facts=(valid_fact, non_positive_fact),
+        law_wide_effective_date=primary_input.law_wide_effective_date,
+    )
 
 
 # 1. Exact species at every closure input.
@@ -214,22 +224,8 @@ def mixed_positive_non_positive_input(
         "wrong_runtime_class",
         "hostile_subclass",
         "same_wire_enum",
-        pytest.param(
-            "bool_for_int",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="nested anchor integer species is not yet closed",
-            ),
-        ),
-        pytest.param(
-            "str_subclass",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="nested source text species is not yet closed",
-            ),
-        ),
+        "bool_for_int",
+        "str_subclass",
     ),
 )
 def test_exact_boundary_species_are_invalid_terminals(
@@ -335,6 +331,11 @@ def test_fact_population_outcomes_conserve_a_separate_valid_occurrence(
     assert tuple(residual.reason_code for residual in extra.residuals) == (
         FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
     )
+    assert extra.residuals[0].fact_ref == plan_owner._fact_commitment_root(extra_fact)
+    assert extra.residuals[0].witness_refs == (
+        extra_fact.occurrence_id,
+        extra_fact.replace_action_root,
+    )
     extra_result = produce_finland_actual_enacted_fixed_date_plan(extra)
     assert type(extra_result) is PlanUnavailable
     assert extra_result.account.result_reason is FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_UNAVAILABLE
@@ -351,6 +352,21 @@ def test_fact_population_outcomes_conserve_a_separate_valid_occurrence(
         terminal_reason=FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
         observation_reasons=(FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,),
     )
+    duplicate_fact_roots = tuple(
+        sorted(
+            (
+                plan_owner._fact_commitment_root(first),
+                plan_owner._fact_commitment_root(first),
+            )
+        )
+    )
+    duplicate_witnesses = (
+        first.occurrence_id,
+        first.replace_action_root,
+        *duplicate_fact_roots,
+    )
+    assert duplicate.relations[0].terminal.witness_refs == duplicate_witnesses
+    assert duplicate.relations[0].observations[0].witness_refs == duplicate_witnesses
     _assert_included(duplicate.relations[1])
     duplicate_result = produce_finland_actual_enacted_fixed_date_plan(duplicate)
     assert type(duplicate_result) is PlanUnavailable
@@ -368,6 +384,12 @@ def test_fact_population_outcomes_conserve_a_separate_valid_occurrence(
         if row.owner_kind is FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER
     )
     assert len(non_positive_rows) == 1
+    non_positive_fact = next(
+        fact
+        for fact in mixed_positive_non_positive_input.date_facts.facts
+        if fact.occurrence_id == non_positive_rows[0].input_ref
+    )
+    assert non_positive.residuals[0].fact_ref == plan_owner._fact_commitment_root(non_positive_fact)
     assert non_positive.residuals[0].witness_refs == (
         non_positive_rows[0].input_ref,
         non_positive_rows[0].owner_ref,

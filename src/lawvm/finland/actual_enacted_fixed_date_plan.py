@@ -27,8 +27,10 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.core.provenance import SourceAnchor
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.core.temporal import ActivationRule
+from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberDisposition
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
     ConservedUpstreamResidual,
@@ -109,6 +111,15 @@ _FI_SOURCE_LANE = "finlex_farchive_cache"
 _MAX_PLAN_UNITS = 128
 
 
+def _copy_exact_scalar[T](value: object, exact_type: type[T], field_name: str) -> T:
+    """Copy one closure scalar only when its runtime species is exact."""
+    if type(value) is not exact_type:
+        raise TypeError(f"{field_name} must be exactly {exact_type.__name__}")
+    if not isinstance(value, exact_type):
+        raise TypeError(f"{field_name} exact scalar check was inconsistent")
+    return value
+
+
 def _require_text(value: str, field_name: str, maximum: int = 400) -> str:
     if type(value) is not str or not value or value != value.strip() or len(value) > maximum:
         raise ValueError(f"{field_name} must be bounded exact non-blank text")
@@ -156,10 +167,10 @@ def _copy_address(address: LegalAddress) -> LegalAddress:
     if type(address) is not LegalAddress:
         raise TypeError("closure write region must be exactly LegalAddress")
     return LegalAddress(
-        path=tuple((kind, label) for kind, label in address.path),
-        special=address.special,
-        ordinals=tuple((index, ordinal) for index, ordinal in address.ordinals),
-        root=address.root,
+        path=tuple((_copy_exact_scalar(kind, str, "write-region kind"), _copy_exact_scalar(label, str, "write-region label")) for kind, label in address.path),
+        special=(_copy_exact_scalar(address.special, FacetKind, "write-region facet") if address.special is not None else None),
+        ordinals=tuple((_copy_exact_scalar(index, int, "write-region ordinal index"), _copy_exact_scalar(ordinal, int, "write-region ordinal")) for index, ordinal in address.ordinals),
+        root=(_copy_exact_scalar(address.root, str, "write-region root") if address.root is not None else None),
     )
 
 
@@ -167,10 +178,10 @@ def _source_anchor_projection(anchor: SourceAnchor) -> dict[str, JsonValue]:
     if type(anchor) is not SourceAnchor:
         raise TypeError("date evidence anchor must be exactly SourceAnchor")
     return {
-        "source_artifact_id": anchor.source_artifact_id,
-        "byte_offset": anchor.byte_offset,
-        "byte_len": anchor.byte_len,
-        "quote_hash": anchor.quote_hash,
+        "source_artifact_id": _copy_exact_scalar(anchor.source_artifact_id, str, "anchor source artifact"),
+        "byte_offset": _copy_exact_scalar(anchor.byte_offset, int, "anchor byte offset"),
+        "byte_len": _copy_exact_scalar(anchor.byte_len, int, "anchor byte length"),
+        "quote_hash": _copy_exact_scalar(anchor.quote_hash, str, "anchor quote hash"),
     }
 
 
@@ -178,31 +189,21 @@ def _activation_projection(rule: ActivationRule) -> dict[str, JsonValue]:
     if type(rule) is not ActivationRule:
         raise TypeError("date evidence activation must be exactly ActivationRule")
     return {
-        "kind": rule.kind,
-        "effective_date": rule.effective_date,
-        "condition_ref": rule.condition_ref,
-        "raw_text": rule.raw_text,
+        "kind": _copy_exact_scalar(rule.kind, str, "activation kind"),
+        "effective_date": _copy_exact_scalar(rule.effective_date, str, "activation effective date"),
+        "condition_ref": _copy_exact_scalar(rule.condition_ref, str, "activation condition"),
+        "raw_text": _copy_exact_scalar(rule.raw_text, str, "activation source text"),
     }
 
 
 def _policy_projection(policy: BranchContext) -> dict[str, JsonValue]:
     if type(policy) is not BranchContext:
         raise TypeError("plan policy must be exactly BranchContext")
-    if any(
-        type(value) is not str
-        for value in (
-            policy.authority_layer,
-            policy.legal_status,
-            policy.branch_id,
-            policy.scenario_id,
-        )
-    ):
-        raise TypeError("plan policy fields must be exactly str")
     return {
-        "authority_layer": policy.authority_layer,
-        "legal_status": policy.legal_status,
-        "branch_id": policy.branch_id,
-        "scenario_id": policy.scenario_id,
+        "authority_layer": _copy_exact_scalar(policy.authority_layer, str, "policy authority layer"),
+        "legal_status": _copy_exact_scalar(policy.legal_status, str, "policy legal status"),
+        "branch_id": _copy_exact_scalar(policy.branch_id, str, "policy branch"),
+        "scenario_id": _copy_exact_scalar(policy.scenario_id, str, "policy scenario"),
     }
 
 
@@ -263,18 +264,18 @@ def _profile_projection(
     if type(profile) is not FinlandActualEnactedFixedDatePlanProfile:
         raise TypeError("plan profile must be exactly typed")
     return {
-        "profile_id": profile.profile_id,
-        "jurisdiction": profile.jurisdiction,
-        "source_lane": profile.source_lane,
-        "logical_kind": profile.logical_kind,
-        "source_role": profile.source_role,
-        "artifact_kind": profile.artifact_kind,
-        "media_type": profile.media_type,
-        "source_extraction_profile_id": profile.source_extraction_profile_id,
-        "source_construction_family": profile.source_construction_family,
-        "source_occurrence_discriminator": profile.source_occurrence_discriminator,
-        "source_selection_rule_id": profile.source_selection_rule_id,
-        "source_witness_extraction_profile": profile.source_witness_extraction_profile,
+        "profile_id": _copy_exact_scalar(profile.profile_id, str, "profile id"),
+        "jurisdiction": _copy_exact_scalar(profile.jurisdiction, str, "profile jurisdiction"),
+        "source_lane": _copy_exact_scalar(profile.source_lane, str, "profile source lane"),
+        "logical_kind": _copy_exact_scalar(profile.logical_kind, str, "profile logical kind"),
+        "source_role": _copy_exact_scalar(profile.source_role, str, "profile source role"),
+        "artifact_kind": _copy_exact_scalar(profile.artifact_kind, str, "profile artifact kind"),
+        "media_type": _copy_exact_scalar(profile.media_type, str, "profile media type"),
+        "source_extraction_profile_id": _copy_exact_scalar(profile.source_extraction_profile_id, str, "profile extraction id"),
+        "source_construction_family": _copy_exact_scalar(profile.source_construction_family, str, "profile construction family"),
+        "source_occurrence_discriminator": _copy_exact_scalar(profile.source_occurrence_discriminator, str, "profile occurrence discriminator"),
+        "source_selection_rule_id": _copy_exact_scalar(profile.source_selection_rule_id, str, "profile selection rule"),
+        "source_witness_extraction_profile": _copy_exact_scalar(profile.source_witness_extraction_profile, str, "profile witness extraction"),
     }
 
 
@@ -286,12 +287,12 @@ def _residual_projection(residual: PromotionResidual) -> dict[str, JsonValue]:
     if type(residual) is not PromotionResidual:
         raise TypeError("source residual must be exactly PromotionResidual")
     return {
-        "residual_id": residual.residual_id,
-        "code": residual.code,
-        "blocking": residual.blocking,
-        "open": residual.open,
-        "subject_id": residual.subject_id,
-        "detail_hash": residual.detail_hash,
+        "residual_id": _copy_exact_scalar(residual.residual_id, str, "source residual id"),
+        "code": _copy_exact_scalar(residual.code, str, "source residual code"),
+        "blocking": _copy_exact_scalar(residual.blocking, bool, "source residual blocking"),
+        "open": _copy_exact_scalar(residual.open, bool, "source residual open"),
+        "subject_id": _copy_exact_scalar(residual.subject_id, str, "source residual subject"),
+        "detail_hash": _copy_exact_scalar(residual.detail_hash, str, "source residual detail hash"),
     }
 
 
@@ -308,7 +309,7 @@ def _source_projection(
     record = projection.record
     if record is None:
         return {
-            "source_statute": projection.source_statute,
+            "source_statute": _copy_exact_scalar(projection.source_statute, str, "source witness statute"),
             "record": None,
             "residuals": residuals,
         }
@@ -327,46 +328,57 @@ def _source_projection(
     unit = record.source_unit
     manifestation = record.manifestation
     lane = record.lane_selection
+    source_statute = _copy_exact_scalar(projection.source_statute, str, "source witness statute")
+    record_leaf_hash = _copy_exact_scalar(record.record_leaf_hash, str, "source witness record root")
+    jurisdiction = _copy_exact_scalar(source_record.jurisdiction, str, "source record jurisdiction")
+    keeper = _copy_exact_scalar(source_record.keeper, str, "source record keeper")
+    logical_kind = _copy_exact_scalar(source_record.logical_kind, LogicalKind, "source record logical kind")
+    logical_key = _copy_exact_scalar(source_record.logical_key, str, "source record logical key")
+    work_id = _copy_exact_scalar(unit.work_id, str, "source unit work id")
+    source_role = _copy_exact_scalar(unit.source_role, SourceRole, "source unit role")
+    extraction_profile = _copy_exact_scalar(unit.extraction_profile, str, "source unit extraction profile")
+    locator_jurisdiction = _copy_exact_scalar(unit.source_locator.jurisdiction, str, "source locator jurisdiction")
+    artifact_kind = _copy_exact_scalar(unit.source_locator.artifact_kind, str, "source locator artifact kind")
+    source_id = _copy_exact_scalar(unit.source_locator.source_id, str, "source locator source id")
+    quote_hash = _copy_exact_scalar(unit.source_locator.quote_hash, str, "source locator quote hash")
+    media_type = _copy_exact_scalar(manifestation.media_type, str, "source manifestation media type")
+    availability = _copy_exact_scalar(manifestation.availability, Availability, "source manifestation availability")
+    locator_scheme = _copy_exact_scalar(manifestation.locator.scheme, str, "source manifestation locator scheme")
+    locator_value = _copy_exact_scalar(manifestation.locator.value, str, "source manifestation locator value")
+    selected_lane = _copy_exact_scalar(lane.selected_lane, str, "source selected lane")
+    selected_locator = _copy_exact_scalar(lane.selected_locator, str, "source selected locator")
     return {
-        "source_statute": projection.source_statute,
+        "source_statute": source_statute,
         "record": {
-            "record_leaf_hash": record.record_leaf_hash,
+            "record_leaf_hash": record_leaf_hash,
             "source_record": {
-                "jurisdiction": source_record.jurisdiction,
-                "keeper": source_record.keeper,
-                "logical_kind": (
-                    source_record.logical_kind.value
-                    if type(source_record.logical_kind) is LogicalKind
-                    else source_record.logical_kind
-                ),
-                "logical_key": source_record.logical_key,
+                "jurisdiction": jurisdiction,
+                "keeper": keeper,
+                "logical_kind": logical_kind.value,
+                "logical_key": logical_key,
             },
             "source_unit": {
-                "work_id": unit.work_id,
-                "source_role": (unit.source_role.value if type(unit.source_role) is SourceRole else unit.source_role),
-                "extraction_profile": unit.extraction_profile,
+                "work_id": work_id,
+                "source_role": source_role.value,
+                "extraction_profile": extraction_profile,
                 "source_locator": {
-                    "jurisdiction": unit.source_locator.jurisdiction,
-                    "artifact_kind": unit.source_locator.artifact_kind,
-                    "source_id": unit.source_locator.source_id,
-                    "quote_hash": unit.source_locator.quote_hash,
+                    "jurisdiction": locator_jurisdiction,
+                    "artifact_kind": artifact_kind,
+                    "source_id": source_id,
+                    "quote_hash": quote_hash,
                 },
             },
             "manifestation": {
-                "media_type": manifestation.media_type,
-                "availability": (
-                    manifestation.availability.value
-                    if type(manifestation.availability) is Availability
-                    else manifestation.availability
-                ),
+                "media_type": media_type,
+                "availability": availability.value,
                 "locator": {
-                    "scheme": manifestation.locator.scheme,
-                    "value": manifestation.locator.value,
+                    "scheme": locator_scheme,
+                    "value": locator_value,
                 },
             },
             "lane": {
-                "selected_lane": lane.selected_lane,
-                "selected_locator": lane.selected_locator,
+                "selected_lane": selected_lane,
+                "selected_locator": selected_locator,
             },
             "residuals": [_residual_projection(residual) for residual in record.residuals],
         },
@@ -382,12 +394,12 @@ def _excluded_projection(
     if type(exclusion.scope) is not MetaClauseScope:
         raise TypeError("target-state exclusion scope must be exactly typed")
     return {
-        "source_locator": exclusion.source_locator,
-        "clause_text": exclusion.clause_text,
-        "surface_rule_id": exclusion.surface_rule_id,
-        "scope": exclusion.scope.value,
+        "source_locator": _copy_exact_scalar(exclusion.source_locator, str, "target exclusion locator"),
+        "clause_text": _copy_exact_scalar(exclusion.clause_text, str, "target exclusion clause"),
+        "surface_rule_id": _copy_exact_scalar(exclusion.surface_rule_id, str, "target exclusion surface rule"),
+        "scope": _copy_exact_scalar(exclusion.scope, MetaClauseScope, "target exclusion scope").value,
         "source_anchor": _source_anchor_projection(exclusion.source_anchor),
-        "rule_id": exclusion.rule_id,
+        "rule_id": _copy_exact_scalar(exclusion.rule_id, str, "target exclusion rule"),
     }
 
 
@@ -404,19 +416,19 @@ def _authority_projection(
     ):
         raise TypeError("fixed-date authority has a wrong boundary species")
     return {
-        "source_ref": authority.source_ref,
-        "source_locator": authority.source_locator,
-        "clause_text": authority.clause_text,
-        "surface_rule_id": authority.surface_rule_id,
-        "scope": authority.scope.value,
-        "temporal_shape": authority.temporal_shape.value,
-        "effective_date": authority.effective_date.isoformat(),
+        "source_ref": _copy_exact_scalar(authority.source_ref, str, "fixed-date authority source"),
+        "source_locator": _copy_exact_scalar(authority.source_locator, str, "fixed-date authority locator"),
+        "clause_text": _copy_exact_scalar(authority.clause_text, str, "fixed-date authority clause"),
+        "surface_rule_id": _copy_exact_scalar(authority.surface_rule_id, str, "fixed-date authority surface rule"),
+        "scope": _copy_exact_scalar(authority.scope, MetaClauseScope, "fixed-date authority scope").value,
+        "temporal_shape": _copy_exact_scalar(authority.temporal_shape, MetaClauseTemporalShape, "fixed-date authority shape").value,
+        "effective_date": _copy_exact_scalar(authority.effective_date, dt.date, "fixed-date authority date").isoformat(),
         "activation_rule": _activation_projection(authority.activation_rule),
         "source_anchor": _source_anchor_projection(authority.source_anchor),
         "excluded_target_state_commencements": [
             _excluded_projection(exclusion) for exclusion in authority.excluded_target_state_commencements
         ],
-        "rule_id": authority.rule_id,
+        "rule_id": _copy_exact_scalar(authority.rule_id, str, "fixed-date authority rule"),
     }
 
 
@@ -428,15 +440,15 @@ def _trigger_projection(
     if type(trigger.effective_date) is not dt.date:
         raise TypeError("cross-source trigger date must be exactly date")
     return {
-        "target_statute_id": trigger.target_statute_id,
-        "target_instrument_id": trigger.target_instrument_id,
-        "trigger_source_ref": trigger.trigger_source_ref,
-        "trigger_source_provision_ref": trigger.trigger_source_provision_ref,
-        "clause_text": trigger.clause_text,
-        "effective_date": trigger.effective_date.isoformat(),
+        "target_statute_id": _copy_exact_scalar(trigger.target_statute_id, str, "trigger target statute"),
+        "target_instrument_id": _copy_exact_scalar(trigger.target_instrument_id, str, "trigger target instrument"),
+        "trigger_source_ref": _copy_exact_scalar(trigger.trigger_source_ref, str, "trigger source"),
+        "trigger_source_provision_ref": _copy_exact_scalar(trigger.trigger_source_provision_ref, str, "trigger source provision"),
+        "clause_text": _copy_exact_scalar(trigger.clause_text, str, "trigger clause"),
+        "effective_date": _copy_exact_scalar(trigger.effective_date, dt.date, "trigger date").isoformat(),
         "source_anchor": _source_anchor_projection(trigger.source_anchor),
         "activation_rule": _activation_projection(trigger.activation_rule),
-        "rule_id": trigger.rule_id,
+        "rule_id": _copy_exact_scalar(trigger.rule_id, str, "trigger rule"),
     }
 
 
@@ -451,8 +463,8 @@ def _qualification_projection(
     ):
         raise TypeError("qualification has a wrong boundary species")
     return {
-        "qualification_status": qualification.qualification_status.value,
-        "reason_code": qualification.reason_code,
+        "qualification_status": _copy_exact_scalar(qualification.qualification_status, FixedEntryIntoForceQualificationStatus, "qualification status").value,
+        "reason_code": _copy_exact_scalar(qualification.reason_code, str, "qualification reason"),
         "authority": (_authority_projection(qualification.authority) if qualification.authority is not None else None),
         "cross_source_trigger": (
             _trigger_projection(qualification.cross_source_commencement_trigger)
@@ -462,9 +474,9 @@ def _qualification_projection(
         "cross_act_change_present": qualification.cross_act_commencement_change is not None,
         "cross_act_residual": (
             {
-                "source_ref": qualification.cross_act_commencement_residual.source_ref,
-                "reason_code": qualification.cross_act_commencement_residual.reason_code,
-                "source_locator": qualification.cross_act_commencement_residual.source_locator,
+                "source_ref": _copy_exact_scalar(qualification.cross_act_commencement_residual.source_ref, str, "cross-act residual source"),
+                "reason_code": _copy_exact_scalar(qualification.cross_act_commencement_residual.reason_code, str, "cross-act residual reason"),
+                "source_locator": _copy_exact_scalar(qualification.cross_act_commencement_residual.source_locator, str, "cross-act residual locator"),
             }
             if qualification.cross_act_commencement_residual is not None
             else None
@@ -485,12 +497,12 @@ def _temporal_projection(
     if type(temporal.typed_contingent) is not bool:
         raise TypeError("temporal contingent marker must be exactly bool")
     return {
-        "effective_date": (temporal.effective_date.isoformat() if temporal.effective_date is not None else None),
-        "expiry_date": (temporal.expiry_date.isoformat() if temporal.expiry_date is not None else None),
-        "issue_date": (temporal.issue_date.isoformat() if temporal.issue_date is not None else None),
-        "effective_step": temporal.effective_step,
+        "effective_date": (_copy_exact_scalar(temporal.effective_date, dt.date, "temporal effective date").isoformat() if temporal.effective_date is not None else None),
+        "expiry_date": (_copy_exact_scalar(temporal.expiry_date, dt.date, "temporal expiry date").isoformat() if temporal.expiry_date is not None else None),
+        "issue_date": (_copy_exact_scalar(temporal.issue_date, dt.date, "temporal issue date").isoformat() if temporal.issue_date is not None else None),
+        "effective_step": _copy_exact_scalar(temporal.effective_step, str, "temporal effective step"),
         "primary_activation_rule": _activation_projection(temporal.primary_activation_rule),
-        "typed_contingent": temporal.typed_contingent,
+        "typed_contingent": _copy_exact_scalar(temporal.typed_contingent, bool, "temporal contingent marker"),
         "fixed_authority": (
             _authority_projection(temporal.fixed_entry_into_force_authority)
             if temporal.fixed_entry_into_force_authority is not None
@@ -547,12 +559,32 @@ def _fact_projection(
     _require_root(fact.occurrence_id, "fact occurrence id")
     _require_root(fact.replace_action_root, "fact action root")
     return {
-        "occurrence_id": fact.occurrence_id,
-        "replace_action_root": fact.replace_action_root,
+        "occurrence_id": _copy_exact_scalar(fact.occurrence_id, str, "fact occurrence id"),
+        "replace_action_root": _copy_exact_scalar(fact.replace_action_root, str, "fact action root"),
         "source_witness": _source_projection(fact.source_witness),
         "qualification": _qualification_projection(fact.qualification),
         "temporal_authority": _temporal_projection(fact.temporal_authority),
+}
+
+
+def _invalid_fact_projection(
+    fact: FinlandActualEnactedFixedDateFactInput,
+    error: TypeError | ValueError,
+) -> dict[str, JsonValue]:
+    return {
+        "projection_status": "invalid_boundary_fact",
+        "occurrence_id": _copy_exact_scalar(fact.occurrence_id, str, "invalid fact occurrence id"),
+        "replace_action_root": _copy_exact_scalar(fact.replace_action_root, str, "invalid fact action root"),
+        "diagnostic_type": type(error).__name__,
+        "diagnostic": str(error),
     }
+
+
+def _fact_population_projection(fact: FinlandActualEnactedFixedDateFactInput) -> dict[str, JsonValue]:
+    try:
+        return _fact_projection(fact)
+    except (TypeError, ValueError) as error:
+        return _invalid_fact_projection(fact, error)
 
 
 def _fact_population_root(
@@ -563,7 +595,7 @@ def _fact_population_root(
         {
             "schema": "lawvm.fi.actual_enacted_fixed_date_boundary_facts.v2",
             "facts": sorted(
-                (_fact_projection(fact) for fact in facts),
+                (_fact_population_projection(fact) for fact in facts),
                 key=canonical_json_bytes,
             ),
         },
@@ -577,13 +609,7 @@ def _fact_commitment_root(fact: FinlandActualEnactedFixedDateFactInput) -> str:
             "fact": _fact_projection(fact),
         }
     except (TypeError, ValueError) as error:
-        fact_projection = {
-            "projection_status": "invalid_boundary_fact",
-            "occurrence_id": fact.occurrence_id,
-            "replace_action_root": fact.replace_action_root,
-            "diagnostic_type": type(error).__name__,
-            "diagnostic": str(error),
-        }
+        fact_projection = _invalid_fact_projection(fact, error)
     return leaf_hash(
         _FACT_COMMITMENT_DOMAIN,
         {
@@ -1258,13 +1284,13 @@ def _checked_binding(
         raise TypeError("checked W2A wrapper contains a wrong boundary species")
     coverage = account.coverage
     binding = FinlandActualEnactedFixedDateW2ABinding(
-        checked_population_root=agreement.checked_population_root,
-        successful_population_root=agreement.successful_population_root,
-        account_root=agreement.account_root,
-        input_member_total=agreement.input_member_total,
-        positive_terminal_total=agreement.positive_terminal_total,
-        non_positive_terminal_total=agreement.non_positive_terminal_total,
-        upstream_residual_terminal_total=(agreement.upstream_residual_terminal_total),
+        checked_population_root=_copy_exact_scalar(agreement.checked_population_root, str, "checked population root"),
+        successful_population_root=_copy_exact_scalar(agreement.successful_population_root, str, "successful population root"),
+        account_root=_copy_exact_scalar(agreement.account_root, str, "checked account root"),
+        input_member_total=_copy_exact_scalar(agreement.input_member_total, int, "checked input-member total"),
+        positive_terminal_total=_copy_exact_scalar(agreement.positive_terminal_total, int, "checked positive total"),
+        non_positive_terminal_total=_copy_exact_scalar(agreement.non_positive_terminal_total, int, "checked non-positive total"),
+        upstream_residual_terminal_total=_copy_exact_scalar(agreement.upstream_residual_terminal_total, int, "checked residual total"),
     )
     positives: list[CompiledExactSectionReplace] = []
     crosswalk: list[FinlandActualEnactedFixedDateInputCrosswalkRow] = []
@@ -1283,9 +1309,9 @@ def _checked_binding(
     for terminal in account.member_terminals:
         if type(terminal) is CompiledExactSectionReplace:
             positives.append(terminal)
-            occurrence_id = terminal.occurrence.occurrence_id
-            action_root = terminal.occurrence.construction.replace_action_root
-            source_order = terminal.source_relation.source_order
+            occurrence_id = _copy_exact_scalar(terminal.occurrence.occurrence_id, str, "crosswalk occurrence id")
+            action_root = _copy_exact_scalar(terminal.occurrence.construction.replace_action_root, str, "crosswalk action root")
+            source_order = _copy_exact_scalar(terminal.source_relation.source_order, int, "crosswalk source order")
             crosswalk.append(
                 FinlandActualEnactedFixedDateInputCrosswalkRow(
                     input_ref=occurrence_id,
@@ -1296,14 +1322,16 @@ def _checked_binding(
             )
         elif type(terminal) is NonPositiveMember:
             relation = terminal.source_relation
-            effect_root = relation.member_effect.effect_root
+            effect_root = _copy_exact_scalar(relation.member_effect.effect_root, str, "non-positive effect root")
+            source_order = _copy_exact_scalar(relation.source_order, int, "non-positive source order")
+            disposition = _copy_exact_scalar(terminal.disposition, FinlandAmendmentMemberDisposition, "non-positive disposition")
             owner_ref = leaf_hash(
                 _INPUT_CROSSWALK_DOMAIN + ".non_positive.v1",
                 {
-                    "account_root": account.account_root,
-                    "source_order": relation.source_order,
+                    "account_root": _copy_exact_scalar(account.account_root, str, "non-positive account root"),
+                    "source_order": source_order,
                     "effect_root": effect_root,
-                    "disposition": terminal.disposition.value,
+                    "disposition": disposition.value,
                 },
             )
             crosswalk.append(
@@ -1311,7 +1339,7 @@ def _checked_binding(
                     input_ref=effect_root,
                     owner_kind=FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER,
                     owner_ref=owner_ref,
-                    source_member_order=relation.source_order,
+                    source_member_order=source_order,
                 )
             )
         else:
@@ -1322,9 +1350,9 @@ def _checked_binding(
             continue
         crosswalk.append(
             FinlandActualEnactedFixedDateInputCrosswalkRow(
-                input_ref=residual.residual_id,
+                input_ref=_copy_exact_scalar(residual.residual_id, str, "upstream residual id"),
                 owner_kind=FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL,
-                owner_ref=residual.residual_id,
+                owner_ref=_copy_exact_scalar(residual.residual_id, str, "upstream residual owner"),
                 source_member_order=None,
             )
         )
@@ -1377,13 +1405,13 @@ def _positive_subject(
     if evidence_root is None:
         raise ValueError("W2A positive lacks its source evidence root")
     return FinlandActualEnactedFixedDateOccurrenceSubject(
-        occurrence_id=occurrence.occurrence_id,
-        replace_action_root=construction.replace_action_root,
-        affecting_work_id=request.affecting_work_id,
-        affected_work_id=construction.affected_work_id,
+        occurrence_id=_copy_exact_scalar(occurrence.occurrence_id, str, "closed occurrence id"),
+        replace_action_root=_copy_exact_scalar(construction.replace_action_root, str, "closed action root"),
+        affecting_work_id=_copy_exact_scalar(request.affecting_work_id, str, "closed affecting work"),
+        affected_work_id=_copy_exact_scalar(construction.affected_work_id, str, "closed affected work"),
         write_region=_copy_address(construction.target.address),
-        source_member_order=positive.source_relation.source_order,
-        w2a_source_evidence_root=evidence_root,
+        source_member_order=_copy_exact_scalar(positive.source_relation.source_order, int, "closed source order"),
+        w2a_source_evidence_root=_copy_exact_scalar(evidence_root, str, "closed source evidence root"),
     )
 
 
@@ -1391,9 +1419,12 @@ def _observation(
     reason: FinlandActualEnactedFixedDateClosureReason,
     *witness_refs: str,
 ) -> FinlandActualEnactedFixedDateRelationObservation:
+    copied_witness_refs = tuple(
+        _copy_exact_scalar(ref, str, "closure observation witness") for ref in witness_refs
+    )
     return FinlandActualEnactedFixedDateRelationObservation(
-        reason_code=reason,
-        witness_refs=tuple(ref for ref in witness_refs if ref),
+        reason_code=_copy_exact_scalar(reason, FinlandActualEnactedFixedDateClosureReason, "closure reason"),
+        witness_refs=tuple(ref for ref in copied_witness_refs if ref),
     )
 
 
@@ -1414,6 +1445,16 @@ def _source_observations(
         )
         return observations, None
     if type(source_witness) is not FiSourceWitnessProjection:
+        observations.append(
+            _observation(
+                FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
+                subject.occurrence_id,
+            )
+        )
+        return observations, None
+    try:
+        _source_projection(source_witness)
+    except TypeError:
         observations.append(
             _observation(
                 FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
@@ -1623,6 +1664,19 @@ def _qualification_observations(
             None,
             None,
         )
+    try:
+        _qualification_projection(qualification)
+    except TypeError:
+        return (
+            [
+                _observation(
+                    FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
+                    subject.occurrence_id,
+                )
+            ],
+            None,
+            None,
+        )
     status = qualification.qualification_status
     if status is FixedEntryIntoForceQualificationStatus.ABSENT:
         return (
@@ -1774,6 +1828,15 @@ def _temporal_observations(
         return [
             _observation(
                 FinlandActualEnactedFixedDateClosureReason.TEMPORAL_AUTHORITY_ABSENT,
+                subject.occurrence_id,
+            )
+        ]
+    try:
+        _temporal_projection(temporal)
+    except TypeError:
+        return [
+            _observation(
+                FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
                 subject.occurrence_id,
             )
         ]
@@ -2056,11 +2119,11 @@ def _relation_terminal(
     )
     return IncludedFixedDateOccurrence(
         subject=subject,
-        effective_date=law_wide_effective_date.isoformat(),
-        profile_id=profile.profile_id,
+        effective_date=_copy_exact_scalar(law_wide_effective_date, dt.date, "included effective date").isoformat(),
+        profile_id=_copy_exact_scalar(profile.profile_id, str, "included profile id"),
         profile_root=_profile_root(profile),
         policy_root=_policy_root(policy),
-        source_use_evidence_root=source_use_evidence_root,
+        source_use_evidence_root=_copy_exact_scalar(source_use_evidence_root, str, "included source evidence root"),
         fixed_date_relation_root=fixed_date_relation_root,
     )
 
@@ -2260,11 +2323,14 @@ def close_finland_actual_enacted_fixed_date_plan_input(
             )
         )
     if not fact_population_valid:
+        claimed_population_root = _copy_exact_scalar(
+            population.claimed_population_root, str, "claimed fact-population root"
+        )
         residuals.append(
             FinlandActualEnactedFixedDateClosureResidual(
                 reason_code=(FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT),
-                fact_ref=population.claimed_population_root,
-                witness_refs=(population.claimed_population_root,),
+                fact_ref=claimed_population_root,
+                witness_refs=(claimed_population_root,),
             )
         )
     for fact in population.facts:
@@ -2275,20 +2341,27 @@ def close_finland_actual_enacted_fixed_date_plan_input(
                 FinlandActualEnactedFixedDateClosureResidual(
                     reason_code=FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
                     fact_ref=_fact_commitment_root(fact),
-                    witness_refs=(fact.occurrence_id, fact.replace_action_root),
+                    witness_refs=(
+                        _copy_exact_scalar(fact.occurrence_id, str, "extra fact occurrence id"),
+                        _copy_exact_scalar(fact.replace_action_root, str, "extra fact action root"),
+                    ),
                 )
             )
+    closed_effective_date: str | None = None
+    if plan_input.law_wide_effective_date is not None:
+        try:
+            closed_effective_date = _copy_exact_scalar(
+                plan_input.law_wide_effective_date, dt.date, "closed effective date"
+            ).isoformat()
+        except TypeError:
+            closed_effective_date = None
     return FinlandActualEnactedFixedDateClosedInput(
         closure_producer_id=_CLOSURE_PRODUCER_ID,
         w2a_binding=binding,
-        profile_id=plan_input.profile.profile_id,
+        profile_id=_copy_exact_scalar(plan_input.profile.profile_id, str, "closed profile id"),
         profile_root=_profile_root(plan_input.profile),
         policy_root=_policy_root(plan_input.policy),
-        law_wide_effective_date=(
-            plan_input.law_wide_effective_date.isoformat()
-            if type(plan_input.law_wide_effective_date) is dt.date
-            else None
-        ),
+        law_wide_effective_date=closed_effective_date,
         relations=relations,
         input_crosswalk=crosswalk,
         residuals=tuple(
