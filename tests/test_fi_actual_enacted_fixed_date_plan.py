@@ -33,6 +33,8 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDatePlanInput,
     FinlandActualEnactedFixedDatePlanInvariantError,
     FinlandActualEnactedFixedDatePlanProfile,
+    FinlandActualEnactedFixedDateWholeSectionWriteRegion,
+    FinlandActualEnactedFixedDateWriteRegionError,
     FinlandPlanComputationStatus,
     FinlandPlanInputOwnerKind,
     IncludedFixedDateOccurrence,
@@ -344,7 +346,7 @@ def test_primary_closure_and_plan_are_exact_and_serving_independent(
         "2026-01-26",
         "2026-01-26",
     ]
-    assert [member.write_region.path[0][1] for member in result.plan.members] == [
+    assert [member.write_region.address.path[0][1] for member in result.plan.members] == [
         "3",
         "4",
     ]
@@ -390,7 +392,7 @@ def test_replication_closure_and_plan_are_exact_and_serving_independent(
     assert type(result) is Produced
     assert len(result.plan.members) == 1
     assert result.plan.members[0].effective_date == "2026-02-01"
-    assert result.plan.members[0].write_region.path == (("section", "1"),)
+    assert result.plan.members[0].write_region.address.path == (("section", "1"),)
     assert result.plan.members[0].source_member_order == 0
     assert len(result.plan.waves) == 1
     assert result.account.coverage.included_total == 1
@@ -797,26 +799,42 @@ def test_closed_input_constructor_rejects_an_inconsistent_relation_population(
         )
 
 
-def test_closed_input_constructor_rejects_an_included_date_outside_the_handoff(
+def test_included_terminal_cannot_duplicate_population_owned_facts(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
     closed = _close(primary_input)
     relation = closed.relations[0]
     terminal = relation.terminal
     assert type(terminal) is IncludedFixedDateOccurrence
-    changed_relation = FinlandActualEnactedFixedDateOccurrenceRelation(
-        terminal=dataclasses.replace(terminal, effective_date="2026-01-27"),
-        observations=relation.observations,
+    duplicate_fields = {
+        "effective_date": "2026-01-27",
+        "profile_id": closed.profile_id,
+        "profile_root": closed.profile_root,
+        "policy_root": closed.policy_root,
+        "source_use_evidence_root": terminal.subject.w2a_source_evidence_root,
+    }
+    assert set(duplicate_fields).isdisjoint(
+        field.name for field in dataclasses.fields(IncludedFixedDateOccurrence)
     )
+    for field_name, value in duplicate_fields.items():
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            dataclasses.replace(terminal, **{field_name: value})
 
+
+def test_closed_subject_requires_the_typed_whole_section_region(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    terminal = _relation_for_first(primary_input).terminal
+    assert type(terminal) is IncludedFixedDateOccurrence
+    subsection = LegalAddress(path=(("subsection", "1"),))
+
+    with pytest.raises(TypeError, match="whole-section type"):
+        dataclasses.replace(terminal.subject, write_region=subsection)
     with pytest.raises(
-        FinlandActualEnactedFixedDatePlanInvariantError,
-        match="handoff law-wide effective date",
+        FinlandActualEnactedFixedDateWriteRegionError,
+        match="whole-section address",
     ):
-        dataclasses.replace(
-            closed,
-            relations=(changed_relation, *closed.relations[1:]),
-        )
+        FinlandActualEnactedFixedDateWholeSectionWriteRegion(address=subsection)
 
 
 def test_missing_facts_preserve_stale_w2a_invalidity(
@@ -1284,7 +1302,9 @@ def test_nine_row_equality_matrix_is_exact(
     changed_region = produce_finland_actual_enacted_fixed_date_plan(
         _closed_with_first_subject_change(
             primary_input,
-            write_region=LegalAddress(path=(("section", "99"),)),
+            write_region=FinlandActualEnactedFixedDateWholeSectionWriteRegion(
+                address=LegalAddress(path=(("section", "99"),))
+            ),
         )
     )
     assert isinstance(changed_region, Produced)

@@ -25,6 +25,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDatePlanInput,
     FinlandActualEnactedFixedDatePlanInvariantError,
     FinlandActualEnactedFixedDatePlanResultReason,
+    FinlandActualEnactedFixedDateWholeSectionWriteRegion,
     FinlandPlanInputOwnerKind,
     IncludedFixedDateOccurrence,
     InvalidBoundaryInput,
@@ -47,6 +48,7 @@ from lawvm.finland.effective_date_authority import (
     FixedEntryIntoForceQualificationStatus,
 )
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
+from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from tests.test_fi_actual_enacted_fixed_date_plan import (
     _checked,
     _close,
@@ -57,12 +59,10 @@ from tests.test_fi_actual_enacted_fixed_date_plan import (
     _input_with_exclusion_value,
     _plan_input,
     _produce,
+    _real_input,
     _replace_first_fact,
 )
 from tests.test_fi_compiled_exact_section_replace import _request, _run_process_route
-
-
-pytest_plugins = ("tests.test_fi_actual_enacted_fixed_date_plan",)
 
 
 _ROOT_ZERO = "sha256:" + "0" * 64
@@ -81,6 +81,28 @@ class _HostileSourceWitnessProjection(FiSourceWitnessProjection):
 
 class _TextSubclass(str):
     pass
+
+
+@pytest.fixture(scope="module")
+def primary_input() -> FinlandActualEnactedFixedDatePlanInput:
+    return _real_input(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+    )
+
+
+@pytest.fixture(scope="module")
+def replication_input() -> FinlandActualEnactedFixedDatePlanInput:
+    return _real_input(
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+            affecting_work_id="2026/100",
+            affected_work_id="2024/716",
+            labels=("1",),
+        ),
+    )
 
 
 def _terminal_reason(terminal: object) -> FinlandActualEnactedFixedDateClosureReason | None:
@@ -226,24 +248,23 @@ def mixed_positive_non_positive_input(
         "same_wire_enum",
         "bool_for_int",
         "str_subclass",
+        "policy_authority_layer",
+        "profile_id",
+        "claimed_population_root",
+        "source_evidence_root",
+        "w2a_checked_population_root",
+        "w2a_successful_population_root",
+        "w2a_account_root",
     ),
 )
-def test_exact_boundary_species_are_invalid_terminals(
+def test_rich_boundary_species_are_total_invalid_terminals(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
     mutation: str,
 ) -> None:
     changed = copy.deepcopy(primary_input)
     fact = changed.date_facts.facts[0]
-    expected_reasons = (FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,)
-    expected_terminal_reason = FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
-
     if mutation == "wrong_runtime_class":
         object.__setattr__(fact, "source_witness", object())
-        expected_reasons = (
-            FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT,
-            FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
-        )
-        expected_terminal_reason = FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT
     elif mutation == "hostile_subclass":
         projection = fact.source_witness
         assert projection is not None
@@ -253,11 +274,6 @@ def test_exact_boundary_species_are_invalid_terminals(
             residuals=projection.residuals,
         )
         object.__setattr__(fact, "source_witness", hostile)
-        expected_reasons = (
-            FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT,
-            FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
-        )
-        expected_terminal_reason = FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT
     elif mutation == "same_wire_enum":
         projection = fact.source_witness
         assert projection is not None and projection.record is not None
@@ -277,16 +293,71 @@ def test_exact_boundary_species_are_invalid_terminals(
             _TextSubclass(projection.source_statute),
         )
         changed = _replace_first_fact(changed, fact)
+    elif mutation == "policy_authority_layer":
+        policy = BranchContext(
+            authority_layer="enacted",
+            legal_status="commenced",
+        )
+        object.__setattr__(
+            policy,
+            "authority_layer",
+            _TextSubclass("enacted"),
+        )
+        changed = dataclasses.replace(
+            changed,
+            policy=policy,
+        )
+    elif mutation == "profile_id":
+        object.__setattr__(
+            changed.profile,
+            "profile_id",
+            _TextSubclass(changed.profile.profile_id),
+        )
+    elif mutation == "claimed_population_root":
+        object.__setattr__(
+            changed.date_facts,
+            "claimed_population_root",
+            _TextSubclass(changed.date_facts.claimed_population_root),
+        )
+    elif mutation == "source_evidence_root":
+        projection = fact.source_witness
+        assert projection is not None and projection.record is not None
+        object.__setattr__(
+            projection.record,
+            "record_leaf_hash",
+            _TextSubclass(projection.record.record_leaf_hash),
+        )
+    elif mutation == "w2a_checked_population_root":
+        object.__setattr__(
+            changed.checked_handoff.agreement,
+            "checked_population_root",
+            _TextSubclass(changed.checked_handoff.agreement.checked_population_root),
+        )
+    elif mutation == "w2a_successful_population_root":
+        object.__setattr__(
+            changed.checked_handoff.agreement,
+            "successful_population_root",
+            _TextSubclass(changed.checked_handoff.agreement.successful_population_root),
+        )
+    elif mutation == "w2a_account_root":
+        object.__setattr__(
+            changed.checked_handoff.agreement,
+            "account_root",
+            _TextSubclass(changed.checked_handoff.agreement.account_root),
+        )
     else:
         raise AssertionError(f"unhandled exact-species mutation: {mutation}")
 
-    relation = _close(changed).relations[0]
-    _assert_relation(
-        relation,
-        terminal_type=InvalidBoundaryInput,
-        terminal_reason=expected_terminal_reason,
-        observation_reasons=expected_reasons,
-    )
+    closed = _close(changed)
+    for relation in closed.relations:
+        _assert_relation(
+            relation,
+            terminal_type=InvalidBoundaryInput,
+            terminal_reason=FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
+            observation_reasons=(FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,),
+        )
+    result = produce_finland_actual_enacted_fixed_date_plan(closed)
+    assert type(result) is PlanUnavailable
 
 
 # 2. Fact population accounting.
@@ -922,11 +993,11 @@ def test_post_closure_corruption_fails_loud(
     _assert_included(closed.relations[0])
     terminal = closed.relations[0].terminal
     assert type(terminal) is IncludedFixedDateOccurrence
-    object.__setattr__(terminal, "effective_date", "2099-01-01")
+    object.__setattr__(terminal, "fixed_date_relation_root", _ROOT_ZERO)
 
     with pytest.raises(
         FinlandActualEnactedFixedDatePlanInvariantError,
-        match="closed occurrence relation commitment changed after closure",
+        match="closed input commitment changed after closure",
     ):
         produce_finland_actual_enacted_fixed_date_plan(closed)
 
@@ -1003,7 +1074,9 @@ def test_equality_exact_write_region_changes_both_roots(
     base_closed = _close(primary_input)
     changed_closed = _closed_with_first_subject_change(
         primary_input,
-        write_region=LegalAddress(path=(("section", "99"),)),
+        write_region=FinlandActualEnactedFixedDateWholeSectionWriteRegion(
+            address=LegalAddress(path=(("section", "99"),))
+        ),
     )
     _assert_included(base_closed.relations[0])
     _assert_included(changed_closed.relations[0])
@@ -1225,7 +1298,7 @@ def test_real_witnesses_reproduce_dates_members_order_and_coverage(
         "2026-01-26",
         "2026-01-26",
     ]
-    assert [member.write_region.path for member in primary.plan.members] == [
+    assert [member.write_region.address.path for member in primary.plan.members] == [
         (("section", "3"),),
         (("section", "4"),),
     ]
@@ -1243,7 +1316,7 @@ def test_real_witnesses_reproduce_dates_members_order_and_coverage(
     replication = produce_finland_actual_enacted_fixed_date_plan(replication_closed)
     assert type(replication) is Produced
     assert [member.effective_date for member in replication.plan.members] == ["2026-02-01"]
-    assert [member.write_region.path for member in replication.plan.members] == [
+    assert [member.write_region.address.path for member in replication.plan.members] == [
         (("section", "1"),),
     ]
     assert [member.source_member_order for member in replication.plan.members] == [0]

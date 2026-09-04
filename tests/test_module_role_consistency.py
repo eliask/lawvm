@@ -1533,8 +1533,11 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         parity_or_replacement=(
             "One closure accepts one exact W2A handoff and projects each "
             "positive into one constructor-enforced terminal after canonically "
-            "accounting every matching fact commitment. The handoff owns one "
-            "law-wide fixed date; occurrence disagreement is contradictory. "
+            "accounting every matching fact commitment. Population profile, "
+            "policy, handoff date, and W2A facts have one closed owner; an "
+            "included terminal carries no duplicate copies. Each occurrence "
+            "owns one typed whole-section write region and its source-evidence "
+            "root; occurrence disagreement with the handoff is contradictory. "
             "The first profile conserves the handoff with exact-empty event, "
             "migration, and contribution arms; whole-work and base-origin "
             "remain NOT_COMPUTED. Planning does not change the selected route "
