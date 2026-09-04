@@ -631,7 +631,7 @@
         "added_on": "2026-09-03"
       },
       "lawvm.finland.actual_enacted_fixed_date_plan": {
-        "reason": "Added after the pinned full replay artifact as the internal nonauthorizing fixed-date plan producer. Targeted tests exercise its closed account, but the production route deliberately does not import it before independent checking and schedule installation.",
+        "reason": "Added after the pinned full replay artifact as the internal fixed-date closure and planner. Targeted tests exercise one W2A handoff, six terminals, exact-empty first-profile arms, and the closed account; the production route remains unwired until independent checking and 2B-3 schedule installation.",
         "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-09-04"
       }

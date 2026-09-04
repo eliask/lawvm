@@ -1531,16 +1531,16 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
         banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan.py",
         parity_or_replacement=(
-            "The internal producer accepts only the one consume-once checked "
-            "occurrence handoff, conserves all inputs, and computes a "
-            "nonauthorizing fixed-date schedule without changing serving "
-            "output. Same-handoff whole-section conflicts are unrealizable; "
-            "cross-source conflicts remain whole-work NOT_COMPUTED."
+            "One closure accepts one exact W2A handoff and projects each "
+            "positive into one of six terminals. The first profile conserves "
+            "the handoff with exact-empty event, migration, and contribution "
+            "arms; whole-work and base-origin remain NOT_COMPUTED. Planning "
+            "does not change the selected route or serving output."
         ),
         deletion_trigger=(
-            "Remove this frontier row when the independently checked schedule "
-            "is installed as the selected direct route's sole order and "
-            "effective-instant owner; delete the module if that installation "
+            "Remove this frontier row when 2B-3 direct-route wiring installs "
+            "the independently checked schedule as the selected route's sole "
+            "order and effective-instant input; delete the module if that cut "
             "cannot preserve route and serving parity."
         ),
     ),
