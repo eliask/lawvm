@@ -1531,7 +1531,10 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
         banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan.py",
         parity_or_replacement=(
-            "One closure accepts one exact W2A handoff and projects each "
+            "One total ingress projector accepts one exact W2A handoff, copies "
+            "the finite rich fact graph into deeply owned closed carriers, and "
+            "is the only closure helper that may read the rich plan input. "
+            "Relation evaluation consumes only that ingress and projects each "
             "positive into one constructor-enforced terminal after canonically "
             "accounting every matching fact commitment. Population profile, "
             "policy, handoff date, and W2A facts have one closed owner; an "

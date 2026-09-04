@@ -1,19 +1,23 @@
 """Hostile closure-boundary matrix for the Finland fixed-date planner."""
 
+import ast
 import copy
 import dataclasses
 import datetime as dt
+import inspect
 import os
 import subprocess
 import sys
-from enum import StrEnum
+import textwrap
+from enum import Enum, StrEnum
 from pathlib import Path
 
 import pytest
 
 import lawvm.finland.actual_enacted_fixed_date_plan as plan_owner
 from lawvm.core.branch_authority import BranchContext
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import FacetKind, LegalAddress
+from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.finland.actual_enacted_fixed_date_plan import (
     ContradictedFixedDateFact,
     ExcludedApplicability,
@@ -63,6 +67,9 @@ from tests.test_fi_actual_enacted_fixed_date_plan import (
     _replace_first_fact,
 )
 from tests.test_fi_compiled_exact_section_replace import _request, _run_process_route
+from tests.test_fi_compiled_exact_section_replace_determinism import (
+    _synthetic_population,
+)
 
 
 _ROOT_ZERO = "sha256:" + "0" * 64
@@ -360,6 +367,241 @@ def test_rich_boundary_species_are_total_invalid_terminals(
     assert type(result) is PlanUnavailable
 
 
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        "fact_container",
+        "member_terminal_container",
+        "member_terminal_element",
+        "fact_occurrence_key",
+    ),
+)
+def test_pass9_unprojected_species_have_total_invalid_accounting(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    mutation: str,
+) -> None:
+    changed = copy.deepcopy(primary_input)
+    if mutation == "fact_container":
+        object.__setattr__(
+            changed.date_facts,
+            "facts",
+            list(changed.date_facts.facts),
+        )
+    elif mutation == "member_terminal_container":
+        object.__setattr__(
+            changed.checked_handoff.account,
+            "member_terminals",
+            list(changed.checked_handoff.account.member_terminals),
+        )
+    elif mutation == "member_terminal_element":
+        object.__setattr__(
+            changed.checked_handoff.account,
+            "member_terminals",
+            (object(), *changed.checked_handoff.account.member_terminals[1:]),
+        )
+    elif mutation == "fact_occurrence_key":
+        object.__setattr__(
+            changed.date_facts.facts[0],
+            "occurrence_id",
+            _TextSubclass(changed.date_facts.facts[0].occurrence_id),
+        )
+    else:
+        raise AssertionError(f"unhandled pass-9 mutation: {mutation}")
+
+    ingress = plan_owner._project_ingress(changed)
+    closed = close_finland_actual_enacted_fixed_date_plan_input(ingress)
+    result = produce_finland_actual_enacted_fixed_date_plan(closed)
+    assert type(result) is PlanUnavailable
+    terminals = tuple(relation.terminal for relation in closed.relations)
+    invalid_terminals = tuple(
+        terminal for terminal in terminals if type(terminal) is InvalidBoundaryInput
+    )
+    invalid_receipts = tuple(
+        residual
+        for residual in closed.residuals
+        if residual.reason_code
+        is FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
+    )
+    assert invalid_terminals or invalid_receipts
+    assert all(
+        terminal.reason_code
+        is FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
+        for terminal in invalid_terminals
+    )
+
+
+def _wrong_ingress_species(value: object) -> object:
+    if type(value) is tuple:
+        return list(value)
+    if type(value) is str:
+        return _TextSubclass(value)
+    if type(value) is bool:
+        return 1
+    if type(value) is int:
+        return True
+    if type(value) is dt.date:
+        return type("_IngressDateSubclass", (dt.date,), {})(
+            value.year,
+            value.month,
+            value.day,
+        )
+    if isinstance(value, Enum):
+        return Enum(
+            "_IngressWrongEnum",
+            {"SAME_WIRE_VALUE": value.value},
+        ).SAME_WIRE_VALUE
+    return object()
+
+
+def test_every_exercised_projector_field_has_total_wrong_species_accounting(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    mixed_positive_non_positive_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exclusion_input = _input_with_exclusion_value(
+        copy.deepcopy(primary_input),
+        "total-ingress-matrix",
+    )
+    cross_source_input = copy.deepcopy(primary_input)
+    first_cross_source = cross_source_input.date_facts.facts[0]
+    cross_qualification, cross_temporal = _cross_source_temporal_facts(
+        first_cross_source
+    )
+    cross_source_input = _replace_first_fact(
+        cross_source_input,
+        dataclasses.replace(
+            first_cross_source,
+            qualification=cross_qualification,
+            temporal_authority=cross_temporal,
+        ),
+    )
+    residual_input = copy.deepcopy(primary_input)
+    first_residual_fact = residual_input.date_facts.facts[0]
+    source_projection = first_residual_fact.source_witness
+    assert source_projection is not None and source_projection.record is not None
+    residual = PromotionResidual(code="total-ingress-matrix", blocking=True)
+    object.__setattr__(source_projection, "residuals", (residual,))
+    object.__setattr__(source_projection.record, "residuals", (residual,))
+    temporal = first_residual_fact.temporal_authority
+    assert temporal is not None
+    object.__setattr__(temporal, "expiry_date", dt.date(2027, 1, 1))
+    object.__setattr__(temporal, "issue_date", dt.date(2025, 1, 1))
+
+    cross_act_input = copy.deepcopy(primary_input)
+    cross_act_qualification = cross_act_input.date_facts.facts[0].qualification
+    assert cross_act_qualification is not None
+    object.__setattr__(
+        cross_act_qualification,
+        "cross_act_commencement_change",
+        object(),
+    )
+
+    address_shape_input = copy.deepcopy(primary_input)
+    address_terminal = address_shape_input.checked_handoff.account.member_terminals[0]
+    assert type(address_terminal) is plan_owner.CompiledExactSectionReplace
+    address = address_terminal.occurrence.construction.target.address
+    object.__setattr__(address, "ordinals", ((0, 1),))
+    object.__setattr__(address, "special", FacetKind.HEADING)
+    object.__setattr__(address, "root", "root")
+
+    upstream_residual_input = _plan_input(
+        _checked(_synthetic_population(labels=("7", "8"), with_excess=True))
+    )
+
+    scenarios = (
+        primary_input,
+        mixed_positive_non_positive_input,
+        exclusion_input,
+        cross_source_input,
+        residual_input,
+        cross_act_input,
+        address_shape_input,
+        upstream_residual_input,
+    )
+    original = plan_owner._copy_exact_scalar
+    field_scenarios: dict[str, FinlandActualEnactedFixedDatePlanInput] = {}
+    exercised_guard_calls: set[int] = set()
+
+    def collect(
+        value: object,
+        exact_type: type[object],
+        field_path: str,
+        observations: list[
+            plan_owner.FinlandActualEnactedFixedDateIngressSpeciesObservation
+        ],
+        key: tuple[str | None, str | None] = (None, None),
+    ) -> object | None:
+        frame = inspect.currentframe()
+        assert frame is not None and frame.f_back is not None
+        exercised_guard_calls.add(frame.f_back.f_lineno)
+        field_scenarios.setdefault(field_path, current_scenario)
+        return original(value, exact_type, field_path, observations, key)
+
+    monkeypatch.setattr(plan_owner, "_copy_exact_scalar", collect)
+    for current_scenario in scenarios:
+        plan_owner._project_ingress(copy.deepcopy(current_scenario))
+
+    projector_lines, projector_start = inspect.getsourcelines(plan_owner._project_ingress)
+    projector_tree = ast.parse(textwrap.dedent("".join(projector_lines)))
+    declared_guard_calls = {
+        projector_start + node.lineno - 1
+        for node in ast.walk(projector_tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_copy_exact_scalar"
+    }
+    assert exercised_guard_calls == declared_guard_calls, sorted(
+        declared_guard_calls - exercised_guard_calls
+    )
+    assert field_scenarios
+    for field_path, scenario in sorted(field_scenarios.items()):
+        def substitute(
+            value: object,
+            exact_type: type[object],
+            projected_path: str,
+            observations: list[
+                plan_owner.FinlandActualEnactedFixedDateIngressSpeciesObservation
+            ],
+            key: tuple[str | None, str | None] = (None, None),
+            target_field_path: str = field_path,
+        ) -> object | None:
+            projected_value = (
+                _wrong_ingress_species(value)
+                if projected_path == target_field_path
+                else value
+            )
+            return original(
+                projected_value,
+                exact_type,
+                projected_path,
+                observations,
+                key,
+            )
+
+        monkeypatch.setattr(plan_owner, "_copy_exact_scalar", substitute)
+        ingress = plan_owner._project_ingress(copy.deepcopy(scenario))
+        assert any(
+            observation.field_path == field_path
+            for observation in ingress.species_observations
+        ), field_path
+        try:
+            closed = close_finland_actual_enacted_fixed_date_plan_input(ingress)
+        except (TypeError, ValueError, RuntimeError) as error:
+            raise AssertionError(field_path) from error
+        result = produce_finland_actual_enacted_fixed_date_plan(closed)
+        assert type(result) is PlanUnavailable, field_path
+        assert any(
+            type(relation.terminal) is InvalidBoundaryInput
+            and relation.terminal.reason_code
+            is FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
+            for relation in closed.relations
+        ) or any(
+            residual.reason_code
+            is FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
+            for residual in closed.residuals
+        ), field_path
+
+
 # 2. Fact population accounting.
 
 
@@ -402,7 +644,7 @@ def test_fact_population_outcomes_conserve_a_separate_valid_occurrence(
     assert tuple(residual.reason_code for residual in extra.residuals) == (
         FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
     )
-    assert extra.residuals[0].fact_ref == plan_owner._fact_commitment_root(extra_fact)
+    assert extra.residuals[0].fact_ref == plan_owner._declared_fact_commitment_root(extra_fact)
     assert extra.residuals[0].witness_refs == (
         extra_fact.occurrence_id,
         extra_fact.replace_action_root,
@@ -426,8 +668,8 @@ def test_fact_population_outcomes_conserve_a_separate_valid_occurrence(
     duplicate_fact_roots = tuple(
         sorted(
             (
-                plan_owner._fact_commitment_root(first),
-                plan_owner._fact_commitment_root(first),
+                plan_owner._declared_fact_commitment_root(first),
+                plan_owner._declared_fact_commitment_root(first),
             )
         )
     )
@@ -460,7 +702,9 @@ def test_fact_population_outcomes_conserve_a_separate_valid_occurrence(
         for fact in mixed_positive_non_positive_input.date_facts.facts
         if fact.occurrence_id == non_positive_rows[0].input_ref
     )
-    assert non_positive.residuals[0].fact_ref == plan_owner._fact_commitment_root(non_positive_fact)
+    assert non_positive.residuals[0].fact_ref == plan_owner._declared_fact_commitment_root(
+        non_positive_fact
+    )
     assert non_positive.residuals[0].witness_refs == (
         non_positive_rows[0].input_ref,
         non_positive_rows[0].owner_ref,
@@ -954,24 +1198,89 @@ def test_caller_mutation_after_closure_cannot_change_outputs(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
     caller_owned = copy.deepcopy(primary_input)
-    closed = _close(caller_owned)
+    account = caller_owned.checked_handoff.account
+    agreement = caller_owned.checked_handoff.agreement
+    terminal = account.member_terminals[0]
+    assert type(terminal) is plan_owner.CompiledExactSectionReplace
+    occurrence = terminal.occurrence
+    construction = occurrence.construction
+    source = occurrence.source
+    request = source.request
+    formula_account = source.formula_account
+    source_relation = terminal.source_relation
+    rich_address = construction.target.address
+    first = caller_owned.date_facts.facts[0]
+    qualification = first.qualification
+    temporal = first.temporal_authority
+    projection = first.source_witness
+    assert qualification is not None and qualification.authority is not None
+    assert temporal is not None
+    assert projection is not None and projection.record is not None
+
+    ingress = plan_owner._project_ingress(caller_owned)
+    closed = close_finland_actual_enacted_fixed_date_plan_input(ingress)
     for relation in closed.relations:
         _assert_included(relation)
     before = produce_finland_actual_enacted_fixed_date_plan(closed)
     assert type(before) is Produced
+    before_bytes = (
+        repr(ingress).encode(),
+        repr(closed).encode(),
+        repr(before).encode(),
+    )
     before_roots = (
         closed.closed_input_root,
         tuple(relation.relation_root for relation in closed.relations),
+        closed.profile_root,
+        closed.policy_root,
+        closed.event_population_root,
+        closed.migration_population_root,
+        closed.committed_contribution_population_root,
         *_result_roots(before),
     )
 
-    first = caller_owned.date_facts.facts[0]
-    qualification = first.qualification
-    projection = first.source_witness
-    assert qualification is not None and qualification.authority is not None
-    assert projection is not None
+    assert ingress.positives is not account.member_terminals
+    assert ingress.facts is not caller_owned.date_facts.facts
+    assert ingress.agreement_occurrence_ids is not agreement.occurrence_ids
+    assert ingress.agreement_action_roots is not agreement.replace_action_roots
+    assert ingress.profile is not caller_owned.profile
+    assert ingress.policy is not caller_owned.policy
+    assert ingress.positives[0].address is not rich_address
+    assert ingress.positives[0].occurrence_profile is not request.profile
+    assert ingress.facts[0].source_witness is not projection
+    assert ingress.facts[0].qualification is not qualification
+    assert ingress.facts[0].temporal_authority is not temporal
+    assert ingress.facts[0].qualification is not None
+    assert ingress.facts[0].qualification.authority is not qualification.authority
+
+    object.__setattr__(account, "member_terminals", list(account.member_terminals))
+    object.__setattr__(account, "upstream_residuals", list(account.upstream_residuals))
+    object.__setattr__(account, "successful_population_root", _ROOT_ZERO)
+    object.__setattr__(account.coverage, "positive_terminal_total", True)
+    object.__setattr__(agreement, "occurrence_ids", list(agreement.occurrence_ids))
+    object.__setattr__(
+        agreement,
+        "replace_action_roots",
+        list(agreement.replace_action_roots),
+    )
+    object.__setattr__(agreement, "account_root", _ROOT_ZERO)
+    object.__setattr__(caller_owned.date_facts, "facts", list(caller_owned.date_facts.facts))
+    object.__setattr__(occurrence, "occurrence_id", _TextSubclass(occurrence.occurrence_id))
+    object.__setattr__(construction, "replace_action_root", _ROOT_ZERO)
+    object.__setattr__(construction, "affected_work_id", "2099/999")
+    object.__setattr__(request, "affecting_work_id", "2099/998")
+    object.__setattr__(rich_address, "path", (("section", "99"),))
+    object.__setattr__(source_relation, "source_order", 99)
+    object.__setattr__(formula_account, "source_witness_record_leaf_hash", _ROOT_ZERO)
+    object.__setattr__(first, "occurrence_id", _TextSubclass(first.occurrence_id))
+    object.__setattr__(first, "replace_action_root", _ROOT_ZERO)
+    object.__setattr__(qualification, "reason_code", "caller-mutated-qualification")
     object.__setattr__(qualification.authority, "clause_text", "caller mutation after closure")
+    object.__setattr__(temporal, "effective_step", "caller-mutated-step")
     object.__setattr__(projection, "source_statute", "2099/999")
+    object.__setattr__(projection.record, "record_leaf_hash", _ROOT_ZERO)
+    object.__setattr__(caller_owned.profile, "profile_id", "caller-mutated-profile")
+    object.__setattr__(caller_owned.policy, "authority_layer", "caller-mutated-policy")
 
     after = produce_finland_actual_enacted_fixed_date_plan(closed)
     assert type(after) is Produced
@@ -980,9 +1289,20 @@ def test_caller_mutation_after_closure_cannot_change_outputs(
     after_roots = (
         closed.closed_input_root,
         tuple(relation.relation_root for relation in closed.relations),
+        closed.profile_root,
+        closed.policy_root,
+        closed.event_population_root,
+        closed.migration_population_root,
+        closed.committed_contribution_population_root,
         *_result_roots(after),
     )
+    after_bytes = (
+        repr(ingress).encode(),
+        repr(closed).encode(),
+        repr(after).encode(),
+    )
     assert after == before
+    assert after_bytes == before_bytes
     assert after_roots == before_roots
 
 
@@ -1236,6 +1556,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateClosureReason,
     IncludedFixedDateOccurrence,
     Produced,
+    _project_ingress,
     close_finland_actual_enacted_fixed_date_plan_input,
     produce_finland_actual_enacted_fixed_date_plan,
 )
@@ -1253,7 +1574,9 @@ for facts in (plan_input.date_facts.facts, tuple(reversed(plan_input.date_facts.
         plan_input,
         date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(facts),
     )
-    closed = close_finland_actual_enacted_fixed_date_plan_input(changed)
+    closed = close_finland_actual_enacted_fixed_date_plan_input(
+        _project_ingress(changed)
+    )
     assert all(type(relation.terminal) is IncludedFixedDateOccurrence for relation in closed.relations)
     assert all(
         tuple(observation.reason_code for observation in relation.observations)
@@ -1289,7 +1612,7 @@ def test_real_witnesses_reproduce_dates_members_order_and_coverage(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
     replication_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
-    primary_closed = close_finland_actual_enacted_fixed_date_plan_input(primary_input)
+    primary_closed = _close(primary_input)
     for relation in primary_closed.relations:
         _assert_included(relation)
     primary = produce_finland_actual_enacted_fixed_date_plan(primary_closed)
@@ -1310,7 +1633,7 @@ def test_real_witnesses_reproduce_dates_members_order_and_coverage(
     assert primary.account.coverage.wave_total == 1
     assert primary.account.result_reason is FinlandActualEnactedFixedDatePlanResultReason.PRODUCED
 
-    replication_closed = close_finland_actual_enacted_fixed_date_plan_input(replication_input)
+    replication_closed = _close(replication_input)
     assert len(replication_closed.relations) == 1
     _assert_included(replication_closed.relations[0])
     replication = produce_finland_actual_enacted_fixed_date_plan(replication_closed)

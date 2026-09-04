@@ -7,6 +7,7 @@ import datetime as dt
 import hashlib
 import inspect
 import os
+import re
 import subprocess
 import sys
 import typing
@@ -120,7 +121,9 @@ def _plan_input(
 def _close(
     plan_input: FinlandActualEnactedFixedDatePlanInput,
 ):
-    return close_finland_actual_enacted_fixed_date_plan_input(plan_input)
+    return close_finland_actual_enacted_fixed_date_plan_input(
+        plan_owner._project_ingress(plan_input)
+    )
 
 
 def _produce(
@@ -555,7 +558,7 @@ def test_extra_fact_is_conserved_as_an_unavailable_population_residual(
     assert type(result) is PlanUnavailable
     assert len(closed.residuals) == 1
     assert closed.residuals[0].reason_code is FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT
-    assert closed.residuals[0].fact_ref == plan_owner._fact_commitment_root(extra)
+    assert closed.residuals[0].fact_ref == plan_owner._declared_fact_commitment_root(extra)
 
 
 def test_mixed_occurrence_dates_contradict_the_handoff_date(
@@ -1389,7 +1392,7 @@ def test_nine_row_equality_matrix_is_exact(
 def test_closure_and_planner_surfaces_enforce_one_physical_waist() -> None:
     closure_signature = inspect.signature(close_finland_actual_enacted_fixed_date_plan_input)
     planner_signature = inspect.signature(produce_finland_actual_enacted_fixed_date_plan)
-    assert tuple(closure_signature.parameters) == ("plan_input",)
+    assert tuple(closure_signature.parameters) == ("ingress",)
     assert tuple(planner_signature.parameters) == ("closed_input",)
     hints = typing.get_type_hints(produce_finland_actual_enacted_fixed_date_plan)
     surface = " ".join(repr(value) for value in hints.values())
@@ -1406,6 +1409,41 @@ def test_closure_and_planner_surfaces_enforce_one_physical_waist() -> None:
         "IRNode",
     ):
         assert forbidden not in surface
+
+
+def test_closure_phase_wall_has_one_rich_reader_and_closed_helper_types() -> None:
+    rich_names = (
+        "SourceWitnessRecord",
+        "FiSourceWitnessProjection",
+        "FixedEntryIntoForceQualification",
+        "FixedEntryIntoForceAuthority",
+        "AmendmentTemporalAuthority",
+        "BranchContext",
+        "FinlandCheckedCompiledExactSectionReplace",
+        "CompiledExactSectionReplace",
+        "FinlandSourceFormulaOccurrence",
+        "FinlandActualEnactedFixedDatePlanInput",
+    )
+    for helper in plan_owner._CLOSURE_PHASE_B_HELPERS:
+        hints = typing.get_type_hints(helper)
+        hint_surface = " ".join(repr(value) for value in hints.values())
+        source_surface = inspect.getsource(helper)
+        hint_names = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", hint_surface))
+        source_names = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", source_surface))
+        for rich_name in rich_names:
+            assert rich_name not in hint_names
+            assert rich_name not in source_names
+
+    rich_readers = []
+    for _, function in inspect.getmembers(plan_owner, inspect.isfunction):
+        hints = typing.get_type_hints(function)
+        if any(
+            value is FinlandActualEnactedFixedDatePlanInput
+            for name, value in hints.items()
+            if name != "return"
+        ):
+            rich_readers.append(function)
+    assert rich_readers == [plan_owner._project_ingress]
 
 
 def test_planner_vocabulary_uses_ordinary_enum() -> None:
@@ -1459,6 +1497,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE,
     FinlandActualEnactedFixedDateFactPopulation,
     FinlandActualEnactedFixedDatePlanInput,
+    _project_ingress,
     close_finland_actual_enacted_fixed_date_plan_input,
     produce_finland_actual_enacted_fixed_date_plan,
 )
@@ -1476,7 +1515,7 @@ i = FinlandActualEnactedFixedDatePlanInput(
     profile=FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE,
 )
 r = produce_finland_actual_enacted_fixed_date_plan(
-    close_finland_actual_enacted_fixed_date_plan_input(i)
+    close_finland_actual_enacted_fixed_date_plan_input(_project_ingress(i))
 )
 print(r.plan.plan_value_root, r.account.closed_input_root, r.account.account_root)
 """
@@ -1502,6 +1541,7 @@ import dataclasses
 from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateFactPopulation,
     PlanUnavailable,
+    _project_ingress,
     close_finland_actual_enacted_fixed_date_plan_input,
     produce_finland_actual_enacted_fixed_date_plan,
 )
@@ -1527,7 +1567,9 @@ populations = (
     FinlandActualEnactedFixedDateFactPopulation.from_facts((unresolved, qualified, second)),
 )
 closed = tuple(
-    close_finland_actual_enacted_fixed_date_plan_input(dataclasses.replace(i, date_facts=p))
+    close_finland_actual_enacted_fixed_date_plan_input(
+        _project_ingress(dataclasses.replace(i, date_facts=p))
+    )
     for p in populations
 )
 results = tuple(produce_finland_actual_enacted_fixed_date_plan(item) for item in closed)
