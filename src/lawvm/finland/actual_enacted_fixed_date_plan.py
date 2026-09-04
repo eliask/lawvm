@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import combinations
-from typing import cast, final
+from typing import final
 
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -31,13 +31,25 @@ from lawvm.core.branch_authority import (
     UNKNOWN_AUTHORITY_CONTEXT,
 )
 from lawvm.core.canonical_intent import NodeTarget
-from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    FrozenDict,
+    freeze_mapping,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.ir import LegalAddress
-from lawvm.core.provenance import SourceAnchor
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
-from lawvm.core.temporal import ActivationRule, TemporalEventBindingMode
+from lawvm.core.temporal import (
+    ActivationRule,
+    TemporalEvent,
+    TemporalEventBindingMode,
+    TemporalEventKind,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.core.timeline_temporal_events import (
     TemporalStandaloneEvent,
     temporal_event_execution_date,
@@ -974,6 +986,116 @@ def _event_population_root(events: tuple[TemporalStandaloneEvent, ...]) -> str:
     )
 
 
+def _freeze_event_predicates(
+    predicates: tuple[JsonValue, ...],
+) -> tuple[FrozenDiagnosticValue, ...]:
+    """Snapshot the event predicate JSON without retaining caller containers."""
+
+    frozen: list[FrozenDiagnosticValue] = []
+    for index, predicate in enumerate(predicates):
+        envelope = require_frozen_diagnostic_mapping(
+            {"predicate": predicate},
+            path=f"plan_input.standalone_events.predicates[{index}]",
+        )
+        frozen.append(envelope["predicate"])
+    return tuple(frozen)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandActualEnactedFixedDateStandaloneEventSnapshot:
+    """Canonical immutable projection of one retained standalone event."""
+
+    execution_date: str
+    event_id: str
+    temporal_event_id: str
+    kind: TemporalEventKind
+    scope_target_statute: str
+    scope_exact_addresses: tuple[LegalAddress, ...]
+    scope_address_prefixes: tuple[LegalAddress, ...]
+    scope_predicates: tuple[FrozenDiagnosticValue, ...]
+    scope_include_future_descendants: bool
+    effective: str
+    expires: str
+    source: OperationSource | None
+    activation_rule: ActivationRule | None
+    group_id: str | None
+    derived_from_effect_intent: str | None
+    target_operation: TemporalOperationSelector | None
+    binding_mode: TemporalEventBindingMode
+
+    @classmethod
+    def capture(
+        cls,
+        standalone: TemporalStandaloneEvent,
+    ) -> "FinlandActualEnactedFixedDateStandaloneEventSnapshot":
+        if type(standalone) is not TemporalStandaloneEvent:
+            raise TypeError("standalone event snapshot requires the exact event")
+        temporal = standalone.event
+        if type(temporal) is not TemporalEvent:
+            raise TypeError("standalone event snapshot requires the exact temporal event")
+        scope = temporal.scope
+        if type(scope) is not TemporalScope:
+            raise TypeError("standalone event snapshot requires the exact temporal scope")
+        binding_mode = temporal.binding_mode
+        if type(binding_mode) is not TemporalEventBindingMode:
+            raise TypeError("standalone event snapshot requires an exact binding mode")
+        return cls(
+            execution_date=standalone.execution_date,
+            event_id=standalone.event_id,
+            temporal_event_id=temporal.event_id,
+            kind=temporal.kind,
+            scope_target_statute=scope.target_statute,
+            scope_exact_addresses=tuple(scope.exact_addresses),
+            scope_address_prefixes=tuple(scope.address_prefixes),
+            scope_predicates=_freeze_event_predicates(tuple(scope.predicates)),
+            scope_include_future_descendants=scope.include_future_descendants,
+            effective=temporal.effective,
+            expires=temporal.expires,
+            source=temporal.source,
+            activation_rule=temporal.activation_rule,
+            group_id=temporal.group_id,
+            derived_from_effect_intent=temporal.derived_from_effect_intent,
+            target_operation=temporal.target_operation,
+            binding_mode=binding_mode,
+        )
+
+    def restore(self) -> TemporalStandaloneEvent:
+        predicates = tuple(
+            json.loads(canonical_json_bytes(predicate))
+            for predicate in self.scope_predicates
+        )
+        event = TemporalEvent(
+            event_id=self.temporal_event_id,
+            kind=self.kind,
+            scope=TemporalScope(
+                target_statute=self.scope_target_statute,
+                exact_addresses=self.scope_exact_addresses,
+                address_prefixes=self.scope_address_prefixes,
+                predicates=predicates,
+                include_future_descendants=(
+                    self.scope_include_future_descendants
+                ),
+            ),
+            effective=self.effective,
+            expires=self.expires,
+            source=self.source,
+            activation_rule=self.activation_rule,
+            group_id=self.group_id,
+            derived_from_effect_intent=self.derived_from_effect_intent,
+            target_operation=self.target_operation,
+            binding_mode=self.binding_mode,
+        )
+        return TemporalStandaloneEvent(
+            execution_date=self.execution_date,
+            event_id=self.event_id,
+            event=event,
+        )
+
+    def projection(self) -> dict[str, JsonValue]:
+        return _event_projection(self.restore())
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FinlandActualEnactedFixedDateStandaloneEventPopulation:
@@ -1000,6 +1122,73 @@ class FinlandActualEnactedFixedDateStandaloneEventPopulation:
 
     def recompute_population_root(self) -> str:
         return _event_population_root(self.events)
+
+
+def _retained_event_population_root(
+    events: tuple[FinlandActualEnactedFixedDateStandaloneEventSnapshot, ...],
+) -> str:
+    return leaf_hash(
+        _EVENT_POPULATION_DOMAIN,
+        {
+            "schema": "lawvm.fi.actual_enacted_fixed_date_events.v1",
+            "events": sorted(
+                (event.projection() for event in events),
+                key=canonical_json_bytes,
+            ),
+        },
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandActualEnactedFixedDateRetainedStandaloneEventPopulation:
+    """Canonical immutable standalone-event population retained by the account."""
+
+    events: tuple[FinlandActualEnactedFixedDateStandaloneEventSnapshot, ...]
+    claimed_population_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.events) is not tuple or any(
+            type(event)
+            is not FinlandActualEnactedFixedDateStandaloneEventSnapshot
+            for event in self.events
+        ):
+            raise TypeError("retained event population requires exact snapshots")
+        if len(self.events) > _MAX_PLAN_UNITS:
+            raise ValueError("retained event population exceeds its declared bound")
+        _require_root(self.claimed_population_root, "retained event population root")
+
+    @classmethod
+    def capture(
+        cls,
+        population: FinlandActualEnactedFixedDateStandaloneEventPopulation,
+    ) -> "FinlandActualEnactedFixedDateRetainedStandaloneEventPopulation":
+        if type(population) is not FinlandActualEnactedFixedDateStandaloneEventPopulation:
+            raise TypeError("retained event population requires the exact population")
+        events = tuple(
+            sorted(
+                (
+                    FinlandActualEnactedFixedDateStandaloneEventSnapshot.capture(
+                        event
+                    )
+                    for event in population.events
+                ),
+                key=lambda event: canonical_json_bytes(event.projection()),
+            )
+        )
+        return cls(
+            events=events,
+            claimed_population_root=population.claimed_population_root,
+        )
+
+    def restore(self) -> FinlandActualEnactedFixedDateStandaloneEventPopulation:
+        return FinlandActualEnactedFixedDateStandaloneEventPopulation(
+            events=tuple(event.restore() for event in self.events),
+            claimed_population_root=self.claimed_population_root,
+        )
+
+    def recompute_population_root(self) -> str:
+        return _retained_event_population_root(self.events)
 
 
 def _empty_population_root(domain: str, schema: str) -> str:
@@ -1804,6 +1993,7 @@ _JOIN_PRECEDENCE = (
 type _RelationRuntimeElement = (
     ActivationRule
     | AmendmentTemporalAuthority
+    | Availability
     | BranchContext
     | CompiledExactSectionReplace
     | ConservedUpstreamResidual
@@ -1833,6 +2023,7 @@ type _RelationRuntimeElement = (
     | FixedEntryIntoForceQualificationStatus
     | LegalAddress
     | Locator
+    | LogicalKind
     | MetaClauseScope
     | MetaClauseTemporalShape
     | NodeTarget
@@ -1844,9 +2035,12 @@ type _RelationRuntimeElement = (
     | SourceLocatorRef
     | SourceManifestation
     | SourceRecord
+    | SourceRole
     | SourceUnit
     | SourceWitnessRecord
     | bool
+    | int
+    | str
 )
 type _RelationRuntimeTuple = tuple[_RelationRuntimeElement, ...]
 type _RelationRuntimeValue = _RelationRuntimeElement | _RelationRuntimeTuple | None
@@ -1876,26 +2070,118 @@ class _RelationRuntimeTypeShapeRow:
         return all(type(element) in self.element_types for element in value)
 
 
+def _source_anchor_type_shape(
+    *,
+    path: str,
+    reader: Callable[[], _RelationRuntimeValue],
+) -> tuple[_RelationRuntimeTypeShapeRow, ...]:
+    def source_anchor() -> SourceAnchor:
+        value = reader()
+        if type(value) is not SourceAnchor:
+            raise TypeError("source-anchor type row requires its validated parent")
+        return value
+
+    return (
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.source_artifact_id",
+            parent_paths=(path,),
+            reader=lambda: source_anchor().source_artifact_id,
+            exact_types=(str,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.byte_offset",
+            parent_paths=(path,),
+            reader=lambda: source_anchor().byte_offset,
+            exact_types=(int,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.byte_len",
+            parent_paths=(path,),
+            reader=lambda: source_anchor().byte_len,
+            exact_types=(int,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.quote_hash",
+            parent_paths=(path,),
+            reader=lambda: source_anchor().quote_hash,
+            exact_types=(str,),
+        ),
+    )
+
+
+def _activation_rule_type_shape(
+    *,
+    path: str,
+    reader: Callable[[], _RelationRuntimeValue],
+) -> tuple[_RelationRuntimeTypeShapeRow, ...]:
+    def activation_rule() -> ActivationRule:
+        value = reader()
+        if type(value) is not ActivationRule:
+            raise TypeError("activation-rule type row requires its validated parent")
+        return value
+
+    return tuple(
+        _RelationRuntimeTypeShapeRow(
+            path=f"{path}.{field_name}",
+            parent_paths=(path,),
+            reader=field_reader,
+            exact_types=(str,),
+        )
+        for field_name, field_reader in (
+            ("kind", lambda: activation_rule().kind),
+            ("effective_date", lambda: activation_rule().effective_date),
+            ("condition_ref", lambda: activation_rule().condition_ref),
+            ("raw_text", lambda: activation_rule().raw_text),
+        )
+    )
+
+
 def _fixed_authority_type_shape(
     *,
     path: str,
     reader: Callable[[], _RelationRuntimeValue],
 ) -> tuple[_RelationRuntimeTypeShapeRow, ...]:
     def authority() -> FixedEntryIntoForceAuthority:
-        return cast(FixedEntryIntoForceAuthority, reader())
+        value = reader()
+        if type(value) is not FixedEntryIntoForceAuthority:
+            raise TypeError("fixed-authority type row requires its validated parent")
+        return value
 
     return (
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=f"{path}.{field_name}",
+                parent_paths=(path,),
+                reader=field_reader,
+                exact_types=(str,),
+            )
+            for field_name, field_reader in (
+                ("source_ref", lambda: authority().source_ref),
+                ("source_locator", lambda: authority().source_locator),
+                ("clause_text", lambda: authority().clause_text),
+                ("surface_rule_id", lambda: authority().surface_rule_id),
+                ("rule_id", lambda: authority().rule_id),
+            )
+        ),
         _RelationRuntimeTypeShapeRow(
             path=f"{path}.source_anchor",
             parent_paths=(path,),
             reader=lambda: authority().source_anchor,
             exact_types=(SourceAnchor,),
         ),
+        *_source_anchor_type_shape(
+            path=f"{path}.source_anchor",
+            reader=lambda: authority().source_anchor,
+        ),
         _RelationRuntimeTypeShapeRow(
             path=f"{path}.activation_rule",
             parent_paths=(path,),
             reader=lambda: authority().activation_rule,
             exact_types=(ActivationRule,),
+        ),
+        *_activation_rule_type_shape(
+            path=f"{path}.activation_rule",
+            reader=lambda: authority().activation_rule,
         ),
         _RelationRuntimeTypeShapeRow(
             path=f"{path}.scope",
@@ -1931,20 +2217,50 @@ def _cross_source_trigger_type_shape(
     reader: Callable[[], _RelationRuntimeValue],
 ) -> tuple[_RelationRuntimeTypeShapeRow, ...]:
     def trigger() -> CrossSourceCommencementTrigger:
-        return cast(CrossSourceCommencementTrigger, reader())
+        value = reader()
+        if type(value) is not CrossSourceCommencementTrigger:
+            raise TypeError("trigger type row requires its validated parent")
+        return value
 
     return (
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=f"{path}.{field_name}",
+                parent_paths=(path,),
+                reader=field_reader,
+                exact_types=(str,),
+            )
+            for field_name, field_reader in (
+                ("target_statute_id", lambda: trigger().target_statute_id),
+                ("target_instrument_id", lambda: trigger().target_instrument_id),
+                ("trigger_source_ref", lambda: trigger().trigger_source_ref),
+                (
+                    "trigger_source_provision_ref",
+                    lambda: trigger().trigger_source_provision_ref,
+                ),
+                ("clause_text", lambda: trigger().clause_text),
+                ("rule_id", lambda: trigger().rule_id),
+            )
+        ),
         _RelationRuntimeTypeShapeRow(
             path=f"{path}.source_anchor",
             parent_paths=(path,),
             reader=lambda: trigger().source_anchor,
             exact_types=(SourceAnchor,),
         ),
+        *_source_anchor_type_shape(
+            path=f"{path}.source_anchor",
+            reader=lambda: trigger().source_anchor,
+        ),
         _RelationRuntimeTypeShapeRow(
             path=f"{path}.activation_rule",
             parent_paths=(path,),
             reader=lambda: trigger().activation_rule,
             exact_types=(ActivationRule,),
+        ),
+        *_activation_rule_type_shape(
+            path=f"{path}.activation_rule",
+            reader=lambda: trigger().activation_rule,
         ),
         _RelationRuntimeTypeShapeRow(
             path=f"{path}.effective_date",
@@ -1955,7 +2271,7 @@ def _cross_source_trigger_type_shape(
     )
 
 
-def _relation_runtime_type_failures(
+def _relation_runtime_type_shape(
     *,
     checked: FinlandCheckedCompiledExactSectionReplace,
     occurrence: CompiledExactSectionReplace,
@@ -1965,27 +2281,41 @@ def _relation_runtime_type_failures(
     policy: BranchContext,
     profile: FinlandActualEnactedFixedDatePlanProfile,
     aggregate_root_matches: bool,
-) -> tuple[str, ...]:
-    """Validate the closed input graph before any of the nine checks run."""
+) -> tuple[_RelationRuntimeTypeShapeRow, ...]:
+    """Build the closed type graph read by the fixed nine-check relation."""
+
+    def witness_projection() -> FiSourceWitnessProjection:
+        if type(source_witness) is not FiSourceWitnessProjection:
+            raise TypeError("source-witness rows require their validated projection")
+        return source_witness
 
     def witness_record() -> SourceWitnessRecord:
-        projection = cast(FiSourceWitnessProjection, source_witness)
-        return cast(SourceWitnessRecord, projection.record)
+        record = witness_projection().record
+        if type(record) is not SourceWitnessRecord:
+            raise TypeError("source-witness rows require their validated record")
+        return record
+
+    def qualification_value() -> FixedEntryIntoForceQualification:
+        if type(qualification) is not FixedEntryIntoForceQualification:
+            raise TypeError("qualification rows require their validated parent")
+        return qualification
 
     def qualification_authority() -> _RelationRuntimeValue:
-        return cast(FixedEntryIntoForceQualification, qualification).authority
+        return qualification_value().authority
 
     def qualification_trigger() -> _RelationRuntimeValue:
-        value = cast(FixedEntryIntoForceQualification, qualification)
-        return value.cross_source_commencement_trigger
+        return qualification_value().cross_source_commencement_trigger
+
+    def temporal_value() -> AmendmentTemporalAuthority:
+        if type(temporal_authority) is not AmendmentTemporalAuthority:
+            raise TypeError("temporal rows require their validated parent")
+        return temporal_authority
 
     def temporal_fixed_authority() -> _RelationRuntimeValue:
-        value = cast(AmendmentTemporalAuthority, temporal_authority)
-        return value.fixed_entry_into_force_authority
+        return temporal_value().fixed_entry_into_force_authority
 
     def temporal_trigger() -> _RelationRuntimeValue:
-        value = cast(AmendmentTemporalAuthority, temporal_authority)
-        return value.cross_source_commencement_trigger
+        return temporal_value().cross_source_commencement_trigger
 
     rows = (
         _RelationRuntimeTypeShapeRow(
@@ -2016,6 +2346,34 @@ def _relation_runtime_type_failures(
             element_types=(CompiledExactSectionReplace, NonPositiveMember),
         ),
         _RelationRuntimeTypeShapeRow(
+            path="checked.account.member_terminals[].occurrence",
+            parent_paths=("checked.account.member_terminals",),
+            reader=lambda: tuple(
+                terminal.occurrence
+                for terminal in checked.account.member_terminals
+                if type(terminal) is CompiledExactSectionReplace
+            ),
+            exact_types=(tuple,),
+            element_types=(FinlandCompiledExactSectionReplaceOccurrence,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.account.member_terminals[].occurrence.occurrence_id",
+            parent_paths=("checked.account.member_terminals[].occurrence",),
+            reader=lambda: tuple(
+                terminal.occurrence.occurrence_id
+                for terminal in checked.account.member_terminals
+                if type(terminal) is CompiledExactSectionReplace
+            ),
+            exact_types=(tuple,),
+            element_types=(str,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="checked.account.account_root",
+            parent_paths=("checked.account",),
+            reader=lambda: checked.account.account_root,
+            exact_types=(str,),
+        ),
+        _RelationRuntimeTypeShapeRow(
             path="checked.account.upstream_residuals",
             parent_paths=("checked.account",),
             reader=lambda: checked.account.upstream_residuals,
@@ -2036,6 +2394,12 @@ def _relation_runtime_type_failures(
             path="occurrence.occurrence", parent_paths=("occurrence",),
             reader=lambda: occurrence.occurrence,
             exact_types=(FinlandCompiledExactSectionReplaceOccurrence,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.occurrence_id",
+            parent_paths=("occurrence.occurrence",),
+            reader=lambda: occurrence.occurrence.occurrence_id,
+            exact_types=(str,),
         ),
         _RelationRuntimeTypeShapeRow(
             path="occurrence.occurrence.source",
@@ -2068,10 +2432,78 @@ def _relation_runtime_type_failures(
             exact_types=(FinlandSourceFormulaOccurrenceAccount,),
         ),
         _RelationRuntimeTypeShapeRow(
+            path=(
+                "occurrence.occurrence.source.formula_account."
+                "source_witness_record_leaf_hash"
+            ),
+            parent_paths=("occurrence.occurrence.source.formula_account",),
+            reader=lambda: (
+                occurrence.occurrence.source.formula_account
+                .source_witness_record_leaf_hash
+            ),
+            exact_types=(str,),
+            allow_none=True,
+        ),
+        _RelationRuntimeTypeShapeRow(
             path="occurrence.occurrence.source.request.profile",
             parent_paths=("occurrence.occurrence.source.request",),
             reader=lambda: occurrence.occurrence.source.request.profile,
             exact_types=(FinlandSourceFormulaOccurrenceProfile,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="occurrence.occurrence.source.request.affecting_work_id",
+            parent_paths=("occurrence.occurrence.source.request",),
+            reader=lambda: occurrence.occurrence.source.request.affecting_work_id,
+            exact_types=(str,),
+        ),
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=(
+                    "occurrence.occurrence.source.request.profile."
+                    f"{field_name}"
+                ),
+                parent_paths=("occurrence.occurrence.source.request.profile",),
+                reader=field_reader,
+                exact_types=(str,),
+            )
+            for field_name, field_reader in (
+                (
+                    "source_artifact_id",
+                    lambda: occurrence.occurrence.source.request.profile.source_artifact_id,
+                ),
+                (
+                    "extraction_profile_id",
+                    lambda: occurrence.occurrence.source.request.profile.extraction_profile_id,
+                ),
+                (
+                    "construction_family",
+                    lambda: occurrence.occurrence.source.request.profile.construction_family,
+                ),
+                (
+                    "occurrence_discriminator",
+                    lambda: occurrence.occurrence.source.request.profile.occurrence_discriminator,
+                ),
+                (
+                    "expected_logical_kind",
+                    lambda: occurrence.occurrence.source.request.profile.expected_logical_kind,
+                ),
+                (
+                    "expected_source_role",
+                    lambda: occurrence.occurrence.source.request.profile.expected_source_role,
+                ),
+                (
+                    "expected_artifact_kind",
+                    lambda: occurrence.occurrence.source.request.profile.expected_artifact_kind,
+                ),
+                (
+                    "expected_media_type",
+                    lambda: occurrence.occurrence.source.request.profile.expected_media_type,
+                ),
+                (
+                    "expected_selection_rule_id",
+                    lambda: occurrence.occurrence.source.request.profile.expected_selection_rule_id,
+                ),
+            )
         ),
         _RelationRuntimeTypeShapeRow(
             path="occurrence.occurrence.construction.target",
@@ -2115,13 +2547,19 @@ def _relation_runtime_type_failures(
         ),
         _RelationRuntimeTypeShapeRow(
             path="source_witness.record", parent_paths=("source_witness",),
-            reader=lambda: cast(FiSourceWitnessProjection, source_witness).record,
+            reader=lambda: witness_projection().record,
             exact_types=(SourceWitnessRecord,), allow_none=True,
         ),
         _RelationRuntimeTypeShapeRow(
             path="source_witness.residuals", parent_paths=("source_witness",),
-            reader=lambda: cast(FiSourceWitnessProjection, source_witness).residuals,
+            reader=lambda: witness_projection().residuals,
             exact_types=(tuple,), element_types=(PromotionResidual,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.source_statute",
+            parent_paths=("source_witness",),
+            reader=lambda: witness_projection().source_statute,
+            exact_types=(str,),
         ),
         _RelationRuntimeTypeShapeRow(
             path="source_witness.record.source_record",
@@ -2154,10 +2592,90 @@ def _relation_runtime_type_failures(
             exact_types=(tuple,), element_types=(PromotionResidual,),
         ),
         _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.record_leaf_hash",
+            parent_paths=("source_witness.record",),
+            reader=lambda: witness_record().record_leaf_hash,
+            exact_types=(str,),
+        ),
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=f"source_witness.record.source_record.{field_name}",
+                parent_paths=("source_witness.record.source_record",),
+                reader=field_reader,
+                exact_types=(exact_type,),
+            )
+            for field_name, field_reader, exact_type in (
+                (
+                    "jurisdiction",
+                    lambda: witness_record().source_record.jurisdiction,
+                    str,
+                ),
+                ("keeper", lambda: witness_record().source_record.keeper, str),
+                (
+                    "logical_kind",
+                    lambda: witness_record().source_record.logical_kind,
+                    LogicalKind,
+                ),
+                (
+                    "logical_key",
+                    lambda: witness_record().source_record.logical_key,
+                    str,
+                ),
+            )
+        ),
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=f"source_witness.record.source_unit.{field_name}",
+                parent_paths=("source_witness.record.source_unit",),
+                reader=field_reader,
+                exact_types=(exact_type,),
+            )
+            for field_name, field_reader, exact_type in (
+                ("work_id", lambda: witness_record().source_unit.work_id, str),
+                (
+                    "source_role",
+                    lambda: witness_record().source_unit.source_role,
+                    SourceRole,
+                ),
+                (
+                    "extraction_profile",
+                    lambda: witness_record().source_unit.extraction_profile,
+                    str,
+                ),
+            )
+        ),
+        _RelationRuntimeTypeShapeRow(
             path="source_witness.record.source_unit.source_locator",
             parent_paths=("source_witness.record.source_unit",),
             reader=lambda: witness_record().source_unit.source_locator,
             exact_types=(SourceLocatorRef,),
+        ),
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=(
+                    "source_witness.record.source_unit.source_locator."
+                    f"{field_name}"
+                ),
+                parent_paths=(
+                    "source_witness.record.source_unit.source_locator",
+                ),
+                reader=field_reader,
+                exact_types=(str,),
+            )
+            for field_name, field_reader in (
+                (
+                    "jurisdiction",
+                    lambda: witness_record().source_unit.source_locator.jurisdiction,
+                ),
+                (
+                    "artifact_kind",
+                    lambda: witness_record().source_unit.source_locator.artifact_kind,
+                ),
+                (
+                    "source_id",
+                    lambda: witness_record().source_unit.source_locator.source_id,
+                ),
+            )
         ),
         _RelationRuntimeTypeShapeRow(
             path="source_witness.record.manifestation.locator",
@@ -2166,10 +2684,46 @@ def _relation_runtime_type_failures(
             exact_types=(Locator,),
         ),
         _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.manifestation.media_type",
+            parent_paths=("source_witness.record.manifestation",),
+            reader=lambda: witness_record().manifestation.media_type,
+            exact_types=(str,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.manifestation.availability",
+            parent_paths=("source_witness.record.manifestation",),
+            reader=lambda: witness_record().manifestation.availability,
+            exact_types=(Availability,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.manifestation.locator.scheme",
+            parent_paths=("source_witness.record.manifestation.locator",),
+            reader=lambda: witness_record().manifestation.locator.scheme,
+            exact_types=(str,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.manifestation.locator.value",
+            parent_paths=("source_witness.record.manifestation.locator",),
+            reader=lambda: witness_record().manifestation.locator.value,
+            exact_types=(str,),
+        ),
+        _RelationRuntimeTypeShapeRow(
             path="source_witness.record.lane_selection.attempts",
             parent_paths=("source_witness.record.lane_selection",),
             reader=lambda: witness_record().lane_selection.attempts,
             exact_types=(tuple,), element_types=(SourceLaneAttempt,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.lane_selection.selected_lane",
+            parent_paths=("source_witness.record.lane_selection",),
+            reader=lambda: witness_record().lane_selection.selected_lane,
+            exact_types=(str,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="source_witness.record.lane_selection.selected_locator",
+            parent_paths=("source_witness.record.lane_selection",),
+            reader=lambda: witness_record().lane_selection.selected_locator,
+            exact_types=(str,),
         ),
         _RelationRuntimeTypeShapeRow(
             path="qualification", parent_paths=(), reader=lambda: qualification,
@@ -2178,10 +2732,14 @@ def _relation_runtime_type_failures(
         _RelationRuntimeTypeShapeRow(
             path="qualification.qualification_status",
             parent_paths=("qualification",),
-            reader=lambda: cast(
-                FixedEntryIntoForceQualification, qualification
-            ).qualification_status,
+            reader=lambda: qualification_value().qualification_status,
             exact_types=(FixedEntryIntoForceQualificationStatus,),
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="qualification.reason_code",
+            parent_paths=("qualification",),
+            reader=lambda: qualification_value().reason_code,
+            exact_types=(str,),
         ),
         _RelationRuntimeTypeShapeRow(
             path="qualification.authority", parent_paths=("qualification",),
@@ -2208,10 +2766,25 @@ def _relation_runtime_type_failures(
         _RelationRuntimeTypeShapeRow(
             path="temporal_authority.primary_activation_rule",
             parent_paths=("temporal_authority",),
-            reader=lambda: cast(
-                AmendmentTemporalAuthority, temporal_authority
-            ).primary_activation_rule,
+            reader=lambda: temporal_value().primary_activation_rule,
             exact_types=(ActivationRule,),
+        ),
+        *_activation_rule_type_shape(
+            path="temporal_authority.primary_activation_rule",
+            reader=lambda: temporal_value().primary_activation_rule,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="temporal_authority.effective_date",
+            parent_paths=("temporal_authority",),
+            reader=lambda: temporal_value().effective_date,
+            exact_types=(dt.date,),
+            allow_none=True,
+        ),
+        _RelationRuntimeTypeShapeRow(
+            path="temporal_authority.effective_step",
+            parent_paths=("temporal_authority",),
+            reader=lambda: temporal_value().effective_step,
+            exact_types=(str,),
         ),
         _RelationRuntimeTypeShapeRow(
             path="temporal_authority.fixed_entry_into_force_authority",
@@ -2235,14 +2808,92 @@ def _relation_runtime_type_failures(
             path="policy", parent_paths=(), reader=lambda: policy,
             exact_types=(BranchContext,),
         ),
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=f"policy.{field_name}",
+                parent_paths=("policy",),
+                reader=field_reader,
+                exact_types=(exact_type,),
+            )
+            for field_name, field_reader, exact_type in (
+                ("authority_layer", lambda: policy.authority_layer, str),
+                ("legal_status", lambda: policy.legal_status, str),
+                ("branch_id", lambda: policy.branch_id, str),
+                ("scenario_id", lambda: policy.scenario_id, str),
+                ("is_unbound", lambda: policy.is_unbound, bool),
+            )
+        ),
         _RelationRuntimeTypeShapeRow(
             path="profile", parent_paths=(), reader=lambda: profile,
             exact_types=(FinlandActualEnactedFixedDatePlanProfile,),
+        ),
+        *tuple(
+            _RelationRuntimeTypeShapeRow(
+                path=f"profile.{field_name}",
+                parent_paths=("profile",),
+                reader=field_reader,
+                exact_types=(str,),
+            )
+            for field_name, field_reader in (
+                ("profile_id", lambda: profile.profile_id),
+                ("jurisdiction", lambda: profile.jurisdiction),
+                ("source_lane", lambda: profile.source_lane),
+                ("logical_kind", lambda: profile.logical_kind),
+                ("source_role", lambda: profile.source_role),
+                ("artifact_kind", lambda: profile.artifact_kind),
+                ("media_type", lambda: profile.media_type),
+                (
+                    "source_extraction_profile_id",
+                    lambda: profile.source_extraction_profile_id,
+                ),
+                (
+                    "source_construction_family",
+                    lambda: profile.source_construction_family,
+                ),
+                (
+                    "source_occurrence_discriminator",
+                    lambda: profile.source_occurrence_discriminator,
+                ),
+                (
+                    "source_selection_rule_id",
+                    lambda: profile.source_selection_rule_id,
+                ),
+                (
+                    "source_witness_extraction_profile",
+                    lambda: profile.source_witness_extraction_profile,
+                ),
+            )
         ),
         _RelationRuntimeTypeShapeRow(
             path="aggregate_root_matches", parent_paths=(),
             reader=lambda: aggregate_root_matches, exact_types=(bool,),
         ),
+    )
+    return rows
+
+
+def _relation_runtime_type_failures(
+    *,
+    checked: FinlandCheckedCompiledExactSectionReplace,
+    occurrence: CompiledExactSectionReplace,
+    source_witness: FiSourceWitnessProjection | None,
+    qualification: FixedEntryIntoForceQualification | None,
+    temporal_authority: AmendmentTemporalAuthority | None,
+    policy: BranchContext,
+    profile: FinlandActualEnactedFixedDatePlanProfile,
+    aggregate_root_matches: bool,
+) -> tuple[str, ...]:
+    """Validate the complete closed input graph before any check runs."""
+
+    rows = _relation_runtime_type_shape(
+        checked=checked,
+        occurrence=occurrence,
+        source_witness=source_witness,
+        qualification=qualification,
+        temporal_authority=temporal_authority,
+        policy=policy,
+        profile=profile,
+        aggregate_root_matches=aggregate_root_matches,
     )
     blocked_paths: set[str] = set()
     invalid_paths: list[str] = []
@@ -2939,7 +3590,9 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
 
     checked_handoff: FinlandCheckedCompiledExactSectionReplace
     date_facts: FinlandActualEnactedFixedDateRetainedFactPopulation
-    standalone_events: FinlandActualEnactedFixedDateStandaloneEventPopulation
+    standalone_events: (
+        FinlandActualEnactedFixedDateRetainedStandaloneEventPopulation
+    )
     profile: FinlandActualEnactedFixedDatePlanProfile
     policy: BranchContext
     migrations: FinlandActualEnactedFixedDateMigrationPopulation
@@ -2958,7 +3611,7 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
             type(self.date_facts)
             is FinlandActualEnactedFixedDateRetainedFactPopulation,
             type(self.standalone_events)
-            is FinlandActualEnactedFixedDateStandaloneEventPopulation,
+            is FinlandActualEnactedFixedDateRetainedStandaloneEventPopulation,
             type(self.profile) is FinlandActualEnactedFixedDatePlanProfile,
             type(self.policy) is BranchContext,
             type(self.migrations)
@@ -2985,7 +3638,7 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
         if self.standalone_events.events != tuple(
             sorted(
                 self.standalone_events.events,
-                key=lambda event: canonical_json_bytes(_event_projection(event)),
+                key=lambda event: canonical_json_bytes(event.projection()),
             )
         ):
             raise ValueError("plan input carrier events must be canonical")
@@ -3046,18 +3699,10 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
                     plan_input.date_facts
                 )
             ),
-            standalone_events=FinlandActualEnactedFixedDateStandaloneEventPopulation(
-                events=tuple(
-                    sorted(
-                        plan_input.standalone_events.events,
-                        key=lambda event: canonical_json_bytes(
-                            _event_projection(event)
-                        ),
-                    )
-                ),
-                claimed_population_root=(
-                    plan_input.standalone_events.claimed_population_root
-                ),
+            standalone_events=(
+                FinlandActualEnactedFixedDateRetainedStandaloneEventPopulation.capture(
+                    plan_input.standalone_events
+                )
             ),
             profile=plan_input.profile,
             policy=plan_input.policy,
@@ -3090,7 +3735,7 @@ class FinlandActualEnactedFixedDatePlanInputCarrier:
         return FinlandActualEnactedFixedDatePlanInput(
             checked_handoff=self.checked_handoff,
             date_facts=self.date_facts.restore(),
-            standalone_events=self.standalone_events,
+            standalone_events=self.standalone_events.restore(),
             profile=self.profile,
             policy=self.policy,
             migrations=self.migrations,
@@ -3153,7 +3798,7 @@ def _input_carrier_projection(
             ),
             "events": sorted(
                 (
-                    _event_projection(event)
+                    event.projection()
                     for event in carrier.standalone_events.events
                 ),
                 key=canonical_json_bytes,
@@ -4063,8 +4708,11 @@ def produce_finland_actual_enacted_fixed_date_plan(
         input_carrier.standalone_events.claimed_population_root
         == input_carrier.standalone_events.recompute_population_root()
     )
+    standalone_events = tuple(
+        snapshot.restore() for snapshot in input_carrier.standalone_events.events
+    )
     event_id_counts: dict[str, int] = {}
-    for standalone in input_carrier.standalone_events.events:
+    for standalone in standalone_events:
         event_id_counts[standalone.event_id] = (
             event_id_counts.get(standalone.event_id, 0) + 1
         )
@@ -4073,7 +4721,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
     )
     event_rows: list[FinlandActualEnactedFixedDateStandaloneEventTerminalRow] = []
     event_members: list[FinlandActualEnactedFixedDateStandaloneEventMember] = []
-    for standalone in input_carrier.standalone_events.events:
+    for standalone in standalone_events:
         event_terminal, event_member = _event_terminal(
             standalone=standalone,
             stale_population=not event_root_matches,
@@ -4088,7 +4736,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
         )
         if event_member is not None:
             event_members.append(event_member)
-    if not event_root_matches and not input_carrier.standalone_events.events:
+    if not event_root_matches and not standalone_events:
         residuals.append(
             FinlandActualEnactedFixedDatePlanResidual(
                 reason=FinlandActualEnactedFixedDatePlanReason.STALE_EVENT_POPULATION_ROOT,

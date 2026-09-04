@@ -1,5 +1,6 @@
 """Closed-account tests for the internal Finland fixed-date planner."""
 
+import ast
 import copy
 import dataclasses
 import datetime as dt
@@ -8,9 +9,12 @@ import inspect
 import os
 import subprocess
 import sys
+import textwrap
 import typing
 from collections.abc import Mapping
+from enum import Enum, StrEnum
 from pathlib import Path
+from types import MappingProxyType
 
 import lxml.etree as etree
 import pytest
@@ -702,26 +706,61 @@ def _attempt_frozen_assignment(
 
 
 def _assert_entire_object_graph_is_deeply_immutable(root: object) -> None:
-    """Walk every retained value; no mutable container/dataclass may survive."""
+    """Walk every account value; no mutable object may survive retention."""
 
-    pending: list[tuple[str, object]] = [("input_carrier", root)]
+    pending: list[tuple[str, object]] = [("account", root)]
     visited: set[int] = set()
+    violations: list[str] = []
     while pending:
         path, value = pending.pop()
         if id(value) in visited:
             continue
         visited.add(id(value))
-        if isinstance(value, (dict, list, set)):
-            raise AssertionError(f"mutable {type(value).__name__} reachable at {path}")
+        if isinstance(value, (dict, list, set, bytearray)):
+            violations.append(
+                f"mutable {type(value).__name__} reachable at {path}"
+            )
+            if isinstance(value, dict):
+                pending.extend(
+                    (f"{path}.key[{index}]", key)
+                    for index, key in enumerate(value)
+                )
+                pending.extend(
+                    (f"{path}[{key!r}]", nested)
+                    for key, nested in value.items()
+                )
+            else:
+                pending.extend(
+                    (f"{path}[{index}]", nested)
+                    for index, nested in enumerate(value)
+                )
+            continue
+        if value is None or isinstance(
+            value,
+            (str, int, float, bool, bytes, dt.date, Enum),
+        ):
+            continue
         if dataclasses.is_dataclass(value):
-            parameters = vars(type(value))["__dataclass_params__"]
-            assert parameters.frozen, f"non-frozen dataclass reachable at {path}"
+            parameters = type(value).__dataclass_params__
+            if not parameters.frozen:
+                violations.append(f"non-frozen dataclass reachable at {path}")
+            if hasattr(value, "__dict__"):
+                violations.append(
+                    f"dataclass with writable __dict__ reachable at {path}: "
+                    f"{type(value).__name__}"
+                )
             pending.extend(
                 (f"{path}.{field.name}", getattr(value, field.name))
                 for field in dataclasses.fields(value)
             )
             continue
         if isinstance(value, Mapping):
+            if type(value) not in (FrozenDict, MappingProxyType):
+                violations.append(f"non-frozen mapping reachable at {path}")
+            pending.extend(
+                (f"{path}.key[{index}]", key)
+                for index, key in enumerate(value)
+            )
             pending.extend(
                 (f"{path}[{key!r}]", nested)
                 for key, nested in value.items()
@@ -732,17 +771,79 @@ def _assert_entire_object_graph_is_deeply_immutable(root: object) -> None:
                 (f"{path}[{index}]", nested)
                 for index, nested in enumerate(value)
             )
+            continue
+        if hasattr(value, "__dict__"):
+            violations.append(
+                f"object with writable __dict__ reachable at {path}: "
+                f"{type(value).__name__}"
+            )
+            pending.extend(
+                (f"{path}.{name}", nested)
+                for name, nested in vars(value).items()
+            )
+            continue
+        slots: list[str] = []
+        for value_type in type(value).__mro__:
+            declared_slots = value_type.__dict__.get("__slots__", ())
+            if type(declared_slots) is str:
+                slots.append(declared_slots)
+            else:
+                slots.extend(declared_slots)
+        if not slots:
+            violations.append(
+                f"uninspectable object reachable at {path}: {type(value).__name__}"
+            )
+        pending.extend(
+            (f"{path}.{slot}", getattr(value, slot))
+            for slot in slots
+            if slot not in {"__dict__", "__weakref__"} and hasattr(value, slot)
+        )
+    assert not violations, "\n".join(violations)
 
 
 def test_retained_input_is_deeply_immutable_and_exactly_restorable(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
-    outcome = produce_finland_actual_enacted_fixed_date_plan(
+    baseline = produce_finland_actual_enacted_fixed_date_plan(
         plan_input=primary_input
+    )
+    assert type(baseline) is Produced
+    _assert_account_input_reconstructs(baseline.account)
+
+    mutable_leaf = ["before"]
+    affected_work = (
+        primary_input.date_facts.facts[0]
+        .occurrence.occurrence.source.request.affected_work_id
+    )
+    event = TemporalEvent(
+        event_id="retained-event",
+        kind="commence",
+        scope=TemporalScope(
+            target_statute=affected_work,
+            predicates=({"probe": mutable_leaf},),
+        ),
+        effective="2099-01-02",
+    )
+    event_input = dataclasses.replace(
+        primary_input,
+        standalone_events=(
+            FinlandActualEnactedFixedDateStandaloneEventPopulation.from_events(
+                (
+                    TemporalStandaloneEvent(
+                        execution_date="2099-01-02",
+                        event_id="retained-event",
+                        event=event,
+                    ),
+                )
+            )
+        ),
+    )
+    outcome = produce_finland_actual_enacted_fixed_date_plan(
+        plan_input=event_input
     )
     assert type(outcome) is Produced
     carrier = outcome.account.input_carrier
-    _assert_entire_object_graph_is_deeply_immutable(carrier)
+    _assert_entire_object_graph_is_deeply_immutable(outcome.account)
 
     retained_fact = carrier.date_facts.facts[0]
     snapshot = retained_fact.source_witness
@@ -754,9 +855,10 @@ def test_retained_input_is_deeply_immutable_and_exactly_restorable(
     with pytest.raises(TypeError, match="immutable"):
         metadata["language"] = "sv"
 
+    mutable_leaf.append("after")
+
     assert carrier.recompute_carrier_root() == carrier_root
     assert carrier.recompute_input_subject_root() == subject_root
-    _assert_account_input_reconstructs(outcome.account)
 
     restored_first = carrier.restore_plan_input()
     restored_second = carrier.restore_plan_input()
@@ -772,6 +874,20 @@ def test_retained_input_is_deeply_immutable_and_exactly_restorable(
     assert second_projection.record is not None
     assert first_projection.record is not second_projection.record
     assert type(first_projection.record.source_unit.semantic_metadata) is dict
+    first_predicate = (
+        restored_first.standalone_events.events[0].event.scope.predicates[0]
+    )
+    second_predicate = (
+        restored_second.standalone_events.events[0].event.scope.predicates[0]
+    )
+    assert first_predicate == {"probe": ["before"]}
+    assert second_predicate == first_predicate
+    assert first_predicate is not second_predicate
+    reconstructed = produce_finland_actual_enacted_fixed_date_plan(
+        plan_input=restored_first
+    )
+    assert type(reconstructed) is Produced
+    assert reconstructed.account == outcome.account
 
     changed_metadata = FrozenDict(
         {**dict(metadata), "retained_value_probe": "changed"}
@@ -1235,6 +1351,237 @@ def test_join_runtime_type_inputs_are_total_invalid_terminals(
         wrong_source_witness.terminal.reason
         is FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE
     )
+
+
+def _resolved_check_attribute_paths(
+    check_function: typing.Callable[
+        ..., plan_owner.FinlandActualEnactedFixedDateJoinCheckResult
+    ],
+    parameter_roots: Mapping[str, str],
+) -> frozenset[str]:
+    """Resolve direct and simply aliased parameter reads in one check AST."""
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(check_function)))
+    aliases = dict(parameter_roots)
+
+    def resolved_path(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Name):
+            return aliases.get(node.id)
+        if isinstance(node, ast.Attribute):
+            parent = resolved_path(node.value)
+            return f"{parent}.{node.attr}" if parent is not None else None
+        return None
+
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+            ):
+                path = resolved_path(node.value)
+                target = node.targets[0].id
+                if path is not None and aliases.get(target) != path:
+                    aliases[target] = path
+                    changed = True
+            elif isinstance(node, ast.comprehension) and isinstance(
+                node.target, ast.Name
+            ):
+                path = resolved_path(node.iter)
+                target = node.target.id
+                if path is not None:
+                    element_path = f"{path}[]"
+                    if aliases.get(target) != element_path:
+                        aliases[target] = element_path
+                        changed = True
+
+    called_attributes = {
+        id(node.func)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    paths: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute) or id(node) in called_attributes:
+            continue
+        path = resolved_path(node)
+        if path is not None:
+            paths.add(path)
+    return frozenset(paths)
+
+
+def test_runtime_type_shape_covers_every_nine_check_attribute_read(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    fact = primary_input.date_facts.facts[0]
+    check_parameters = (
+        (
+            plan_owner._checked_account_check,
+            {"checked": "checked", "occurrence": "occurrence"},
+        ),
+        (
+            plan_owner._source_witness_check,
+            {"occurrence": "occurrence", "projection": "source_witness"},
+        ),
+        (
+            plan_owner._source_domain_check,
+            {
+                "occurrence": "occurrence",
+                "projection": "source_witness",
+                "profile": "profile",
+            },
+        ),
+        (
+            plan_owner._occurrence_profile_check,
+            {"occurrence": "occurrence", "profile": "profile"},
+        ),
+        (
+            plan_owner._source_subject_check,
+            {
+                "occurrence": "occurrence",
+                "projection": "source_witness",
+                "qualification": "qualification",
+            },
+        ),
+        (
+            plan_owner._fixed_authority_check,
+            {"occurrence": "occurrence", "qualification": "qualification"},
+        ),
+        (
+            plan_owner._temporal_aggregate_check,
+            {
+                "qualification": "qualification",
+                "temporal": "temporal_authority",
+                "aggregate_root_matches": "aggregate_root_matches",
+            },
+        ),
+        (plan_owner._enacted_policy_check, {"policy": "policy"}),
+        (
+            plan_owner._w2a_noncomputation_check,
+            {"occurrence": "occurrence"},
+        ),
+    )
+    check_paths = frozenset().union(
+        *(
+            _resolved_check_attribute_paths(check_function, parameters)
+            for check_function, parameters in check_parameters
+        )
+    )
+    type_rows = plan_owner._relation_runtime_type_shape(
+        checked=primary_input.checked_handoff,
+        occurrence=fact.occurrence,
+        source_witness=fact.source_witness,
+        qualification=fact.qualification,
+        temporal_authority=fact.temporal_authority,
+        policy=primary_input.policy,
+        profile=primary_input.profile,
+        aggregate_root_matches=True,
+    )
+    type_paths = frozenset(row.path for row in type_rows)
+    assert check_paths <= type_paths, sorted(check_paths - type_paths)
+
+
+class _OtherLogicalKind(StrEnum):
+    ACT_XML = "act_xml"
+
+
+class _OtherSourceRole(StrEnum):
+    AMENDMENT = "amendment"
+
+
+class _OtherAvailability(StrEnum):
+    AVAILABLE_IN_BUNDLE = "available_in_bundle"
+
+
+@pytest.mark.parametrize(
+    "malformed_path",
+    (
+        "qualification.authority.source_ref",
+        "source_witness.source_statute",
+        "qualification.authority.activation_rule.kind",
+        "temporal_authority.effective_step",
+        "source_witness.record.source_record.logical_kind",
+        "source_witness.record.source_unit.source_role",
+        "source_witness.record.manifestation.availability",
+    ),
+)
+def test_runtime_type_shape_rejects_nested_enum_and_container_values_with_nine_rows(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    malformed_path: str,
+) -> None:
+    fact = primary_input.date_facts.facts[0]
+    source_witness = copy.copy(fact.source_witness)
+    qualification = copy.copy(fact.qualification)
+    temporal = copy.copy(fact.temporal_authority)
+    assert source_witness is not None and source_witness.record is not None
+    assert qualification is not None and qualification.authority is not None
+    assert temporal is not None
+
+    record = copy.copy(source_witness.record)
+    source_record = copy.copy(record.source_record)
+    source_unit = copy.copy(record.source_unit)
+    manifestation = copy.copy(record.manifestation)
+    authority = copy.copy(qualification.authority)
+    activation_rule = copy.copy(authority.activation_rule)
+    if malformed_path == "qualification.authority.source_ref":
+        object.__setattr__(authority, "source_ref", [])
+        object.__setattr__(qualification, "authority", authority)
+    elif malformed_path == "source_witness.source_statute":
+        object.__setattr__(source_witness, "source_statute", [])
+    elif malformed_path == "qualification.authority.activation_rule.kind":
+        object.__setattr__(activation_rule, "kind", [])
+        object.__setattr__(authority, "activation_rule", activation_rule)
+        object.__setattr__(qualification, "authority", authority)
+    elif malformed_path == "temporal_authority.effective_step":
+        object.__setattr__(temporal, "effective_step", [])
+    elif malformed_path == "source_witness.record.source_record.logical_kind":
+        object.__setattr__(source_record, "logical_kind", _OtherLogicalKind.ACT_XML)
+        object.__setattr__(record, "source_record", source_record)
+        object.__setattr__(source_witness, "record", record)
+    elif malformed_path == "source_witness.record.source_unit.source_role":
+        object.__setattr__(source_unit, "source_role", _OtherSourceRole.AMENDMENT)
+        object.__setattr__(record, "source_unit", source_unit)
+        object.__setattr__(source_witness, "record", record)
+    else:
+        assert malformed_path == "source_witness.record.manifestation.availability"
+        object.__setattr__(
+            manifestation,
+            "availability",
+            _OtherAvailability.AVAILABLE_IN_BUNDLE,
+        )
+        object.__setattr__(record, "manifestation", manifestation)
+        object.__setattr__(source_witness, "record", record)
+
+    joined = join_finland_actual_enacted_fixed_date_occurrence(
+        checked=primary_input.checked_handoff,
+        occurrence=fact.occurrence,
+        source_witness=source_witness,
+        qualification=qualification,
+        temporal_authority=temporal,
+        policy=primary_input.policy,
+        profile=primary_input.profile,
+    )
+    assert type(joined.terminal) is ActualEnactedFixedDateFactInvalid
+    assert (
+        joined.terminal.reason
+        is FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE
+    )
+    assert tuple(row.check for row in joined.check_results) == tuple(
+        FinlandActualEnactedFixedDateJoinCheck
+    )
+    assert all(
+        row.disposition is FinlandActualEnactedFixedDateJoinDisposition.INVALID
+        and row.reason is FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE
+        for row in joined.check_results
+    )
+
+
+def test_semantic_plan_module_contains_no_typing_cast() -> None:
+    source = inspect.getsource(plan_owner)
+    assert "cast(" not in source
+    assert "typing.cast" not in source
 
 
 @pytest.mark.parametrize(
