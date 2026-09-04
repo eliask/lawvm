@@ -2,6 +2,8 @@
 
 import copy
 import dataclasses
+import datetime as dt
+import hashlib
 import inspect
 import os
 import subprocess
@@ -14,8 +16,9 @@ import pytest
 
 import lawvm.finland.actual_enacted_fixed_date_plan as plan_owner
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
-from lawvm.core.provenance import OperationSource
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.temporal import (
+    ActivationRule,
     TemporalEvent,
     TemporalEventBindingMode,
     TemporalScope,
@@ -37,12 +40,16 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateCommittedContributionPopulation,
     FinlandActualEnactedFixedDateFactInput,
     FinlandActualEnactedFixedDateFactPopulation,
+    FinlandActualEnactedFixedDateJoinReason,
     FinlandActualEnactedFixedDateMigrationPopulation,
     FinlandActualEnactedFixedDatePlanInput,
+    FinlandActualEnactedFixedDatePlanInputSnapshot,
     FinlandActualEnactedFixedDatePlanProfile,
+    FinlandActualEnactedFixedDatePlanReason,
     FinlandActualEnactedFixedDateStandaloneEventPopulation,
     FinlandActualEnactedFixedDateJoinCheck,
     FinlandPlanComputationStatus,
+    IncludedExecutable,
     Invalid,
     InvalidStandaloneEvent,
     PlanContradicted,
@@ -67,11 +74,17 @@ from lawvm.finland.compiled_exact_section_replace_verification import (
 )
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.effective_date_authority import (
+    FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID,
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
+    CrossActCommencementResidual,
+    CrossSourceCommencementTrigger,
+    ExcludedTargetStateCommencement,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
     qualify_fixed_entry_into_force_authority,
 )
+from lawvm.finland.johtolause.surface_model import MetaClauseScope
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
@@ -223,6 +236,110 @@ def replication_input() -> FinlandActualEnactedFixedDatePlanInput:
     )
 
 
+def _input_with_exclusion_value(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+    marker: str,
+) -> FinlandActualEnactedFixedDatePlanInput:
+    """Change only the typed target-state exclusion in one retained fact."""
+
+    first = plan_input.date_facts.facts[0]
+    qualification = first.qualification
+    temporal_authority = first.temporal_authority
+    assert qualification is not None
+    authority = qualification.authority
+    assert authority is not None
+    clause_text = f"target-state commencement witness {marker}"
+    byte_offset = authority.source_anchor.byte_offset + 100 + len(marker)
+    exclusion = ExcludedTargetStateCommencement(
+        source_locator=(
+            "hcontainer:name=statuteTextWrapper/content/"
+            f"p[target-state@byte:{byte_offset}]"
+        ),
+        clause_text=clause_text,
+        surface_rule_id="meta_parse:commencement_target_provision",
+        scope=MetaClauseScope.TARGET_PROVISION,
+        source_anchor=SourceAnchor(
+            source_artifact_id=authority.source_ref,
+            byte_offset=byte_offset,
+            byte_len=len(clause_text.encode("utf-8")),
+            quote_hash=(
+                "sha256:"
+                + hashlib.sha256(clause_text.encode("utf-8")).hexdigest()
+            ),
+        ),
+    )
+    changed_authority = dataclasses.replace(
+        authority,
+        excluded_target_state_commencements=(exclusion,),
+    )
+    changed_qualification = dataclasses.replace(
+        qualification,
+        authority=changed_authority,
+        clause_snippet=changed_authority.clause_text,
+    )
+    assert temporal_authority is not None
+    changed_temporal_authority = dataclasses.replace(
+        temporal_authority,
+        fixed_entry_into_force_authority=changed_authority,
+    )
+    changed_fact = dataclasses.replace(
+        first,
+        qualification=changed_qualification,
+        temporal_authority=changed_temporal_authority,
+    )
+    return dataclasses.replace(
+        plan_input,
+        date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(
+            (changed_fact, *plan_input.date_facts.facts[1:])
+        ),
+    )
+
+
+def test_typed_authority_exclusions_are_injective_in_fact_and_account_identity(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    first_input = _input_with_exclusion_value(primary_input, "alpha")
+    second_input = _input_with_exclusion_value(primary_input, "beta")
+    first = produce_finland_actual_enacted_fixed_date_plan(plan_input=first_input)
+    second = produce_finland_actual_enacted_fixed_date_plan(plan_input=second_input)
+
+    assert type(first) is Produced
+    assert type(second) is Produced
+    assert first.plan.plan_value_root == second.plan.plan_value_root
+    assert first.account.plan_value_root == second.account.plan_value_root
+    assert (
+        first_input.date_facts.claimed_population_root
+        != second_input.date_facts.claimed_population_root
+    )
+    assert first.account.account_root != second.account.account_root
+    assert (
+        type(first.account.input_package)
+        is FinlandActualEnactedFixedDatePlanInputSnapshot
+    )
+    assert (
+        type(second.account.input_package)
+        is FinlandActualEnactedFixedDatePlanInputSnapshot
+    )
+    assert (
+        first.account.input_package.projection_root
+        != second.account.input_package.projection_root
+    )
+    assert (
+        first.account.input_package.input_subject_root
+        == first.account.input_subject_root
+    )
+    assert (
+        second.account.input_package.input_subject_root
+        == second.account.input_subject_root
+    )
+    first_facts = first.account.input_package.projection["date_facts"]
+    second_facts = second.account.input_package.projection["date_facts"]
+    assert first_facts != second_facts
+    with pytest.raises(TypeError):
+        first.account.input_package.projection["date_facts"] = second_facts
+    assert first.account.input_subject_root != second.account.input_subject_root
+
+
 def test_primary_join_and_disjoint_wave_are_exact(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
@@ -372,6 +489,183 @@ def test_join_negative_domain_matrix(
     assert type(joined.terminal) is expected
 
 
+def _cross_source_temporal_facts(
+    fact: FinlandActualEnactedFixedDateFactInput,
+) -> tuple[FixedEntryIntoForceQualification, AmendmentTemporalAuthority]:
+    trigger_source = "2027/11"
+    clause_text = (
+        "Tama myohempi saados tulee voimaan 1 paivana tammikuuta 2027."
+    )
+    activation_rule = ActivationRule(
+        kind="fixed_date",
+        effective_date="2027-01-01",
+        raw_text=clause_text,
+    )
+    trigger = CrossSourceCommencementTrigger(
+        target_statute_id=(
+            fact.occurrence.occurrence.source.request.affecting_work_id
+        ),
+        target_instrument_id=trigger_source,
+        trigger_source_ref=trigger_source,
+        trigger_source_provision_ref="entry-into-force",
+        clause_text=clause_text,
+        effective_date=dt.date(2027, 1, 1),
+        source_anchor=SourceAnchor(
+            source_artifact_id=trigger_source,
+            byte_offset=0,
+            byte_len=len(clause_text.encode("utf-8")),
+            quote_hash=(
+                "sha256:"
+                + hashlib.sha256(clause_text.encode("utf-8")).hexdigest()
+            ),
+        ),
+        activation_rule=activation_rule,
+    )
+    residual = CrossActCommencementResidual(
+        source_ref=trigger.target_statute_id,
+        reason_code="fi_cross_act_commencement_schedule_unqualified",
+        clause_snippet="foreign commencement remains outside this profile",
+    )
+    qualification = FixedEntryIntoForceQualification(
+        qualification_status=FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        reason_code=FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID,
+        clause_snippet=clause_text,
+        cross_source_commencement_trigger=trigger,
+        cross_act_commencement_residual=residual,
+    )
+    temporal_authority = AmendmentTemporalAuthority(
+        effective_date=trigger.effective_date,
+        expiry_date=None,
+        issue_date=None,
+        effective_step=FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
+        primary_activation_rule=trigger.activation_rule,
+        typed_contingent=False,
+        cross_source_commencement_trigger=trigger,
+    )
+    return qualification, temporal_authority
+
+
+def test_cross_source_temporal_family_is_excluded_but_absent_authority_is_unavailable(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    fact = primary_input.date_facts.facts[0]
+    qualification, temporal_authority = _cross_source_temporal_facts(fact)
+    excluded = join_finland_actual_enacted_fixed_date_occurrence(
+        checked=primary_input.checked_handoff,
+        occurrence=fact.occurrence,
+        source_witness=fact.source_witness,
+        qualification=qualification,
+        temporal_authority=temporal_authority,
+        policy=primary_input.policy,
+        profile=primary_input.profile,
+    )
+    assert type(excluded.terminal) is ActualEnactedFixedDateDomainExcluded
+    assert (
+        excluded.terminal.reason
+        is FinlandActualEnactedFixedDateJoinReason.TEMPORAL_FAMILY_EXCLUDED
+    )
+
+    absent = FixedEntryIntoForceQualification(
+        qualification_status=FixedEntryIntoForceQualificationStatus.ABSENT,
+        reason_code="fi_entry_into_force_source_unavailable",
+    )
+    unavailable = join_finland_actual_enacted_fixed_date_occurrence(
+        checked=primary_input.checked_handoff,
+        occurrence=fact.occurrence,
+        source_witness=fact.source_witness,
+        qualification=absent,
+        temporal_authority=None,
+        policy=primary_input.policy,
+        profile=primary_input.profile,
+    )
+    assert type(unavailable.terminal) is ActualEnactedFixedDateFactUnavailable
+
+
+def test_missing_fact_runs_each_join_and_preserves_stale_w2a_invalidity(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    stale_account = copy.copy(primary_input.checked_handoff.account)
+    object.__setattr__(stale_account, "account_root", "sha256:" + "0" * 64)
+    stale_checked = copy.copy(primary_input.checked_handoff)
+    object.__setattr__(stale_checked, "account", stale_account)
+    empty_facts = FinlandActualEnactedFixedDateFactPopulation.from_facts(())
+    result = produce_finland_actual_enacted_fixed_date_plan(
+        plan_input=dataclasses.replace(
+            primary_input,
+            checked_handoff=stale_checked,
+            date_facts=empty_facts,
+        )
+    )
+
+    assert type(result) is PlanUnavailable
+    positives = tuple(
+        terminal
+        for terminal in stale_account.member_terminals
+        if type(terminal) is CompiledExactSectionReplace
+    )
+    assert len(result.account.joins) == len(positives)
+    assert all(
+        type(joined.terminal) is ActualEnactedFixedDateFactInvalid
+        for joined in result.account.joins
+    )
+    for joined in result.account.joins:
+        terminal = joined.terminal
+        assert type(terminal) is ActualEnactedFixedDateFactInvalid
+        assert terminal.reason is FinlandActualEnactedFixedDateJoinReason.STALE_W2A_ROOT
+    assert len(result.account.occurrence_terminals) == len(positives)
+    assert all(
+        type(row.terminal) is Invalid
+        and row.terminal.reason
+        is FinlandActualEnactedFixedDatePlanReason.JOIN_INVALID
+        for row in result.account.occurrence_terminals
+    )
+    invalid_residuals = tuple(
+        residual
+        for residual in result.account.residuals
+        if residual.reason is FinlandActualEnactedFixedDatePlanReason.JOIN_INVALID
+    )
+    assert len(invalid_residuals) == 1
+    assert invalid_residuals[0].unit_ref == stale_account.account_root
+
+
+def test_join_runtime_type_inputs_are_total_invalid_terminals(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    fact = primary_input.date_facts.facts[0]
+    wrong_occurrence = join_finland_actual_enacted_fixed_date_occurrence(
+        checked=primary_input.checked_handoff,
+        occurrence=object(),  # ty: ignore[invalid-argument-type]
+        source_witness=fact.source_witness,
+        qualification=fact.qualification,
+        temporal_authority=fact.temporal_authority,
+        policy=primary_input.policy,
+        profile=primary_input.profile,
+    )
+    assert type(wrong_occurrence.terminal) is ActualEnactedFixedDateFactInvalid
+    assert (
+        wrong_occurrence.terminal.reason
+        is FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE
+    )
+
+    wrong_source_witness = join_finland_actual_enacted_fixed_date_occurrence(
+        checked=primary_input.checked_handoff,
+        occurrence=fact.occurrence,
+        source_witness=object(),  # ty: ignore[invalid-argument-type]
+        qualification=fact.qualification,
+        temporal_authority=fact.temporal_authority,
+        policy=primary_input.policy,
+        profile=primary_input.profile,
+    )
+    assert (
+        type(wrong_source_witness.terminal)
+        is ActualEnactedFixedDateFactInvalid
+    )
+    assert (
+        wrong_source_witness.terminal.reason
+        is FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE
+    )
+
+
 @pytest.mark.parametrize(
     "role",
     (SourceRole.PREPARATORY, SourceRole.CURRENT_CONSOLIDATION_ORACLE),
@@ -485,8 +779,26 @@ def test_all_excluded_invalid_unavailable_and_contradicted_outcomes_are_total(
         )
     )
     assert type(invalid) is PlanUnavailable
+    duplicate_rows = tuple(
+        row
+        for row in invalid.account.occurrence_terminals
+        if row.occurrence_id == first.occurrence.occurrence.occurrence_id
+    )
+    assert len(duplicate_rows) == 1
+    duplicate_terminal = duplicate_rows[0].terminal
+    assert type(duplicate_terminal) is Unavailable
+    assert (
+        duplicate_terminal.reason
+        is FinlandActualEnactedFixedDatePlanReason.DUPLICATE_FACT
+    )
     assert any(
-        type(row.terminal) is Invalid for row in invalid.account.occurrence_terminals
+        type(row.terminal) is IncludedExecutable
+        for row in invalid.account.occurrence_terminals
+    )
+    assert any(
+        residual.reason
+        is FinlandActualEnactedFixedDatePlanReason.DUPLICATE_FACT
+        for residual in invalid.account.residuals
     )
 
     stale_population = dataclasses.replace(

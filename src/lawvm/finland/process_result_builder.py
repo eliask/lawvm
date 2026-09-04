@@ -419,18 +419,38 @@ class ProcessResultBuilder:
     _checked_compiled_exact_section_replace_state: (
         _CheckedCompiledExactSectionReplaceHandoffState
     ) = field(
-        default=_CheckedCompiledExactSectionReplaceHandoffState.EMPTY,
         init=False,
         repr=False,
     )
 
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "_checked_compiled_exact_section_replace_state",
+            _CheckedCompiledExactSectionReplaceHandoffState.EMPTY,
+        )
+
     def __setattr__(self, name: str, value: object) -> None:
-        if name == "_checked_compiled_exact_section_replace":
+        if name in {
+            "_checked_compiled_exact_section_replace",
+            "_checked_compiled_exact_section_replace_state",
+        }:
             raise FinlandCompiledExactSectionReplaceHandoffSlotReassignment(
                 "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_SLOT_REASSIGNMENT: "
                 "use the single retention and consumption operations"
             )
         object.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in {
+            "_checked_compiled_exact_section_replace",
+            "_checked_compiled_exact_section_replace_state",
+        }:
+            raise FinlandCompiledExactSectionReplaceHandoffSlotReassignment(
+                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_SLOT_REASSIGNMENT: "
+                "use the single retention and consumption operations"
+            )
+        object.__delattr__(self, name)
 
     def retain_checked_compiled_exact_section_replace(
         self,
@@ -453,8 +473,10 @@ class ProcessResultBuilder:
             "_checked_compiled_exact_section_replace",
             checked_result,
         )
-        self._checked_compiled_exact_section_replace_state = (
-            _CheckedCompiledExactSectionReplaceHandoffState.RETAINED
+        object.__setattr__(
+            self,
+            "_checked_compiled_exact_section_replace_state",
+            _CheckedCompiledExactSectionReplaceHandoffState.RETAINED,
         )
 
     def _consume_checked_compiled_exact_section_replace(
@@ -480,8 +502,10 @@ class ProcessResultBuilder:
         if type(checked_result) is not FinlandCheckedCompiledExactSectionReplace:
             raise TypeError("retained compiled Replace handoff must be exactly typed")
         object.__delattr__(self, "_checked_compiled_exact_section_replace")
-        self._checked_compiled_exact_section_replace_state = (
-            _CheckedCompiledExactSectionReplaceHandoffState.CONSUMED
+        object.__setattr__(
+            self,
+            "_checked_compiled_exact_section_replace_state",
+            _CheckedCompiledExactSectionReplaceHandoffState.CONSUMED,
         )
         return checked_result
 

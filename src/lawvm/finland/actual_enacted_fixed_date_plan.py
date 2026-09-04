@@ -7,6 +7,7 @@ mutable legal state, bind targets, apply mutations, or write history/PIT.
 """
 
 import datetime as dt
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import combinations
@@ -19,6 +20,7 @@ from lawvm.core.branch_authority import (
     ENACTED_AUTHORITY,
     UNKNOWN_AUTHORITY_CONTEXT,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import LegalAddress
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.source_lane import SourceLaneSelectionEvidence
@@ -40,6 +42,10 @@ from lawvm.finland.compiled_exact_section_replace_verification import (
 )
 from lawvm.finland.effective_date_authority import (
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    CrossActCommencementChange,
+    CrossActCommencementResidual,
+    CrossSourceCommencementTrigger,
+    ExcludedTargetStateCommencement,
     FixedEntryIntoForceAuthority,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
@@ -64,7 +70,7 @@ from lawvm.finland.source_revision_physical_occurrence import (
     FINLAND_SOURCE_FORMULA_OCCURRENCE_DISCRIMINATOR,
     FinlandSourceFormulaOccurrenceProfile,
 )
-from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.source import (
     Availability,
@@ -82,6 +88,7 @@ _JOIN_RULE_ID = "fi.actual_enacted_fixed_date_occurrence_join.v1"
 _DEPENDENCY_RULE_ID = "fi.actual_enacted_fixed_date.same_date_dependency.v1"
 _CONFLICT_RULE_ID = "fi.actual_enacted_fixed_date.overlapping_write_region.v1"
 _INPUT_SUBJECT_DOMAIN = "fi.actual_enacted_fixed_date_plan.input_subject.v1"
+_INPUT_PACKAGE_DOMAIN = "fi.actual_enacted_fixed_date_plan.input_package.v1"
 _JOIN_FACT_POPULATION_DOMAIN = "fi.actual_enacted_fixed_date_plan.join_facts.v1"
 _JOIN_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_join.v1"
 _OCCURRENCE_TERMINAL_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_terminal.v1"
@@ -189,10 +196,95 @@ def _authority_projection(
         "effective_date": authority.effective_date.isoformat(),
         "activation_rule": _activation_projection(authority.activation_rule),
         "source_anchor": authority.source_anchor.as_jsonable(),
-        "excluded_target_state_commencement_count": len(
-            authority.excluded_target_state_commencements
-        ),
+        "excluded_target_state_commencements": [
+            _excluded_target_state_projection(exclusion)
+            for exclusion in authority.excluded_target_state_commencements
+        ],
         "rule_id": authority.rule_id,
+    }
+
+
+def _excluded_target_state_projection(
+    exclusion: ExcludedTargetStateCommencement,
+) -> dict[str, JsonValue]:
+    if type(exclusion) is not ExcludedTargetStateCommencement:
+        raise TypeError("fixed-date exclusion must be exactly typed")
+    return {
+        "source_locator": exclusion.source_locator,
+        "clause_text": exclusion.clause_text,
+        "surface_rule_id": exclusion.surface_rule_id,
+        "scope": exclusion.scope.value,
+        "source_anchor": exclusion.source_anchor.as_jsonable(),
+        "rule_id": exclusion.rule_id,
+    }
+
+
+def _cross_source_commencement_projection(
+    trigger: CrossSourceCommencementTrigger | None,
+) -> JsonValue:
+    if trigger is None:
+        return None
+    if type(trigger) is not CrossSourceCommencementTrigger:
+        raise TypeError("cross-source trigger must be exactly typed")
+    return {
+        "target_statute_id": trigger.target_statute_id,
+        "target_instrument_id": trigger.target_instrument_id,
+        "trigger_source_ref": trigger.trigger_source_ref,
+        "trigger_source_provision_ref": trigger.trigger_source_provision_ref,
+        "clause_text": trigger.clause_text,
+        "effective_date": trigger.effective_date.isoformat(),
+        "source_anchor": trigger.source_anchor.as_jsonable(),
+        "activation_rule": _activation_projection(trigger.activation_rule),
+        "rule_id": trigger.rule_id,
+    }
+
+
+def _cross_act_change_projection(
+    change: CrossActCommencementChange | None,
+) -> JsonValue:
+    if change is None:
+        return None
+    if type(change) is not CrossActCommencementChange:
+        raise TypeError("cross-act commencement change must be exactly typed")
+    return {
+        "source_ref": change.source_ref,
+        "target_statute": change.target_statute,
+        "default_effective_date": change.default_effective_date.isoformat(),
+        "target_address": _address_projection(change.target_address),
+        "exception_effective_date": change.exception_effective_date.isoformat(),
+        "exception_temporal_qualifier": change.exception_temporal_qualifier.value,
+        "schedule_clause_text": change.schedule_clause_text,
+        "source_locator": change.source_locator,
+        "source_anchor": change.source_anchor.as_jsonable(),
+        "operative_clause_text": change.operative_clause_text,
+        "operative_verb": change.operative_verb.value,
+        "operative_verb_text": change.operative_verb_text,
+        "operative_source_locator": change.operative_source_locator,
+        "operative_source_anchor": change.operative_source_anchor.as_jsonable(),
+        "affected_document_href": change.affected_document_href,
+        "affected_document_source_locator": (
+            change.affected_document_source_locator
+        ),
+        "affected_document_source_anchor": (
+            change.affected_document_source_anchor.as_jsonable()
+        ),
+        "rule_id": change.rule_id,
+    }
+
+
+def _cross_act_residual_projection(
+    residual: CrossActCommencementResidual | None,
+) -> JsonValue:
+    if residual is None:
+        return None
+    if type(residual) is not CrossActCommencementResidual:
+        raise TypeError("cross-act commencement residual must be exactly typed")
+    return {
+        "source_ref": residual.source_ref,
+        "reason_code": residual.reason_code,
+        "clause_snippet": residual.clause_snippet,
+        "source_locator": residual.source_locator,
+        "replay_authorized": residual.replay_authorized,
     }
 
 
@@ -212,13 +304,17 @@ def _qualification_projection(
             if qualification.authority is not None
             else None
         ),
-        "has_cross_source_trigger": (
-            qualification.cross_source_commencement_trigger is not None
+        "cross_source_commencement_trigger": (
+            _cross_source_commencement_projection(
+                qualification.cross_source_commencement_trigger
+            )
         ),
-        "has_cross_act_change": qualification.cross_act_commencement_change
-        is not None,
-        "has_cross_act_residual": qualification.cross_act_commencement_residual
-        is not None,
+        "cross_act_commencement_change": _cross_act_change_projection(
+            qualification.cross_act_commencement_change
+        ),
+        "cross_act_commencement_residual": _cross_act_residual_projection(
+            qualification.cross_act_commencement_residual
+        ),
     }
 
 
@@ -255,8 +351,11 @@ def _temporal_authority_projection(
             if authority.fixed_entry_into_force_authority is not None
             else None
         ),
-        "has_cross_source_trigger": authority.cross_source_commencement_trigger
-        is not None,
+        "cross_source_commencement_trigger": (
+            _cross_source_commencement_projection(
+                authority.cross_source_commencement_trigger
+            )
+        ),
     }
 
 
@@ -267,14 +366,47 @@ def _source_projection(
         return None
     if type(projection) is not FiSourceWitnessProjection:
         raise TypeError("source projection must be exactly typed")
+    record = projection.record
     return {
         "source_statute": projection.source_statute,
         "record": (
-            projection.record.to_canonical_dict()
-            if projection.record is not None
+            {
+                "source_record": record.source_record.to_canonical_dict(),
+                "source_unit": record.source_unit.to_canonical_dict(),
+                "manifestation": record.manifestation.to_canonical_dict(),
+                "lane_selection": {
+                    "rule_id": record.lane_selection.rule_id,
+                    "phase": record.lane_selection.phase,
+                    "reason": record.lane_selection.reason,
+                    "selected_lane": record.lane_selection.selected_lane,
+                    "selected_locator": record.lane_selection.selected_locator,
+                    "blocking": record.lane_selection.blocking,
+                    "strict_disposition": record.lane_selection.strict_disposition,
+                    "quirks_disposition": (
+                        record.lane_selection.quirks_disposition.value
+                    ),
+                    "detail": dict(record.lane_selection.detail),
+                    "attempts": [
+                        {
+                            "lane": attempt.lane,
+                            "locator": attempt.locator,
+                            "lane_attempt_status": attempt.lane_attempt_status,
+                            "detail": dict(attempt.detail),
+                        }
+                        for attempt in record.lane_selection.attempts
+                    ],
+                },
+                "residuals": [
+                    residual.to_canonical_dict() for residual in record.residuals
+                ],
+                "record_leaf_hash": record.record_leaf_hash,
+            }
+            if record is not None
             else None
         ),
-        "residual_ids": [residual.recompute_id() for residual in projection.residuals],
+        "residuals": [
+            residual.to_canonical_dict() for residual in projection.residuals
+        ],
     }
 
 
@@ -407,10 +539,7 @@ def _join_fact_population_root(
             "schema": "lawvm.fi.actual_enacted_fixed_date_join_facts.v1",
             "facts": sorted(
                 (_fact_projection(fact) for fact in facts),
-                key=lambda row: (
-                    str(row["occurrence_id"]),
-                    str(row["replace_action_root"]),
-                ),
+                key=canonical_json_bytes,
             ),
         },
     )
@@ -549,7 +678,7 @@ def _event_population_root(events: tuple[TemporalStandaloneEvent, ...]) -> str:
             "schema": "lawvm.fi.actual_enacted_fixed_date_events.v1",
             "events": sorted(
                 (_event_projection(event) for event in events),
-                key=lambda row: (str(row["execution_date"]), str(row["event_id"])),
+                key=canonical_json_bytes,
             ),
         },
     )
@@ -1197,6 +1326,13 @@ def _fixed_authority_check(
         )
     authority = qualification.authority
     if authority is None:
+        if qualification.cross_source_commencement_trigger is not None:
+            return _failed(
+                check,
+                FinlandActualEnactedFixedDateJoinDisposition.DOMAIN_EXCLUDED,
+                FinlandActualEnactedFixedDateJoinReason.TEMPORAL_FAMILY_EXCLUDED,
+                qualification.cross_source_commencement_trigger.rule_id,
+            )
         return _failed(
             check,
             FinlandActualEnactedFixedDateJoinDisposition.UNAVAILABLE,
@@ -1253,7 +1389,27 @@ def _temporal_aggregate_check(
             FinlandActualEnactedFixedDateJoinDisposition.INVALID,
             FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE,
         )
-    if qualification is None or qualification.authority is None:
+    if qualification is None:
+        return _passed(check)
+    qualification_trigger = qualification.cross_source_commencement_trigger
+    if qualification_trigger is not None:
+        if (
+            temporal.cross_source_commencement_trigger == qualification_trigger
+            and temporal.fixed_entry_into_force_authority is None
+        ):
+            return _failed(
+                check,
+                FinlandActualEnactedFixedDateJoinDisposition.DOMAIN_EXCLUDED,
+                FinlandActualEnactedFixedDateJoinReason.TEMPORAL_FAMILY_EXCLUDED,
+                qualification_trigger.rule_id,
+            )
+        return _failed(
+            check,
+            FinlandActualEnactedFixedDateJoinDisposition.CONTRADICTED,
+            FinlandActualEnactedFixedDateJoinReason.TEMPORAL_AGGREGATE_DISAGREEMENT,
+            qualification_trigger.rule_id,
+        )
+    if qualification.authority is None:
         return _passed(check)
     authority = qualification.authority
     if temporal.fixed_entry_into_force_authority is None:
@@ -1355,23 +1511,103 @@ def join_finland_actual_enacted_fixed_date_occurrence(
 ) -> FinlandActualEnactedFixedDateOccurrenceJoin:
     """Evaluate the fixed nine-check relation without minting authority."""
 
-    occurrence_id = occurrence.occurrence.occurrence_id
-    replace_action_root = occurrence.occurrence.construction.replace_action_root
-    checks = (
-        _checked_account_check(checked, occurrence),
-        _source_witness_check(occurrence, source_witness),
-        _source_domain_check(occurrence, source_witness, profile),
-        _occurrence_profile_check(occurrence, profile),
-        _source_subject_check(occurrence, source_witness, qualification),
-        _fixed_authority_check(occurrence, qualification),
-        _temporal_aggregate_check(
-            qualification,
-            temporal_authority,
-            aggregate_root_matches=aggregate_root_matches,
-        ),
-        _enacted_policy_check(policy),
-        _w2a_noncomputation_check(occurrence),
-    )
+    runtime_invalid_inputs: list[str] = []
+    if type(checked) is not FinlandCheckedCompiledExactSectionReplace:
+        runtime_invalid_inputs.append("checked")
+    if type(occurrence) is not CompiledExactSectionReplace:
+        runtime_invalid_inputs.append("occurrence")
+    if (
+        source_witness is not None
+        and type(source_witness) is not FiSourceWitnessProjection
+    ):
+        runtime_invalid_inputs.append("source_witness")
+    if (
+        qualification is not None
+        and type(qualification) is not FixedEntryIntoForceQualification
+    ):
+        runtime_invalid_inputs.append("qualification")
+    if (
+        temporal_authority is not None
+        and type(temporal_authority) is not AmendmentTemporalAuthority
+    ):
+        runtime_invalid_inputs.append("temporal_authority")
+    if type(policy) is not BranchContext:
+        runtime_invalid_inputs.append("policy")
+    if type(profile) is not FinlandActualEnactedFixedDatePlanProfile:
+        runtime_invalid_inputs.append("profile")
+    if type(aggregate_root_matches) is not bool:
+        runtime_invalid_inputs.append("aggregate_root_matches")
+
+    if type(occurrence) is CompiledExactSectionReplace:
+        occurrence_id = occurrence.occurrence.occurrence_id
+        replace_action_root = occurrence.occurrence.construction.replace_action_root
+    else:
+        occurrence_id = leaf_hash(
+            _JOIN_DOMAIN,
+            {
+                "schema": "lawvm.fi.actual_enacted_fixed_date_invalid_input.v1",
+                "field": "occurrence",
+            },
+        )
+        replace_action_root = leaf_hash(
+            _JOIN_DOMAIN,
+            {
+                "schema": "lawvm.fi.actual_enacted_fixed_date_invalid_input.v1",
+                "field": "replace_action",
+            },
+        )
+
+    if runtime_invalid_inputs:
+        checks = tuple(
+            _failed(
+                check,
+                FinlandActualEnactedFixedDateJoinDisposition.INVALID,
+                FinlandActualEnactedFixedDateJoinReason.RUNTIME_TYPE,
+                *runtime_invalid_inputs,
+            )
+            for check in FinlandActualEnactedFixedDateJoinCheck
+        )
+    else:
+        evaluators: tuple[
+            Callable[[], FinlandActualEnactedFixedDateJoinCheckResult], ...
+        ] = (
+            lambda: _checked_account_check(checked, occurrence),
+            lambda: _source_witness_check(occurrence, source_witness),
+            lambda: _source_domain_check(occurrence, source_witness, profile),
+            lambda: _occurrence_profile_check(occurrence, profile),
+            lambda: _source_subject_check(
+                occurrence, source_witness, qualification
+            ),
+            lambda: _fixed_authority_check(occurrence, qualification),
+            lambda: _temporal_aggregate_check(
+                qualification,
+                temporal_authority,
+                aggregate_root_matches=aggregate_root_matches,
+            ),
+            lambda: _enacted_policy_check(policy),
+            lambda: _w2a_noncomputation_check(occurrence),
+        )
+        evaluated: list[FinlandActualEnactedFixedDateJoinCheckResult] = []
+        for evaluator in evaluators:
+            result = evaluator()
+            evaluated.append(result)
+            if (
+                result.disposition
+                is FinlandActualEnactedFixedDateJoinDisposition.INVALID
+            ):
+                evaluated.extend(
+                    _failed(
+                        check,
+                        FinlandActualEnactedFixedDateJoinDisposition.INVALID,
+                        result.reason,
+                        *result.witness_refs,
+                    )
+                    for check in tuple(FinlandActualEnactedFixedDateJoinCheck)[
+                        len(evaluated) :
+                    ]
+                )
+                break
+        checks = tuple(evaluated)
     selected: FinlandActualEnactedFixedDateJoinCheckResult | None = None
     for disposition in _JOIN_PRECEDENCE:
         selected = next(
@@ -1805,6 +2041,183 @@ class FinlandActualEnactedFixedDatePlanInput:
             raise TypeError("plan input package requires exact immutable carriers")
 
 
+def _checked_handoff_projection(
+    checked: FinlandCheckedCompiledExactSectionReplace,
+) -> dict[str, JsonValue]:
+    if type(checked) is not FinlandCheckedCompiledExactSectionReplace:
+        raise TypeError("checked handoff projection requires the exact carrier")
+    account = checked.account
+    agreement = checked.agreement
+    terminals: list[dict[str, JsonValue]] = []
+    for terminal in account.member_terminals:
+        relation = terminal.source_relation
+        if type(terminal) is CompiledExactSectionReplace:
+            terminals.append(
+                {
+                    "terminal": "compiled_exact_section_replace",
+                    "source_order": relation.source_order,
+                    "occurrence_id": terminal.occurrence.occurrence_id,
+                    "replace_action_root": (
+                        terminal.occurrence.construction.replace_action_root
+                    ),
+                    "member_effect_root": relation.member_effect.effect_root,
+                    "lookup_attempt_root": relation.lookup_attempt.attempt_root,
+                }
+            )
+        elif type(terminal) is NonPositiveMember:
+            terminals.append(
+                {
+                    "terminal": "non_positive_member",
+                    "source_order": relation.source_order,
+                    "disposition": terminal.disposition.value,
+                    "member_effect_root": relation.member_effect.effect_root,
+                    "lookup_attempt_root": relation.lookup_attempt.attempt_root,
+                }
+            )
+        else:
+            raise TypeError("checked handoff terminal is outside the closed algebra")
+    coverage = account.coverage
+    return {
+        "account": {
+            "source_population_root": account.source_population.population_root,
+            "formula_account_root": account.source_population.formula_account_root,
+            "source_expression_observation_root": (
+                account.source_population.source_expression_observation_root
+            ),
+            "coordinate_observation_root": (
+                account.source_population.coordinate_observation_root
+            ),
+            "payload_lookup_account_root": (
+                account.source_population.payload_lookup_account.account_root
+            ),
+            "successful_population_root": account.successful_population_root,
+            "account_root": account.account_root,
+            "member_terminals": sorted(
+                terminals,
+                key=lambda row: int(row["source_order"]),
+            ),
+            "upstream_residuals": [
+                {
+                    "residual_id": residual.residual_id,
+                    "residual_kind": residual.residual_kind.value,
+                    "source_population_root": residual.source_population_root,
+                    "unit_occurrence_index": residual.unit_occurrence_index,
+                    "unit_root": (
+                        residual.excess_lookup_attempt.attempt_root
+                        if residual.excess_lookup_attempt is not None
+                        else residual.invalid_input_commitment.commitment_root
+                        if residual.invalid_input_commitment is not None
+                        else None
+                    ),
+                }
+                for residual in account.upstream_residuals
+            ],
+            "coverage": {
+                "input_member_total": coverage.input_member_total,
+                "member_terminal_total": coverage.member_terminal_total,
+                "positive_terminal_total": coverage.positive_terminal_total,
+                "non_positive_terminal_total": coverage.non_positive_terminal_total,
+                "upstream_residual_input_total": (
+                    coverage.upstream_residual_input_total
+                ),
+                "upstream_residual_terminal_total": (
+                    coverage.upstream_residual_terminal_total
+                ),
+                "output_terminal_total": coverage.output_terminal_total,
+            },
+        },
+        "agreement": {
+            "checker_id": agreement.checker_id,
+            "boundary": agreement.boundary,
+            "checked_population_root": agreement.checked_population_root,
+            "occurrence_ids": list(agreement.occurrence_ids),
+            "replace_action_roots": list(agreement.replace_action_roots),
+            "successful_population_root": agreement.successful_population_root,
+            "account_root": agreement.account_root,
+            "input_member_total": agreement.input_member_total,
+            "positive_terminal_total": agreement.positive_terminal_total,
+            "non_positive_terminal_total": agreement.non_positive_terminal_total,
+            "upstream_residual_terminal_total": (
+                agreement.upstream_residual_terminal_total
+            ),
+        },
+    }
+
+
+def _input_package_projection(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+) -> dict[str, JsonValue]:
+    if type(plan_input) is not FinlandActualEnactedFixedDatePlanInput:
+        raise TypeError("input package projection requires the exact carrier")
+    return {
+        "schema": "lawvm.fi.actual_enacted_fixed_date_input_package.v1",
+        "checked_handoff": _checked_handoff_projection(plan_input.checked_handoff),
+        "date_facts": {
+            "claimed_population_root": plan_input.date_facts.claimed_population_root,
+            "facts": sorted(
+                (
+                    _fact_projection(fact)
+                    for fact in plan_input.date_facts.facts
+                ),
+                key=canonical_json_bytes,
+            ),
+        },
+        "standalone_events": {
+            "claimed_population_root": (
+                plan_input.standalone_events.claimed_population_root
+            ),
+            "events": sorted(
+                (
+                    _event_projection(event)
+                    for event in plan_input.standalone_events.events
+                ),
+                key=canonical_json_bytes,
+            ),
+        },
+        "profile": _profile_projection(plan_input.profile),
+        "policy": _policy_projection(plan_input.policy),
+        "migrations": {
+            "claimed_population_root": plan_input.migrations.claimed_population_root,
+            "unit_refs": sorted(plan_input.migrations.unit_refs),
+        },
+        "committed_contributions": {
+            "claimed_population_root": (
+                plan_input.committed_contributions.claimed_population_root
+            ),
+            "unit_refs": sorted(plan_input.committed_contributions.unit_refs),
+        },
+    }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandActualEnactedFixedDatePlanInputSnapshot:
+    """Deeply immutable canonical input package retained by the account."""
+
+    projection: FrozenDict[JsonValue]
+    projection_root: str
+    input_subject_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.projection) is not FrozenDict:
+            raise TypeError("plan input snapshot projection must be exactly frozen")
+        _require_root(self.projection_root, "plan input snapshot projection root")
+        _require_root(self.input_subject_root, "plan input snapshot subject root")
+        if leaf_hash(_INPUT_PACKAGE_DOMAIN, self.projection) != self.projection_root:
+            raise ValueError("plan input snapshot projection root is stale")
+
+
+def _snapshot_plan_input(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+) -> FinlandActualEnactedFixedDatePlanInputSnapshot:
+    projection = FrozenDict(_input_package_projection(plan_input))
+    return FinlandActualEnactedFixedDatePlanInputSnapshot(
+        projection=projection,
+        projection_root=leaf_hash(_INPUT_PACKAGE_DOMAIN, projection),
+        input_subject_root=_input_subject_root(plan_input),
+    )
+
+
 def consume_finland_actual_enacted_fixed_date_plan_input(
     *,
     result_builder: ProcessResultBuilder,
@@ -1865,24 +2278,26 @@ def _input_subject_root(plan_input: FinlandActualEnactedFixedDatePlanInput) -> s
 
 def _plan_member_ref(
     *,
-    input_subject_root: str,
     occurrence_id: str,
     replace_action_root: str,
 ) -> str:
     return leaf_hash(
         _MEMBER_REF_DOMAIN,
         {
-            "input_subject_root": input_subject_root,
+            "schema": "lawvm.fi.actual_enacted_fixed_date_member_ref.v1",
             "occurrence_id": occurrence_id,
             "replace_action_root": replace_action_root,
         },
     )
 
 
-def _event_ref(*, input_subject_root: str, event_id: str) -> str:
+def _event_ref(*, standalone: TemporalStandaloneEvent) -> str:
     return leaf_hash(
         _EVENT_REF_DOMAIN,
-        {"input_subject_root": input_subject_root, "event_id": event_id},
+        {
+            "schema": "lawvm.fi.actual_enacted_fixed_date_event_ref.v1",
+            "event": _event_projection(standalone),
+        },
     )
 
 
@@ -2100,6 +2515,7 @@ class FinlandActualEnactedFixedDatePlan:
 class FinlandActualEnactedFixedDatePlanAccount:
     producer_id: str
     input_subject_root: str
+    input_package: FinlandActualEnactedFixedDatePlanInputSnapshot
     joins: tuple[FinlandActualEnactedFixedDateOccurrenceJoin, ...]
     occurrence_terminals: tuple[
         FinlandActualEnactedFixedDateOccurrenceTerminalRow, ...
@@ -2133,6 +2549,15 @@ class FinlandActualEnactedFixedDatePlanAccount:
 
     authorizes_mutation = False
     replay_authorized = False
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.input_package)
+            is not FinlandActualEnactedFixedDatePlanInputSnapshot
+        ):
+            raise TypeError("plan account input package must be exactly typed")
+        if self.input_package.input_subject_root != self.input_subject_root:
+            raise ValueError("plan account input package does not join its subject root")
 
 
 @final
@@ -2268,7 +2693,6 @@ def _topological_linearization(
 def _event_terminal(
     *,
     standalone: TemporalStandaloneEvent,
-    input_subject_root: str,
     stale_population: bool,
     duplicate: bool,
     affected_works: frozenset[str],
@@ -2353,10 +2777,7 @@ def _event_terminal(
             ),
             None,
         )
-    event_ref = _event_ref(
-        input_subject_root=input_subject_root,
-        event_id=standalone.event_id,
-    )
+    event_ref = _event_ref(standalone=standalone)
     return (
         IncludedStandaloneEvent(
             event_ref=event_ref,
@@ -2442,6 +2863,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
     checked = plan_input.checked_handoff
     account = checked.account
     input_subject_root = _input_subject_root(plan_input)
+    input_package = _snapshot_plan_input(plan_input)
     residuals: list[FinlandActualEnactedFixedDatePlanResidual] = []
 
     try:
@@ -2457,7 +2879,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
         for terminal in account.member_terminals
         if type(terminal) is CompiledExactSectionReplace
     )
-    if not w2a_valid and not positives:
+    if not w2a_valid:
         residuals.append(
             FinlandActualEnactedFixedDatePlanResidual(
                 reason=FinlandActualEnactedFixedDatePlanReason.JOIN_INVALID,
@@ -2470,6 +2892,16 @@ def produce_finland_actual_enacted_fixed_date_plan(
         plan_input.date_facts.claimed_population_root
         == plan_input.date_facts.recompute_population_root()
     )
+    if not fact_root_matches:
+        residuals.append(
+            FinlandActualEnactedFixedDatePlanResidual(
+                reason=(
+                    FinlandActualEnactedFixedDatePlanReason.STALE_FACT_POPULATION_ROOT
+                ),
+                unit_ref=plan_input.date_facts.claimed_population_root,
+                contradicted=True,
+            )
+        )
     facts_by_key: dict[
         tuple[str, str], list[FinlandActualEnactedFixedDateFactInput]
     ] = {}
@@ -2505,35 +2937,27 @@ def produce_finland_actual_enacted_fixed_date_plan(
         occurrence = positive.occurrence
         key = (occurrence.occurrence_id, occurrence.construction.replace_action_root)
         matching_facts = facts_by_key[key] if key in facts_by_key else []
-        if not matching_facts:
-            terminal_rows.append(
-                FinlandActualEnactedFixedDateOccurrenceTerminalRow(
-                    occurrence_id=occurrence.occurrence_id,
-                    terminal=Unavailable(
-                        reason=FinlandActualEnactedFixedDatePlanReason.MISSING_FACT,
-                        missing_fact_ref=occurrence.occurrence_id,
-                    ),
+        unique_fact = matching_facts[0] if len(matching_facts) == 1 else None
+        if len(matching_facts) > 1:
+            residuals.append(
+                FinlandActualEnactedFixedDatePlanResidual(
+                    reason=FinlandActualEnactedFixedDatePlanReason.DUPLICATE_FACT,
+                    unit_ref=occurrence.occurrence_id,
+                    contradicted=False,
                 )
             )
-            continue
-        if len(matching_facts) != 1:
-            terminal_rows.append(
-                FinlandActualEnactedFixedDateOccurrenceTerminalRow(
-                    occurrence_id=occurrence.occurrence_id,
-                    terminal=Invalid(
-                        reason=FinlandActualEnactedFixedDatePlanReason.DUPLICATE_FACT,
-                        offending_fact_ref=occurrence.occurrence_id,
-                    ),
-                )
-            )
-            continue
-        fact = matching_facts[0]
         joined = join_finland_actual_enacted_fixed_date_occurrence(
             checked=checked,
             occurrence=positive,
-            source_witness=fact.source_witness,
-            qualification=fact.qualification,
-            temporal_authority=fact.temporal_authority,
+            source_witness=(
+                unique_fact.source_witness if unique_fact is not None else None
+            ),
+            qualification=(
+                unique_fact.qualification if unique_fact is not None else None
+            ),
+            temporal_authority=(
+                unique_fact.temporal_authority if unique_fact is not None else None
+            ),
             policy=plan_input.policy,
             profile=plan_input.profile,
             aggregate_root_matches=fact_root_matches,
@@ -2542,7 +2966,6 @@ def produce_finland_actual_enacted_fixed_date_plan(
         join_terminal = joined.terminal
         if type(join_terminal) is ActualEnactedFixedDateMember:
             member_ref = _plan_member_ref(
-                input_subject_root=input_subject_root,
                 occurrence_id=join_terminal.occurrence_id,
                 replace_action_root=join_terminal.replace_action_root,
             )
@@ -2567,8 +2990,20 @@ def produce_finland_actual_enacted_fixed_date_plan(
                 offending_fact_ref=join_terminal.offending_fact_ref,
             )
         elif type(join_terminal) is ActualEnactedFixedDateFactUnavailable:
+            if not matching_facts:
+                unavailable_reason = (
+                    FinlandActualEnactedFixedDatePlanReason.MISSING_FACT
+                )
+            elif len(matching_facts) > 1:
+                unavailable_reason = (
+                    FinlandActualEnactedFixedDatePlanReason.DUPLICATE_FACT
+                )
+            else:
+                unavailable_reason = (
+                    FinlandActualEnactedFixedDatePlanReason.JOIN_UNAVAILABLE
+                )
             terminal = Unavailable(
-                reason=FinlandActualEnactedFixedDatePlanReason.JOIN_UNAVAILABLE,
+                reason=unavailable_reason,
                 missing_fact_ref=join_terminal.missing_fact_ref,
             )
         elif type(join_terminal) is ActualEnactedFixedDateFactContradicted:
@@ -2654,7 +3089,6 @@ def produce_finland_actual_enacted_fixed_date_plan(
     for standalone in plan_input.standalone_events.events:
         event_terminal, event_member = _event_terminal(
             standalone=standalone,
-            input_subject_root=input_subject_root,
             stale_population=not event_root_matches,
             duplicate=event_id_counts[standalone.event_id] != 1,
             affected_works=affected_works,
@@ -2860,6 +3294,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
             "schema": "lawvm.fi.actual_enacted_fixed_date_plan_account.v1",
             "producer_id": _PLAN_PRODUCER_ID,
             "input_subject_root": input_subject_root,
+            "input_package_root": input_package.projection_root,
             "join_roots": [joined.relation_root for joined in joins_tuple],
             "occurrence_terminal_root": occurrence_terminal_root,
             "event_terminal_root": event_terminal_root,
@@ -2897,6 +3332,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
     plan_account = FinlandActualEnactedFixedDatePlanAccount(
         producer_id=_PLAN_PRODUCER_ID,
         input_subject_root=input_subject_root,
+        input_package=input_package,
         joins=joins_tuple,
         occurrence_terminals=terminal_rows_tuple,
         event_terminals=event_rows_tuple,

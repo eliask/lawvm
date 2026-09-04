@@ -446,6 +446,14 @@ def test_checked_handoff_consume_once_diagnostics_are_distinct() -> None:
     with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAbsent):
         builder._consume_checked_compiled_exact_section_replace()
     builder.retain_checked_compiled_exact_section_replace(checked)
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
+        builder._checked_compiled_exact_section_replace_state = (
+            _CheckedCompiledExactSectionReplaceHandoffState.EMPTY
+        )
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
+        del builder._checked_compiled_exact_section_replace
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
+        del builder._checked_compiled_exact_section_replace_state
     with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyRetained):
         builder.retain_checked_compiled_exact_section_replace(checked)
     with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
@@ -453,6 +461,12 @@ def test_checked_handoff_consume_once_diagnostics_are_distinct() -> None:
     assert builder._consume_checked_compiled_exact_section_replace() is checked
     with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed):
         builder._consume_checked_compiled_exact_section_replace()
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
+        builder._checked_compiled_exact_section_replace = checked
+    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
+        builder._checked_compiled_exact_section_replace_state = (
+            _CheckedCompiledExactSectionReplaceHandoffState.EMPTY
+        )
     with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyRetained):
         builder.retain_checked_compiled_exact_section_replace(checked)
 
