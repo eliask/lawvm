@@ -119,7 +119,7 @@ class OccupancyTransition:
 # This is the canonical operation-level occupancy contract.  It lives beside
 # ``VALID_TRANSITIONS`` so the transition vocabulary and the richer
 # expected/allowed/result policy cannot silently fork in another module.
-@dataclass(frozen=True, match_args=False)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OccupancyPolicy:
     """Typed occupancy contract for one legal operation.
 

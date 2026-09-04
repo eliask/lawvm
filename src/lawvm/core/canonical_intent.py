@@ -170,7 +170,7 @@ class IntentKind(StrEnum):
 # Axis 2 — Target families
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, init=False, match_args=False)
 class NodeTarget:
     """Address a whole structural node (section, subsection, item, row, annex, …).
 

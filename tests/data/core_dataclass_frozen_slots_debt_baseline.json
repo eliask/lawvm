@@ -1,65 +1,51 @@
 {
   "_doc": "Monotone declining baseline for @dataclass frozen/slots debt in src/lawvm/core. Classes must be frozen=True and slots=True unless allowlisted. debt_by_class may only shrink. Regenerate: uv run python tests/test_frozen_slots_discipline.py --update-core-baseline",
   "debt_by_class": {
-    "lawvm.core.canonical_intent:NodeTarget": {
-      "file": "src/lawvm/core/canonical_intent.py",
-      "line": 175,
-      "violations": [
-        "missing_slots"
-      ]
-    },
     "lawvm.core.chain_completeness:ChainCompletenessStatus": {
       "file": "src/lawvm/core/chain_completeness.py",
-      "line": 133,
+      "line": 143,
       "violations": [
         "missing_slots"
       ]
     },
     "lawvm.core.ir:IRStatute": {
       "file": "src/lawvm/core/ir.py",
-      "line": 1109,
-      "violations": [
-        "missing_slots"
-      ]
-    },
-    "lawvm.core.occupancy:OccupancyPolicy": {
-      "file": "src/lawvm/core/occupancy.py",
-      "line": 129,
+      "line": 1431,
       "violations": [
         "missing_slots"
       ]
     },
     "lawvm.core.occupancy:OccupancyTransition": {
       "file": "src/lawvm/core/occupancy.py",
-      "line": 106,
+      "line": 104,
       "violations": [
         "missing_slots"
       ]
     },
     "lawvm.core.occupancy:SlotIdentity": {
       "file": "src/lawvm/core/occupancy.py",
-      "line": 76,
+      "line": 74,
       "violations": [
         "missing_slots"
       ]
     },
     "lawvm.core.occupancy:SlotState": {
       "file": "src/lawvm/core/occupancy.py",
-      "line": 96,
+      "line": 94,
       "violations": [
         "missing_slots"
       ]
     },
     "lawvm.core.phase_result:PhaseResult": {
       "file": "src/lawvm/core/phase_result.py",
-      "line": 437,
+      "line": 463,
       "violations": [
         "missing_slots"
       ]
     },
     "lawvm.core.section_evidence_context:SectionEvidenceContext": {
       "file": "src/lawvm/core/section_evidence_context.py",
-      "line": 267,
+      "line": 447,
       "violations": [
         "missing_frozen",
         "missing_slots"
@@ -67,8 +53,8 @@
     }
   },
   "totals": {
-    "debt_classes": 9,
+    "debt_classes": 7,
     "missing_frozen": 1,
-    "missing_slots": 9
+    "missing_slots": 7
   }
 }
