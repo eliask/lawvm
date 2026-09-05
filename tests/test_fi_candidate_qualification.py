@@ -549,9 +549,17 @@ def test_aliased_candidate_and_qualification_sinks_cannot_suppress_join() -> Non
     assert type(aliased_sink[1]) is FiCandidatePopulationQualification
 
 
-def test_aliased_occurrence_sink_cannot_suppress_key_error_receipt(
+def test_aliased_occurrence_sink_key_error_propagates_without_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A post-acquisition KeyError is an implementation error and stays loud.
+
+    Only the staged corpus read is under missing-source recovery; a KeyError
+    raised by the machine-cue builder propagates through the public process
+    entry instead of being converted into a pilot rejection receipt and a
+    successful unchanged result.  The aliased sink keeps only what was
+    appended before the failure.
+    """
     import lawvm.finland.fi_machine_cue_account as cue_module
 
     def raise_key_error(_source_bytes: bytes, _occurrence: object) -> None:
@@ -564,21 +572,19 @@ def test_aliased_occurrence_sink_cannot_suppress_key_error_receipt(
     )
     aliased_sink: list = []
 
-    process_muutoslaki(
-        _request(),
-        ProcessAmendmentSinks(
-            draft_occurrence_scopes_out=aliased_sink,
-            draft_candidate_population_qualifications_out=aliased_sink,
-        ),
-    )
+    with pytest.raises(KeyError, match="synthetic qualification guard-liveness witness"):
+        process_muutoslaki(
+            _request(),
+            ProcessAmendmentSinks(
+                draft_occurrence_scopes_out=aliased_sink,
+                draft_candidate_population_qualifications_out=aliased_sink,
+            ),
+        )
 
-    assert len(aliased_sink) == 2
+    assert len(aliased_sink) == 1
     assert type(aliased_sink[0]) is FiOccurrenceScope
-    rejection = aliased_sink[1]
-    assert type(rejection) is FiCandidatePopulationQualificationRejection
-    assert (
-        rejection.rejection_code
-        == "fi_pilot_candidate_population_qualification_key_error"
+    assert not any(
+        type(item) is FiCandidatePopulationQualificationRejection for item in aliased_sink
     )
 
 
@@ -765,9 +771,15 @@ def test_aliased_qualification_and_assessment_sinks_conserve_both_lanes() -> Non
     assert type(aliased[2]) is AuthorizationAssessment
 
 
-def test_aliased_qualification_and_assessment_sinks_conserve_key_error_receipts(
+def test_aliased_qualification_and_assessment_sinks_key_error_propagates_without_receipts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Aliased pilot sinks receive no fabricated receipts for a loud KeyError.
+
+    The machine-cue builder's KeyError is a post-acquisition implementation
+    error: it propagates through the public process entry, and neither the
+    qualification nor the assessment sink gains a rejection receipt.
+    """
     import lawvm.finland.fi_machine_cue_account as cue_module
 
     def raise_key_error(_source_bytes: bytes, _occurrence: object) -> None:
@@ -780,28 +792,17 @@ def test_aliased_qualification_and_assessment_sinks_conserve_key_error_receipts(
     )
     aliased: list = ["preexisting"]
 
-    process_muutoslaki(
-        _request(),
-        ProcessAmendmentSinks(
-            draft_candidate_population_qualifications_out=aliased,
-            draft_authorization_assessments_out=aliased,
-        ),
-    )
+    with pytest.raises(KeyError, match="synthetic assessment alias guard-liveness witness"):
+        process_muutoslaki(
+            _request(),
+            ProcessAmendmentSinks(
+                draft_candidate_population_qualifications_out=aliased,
+                draft_authorization_assessments_out=aliased,
+            ),
+        )
 
-    assert len(aliased) == 3
-    assert aliased[0] == "preexisting"
-    qualification_rejection = aliased[1]
-    assessment_rejection = aliased[2]
-    assert (
-        type(qualification_rejection)
-        is FiCandidatePopulationQualificationRejection
-    )
-    assert (
-        qualification_rejection.rejection_code
-        == "fi_pilot_candidate_population_qualification_key_error"
-    )
-    assert type(assessment_rejection) is FiAuthorizationAssessmentRejected
-    assert (
-        assessment_rejection.rejection_code
-        == "fi_pilot_authorization_assessment_key_error"
+    assert aliased == ["preexisting"]
+    assert not any(
+        type(item) in {FiCandidatePopulationQualificationRejection, FiAuthorizationAssessmentRejected}
+        for item in aliased
     )

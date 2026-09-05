@@ -8555,10 +8555,16 @@ def test_replay_xml_a3b_sink_exports_acquired_source_identity_failure(
     assert rejection.authorizes_mutation is False
 
 
-def test_replay_xml_a3b_sink_exports_pre_canonical_key_error(
+def test_replay_xml_a3b_sink_pre_canonical_key_error_propagates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A pre-canonical typed key failure is not confused with sink-off."""
+    """A post-acquisition compile KeyError is loud, not a fabricated terminal.
+
+    Only the staged corpus read is under missing-source recovery.  A KeyError
+    raised by canonical compilation propagates through replay instead of
+    being converted into a pre-dossier rejection receipt and a successful
+    unchanged result; the dossier sink is left untouched.
+    """
 
     import lawvm.finland.process_pipeline as process_pipeline
 
@@ -8571,23 +8577,25 @@ def test_replay_xml_a3b_sink_exports_pre_canonical_key_error(
 
     monkeypatch.setattr(process_pipeline, "compile_amendment_ops", fail_exact_compile)
     dossiers: list[Any] = []
-    replay_xml_for_test(
-        "2023/127",
-        mode="legal_pit",
-        quiet=True,
-        ordinary_candidate_dossiers_out=dossiers,
-    )
-    assert len(dossiers) == 1
-    rejection = dossiers[0]
-    assert type(rejection) is FiOrdinaryCandidateDossierRejection
-    assert rejection.code == "FI_ORDINARY_A3B_KEY_ERROR_BEFORE_DOSSIER_TERMINAL"
-    assert rejection.authorizes_mutation is False
+    with pytest.raises(KeyError, match="A3b test canonical source key"):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            ordinary_candidate_dossiers_out=dossiers,
+        )
+    assert dossiers == []
 
 
-def test_replay_xml_a3b_sink_does_not_duplicate_after_post_dossier_key_error(
+def test_replay_xml_a3b_sink_post_dossier_key_error_propagates_without_duplicate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A later KeyError cannot add a false pre-dossier terminal."""
+    """A later KeyError is loud and cannot add a false pre-dossier terminal.
+
+    The dossier terminal emitted before application survives unchanged; the
+    apply-stage KeyError propagates through replay instead of producing a
+    second, false pre-dossier rejection or a successful unchanged result.
+    """
 
     import lawvm.finland.process_pipeline as process_pipeline
 
@@ -8605,12 +8613,13 @@ def test_replay_xml_a3b_sink_does_not_duplicate_after_post_dossier_key_error(
         fail_after_dossier,
     )
     dossiers: list[Any] = []
-    replay_xml_for_test(
-        "2023/127",
-        mode="legal_pit",
-        quiet=True,
-        ordinary_candidate_dossiers_out=dossiers,
-    )
+    with pytest.raises(KeyError, match="A3b test post-dossier key"):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            ordinary_candidate_dossiers_out=dossiers,
+        )
     assert len(dossiers) == 1
     dossier = dossiers[0]
     assert type(dossier) is FiOrdinaryCandidateDossier
