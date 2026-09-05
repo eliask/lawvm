@@ -9,7 +9,9 @@ replay, history, mutation, or serving authority.
 import datetime as dt
 import hashlib
 from dataclasses import dataclass, field
+from datetime import date
 from enum import Enum
+from typing import TypedDict
 
 from lawvm.core.branch_authority import (
     COMMENCED_STATUS,
@@ -85,8 +87,10 @@ from lawvm.substrate.source import (
 )
 
 (
-    _PLAN_PROFILE_ID, _CLOSURE_PRODUCER_ID,
-    _PLAN_PRODUCER_ID, _FI_SOURCE_LANE,
+    _PLAN_PROFILE_ID,
+    _CLOSURE_PRODUCER_ID,
+    _PLAN_PRODUCER_ID,
+    _FI_SOURCE_LANE,
 ) = (
     "lawvm.fi.actual_enacted_fixed_date_plan.v1",
     "lawvm.finland.actual_enacted_fixed_date_closure.v3",
@@ -94,15 +98,26 @@ from lawvm.substrate.source import (
     "finlex_farchive_cache",
 )
 (
-    _FACT_POPULATION_DOMAIN, _FACT_COMMITMENT_DOMAIN, _SOURCE_FACT_DOMAIN,
-    _DATE_FACT_DOMAIN, _FIXED_AUTHORITY_DOMAIN, _CROSS_ACT_DOMAIN,
-    _CROSS_SOURCE_DOMAIN, _CROSS_ACT_RESIDUAL_DOMAIN,
-    _W2A_BINDING_EVIDENCE_DOMAIN, _SOURCE_AVAILABILITY_EVIDENCE_DOMAIN,
-    _SOURCE_DOMAIN_EVIDENCE_DOMAIN, _OCCURRENCE_PROFILE_EVIDENCE_DOMAIN,
-    _PLAN_PROFILE_EVIDENCE_DOMAIN, _POLICY_EVIDENCE_DOMAIN,
-    _QUALIFICATION_EVIDENCE_DOMAIN, _FIXED_AUTHORITY_EVIDENCE_DOMAIN,
-    _SUBJECT_EVIDENCE_DOMAIN, _SOURCE_ROOT_EVIDENCE_DOMAIN,
-    _LAW_DATE_EVIDENCE_DOMAIN, _FACT_JOIN_EVIDENCE_DOMAIN,
+    _FACT_POPULATION_DOMAIN,
+    _FACT_COMMITMENT_DOMAIN,
+    _SOURCE_FACT_DOMAIN,
+    _DATE_FACT_DOMAIN,
+    _FIXED_AUTHORITY_DOMAIN,
+    _CROSS_ACT_DOMAIN,
+    _CROSS_SOURCE_DOMAIN,
+    _CROSS_ACT_RESIDUAL_DOMAIN,
+    _W2A_BINDING_EVIDENCE_DOMAIN,
+    _SOURCE_AVAILABILITY_EVIDENCE_DOMAIN,
+    _SOURCE_DOMAIN_EVIDENCE_DOMAIN,
+    _OCCURRENCE_PROFILE_EVIDENCE_DOMAIN,
+    _PLAN_PROFILE_EVIDENCE_DOMAIN,
+    _POLICY_EVIDENCE_DOMAIN,
+    _QUALIFICATION_EVIDENCE_DOMAIN,
+    _FIXED_AUTHORITY_EVIDENCE_DOMAIN,
+    _SUBJECT_EVIDENCE_DOMAIN,
+    _SOURCE_ROOT_EVIDENCE_DOMAIN,
+    _LAW_DATE_EVIDENCE_DOMAIN,
+    _FACT_JOIN_EVIDENCE_DOMAIN,
     _FACT_CLAIM_EVIDENCE_DOMAIN,
 ) = (
     "fi.actual_enacted_fixed_date_plan.boundary_facts.v3",
@@ -128,11 +143,18 @@ from lawvm.substrate.source import (
     "fi.actual_enacted_fixed_date.phase_a.claimed_fact_population_root.v1",
 )
 (
-    _RELATION_DOMAIN, _CLOSED_INPUT_DOMAIN, _INPUT_CROSSWALK_DOMAIN,
-    _MEMBER_REF_DOMAIN, _MEMBERSHIP_DOMAIN, _SERIALIZATION_DOMAIN,
-    _WAVE_DOMAIN, _PLAN_VALUE_DOMAIN,
-    _PLAN_ACCOUNT_DOMAIN, _EMPTY_EVENT_DOMAIN,
-    _EMPTY_MIGRATION_DOMAIN, _EMPTY_CONTRIBUTION_DOMAIN,
+    _RELATION_DOMAIN,
+    _CLOSED_INPUT_DOMAIN,
+    _INPUT_CROSSWALK_DOMAIN,
+    _MEMBER_REF_DOMAIN,
+    _MEMBERSHIP_DOMAIN,
+    _SERIALIZATION_DOMAIN,
+    _WAVE_DOMAIN,
+    _PLAN_VALUE_DOMAIN,
+    _PLAN_ACCOUNT_DOMAIN,
+    _EMPTY_EVENT_DOMAIN,
+    _EMPTY_MIGRATION_DOMAIN,
+    _EMPTY_CONTRIBUTION_DOMAIN,
 ) = (
     "fi.actual_enacted_fixed_date_plan.occurrence_relation.v4",
     "fi.actual_enacted_fixed_date_plan.closed_input.v3",
@@ -148,12 +170,18 @@ from lawvm.substrate.source import (
     "fi.actual_enacted_fixed_date_plan.contributions.v2",
 )
 (
-    _W2A_BINDING_EVIDENCE_SCHEMA, _SOURCE_AVAILABILITY_EVIDENCE_SCHEMA,
-    _SOURCE_DOMAIN_EVIDENCE_SCHEMA, _OCCURRENCE_PROFILE_EVIDENCE_SCHEMA,
-    _PLAN_PROFILE_EVIDENCE_SCHEMA, _POLICY_EVIDENCE_SCHEMA,
-    _QUALIFICATION_EVIDENCE_SCHEMA, _FIXED_AUTHORITY_EVIDENCE_SCHEMA,
-    _SUBJECT_EVIDENCE_SCHEMA, _SOURCE_ROOT_EVIDENCE_SCHEMA,
-    _LAW_DATE_EVIDENCE_SCHEMA, _FACT_JOIN_EVIDENCE_SCHEMA,
+    _W2A_BINDING_EVIDENCE_SCHEMA,
+    _SOURCE_AVAILABILITY_EVIDENCE_SCHEMA,
+    _SOURCE_DOMAIN_EVIDENCE_SCHEMA,
+    _OCCURRENCE_PROFILE_EVIDENCE_SCHEMA,
+    _PLAN_PROFILE_EVIDENCE_SCHEMA,
+    _POLICY_EVIDENCE_SCHEMA,
+    _QUALIFICATION_EVIDENCE_SCHEMA,
+    _FIXED_AUTHORITY_EVIDENCE_SCHEMA,
+    _SUBJECT_EVIDENCE_SCHEMA,
+    _SOURCE_ROOT_EVIDENCE_SCHEMA,
+    _LAW_DATE_EVIDENCE_SCHEMA,
+    _FACT_JOIN_EVIDENCE_SCHEMA,
     _FACT_CLAIM_EVIDENCE_SCHEMA,
 ) = (
     "lawvm.fi.actual_enacted_fixed_date.phase_a.w2a_checked_binding.v1",
@@ -173,66 +201,11 @@ from lawvm.substrate.source import (
 
 
 def _is_root(value: object) -> bool:
-    return (
-        type(value) is str
-        and len(value) == 71
-        and value.startswith("sha256:")
-        and all(character in "0123456789abcdef" for character in value[7:])
-    )
+    return type(value) is str and len(value) == 71 and value.startswith("sha256:") and all(character in "0123456789abcdef" for character in value[7:])
 
 
 def _text_digest(value: str) -> str:
     return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def _phase_a_exact[T](
-    value: object,
-    exact_type: type[T],
-    field_path: str,
-    failures: list[str],
-) -> T | None:
-    """Local exact-species guard used by one proposition at a time."""
-    if type(value) is not exact_type:
-        failures.append(field_path)
-        return None
-    assert isinstance(value, exact_type)
-    return value
-
-
-def _phase_a_optional_exact[T](
-    value: T | None,
-    exact_type: type[T],
-    field_path: str,
-    failures: list[str],
-) -> T | None:
-    return None if value is None else _phase_a_exact(value, exact_type, field_path, failures)
-
-
-def _phase_a_commit(domain: str, schema: str, values: dict[str, JsonValue]) -> str:
-    return leaf_hash(domain, {"schema": schema, **values})
-
-
-def _phase_a_observation(
-    *,
-    proposition: FinlandActualEnactedFixedDateClosureProposition,
-    reason: FinlandActualEnactedFixedDateClosureReason,
-    domain: str,
-    schema: str,
-    values: dict[str, JsonValue],
-    failures: list[str],
-) -> FinlandActualEnactedFixedDateClosureObservation:
-    unique_failures = sorted(set(failures))
-    if unique_failures:
-        reason = FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
-    return FinlandActualEnactedFixedDateClosureObservation(
-        proposition=proposition,
-        reason_code=reason,
-        evidence_commitment_root=_phase_a_commit(
-            domain,
-            schema,
-            {**values, "failed_field_paths": unique_failures},
-        ),
-    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -262,56 +235,77 @@ class FinlandActualEnactedFixedDateFactInput:
         source_witness: FiSourceWitnessProjection | None,
         qualification: FixedEntryIntoForceQualification | None,
     ) -> FinlandActualEnactedFixedDateFactInput:
-        return cls(
-            occurrence_id=occurrence.occurrence.occurrence_id,
-            replace_action_root=occurrence.occurrence.construction.replace_action_root,
-            source_witness=source_witness,
-            qualification=qualification,
-        )
+        return cls(occurrence_id=occurrence.occurrence.occurrence_id, replace_action_root=occurrence.occurrence.construction.replace_action_root, source_witness=source_witness, qualification=qualification)
 
 
 # _FIXED_DATE_PHASE_A_SENTINEL
-def _anchor_evidence(
-    anchor_value: SourceAnchor,
-    *,
+
+
+def _phase_a_exact[T](
+    owner: object,
+    field_name: str | None,
+    exact_type: type[T],
     field_path: str,
-    clause_text: str | None,
     failures: list[str],
+    *,
+    allow_none: bool = False,
+) -> T | None:
+    if owner is None:
+        if allow_none:
+            return None
+        failures.append(field_path)
+        return None
+    value = owner if field_name is None else object.__getattribute__(owner, field_name)
+    if value is None and allow_none:
+        return None
+    if type(value) is not exact_type:
+        failures.append(field_path)
+        return None
+    assert isinstance(value, exact_type)
+    return value
+
+
+def _phase_a_commit(domain: str, schema: str, values: dict[str, JsonValue]) -> str:
+    return leaf_hash(domain, {"schema": schema, **values})
+
+
+def _anchor_evidence(
+    *,
+    source_id: str | None,
+    quote_hash: str | None,
+    offset: int | None = None,
+    length: int | None = None,
+    witness_text: str | None,
+    include_span: bool,
+    failures: list[str],
+    mismatch_path: str,
 ) -> dict[str, JsonValue]:
-    anchor = _phase_a_exact(anchor_value, SourceAnchor, field_path, failures)
-    if anchor is None:
-        return {"source_artifact_id": None, "byte_offset": None, "byte_len": None, "quote_hash": None}
-    source_id, offset, length, quote_hash = (
-        _phase_a_exact(anchor.source_artifact_id, str, f"{field_path}.source_artifact_id", failures),
-        _phase_a_exact(anchor.byte_offset, int, f"{field_path}.byte_offset", failures),
-        _phase_a_exact(anchor.byte_len, int, f"{field_path}.byte_len", failures),
-        _phase_a_exact(anchor.quote_hash, str, f"{field_path}.quote_hash", failures),
-    )
-    if clause_text is not None and (
-        length != len(clause_text.encode("utf-8")) or quote_hash != _text_digest(clause_text)
-    ):
-        failures.append(f"{field_path}.clause_anchor_coherence")
-    return {
-        "source_artifact_id": source_id,
-        "byte_offset": offset,
-        "byte_len": length,
-        "quote_hash": quote_hash,
-    }
+    if include_span:
+        if witness_text is not None and (length != bytes.__len__(str.encode(witness_text, "utf-8")) or quote_hash != _text_digest(witness_text)):
+            failures += [mismatch_path]
+        return {
+            "source_artifact_id": source_id,
+            "byte_offset": offset,
+            "byte_len": length,
+            "quote_hash": quote_hash,
+        }
+    if witness_text is not None and quote_hash != _text_digest(witness_text):
+        failures += [mismatch_path]
+    return {"source_artifact_id": source_id, "quote_hash": quote_hash}
 
 
 def _activation_evidence(
-    activation_value: ActivationRule,
+    activation_value: ActivationRule | None,
     *,
-    field_path: str,
     failures: list[str],
 ) -> dict[str, JsonValue]:
-    activation = _phase_a_exact(activation_value, ActivationRule, field_path, failures)
+    activation = _phase_a_exact(activation_value, None, ActivationRule, "date_fact.qualification.authority.activation_rule", failures)
     if activation is None:
         return {"kind": None, "effective_date": None, "raw_text_digest": None}
     kind, effective_date, raw_text = (
-        _phase_a_exact(activation.kind, str, f"{field_path}.kind", failures),
-        _phase_a_exact(activation.effective_date, str, f"{field_path}.effective_date", failures),
-        _phase_a_exact(activation.raw_text, str, f"{field_path}.raw_text", failures),
+        _phase_a_exact(activation, 'kind', str, 'date_fact.qualification.authority.activation_rule.kind', failures),
+        _phase_a_exact(activation, 'effective_date', str, 'date_fact.qualification.authority.activation_rule.effective_date', failures),
+        _phase_a_exact(activation, 'raw_text', str, 'date_fact.qualification.authority.activation_rule.raw_text', failures),
     )
     return {
         "kind": kind,
@@ -320,290 +314,273 @@ def _activation_evidence(
     }
 
 
-def _fixed_authority_root(
+def _decide_fixed_authority(
     authority_value: FixedEntryIntoForceAuthority,
     *,
-    field_path: str,
     failures: list[str],
-) -> str:
-    authority = _phase_a_exact(
-        authority_value,
-        FixedEntryIntoForceAuthority,
-        field_path,
-        failures,
-    )
+) -> _PhaseAObservationState:
+    authority = _phase_a_exact(authority_value, None, FixedEntryIntoForceAuthority, "date_fact.qualification.authority", failures)
     if authority is None:
-        return _phase_a_commit(
-            _FIXED_AUTHORITY_DOMAIN,
-            "lawvm.fi.actual_enacted_fixed_date.fixed_authority.v1",
-            {"authority": None, "failed_field_paths": sorted(set(failures))},
-        )
+        return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE, reason=FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT, domain=_FIXED_AUTHORITY_EVIDENCE_DOMAIN, schema=_FIXED_AUTHORITY_EVIDENCE_SCHEMA, values={'authority_evidence_root': None}, failures=failures)
     source_ref, source_locator, clause, surface_rule, scope, temporal_shape, effective_date, rule_id = (
-        _phase_a_exact(authority.source_ref, str, f"{field_path}.source_ref", failures),
-        _phase_a_exact(authority.source_locator, str, f"{field_path}.source_locator", failures),
-        _phase_a_exact(authority.clause_text, str, f"{field_path}.clause_text", failures),
-        _phase_a_exact(authority.surface_rule_id, str, f"{field_path}.surface_rule_id", failures),
-        _phase_a_exact(authority.scope, MetaClauseScope, f"{field_path}.scope", failures),
-        _phase_a_exact(authority.temporal_shape, MetaClauseTemporalShape, f"{field_path}.temporal_shape", failures),
-        _phase_a_exact(authority.effective_date, dt.date, f"{field_path}.effective_date", failures),
-        _phase_a_exact(authority.rule_id, str, f"{field_path}.rule_id", failures),
+        _phase_a_exact(authority, 'source_ref', str, 'date_fact.qualification.authority.source_ref', failures),
+        _phase_a_exact(authority, 'source_locator', str, 'date_fact.qualification.authority.source_locator', failures),
+        _phase_a_exact(authority, 'clause_text', str, 'date_fact.qualification.authority.clause_text', failures),
+        _phase_a_exact(authority, 'surface_rule_id', str, 'date_fact.qualification.authority.surface_rule_id', failures),
+        _phase_a_exact(authority, 'scope', MetaClauseScope, 'date_fact.qualification.authority.scope', failures),
+        _phase_a_exact(authority, 'temporal_shape', MetaClauseTemporalShape, 'date_fact.qualification.authority.temporal_shape', failures),
+        _phase_a_exact(authority, 'effective_date', date, 'date_fact.qualification.authority.effective_date', failures),
+        _phase_a_exact(authority, 'rule_id', str, 'date_fact.qualification.authority.rule_id', failures),
     )
-    activation = _activation_evidence(
-        authority.activation_rule,
-        field_path=f"{field_path}.activation_rule",
-        failures=failures,
-    )
+    activation_value = _phase_a_exact(authority, 'activation_rule', ActivationRule, 'date_fact.qualification.authority.activation_rule', failures)
+    activation = _activation_evidence(activation_value, failures=failures)
+    anchor_value = _phase_a_exact(authority, 'source_anchor', SourceAnchor, 'date_fact.qualification.authority.source_anchor', failures)
+    anchor_subject = _phase_a_exact(anchor_value, 'source_artifact_id', str, 'date_fact.qualification.authority.source_anchor.source_artifact_id', failures) if anchor_value is not None else None
     anchor = _anchor_evidence(
-        authority.source_anchor,
-        field_path=f"{field_path}.source_anchor",
-        clause_text=clause,
+        source_id=anchor_subject,
+        quote_hash=_phase_a_exact(anchor_value, 'quote_hash', str, 'date_fact.qualification.authority.source_anchor.quote_hash', failures) if anchor_value is not None else None,
+        offset=_phase_a_exact(anchor_value, 'byte_offset', int, 'date_fact.qualification.authority.source_anchor.byte_offset', failures) if anchor_value is not None else None,
+        length=_phase_a_exact(anchor_value, 'byte_len', int, 'date_fact.qualification.authority.source_anchor.byte_len', failures) if anchor_value is not None else None,
+        witness_text=clause,
+        include_span=True,
         failures=failures,
+        mismatch_path='date_fact.qualification.authority.source_anchor.clause_anchor_coherence',
     )
-    exclusion_values = _phase_a_exact(
-        authority.excluded_target_state_commencements,
-        tuple,
-        f"{field_path}.excluded_target_state_commencements",
-        failures,
-    )
+    exclusion_values = _phase_a_exact(authority, 'excluded_target_state_commencements', tuple, 'date_fact.qualification.authority.excluded_target_state_commencements', failures)
     exclusions: list[dict[str, JsonValue]] = []
     if exclusion_values is not None:
         for index, exclusion_value in enumerate(exclusion_values):
-            prefix = f"{field_path}.excluded_target_state_commencements[{index}]"
-            exclusion = _phase_a_exact(
-                exclusion_value,
-                ExcludedTargetStateCommencement,
-                prefix,
-                failures,
-            )
+            exclusion = _phase_a_exact(exclusion_value, None, ExcludedTargetStateCommencement, f"date_fact.qualification.authority.excluded_target_state_commencements[{index}]", failures)
             if exclusion is None:
                 continue
             exclusion_clause, exclusion_scope = (
-                _phase_a_exact(exclusion.clause_text, str, f"{prefix}.clause_text", failures),
-                _phase_a_exact(exclusion.scope, MetaClauseScope, f"{prefix}.scope", failures),
+                _phase_a_exact(exclusion, 'clause_text', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].clause_text', failures),
+                _phase_a_exact(exclusion, 'scope', MetaClauseScope, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].scope', failures),
             )
-            exclusions.append(
+            exclusion_anchor = _phase_a_exact(exclusion, 'source_anchor', SourceAnchor, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].source_anchor', failures)
+            exclusions += [
                 {
-                    "source_locator": _phase_a_exact(
-                        exclusion.source_locator,
-                        str,
-                        f"{prefix}.source_locator",
-                        failures,
-                    ),
-                    "surface_rule_id": _phase_a_exact(
-                        exclusion.surface_rule_id,
-                        str,
-                        f"{prefix}.surface_rule_id",
-                        failures,
-                    ),
-                    "scope": exclusion_scope.value if exclusion_scope is not None else None,
+                    "source_locator": _phase_a_exact(exclusion, 'source_locator', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].source_locator', failures),
+                    "surface_rule_id": _phase_a_exact(exclusion, 'surface_rule_id', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].surface_rule_id', failures),
+                    "scope": _phase_a_exact(exclusion_scope, 'value', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].scope.value', failures) if exclusion_scope is not None else None,
                     "source_anchor": _anchor_evidence(
-                        exclusion.source_anchor,
-                        field_path=f"{prefix}.source_anchor",
-                        clause_text=exclusion_clause,
+                        source_id=_phase_a_exact(exclusion_anchor, 'source_artifact_id', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].source_anchor.source_artifact_id', failures) if exclusion_anchor is not None else None,
+                        quote_hash=_phase_a_exact(exclusion_anchor, 'quote_hash', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].source_anchor.quote_hash', failures) if exclusion_anchor is not None else None,
+                        offset=_phase_a_exact(exclusion_anchor, 'byte_offset', int, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].source_anchor.byte_offset', failures) if exclusion_anchor is not None else None,
+                        length=_phase_a_exact(exclusion_anchor, 'byte_len', int, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].source_anchor.byte_len', failures) if exclusion_anchor is not None else None,
+                        witness_text=exclusion_clause,
+                        include_span=True,
                         failures=failures,
+                        mismatch_path=f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].source_anchor.clause_anchor_coherence',
                     ),
-                    "rule_id": _phase_a_exact(
-                        exclusion.rule_id,
-                        str,
-                        f"{prefix}.rule_id",
-                        failures,
-                    ),
+                    "rule_id": _phase_a_exact(exclusion, 'rule_id', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].rule_id', failures),
                 }
-            )
-    if clause is not None and (
-        activation["kind"] != "fixed_date"
-        or activation["effective_date"]
-        != (effective_date.isoformat() if effective_date is not None else None)
-        or activation["raw_text_digest"] != _text_digest(clause)
-    ):
-        failures.append(f"{field_path}.activation_rule.coherence")
-    return _phase_a_commit(
-        _FIXED_AUTHORITY_DOMAIN,
-        "lawvm.fi.actual_enacted_fixed_date.fixed_authority.v1",
-        {
-            "source_ref": source_ref,
-            "source_locator": source_locator,
-            "surface_rule_id": surface_rule,
-            "scope": scope.value if scope is not None else None,
-            "temporal_shape": temporal_shape.value if temporal_shape is not None else None,
-            "effective_date": effective_date.isoformat() if effective_date is not None else None,
-            "rule_id": rule_id,
-            "activation": activation,
-            "source_anchor": anchor,
-            "exclusions": exclusions,
-            "failed_field_paths": sorted(set(failures)),
-        },
-    )
+            ]
+    coherent = scope is MetaClauseScope.LAW_WIDE and temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE and clause is not None and activation["kind"] == "fixed_date" and activation["effective_date"] == (date.isoformat(effective_date) if effective_date is not None else None) and activation["raw_text_digest"] == _text_digest(clause)
+    if not coherent and not failures:
+        failures += ["date_fact.qualification.authority.activation_rule.coherence"]
+    authority_root = _phase_a_commit(_FIXED_AUTHORITY_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.fixed_authority.v1', {'source_ref': source_ref, 'source_locator': source_locator, 'surface_rule_id': surface_rule, 'scope': _phase_a_exact(scope, 'value', str, 'date_fact.qualification.authority.scope.value', failures) if scope is not None else None, 'temporal_shape': _phase_a_exact(temporal_shape, 'value', str, 'date_fact.qualification.authority.temporal_shape.value', failures) if temporal_shape is not None else None, 'effective_date': date.isoformat(effective_date) if effective_date is not None else None, 'rule_id': rule_id, 'activation': activation, 'source_anchor': anchor, 'exclusions': exclusions, 'failed_field_paths': sorted(set(failures))})
+    reason = FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT if coherent and source_ref == anchor_subject else FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_EVIDENCE_MISMATCH
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE, reason=reason, domain=_FIXED_AUTHORITY_EVIDENCE_DOMAIN, schema=_FIXED_AUTHORITY_EVIDENCE_SCHEMA, values={'authority_evidence_root': authority_root, 'source_ref': source_ref, 'effective_date': date.isoformat(effective_date) if effective_date is not None else None}, failures=failures)
 
 
 def _cross_source_root(
     trigger_value: CrossSourceCommencementTrigger,
     *,
-    field_path: str,
     failures: list[str],
 ) -> str:
-    trigger = _phase_a_exact(
-        trigger_value,
-        CrossSourceCommencementTrigger,
-        field_path,
-        failures,
-    )
+    trigger = _phase_a_exact(trigger_value, None, CrossSourceCommencementTrigger, "date_fact.qualification.cross_source_commencement_trigger", failures)
     if trigger is None:
         values: dict[str, JsonValue] = {"trigger": None}
     else:
-        clause = _phase_a_exact(trigger.clause_text, str, f"{field_path}.clause_text", failures)
-        date = _phase_a_exact(trigger.effective_date, dt.date, f"{field_path}.effective_date", failures)
+        effective_date = _phase_a_exact(trigger, 'effective_date', date, 'date_fact.qualification.cross_source_commencement_trigger.effective_date', failures)
+        anchor_value = _phase_a_exact(trigger, 'source_anchor', SourceAnchor, 'date_fact.qualification.cross_source_commencement_trigger.source_anchor', failures)
         values = {
-            "target_statute_id": _phase_a_exact(trigger.target_statute_id, str, f"{field_path}.target_statute_id", failures),
-            "target_instrument_id": _phase_a_exact(trigger.target_instrument_id, str, f"{field_path}.target_instrument_id", failures),
-            "trigger_source_ref": _phase_a_exact(trigger.trigger_source_ref, str, f"{field_path}.trigger_source_ref", failures),
-            "trigger_source_provision_ref": _phase_a_exact(trigger.trigger_source_provision_ref, str, f"{field_path}.trigger_source_provision_ref", failures),
-            "effective_date": date.isoformat() if date is not None else None,
-            "rule_id": _phase_a_exact(trigger.rule_id, str, f"{field_path}.rule_id", failures),
-            "source_anchor": _anchor_evidence(trigger.source_anchor, field_path=f"{field_path}.source_anchor", clause_text=clause, failures=failures),
+            "target_statute_id": _phase_a_exact(trigger, 'target_statute_id', str, 'date_fact.qualification.cross_source_commencement_trigger.target_statute_id', failures),
+            "target_instrument_id": _phase_a_exact(trigger, 'target_instrument_id', str, 'date_fact.qualification.cross_source_commencement_trigger.target_instrument_id', failures),
+            "trigger_source_ref": _phase_a_exact(trigger, 'trigger_source_ref', str, 'date_fact.qualification.cross_source_commencement_trigger.trigger_source_ref', failures),
+            "trigger_source_provision_ref": _phase_a_exact(trigger, 'trigger_source_provision_ref', str, 'date_fact.qualification.cross_source_commencement_trigger.trigger_source_provision_ref', failures),
+            "effective_date": date.isoformat(effective_date) if effective_date is not None else None,
+            "rule_id": _phase_a_exact(trigger, 'rule_id', str, 'date_fact.qualification.cross_source_commencement_trigger.rule_id', failures),
+            "source_anchor": _anchor_evidence(
+                source_id=_phase_a_exact(anchor_value, 'source_artifact_id', str, 'date_fact.qualification.cross_source_commencement_trigger.source_anchor.source_artifact_id', failures) if anchor_value is not None else None,
+                quote_hash=_phase_a_exact(anchor_value, 'quote_hash', str, 'date_fact.qualification.cross_source_commencement_trigger.source_anchor.quote_hash', failures) if anchor_value is not None else None,
+                witness_text=None,
+                include_span=False,
+                failures=failures,
+                mismatch_path='date_fact.qualification.cross_source_commencement_trigger.source_anchor.quote_anchor_coherence',
+            ),
         }
-    return _phase_a_commit(
-        _CROSS_SOURCE_DOMAIN,
-        "lawvm.fi.actual_enacted_fixed_date.cross_source_trigger.v1",
-        {**values, "failed_field_paths": sorted(set(failures))},
-    )
+    return _phase_a_commit(_CROSS_SOURCE_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.cross_source_trigger.v1', {**values, 'failed_field_paths': sorted(set(failures))})
 
 
 def _cross_act_root(
     change_value: CrossActCommencementChange,
     *,
-    field_path: str,
     failures: list[str],
 ) -> str:
-    change = _phase_a_exact(change_value, CrossActCommencementChange, field_path, failures)
+    change = _phase_a_exact(change_value, None, CrossActCommencementChange, "date_fact.qualification.cross_act_commencement_change", failures)
     if change is None:
         values: dict[str, JsonValue] = {"change": None}
     else:
         default_date, exception_date, qualifier, target, schedule_clause, operative_verb_text, affected_href = (
-            _phase_a_exact(change.default_effective_date, dt.date, f"{field_path}.default_effective_date", failures),
-            _phase_a_exact(change.exception_effective_date, dt.date, f"{field_path}.exception_effective_date", failures),
-            _phase_a_exact(change.exception_temporal_qualifier, CommencementTemporalQualifier, f"{field_path}.exception_temporal_qualifier", failures),
-            _phase_a_exact(change.target_address, LegalAddress, f"{field_path}.target_address", failures),
-            _phase_a_exact(change.schedule_clause_text, str, f"{field_path}.schedule_clause_text", failures),
-            _phase_a_exact(change.operative_verb_text, str, f"{field_path}.operative_verb_text", failures),
-            _phase_a_exact(change.affected_document_href, str, f"{field_path}.affected_document_href", failures),
+            _phase_a_exact(change, 'default_effective_date', date, 'date_fact.qualification.cross_act_commencement_change.default_effective_date', failures),
+            _phase_a_exact(change, 'exception_effective_date', date, 'date_fact.qualification.cross_act_commencement_change.exception_effective_date', failures),
+            _phase_a_exact(change, 'exception_temporal_qualifier', CommencementTemporalQualifier, 'date_fact.qualification.cross_act_commencement_change.exception_temporal_qualifier', failures),
+            _phase_a_exact(change, 'target_address', LegalAddress, 'date_fact.qualification.cross_act_commencement_change.target_address', failures),
+            _phase_a_exact(change, 'schedule_clause_text', str, 'date_fact.qualification.cross_act_commencement_change.schedule_clause_text', failures),
+            _phase_a_exact(change, 'operative_verb_text', str, 'date_fact.qualification.cross_act_commencement_change.operative_verb_text', failures),
+            _phase_a_exact(change, 'affected_document_href', str, 'date_fact.qualification.cross_act_commencement_change.affected_document_href', failures),
         )
         target_root, target_path, target_ordinals, target_special = (
-            _phase_a_optional_exact(target.root, str, f"{field_path}.target_address.root", failures),
-            _phase_a_exact(target.path, tuple, f"{field_path}.target_address.path", failures),
-            _phase_a_exact(target.ordinals, tuple, f"{field_path}.target_address.ordinals", failures),
-            _phase_a_optional_exact(target.special, FacetKind, f"{field_path}.target_address.special", failures),
-        ) if target is not None else (None, None, None, None)
+            (
+                _phase_a_exact(target, 'root', str, 'date_fact.qualification.cross_act_commencement_change.target_address.root', failures, allow_none=True),
+                _phase_a_exact(target, 'path', tuple, 'date_fact.qualification.cross_act_commencement_change.target_address.path', failures),
+                _phase_a_exact(target, 'ordinals', tuple, 'date_fact.qualification.cross_act_commencement_change.target_address.ordinals', failures),
+                _phase_a_exact(target, 'special', FacetKind, 'date_fact.qualification.cross_act_commencement_change.target_address.special', failures, allow_none=True),
+            )
+            if target is not None
+            else (None, None, None, None)
+        )
         path_projection = []
         if target_path is not None:
             for index, segment_value in enumerate(target_path):
-                segment = _phase_a_exact(segment_value, tuple, f"{field_path}.target_address.path[{index}]", failures)
+                segment = _phase_a_exact(segment_value, None, tuple, f'date_fact.qualification.cross_act_commencement_change.target_address.path[{index}]', failures)
                 if segment is None or len(segment) != 2:
-                    failures.append(f"{field_path}.target_address.path[{index}].shape")
+                    failures += [f"date_fact.qualification.cross_act_commencement_change.target_address.path[{index}].shape"]
                     continue
+                segment_kind_value, segment_label_value = segment[0], segment[1]
                 kind, label = (
-                    _phase_a_exact(segment[0], str, f"{field_path}.target_address.path[{index}][0]", failures),
-                    _phase_a_exact(segment[1], str, f"{field_path}.target_address.path[{index}][1]", failures),
+                    _phase_a_exact(segment_kind_value, None, str, f'date_fact.qualification.cross_act_commencement_change.target_address.path[{index}][0]', failures),
+                    _phase_a_exact(segment_label_value, None, str, f'date_fact.qualification.cross_act_commencement_change.target_address.path[{index}][1]', failures),
                 )
-                path_projection.append([kind, label])
+                path_projection += [[kind, label]]
         ordinal_projection = []
         if target_ordinals is not None:
             for index, pair_value in enumerate(target_ordinals):
-                pair = _phase_a_exact(pair_value, tuple, f"{field_path}.target_address.ordinals[{index}]", failures)
+                pair = _phase_a_exact(pair_value, None, tuple, f'date_fact.qualification.cross_act_commencement_change.target_address.ordinals[{index}]', failures)
                 if pair is None or len(pair) != 2:
-                    failures.append(f"{field_path}.target_address.ordinals[{index}].shape")
+                    failures += [f"date_fact.qualification.cross_act_commencement_change.target_address.ordinals[{index}].shape"]
                     continue
-                ordinal_projection.append([
-                    _phase_a_exact(pair[0], int, f"{field_path}.target_address.ordinals[{index}][0]", failures),
-                    _phase_a_exact(pair[1], int, f"{field_path}.target_address.ordinals[{index}][1]", failures),
-                ])
+                ordinal_first, ordinal_second = pair[0], pair[1]
+                ordinal_projection += [
+                    [
+                        _phase_a_exact(ordinal_first, None, int, f'date_fact.qualification.cross_act_commencement_change.target_address.ordinals[{index}][0]', failures),
+                        _phase_a_exact(ordinal_second, None, int, f'date_fact.qualification.cross_act_commencement_change.target_address.ordinals[{index}][1]', failures),
+                    ]
+                ]
+        schedule_anchor = _phase_a_exact(change, 'source_anchor', SourceAnchor, 'date_fact.qualification.cross_act_commencement_change.source_anchor', failures)
+        operative_anchor = _phase_a_exact(change, 'operative_source_anchor', SourceAnchor, 'date_fact.qualification.cross_act_commencement_change.operative_source_anchor', failures)
+        affected_anchor = _phase_a_exact(change, 'affected_document_source_anchor', SourceAnchor, 'date_fact.qualification.cross_act_commencement_change.affected_document_source_anchor', failures)
         values = {
-            "source_ref": _phase_a_exact(change.source_ref, str, f"{field_path}.source_ref", failures),
-            "target_statute": _phase_a_exact(change.target_statute, str, f"{field_path}.target_statute", failures),
-            "default_effective_date": default_date.isoformat() if default_date is not None else None,
+            "source_ref": _phase_a_exact(change, 'source_ref', str, 'date_fact.qualification.cross_act_commencement_change.source_ref', failures),
+            "target_statute": _phase_a_exact(change, 'target_statute', str, 'date_fact.qualification.cross_act_commencement_change.target_statute', failures),
+            "default_effective_date": date.isoformat(default_date) if default_date is not None else None,
             "target_address": (
                 {
                     "root": target_root,
                     "path": path_projection,
                     "ordinals": ordinal_projection,
-                    "special": target_special.value if target_special is not None else None,
+                    "special": _phase_a_exact(target_special, 'value', str, 'date_fact.qualification.cross_act_commencement_change.target_address.special', failures) if target_special is not None else None,
                 }
                 if target is not None
                 else None
             ),
-            "exception_effective_date": exception_date.isoformat() if exception_date is not None else None,
-            "exception_temporal_qualifier": qualifier.value if qualifier is not None else None,
-            "rule_id": _phase_a_exact(change.rule_id, str, f"{field_path}.rule_id", failures),
-            "schedule_anchor": _anchor_evidence(change.source_anchor, field_path=f"{field_path}.source_anchor", clause_text=schedule_clause, failures=failures),
-            "operative_anchor": _anchor_evidence(change.operative_source_anchor, field_path=f"{field_path}.operative_source_anchor", clause_text=operative_verb_text, failures=failures),
-            "affected_document_anchor": _anchor_evidence(change.affected_document_source_anchor, field_path=f"{field_path}.affected_document_source_anchor", clause_text=affected_href, failures=failures),
-            "affected_document_href_digest": _text_digest(affected_href) if affected_href is not None else None,
+            "exception_effective_date": date.isoformat(exception_date) if exception_date is not None else None,
+            "exception_temporal_qualifier": _phase_a_exact(qualifier, 'value', str, 'date_fact.qualification.cross_act_commencement_change.exception_temporal_qualifier', failures) if qualifier is not None else None,
+            "rule_id": _phase_a_exact(change, 'rule_id', str, 'date_fact.qualification.cross_act_commencement_change.rule_id', failures),
+            "schedule_anchor": _anchor_evidence(
+                source_id=_phase_a_exact(schedule_anchor, 'source_artifact_id', str, 'date_fact.qualification.cross_act_commencement_change.source_anchor.source_artifact_id', failures) if schedule_anchor is not None else None,
+                quote_hash=_phase_a_exact(schedule_anchor, 'quote_hash', str, 'date_fact.qualification.cross_act_commencement_change.source_anchor.quote_hash', failures) if schedule_anchor is not None else None,
+                witness_text=schedule_clause,
+                include_span=False,
+                failures=failures,
+                mismatch_path='date_fact.qualification.cross_act_commencement_change.source_anchor.quote_anchor_coherence',
+            ),
+            "operative_anchor": _anchor_evidence(
+                source_id=_phase_a_exact(operative_anchor, 'source_artifact_id', str, 'date_fact.qualification.cross_act_commencement_change.operative_source_anchor.source_artifact_id', failures) if operative_anchor is not None else None,
+                quote_hash=_phase_a_exact(operative_anchor, 'quote_hash', str, 'date_fact.qualification.cross_act_commencement_change.operative_source_anchor.quote_hash', failures) if operative_anchor is not None else None,
+                witness_text=operative_verb_text,
+                include_span=False,
+                failures=failures,
+                mismatch_path='date_fact.qualification.cross_act_commencement_change.operative_source_anchor.quote_anchor_coherence',
+            ),
+            "affected_document_anchor": _anchor_evidence(
+                source_id=_phase_a_exact(affected_anchor, 'source_artifact_id', str, 'date_fact.qualification.cross_act_commencement_change.affected_document_source_anchor.source_artifact_id', failures) if affected_anchor is not None else None,
+                quote_hash=_phase_a_exact(affected_anchor, 'quote_hash', str, 'date_fact.qualification.cross_act_commencement_change.affected_document_source_anchor.quote_hash', failures) if affected_anchor is not None else None,
+                witness_text=affected_href,
+                include_span=False,
+                failures=failures,
+                mismatch_path='date_fact.qualification.cross_act_commencement_change.affected_document_source_anchor.quote_anchor_coherence',
+            ),
         }
-    return _phase_a_commit(
-        _CROSS_ACT_DOMAIN,
-        "lawvm.fi.actual_enacted_fixed_date.cross_act_change.v1",
-        {**values, "failed_field_paths": sorted(set(failures))},
-    )
+    return _phase_a_commit(_CROSS_ACT_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.cross_act_change.v1', {**values, 'failed_field_paths': sorted(set(failures))})
 
 
 def _cross_act_residual_root(
     residual_value: CrossActCommencementResidual,
     *,
-    field_path: str,
     failures: list[str],
 ) -> str:
-    residual = _phase_a_exact(residual_value, CrossActCommencementResidual, field_path, failures)
+    residual = _phase_a_exact(residual_value, None, CrossActCommencementResidual, "date_fact.qualification.cross_act_commencement_residual", failures)
     if residual is None:
         values: dict[str, JsonValue] = {"residual": None}
     else:
-        snippet = _phase_a_exact(residual.clause_snippet, str, f"{field_path}.clause_snippet", failures)
+        snippet = _phase_a_exact(residual, 'clause_snippet', str, 'date_fact.qualification.cross_act_commencement_residual.clause_snippet', failures)
         values = {
-            "source_ref": _phase_a_exact(residual.source_ref, str, f"{field_path}.source_ref", failures),
-            "reason_code": _phase_a_exact(residual.reason_code, str, f"{field_path}.reason_code", failures),
-            "source_locator": _phase_a_exact(residual.source_locator, str, f"{field_path}.source_locator", failures),
+            "source_ref": _phase_a_exact(residual, 'source_ref', str, 'date_fact.qualification.cross_act_commencement_residual.source_ref', failures),
+            "reason_code": _phase_a_exact(residual, 'reason_code', str, 'date_fact.qualification.cross_act_commencement_residual.reason_code', failures),
+            "source_locator": _phase_a_exact(residual, 'source_locator', str, 'date_fact.qualification.cross_act_commencement_residual.source_locator', failures),
             "clause_snippet_digest": _text_digest(snippet) if snippet is not None else None,
         }
-    return _phase_a_commit(
-        _CROSS_ACT_RESIDUAL_DOMAIN,
-        "lawvm.fi.actual_enacted_fixed_date.cross_act_residual.v1",
-        {**values, "failed_field_paths": sorted(set(failures))},
-    )
+    return _phase_a_commit(_CROSS_ACT_RESIDUAL_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.cross_act_residual.v1', {**values, 'failed_field_paths': sorted(set(failures))})
 
 
 def _source_subject_candidates(
     source_value: FiSourceWitnessProjection | None,
 ) -> tuple[dict[str, JsonValue], tuple[str, ...]]:
     failures: list[str] = []
-    source = _phase_a_exact(source_value, FiSourceWitnessProjection, "date_fact.source_witness", failures) if source_value is not None else None
-    record = _phase_a_optional_exact(source.record, SourceWitnessRecord, "date_fact.source_witness.record", failures) if source is not None else None
+    source = _phase_a_exact(source_value, None, FiSourceWitnessProjection, 'date_fact.source_witness', failures) if source_value is not None else None
+    record = _phase_a_exact(source, 'record', SourceWitnessRecord, 'date_fact.source_witness.record', failures, allow_none=True) if source is not None else None
     source_record, unit = (
-        _phase_a_exact(record.source_record, SourceRecord, "date_fact.source_witness.record.source_record", failures),
-        _phase_a_exact(record.source_unit, SourceUnit, "date_fact.source_witness.record.source_unit", failures),
-    ) if record is not None else (None, None)
-    locator = _phase_a_exact(unit.source_locator, SourceLocatorRef, "date_fact.source_witness.record.source_unit.source_locator", failures) if unit is not None else None
+        (
+            _phase_a_exact(record, 'source_record', SourceRecord, 'date_fact.source_witness.record.source_record', failures),
+            _phase_a_exact(record, 'source_unit', SourceUnit, 'date_fact.source_witness.record.source_unit', failures),
+        )
+        if record is not None
+        else (None, None)
+    )
+    locator = (
+        _phase_a_exact(unit, 'source_locator', SourceLocatorRef, 'date_fact.source_witness.record.source_unit.source_locator', failures)
+        if unit is not None
+        else None
+    )
     values: dict[str, JsonValue] = {
-        "source_projection_statute": _phase_a_exact(source.source_statute, str, "date_fact.source_witness.source_statute", failures) if source is not None else None,
-        "source_record_logical_key": _phase_a_exact(source_record.logical_key, str, "date_fact.source_witness.record.source_record.logical_key", failures) if source_record is not None else None,
-        "source_unit_work_id": _phase_a_exact(unit.work_id, str, "date_fact.source_witness.record.source_unit.work_id", failures) if unit is not None else None,
-        "source_locator_source_id": _phase_a_exact(locator.source_id, str, "date_fact.source_witness.record.source_unit.source_locator.source_id", failures) if locator is not None else None,
+        "source_projection_statute": _phase_a_exact(source, 'source_statute', str, 'date_fact.source_witness.source_statute', failures) if source is not None else None,
+        "source_record_logical_key": _phase_a_exact(source_record, 'logical_key', str, 'date_fact.source_witness.record.source_record.logical_key', failures) if source_record is not None else None,
+        "source_unit_work_id": _phase_a_exact(unit, 'work_id', str, 'date_fact.source_witness.record.source_unit.work_id', failures) if unit is not None else None,
+        "source_locator_source_id": _phase_a_exact(locator, 'source_id', str, 'date_fact.source_witness.record.source_unit.source_locator.source_id', failures) if locator is not None else None,
     }
     return values, tuple(sorted(set(failures)))
 
 
 def _promotion_residual_ids(
-    value: tuple[PromotionResidual, ...],
+    residual_values: tuple[PromotionResidual, ...] | None,
     *,
-    field_path: str,
+    record_level: bool,
     failures: list[str],
 ) -> list[str]:
-    residual_values = _phase_a_exact(value, tuple, field_path, failures)
     identifiers: list[str] = []
     if residual_values is not None:
         for index, residual_value in enumerate(residual_values):
-            residual = _phase_a_exact(residual_value, PromotionResidual, f"{field_path}[{index}]", failures)
-            identifier = _phase_a_exact(residual.residual_id, str, f"{field_path}[{index}].residual_id", failures) if residual is not None else None
+            if record_level:
+                residual = _phase_a_exact(residual_value, None, PromotionResidual, f'date_fact.source_witness.record.residuals[{index}]', failures)
+                identifier = _phase_a_exact(residual, 'residual_id', str, f'date_fact.source_witness.record.residuals[{index}].residual_id', failures) if residual is not None else None
+            else:
+                residual = _phase_a_exact(residual_value, None, PromotionResidual, f'date_fact.source_witness.residuals[{index}]', failures)
+                identifier = _phase_a_exact(residual, 'residual_id', str, f'date_fact.source_witness.residuals[{index}].residual_id', failures) if residual is not None else None
             if identifier is not None:
-                identifiers.append(identifier)
+                identifiers += [identifier]
     return sorted(identifiers)
 
 
@@ -611,55 +588,46 @@ def _authority_subject_date(
     qualification_value: FixedEntryIntoForceQualification | None,
 ) -> tuple[dict[str, JsonValue], tuple[str, ...]]:
     failures: list[str] = []
-    qualification = _phase_a_exact(qualification_value, FixedEntryIntoForceQualification, "date_fact.qualification", failures) if qualification_value is not None else None
+    qualification = _phase_a_exact(qualification_value, None, FixedEntryIntoForceQualification, 'date_fact.qualification', failures) if qualification_value is not None else None
     subject: str | None = None
     effective_date: dt.date | None = None
     if qualification is not None:
         change, trigger, residual, authority = (
-            _phase_a_optional_exact(qualification.cross_act_commencement_change, CrossActCommencementChange, "date_fact.qualification.cross_act_commencement_change", failures),
-            _phase_a_optional_exact(qualification.cross_source_commencement_trigger, CrossSourceCommencementTrigger, "date_fact.qualification.cross_source_commencement_trigger", failures),
-            _phase_a_optional_exact(qualification.cross_act_commencement_residual, CrossActCommencementResidual, "date_fact.qualification.cross_act_commencement_residual", failures),
-            _phase_a_optional_exact(qualification.authority, FixedEntryIntoForceAuthority, "date_fact.qualification.authority", failures),
+            _phase_a_exact(qualification, 'cross_act_commencement_change', CrossActCommencementChange, 'date_fact.qualification.cross_act_commencement_change', failures, allow_none=True),
+            _phase_a_exact(qualification, 'cross_source_commencement_trigger', CrossSourceCommencementTrigger, 'date_fact.qualification.cross_source_commencement_trigger', failures, allow_none=True),
+            _phase_a_exact(qualification, 'cross_act_commencement_residual', CrossActCommencementResidual, 'date_fact.qualification.cross_act_commencement_residual', failures, allow_none=True),
+            _phase_a_exact(qualification, 'authority', FixedEntryIntoForceAuthority, 'date_fact.qualification.authority', failures, allow_none=True),
         )
         if change is not None:
             subject, effective_date = (
-                _phase_a_exact(change.source_ref, str, "date_fact.qualification.cross_act_commencement_change.source_ref", failures),
-                _phase_a_exact(change.exception_effective_date, dt.date, "date_fact.qualification.cross_act_commencement_change.exception_effective_date", failures),
+                _phase_a_exact(change, 'source_ref', str, 'date_fact.qualification.cross_act_commencement_change.source_ref', failures),
+                _phase_a_exact(change, 'exception_effective_date', date, 'date_fact.qualification.cross_act_commencement_change.exception_effective_date', failures),
             )
         elif trigger is not None:
             subject, effective_date = (
-                _phase_a_exact(trigger.target_statute_id, str, "date_fact.qualification.cross_source_commencement_trigger.target_statute_id", failures),
-                _phase_a_exact(trigger.effective_date, dt.date, "date_fact.qualification.cross_source_commencement_trigger.effective_date", failures),
+                _phase_a_exact(trigger, 'target_statute_id', str, 'date_fact.qualification.cross_source_commencement_trigger.target_statute_id', failures),
+                _phase_a_exact(trigger, 'effective_date', date, 'date_fact.qualification.cross_source_commencement_trigger.effective_date', failures),
             )
         elif residual is not None:
-            subject = _phase_a_exact(residual.source_ref, str, "date_fact.qualification.cross_act_commencement_residual.source_ref", failures)
+            subject = _phase_a_exact(residual, 'source_ref', str, 'date_fact.qualification.cross_act_commencement_residual.source_ref', failures)
         elif authority is not None:
             subject, effective_date = (
-                _phase_a_exact(authority.source_ref, str, "date_fact.qualification.authority.source_ref", failures),
-                _phase_a_exact(authority.effective_date, dt.date, "date_fact.qualification.authority.effective_date", failures),
+                _phase_a_exact(authority, 'source_ref', str, 'date_fact.qualification.authority.source_ref', failures),
+                _phase_a_exact(authority, 'effective_date', date, 'date_fact.qualification.authority.effective_date', failures),
             )
     return {
         "authority_subject": subject,
-        "authority_date": effective_date.isoformat() if effective_date is not None else None,
+        "authority_date": date.isoformat(effective_date) if effective_date is not None else None,
     }, tuple(sorted(set(failures)))
 
 
-def _minimal_fact_projection(fact_value: FinlandActualEnactedFixedDateFactInput, *, field_path: str) -> dict[str, JsonValue]:
-    return _phase_a_fact_decision(fact_value, field_path=field_path).projection
+def _minimal_fact_projection(fact_value: FinlandActualEnactedFixedDateFactInput, *, fact_index: int) -> dict[str, JsonValue]:
+    return _phase_a_fact_decision(fact_value, fact_index=fact_index)["projection"]
 
 
 def _declared_fact_population_root(facts: tuple[FinlandActualEnactedFixedDateFactInput, ...]) -> str:
-    projections = [
-        _minimal_fact_projection(fact, field_path=f"date_facts.facts[{index}]")
-        for index, fact in enumerate(facts)
-    ]
-    return leaf_hash(
-        _FACT_POPULATION_DOMAIN,
-        {
-            "schema": "lawvm.fi.actual_enacted_fixed_date_boundary_facts.v3",
-            "facts": sorted(projections, key=canonical_json_bytes),
-        },
-    )
+    projections = [_minimal_fact_projection(fact, fact_index=index) for index, fact in enumerate(facts)]
+    return leaf_hash(_FACT_POPULATION_DOMAIN, {'schema': 'lawvm.fi.actual_enacted_fixed_date_boundary_facts.v3', 'facts': sorted(projections, key=canonical_json_bytes)})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -686,8 +654,7 @@ class FinlandActualEnactedFixedDatePlanInput:
     policy: BranchContext = DEFAULT_ENACTED_CONTEXT
 
 
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _FinlandActualEnactedFixedDatePhaseAPositive:
+class _FinlandActualEnactedFixedDatePhaseAPositive(TypedDict):
     occurrence_id: str
     replace_action_root: str
     affecting_work_id: str | None
@@ -695,16 +662,15 @@ class _FinlandActualEnactedFixedDatePhaseAPositive:
     write_region: FinlandActualEnactedFixedDateWholeSectionWriteRegion | None
     source_member_order: int | None
     source_use_evidence_root: str | None
-    occurrence_profile_observation: FinlandActualEnactedFixedDateClosureObservation
+    occurrence_profile_observation: _PhaseAObservationState
 
 
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _FinlandActualEnactedFixedDatePhaseAFactDecision:
+class _FinlandActualEnactedFixedDatePhaseAFactDecision(TypedDict):
     occurrence_id: str | None
     replace_action_root: str | None
     projection: dict[str, JsonValue]
     source_use_evidence_root: str | None
-    observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...]
+    observations: tuple[_PhaseAObservationState, ...]
     subject_candidates: tuple[tuple[str, str | None], ...]
     subject_failures: tuple[str, ...]
     authority_effective_date: str | None
@@ -741,6 +707,16 @@ class FinlandActualEnactedFixedDateClosureReason(Enum):
     FACT_EXACT = "fact_exact"
     FACT_POPULATION_CURRENT = "fact_population_current"
     WRONG_BOUNDARY_SPECIES = "wrong_boundary_species"
+    SOURCE_AVAILABILITY_WRONG_BOUNDARY_SPECIES = "source_availability_wrong_boundary_species"
+    SOURCE_DOMAIN_WRONG_BOUNDARY_SPECIES = "source_domain_wrong_boundary_species"
+    OCCURRENCE_PROFILE_WRONG_BOUNDARY_SPECIES = "occurrence_profile_wrong_boundary_species"
+    PLAN_PROFILE_WRONG_BOUNDARY_SPECIES = "plan_profile_wrong_boundary_species"
+    POLICY_WRONG_BOUNDARY_SPECIES = "policy_wrong_boundary_species"
+    QUALIFICATION_WRONG_BOUNDARY_SPECIES = "qualification_wrong_boundary_species"
+    FIXED_AUTHORITY_WRONG_BOUNDARY_SPECIES = "fixed_authority_wrong_boundary_species"
+    LAW_WIDE_DATE_WRONG_BOUNDARY_SPECIES = "law_wide_date_wrong_boundary_species"
+    FACT_JOIN_WRONG_BOUNDARY_SPECIES = "fact_join_wrong_boundary_species"
+    FACT_POPULATION_WRONG_BOUNDARY_SPECIES = "fact_population_wrong_boundary_species"
     STALE_W2A_BINDING = "stale_w2a_binding"
     STALE_FACT_POPULATION_ROOT = "stale_fact_population_root"
     DUPLICATE_FACT = "duplicate_fact"
@@ -749,14 +725,27 @@ class FinlandActualEnactedFixedDateClosureReason(Enum):
     SOURCE_PROJECTION_ABSENT = "source_projection_absent"
     SOURCE_RECORD_ABSENT = "source_record_absent"
     SOURCE_WITNESS_BLOCKED = "source_witness_blocked"
+    SOURCE_AVAILABILITY_NOT_EVALUATED = "source_availability_not_evaluated"
+    SOURCE_DOMAIN_NOT_EVALUATED = "source_domain_not_evaluated"
+    OCCURRENCE_PROFILE_NOT_EVALUATED = "occurrence_profile_not_evaluated"
+    QUALIFICATION_NOT_EVALUATED = "qualification_not_evaluated"
+    FIXED_AUTHORITY_NOT_EVALUATED = "fixed_authority_not_evaluated"
+    SUBJECT_AGREEMENT_NOT_EVALUATED = "subject_agreement_not_evaluated"
+    SOURCE_USE_ROOT_NOT_EVALUATED = "source_use_root_not_evaluated"
+    LAW_WIDE_DATE_NOT_EVALUATED = "law_wide_date_not_evaluated"
     FIXED_AUTHORITY_ABSENT = "fixed_authority_absent"
+    QUALIFICATION_ABSENT = "qualification_absent"
     POLICY_UNAVAILABLE = "policy_unavailable"
     SOURCE_EVIDENCE_DISAGREEMENT = "source_evidence_disagreement"
+    QUALIFICATION_EVIDENCE_MISMATCH = "qualification_evidence_mismatch"
+    FIXED_AUTHORITY_EVIDENCE_MISMATCH = "fixed_authority_evidence_mismatch"
     SOURCE_SUBJECT_DISAGREEMENT = "source_subject_disagreement"
     QUALIFICATION_UNRESOLVED = "qualification_unresolved"
+    LAW_WIDE_FIXED_DATE_UNAVAILABLE = "law_wide_fixed_date_unavailable"
     LAW_WIDE_FIXED_DATE_DISAGREEMENT = "law_wide_fixed_date_disagreement"
     SOURCE_DOMAIN_EXCLUDED = "source_domain_excluded"
     OCCURRENCE_PROFILE_EXCLUDED = "occurrence_profile_excluded"
+    PLAN_PROFILE_EXCLUDED = "plan_profile_excluded"
     TEMPORAL_FAMILY_EXCLUDED = "temporal_family_excluded"
     POLICY_EXCLUDED = "policy_excluded"
 
@@ -765,6 +754,8 @@ class FinlandPlanInputOwnerKind(Enum):
     POSITIVE_OCCURRENCE = "positive_occurrence"
     NON_POSITIVE_MEMBER = "non_positive_member"
     UPSTREAM_RESIDUAL = "upstream_residual"
+    UNREADABLE_NON_POSITIVE_MEMBER_SLOT = "unreadable_non_positive_member_slot"
+    UNREADABLE_UPSTREAM_RESIDUAL_SLOT = "unreadable_upstream_residual_slot"
 
 
 class FinlandPlanComputationStatus(Enum):
@@ -775,294 +766,515 @@ class FinlandActualEnactedFixedDatePlanInvariantError(RuntimeError):
     """A closed plan carrier violates its constructor-owned algebra."""
 
 
-(
-    _INVALID_REASONS,
-    _UNAVAILABLE_REASONS,
-    _CONTRADICTED_REASONS,
-    _HISTORY_EXCLUDED_REASONS,
-    _APPLICABILITY_EXCLUDED_REASONS,
-    _SUCCESS_REASONS,
-) = (
-    frozenset({
-        FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
-        FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING,
-        FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT,
-        FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_DISAGREEMENT,
-    }),
-    frozenset({
-        FinlandActualEnactedFixedDateClosureReason.MISSING_FACT,
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_PROJECTION_ABSENT,
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_RECORD_ABSENT,
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_WITNESS_BLOCKED,
-        FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT,
-        FinlandActualEnactedFixedDateClosureReason.POLICY_UNAVAILABLE,
-        FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED,
-    }),
-    frozenset({
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT,
-        FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
-    }),
-    frozenset({
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED,
-        FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_EXCLUDED,
-        FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED,
-    }),
-    frozenset({FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED}),
-    frozenset({
-        FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT,
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE,
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_ADMITTED,
-        FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED,
-        FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_ADMITTED,
-        FinlandActualEnactedFixedDateClosureReason.POLICY_ADMITTED,
-        FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE,
-        FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT,
-        FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE,
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES,
-        FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
-        FinlandActualEnactedFixedDateClosureReason.FACT_EXACT,
-        FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_CURRENT,
-    }),
-)
+class FinlandActualEnactedFixedDateClosureAdmissionError(RuntimeError):
+    reason_code = FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
+    field_path = "checked_handoff"
+    expected_owner = "FinlandCheckedCompiledExactSectionReplace"
+
+
+_REASONS_BY_PROPOSITION = {
+    FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING: frozenset({FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT, FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING, FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES}),
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: frozenset({FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE, FinlandActualEnactedFixedDateClosureReason.SOURCE_PROJECTION_ABSENT, FinlandActualEnactedFixedDateClosureReason.SOURCE_RECORD_ABSENT, FinlandActualEnactedFixedDateClosureReason.SOURCE_WITNESS_BLOCKED, FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABILITY_WRONG_BOUNDARY_SPECIES, FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABILITY_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: frozenset({FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_ADMITTED, FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED, FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_WRONG_BOUNDARY_SPECIES, FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: frozenset({FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED, FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_EXCLUDED, FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_WRONG_BOUNDARY_SPECIES, FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE: frozenset({FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_ADMITTED, FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_EXCLUDED, FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_WRONG_BOUNDARY_SPECIES}),
+    FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY: frozenset({FinlandActualEnactedFixedDateClosureReason.POLICY_ADMITTED, FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED, FinlandActualEnactedFixedDateClosureReason.POLICY_UNAVAILABLE, FinlandActualEnactedFixedDateClosureReason.POLICY_WRONG_BOUNDARY_SPECIES}),
+    FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: frozenset({FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE, FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_ABSENT, FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED, FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED, FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_WRONG_BOUNDARY_SPECIES, FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_EVIDENCE_MISMATCH, FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: frozenset({FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT, FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT, FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_WRONG_BOUNDARY_SPECIES, FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_EVIDENCE_MISMATCH, FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT: frozenset({FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE, FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT, FinlandActualEnactedFixedDateClosureReason.SUBJECT_AGREEMENT_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT: frozenset({FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES, FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_DISAGREEMENT, FinlandActualEnactedFixedDateClosureReason.SOURCE_USE_ROOT_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: frozenset({FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_WRONG_BOUNDARY_SPECIES, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_NOT_EVALUATED}),
+    FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN: frozenset({FinlandActualEnactedFixedDateClosureReason.FACT_EXACT, FinlandActualEnactedFixedDateClosureReason.MISSING_FACT, FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT, FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT, FinlandActualEnactedFixedDateClosureReason.FACT_JOIN_WRONG_BOUNDARY_SPECIES}),
+    FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT: frozenset({FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_CURRENT, FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT, FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_WRONG_BOUNDARY_SPECIES}),
+}
+_PROPOSITION_BY_REASON = {reason: proposition for proposition, reasons in dict.items(_REASONS_BY_PROPOSITION) for reason in reasons}
+assert len(_PROPOSITION_BY_REASON) == sum(map(len, dict.values(_REASONS_BY_PROPOSITION))) and set(_PROPOSITION_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)
+
+_TERMINAL_CATEGORY_BY_REASON = {
+    **{
+        reason: "invalid"
+        for reason in {
+            FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING,
+            FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT,
+            FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_DISAGREEMENT,
+            FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_EVIDENCE_MISMATCH,
+            FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_EVIDENCE_MISMATCH,
+            FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABILITY_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.POLICY_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.FACT_JOIN_WRONG_BOUNDARY_SPECIES,
+            FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_WRONG_BOUNDARY_SPECIES,
+        }
+    },
+    **{
+        reason: "unavailable"
+        for reason in {
+            FinlandActualEnactedFixedDateClosureReason.MISSING_FACT,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_PROJECTION_ABSENT,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_RECORD_ABSENT,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_WITNESS_BLOCKED,
+            FinlandActualEnactedFixedDateClosureReason.POLICY_UNAVAILABLE,
+            FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_ABSENT,
+            FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED,
+            FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE,
+        }
+    },
+    **{
+        reason: "contradicted"
+        for reason in {
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
+        }
+    },
+    **{
+        reason: "history_excluded"
+        for reason in {
+            FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_EXCLUDED,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED,
+            FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_EXCLUDED,
+            FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED,
+        }
+    },
+    FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED: "applicability_excluded",
+    **{
+        reason: "neutral"
+        for reason in {
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABILITY_NOT_EVALUATED,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_NOT_EVALUATED,
+            FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_NOT_EVALUATED,
+            FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_NOT_EVALUATED,
+            FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_NOT_EVALUATED,
+            FinlandActualEnactedFixedDateClosureReason.SUBJECT_AGREEMENT_NOT_EVALUATED,
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_USE_ROOT_NOT_EVALUATED,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_NOT_EVALUATED,
+        }
+    },
+}
+_SUCCESS_REASONS = frozenset({FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT, FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE, FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_ADMITTED, FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED, FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_ADMITTED, FinlandActualEnactedFixedDateClosureReason.POLICY_ADMITTED, FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE, FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT, FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE, FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES, FinlandActualEnactedFixedDateClosureReason.FACT_EXACT, FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_CURRENT})
+_TERMINAL_CATEGORY_BY_REASON |= {
+    **{reason: "success" for reason in _SUCCESS_REASONS},
+    FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT: "residual_only",
+}
+assert set(_TERMINAL_CATEGORY_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)
+
+_POPULATION_PROPOSITIONS = frozenset({FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING, FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE, FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY, FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT})
+_NOT_EVALUATED_REASON_BY_PROPOSITION = {
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABILITY_NOT_EVALUATED,
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_NOT_EVALUATED,
+    FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_NOT_EVALUATED,
+    FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_NOT_EVALUATED,
+    FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_NOT_EVALUATED,
+    FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT: FinlandActualEnactedFixedDateClosureReason.SUBJECT_AGREEMENT_NOT_EVALUATED,
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT: FinlandActualEnactedFixedDateClosureReason.SOURCE_USE_ROOT_NOT_EVALUATED,
+    FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_NOT_EVALUATED,
+}
+_WRONG_REASON_BY_PROPOSITION = {
+    FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING: FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABILITY_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE: FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY: FinlandActualEnactedFixedDateClosureReason.POLICY_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN: FinlandActualEnactedFixedDateClosureReason.FACT_JOIN_WRONG_BOUNDARY_SPECIES,
+    FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT: FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_WRONG_BOUNDARY_SPECIES,
+}
+_WRONG_BOUNDARY_REASONS = frozenset({FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES, *dict.values(_WRONG_REASON_BY_PROPOSITION)})
+_DIAGNOSTIC_REASON_BY_REASON = {reason: (FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES if reason in _WRONG_BOUNDARY_REASONS else reason) for reason in FinlandActualEnactedFixedDateClosureReason}
+
+
+class _PhaseAObservationState(TypedDict):
+    observation: FinlandActualEnactedFixedDateClosureObservation
+    reason_code: FinlandActualEnactedFixedDateClosureReason
+    evidence_commitment_root: str
+
+
+class _PhaseAW2ABindingValues(TypedDict):
+    checked_population_root: str
+    successful_population_root: str
+    account_root: str
+    input_member_total: int
+    positive_terminal_total: int
+    non_positive_terminal_total: int
+    upstream_residual_terminal_total: int
+    account_roots: list[str | None]
+    agreement_roots: list[str | None]
+    account_counts: list[int | None]
+    agreement_counts: list[int | None]
+    agreement_positive_pairs: tuple[tuple[str, str], ...]
+
+
+class _PhaseACrosswalkState(TypedDict):
+    positives: tuple[_FinlandActualEnactedFixedDatePhaseAPositive, ...]
+    rows: tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...]
+    row_projections: tuple[dict[str, JsonValue], ...]
+    residuals: tuple[FinlandActualEnactedFixedDateClosureResidual, ...]
+
+
+class _PhaseAW2AClosedState(TypedDict):
+    binding: FinlandActualEnactedFixedDateW2ABinding
+    observation: _PhaseAObservationState
+    positive_pairs: tuple[tuple[str, str], ...]
+    positives: tuple[_FinlandActualEnactedFixedDatePhaseAPositive, ...]
+    rows: tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...]
+    residuals: tuple[FinlandActualEnactedFixedDateClosureResidual, ...]
+
+
+def _phase_a_observation(
+    *,
+    proposition: FinlandActualEnactedFixedDateClosureProposition,
+    reason: FinlandActualEnactedFixedDateClosureReason,
+    domain: str,
+    schema: str,
+    values: dict[str, JsonValue],
+    failures: list[str],
+) -> _PhaseAObservationState:
+    unique_failures = sorted(set(failures))
+    reason = _WRONG_REASON_BY_PROPOSITION[proposition] if any("coherence" not in failure for failure in unique_failures) else reason
+    root = _phase_a_commit(domain, schema, {**values, "failed_field_paths": unique_failures})
+    return {
+        "observation": FinlandActualEnactedFixedDateClosureObservation(reason_code=reason, evidence_commitment_root=root),
+        "reason_code": reason,
+        "evidence_commitment_root": root,
+    }
 
 
 def _decide_plan_profile(
-    profile_value: FinlandActualEnactedFixedDatePlanProfile,
-) -> tuple[str, FinlandActualEnactedFixedDateClosureObservation]:
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+) -> _PhaseAObservationState:
     failures: list[str] = []
-    profile = _phase_a_exact(
-        profile_value,
-        FinlandActualEnactedFixedDatePlanProfile,
-        "profile",
-        failures,
-    )
-    profile_id = _phase_a_exact(profile.profile_id, str, "profile.profile_id", failures) if profile is not None else None
-    selected = profile_id == _PLAN_PROFILE_ID
-    observation = _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE,
-        reason=(FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_ADMITTED if selected else FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED),
-        domain=_PLAN_PROFILE_EVIDENCE_DOMAIN,
-        schema=_PLAN_PROFILE_EVIDENCE_SCHEMA,
-        values={"profile_id": profile_id},
-        failures=failures,
-    )
-    return (profile_id if profile_id is not None else _PLAN_PROFILE_ID, observation)
+    profile = _phase_a_exact(plan_input, 'profile', FinlandActualEnactedFixedDatePlanProfile, 'profile', failures)
+    profile_id = _phase_a_exact(profile, 'profile_id', str, 'profile.profile_id', failures) if profile is not None else None
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE, reason=FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_ADMITTED if profile_id == _PLAN_PROFILE_ID else FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_EXCLUDED, domain=_PLAN_PROFILE_EVIDENCE_DOMAIN, schema=_PLAN_PROFILE_EVIDENCE_SCHEMA, values={'profile_id': profile_id}, failures=failures)
 
 
-def _decide_policy(policy_value: BranchContext) -> FinlandActualEnactedFixedDateClosureObservation:
+def _decide_policy(plan_input: FinlandActualEnactedFixedDatePlanInput) -> _PhaseAObservationState:
     failures: list[str] = []
-    policy = _phase_a_exact(policy_value, BranchContext, "policy", failures)
+    policy = _phase_a_exact(plan_input, 'policy', BranchContext, 'policy', failures)
     authority, legal_status, branch_id, scenario_id = (
-        _phase_a_exact(policy.authority_layer, str, "policy.authority_layer", failures) if policy is not None else None,
-        _phase_a_exact(policy.legal_status, str, "policy.legal_status", failures) if policy is not None else None,
-        _phase_a_exact(policy.branch_id, str, "policy.branch_id", failures) if policy is not None else None,
-        _phase_a_exact(policy.scenario_id, str, "policy.scenario_id", failures) if policy is not None else None,
+        _phase_a_exact(policy, 'authority_layer', str, 'policy.authority_layer', failures) if policy is not None else None,
+        _phase_a_exact(policy, 'legal_status', str, 'policy.legal_status', failures) if policy is not None else None,
+        _phase_a_exact(policy, 'branch_id', str, 'policy.branch_id', failures) if policy is not None else None,
+        _phase_a_exact(policy, 'scenario_id', str, 'policy.scenario_id', failures) if policy is not None else None,
     )
-    reason = (
-        FinlandActualEnactedFixedDateClosureReason.POLICY_UNAVAILABLE
-        if authority == UNBOUND_AUTHORITY
-        else FinlandActualEnactedFixedDateClosureReason.POLICY_ADMITTED
-        if authority == ENACTED_AUTHORITY and legal_status == COMMENCED_STATUS and not branch_id and not scenario_id
-        else FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED
-    )
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY,
-        reason=reason,
-        domain=_POLICY_EVIDENCE_DOMAIN,
-        schema=_POLICY_EVIDENCE_SCHEMA,
-        values={
-            "authority_layer": authority,
-            "legal_status": legal_status,
-            "branch_id": branch_id,
-            "scenario_id": scenario_id,
-        },
-        failures=failures,
-    )
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY, reason=FinlandActualEnactedFixedDateClosureReason.POLICY_UNAVAILABLE if authority == UNBOUND_AUTHORITY else FinlandActualEnactedFixedDateClosureReason.POLICY_ADMITTED if authority == ENACTED_AUTHORITY and legal_status == COMMENCED_STATUS and (not branch_id) and (not scenario_id) else FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED, domain=_POLICY_EVIDENCE_DOMAIN, schema=_POLICY_EVIDENCE_SCHEMA, values={'authority_layer': authority, 'legal_status': legal_status, 'branch_id': branch_id, 'scenario_id': scenario_id}, failures=failures)
+
+
+def _unreadable_w2a_slot_root(
+    binding: _PhaseAW2ABindingValues,
+    *,
+    collection: str,
+    slot_index: int,
+    failed_field_path: str,
+) -> str:
+    return leaf_hash('fi.actual_enacted_fixed_date_plan.unreadable_w2a_slot.v1', {'schema': 'lawvm.fi.actual_enacted_fixed_date_plan.unreadable_w2a_slot.v1', 'checked_population_root': binding['checked_population_root'], 'successful_population_root': binding['successful_population_root'], 'account_root': binding['account_root'], 'input_member_total': binding['input_member_total'], 'positive_terminal_total': binding['positive_terminal_total'], 'non_positive_terminal_total': binding['non_positive_terminal_total'], 'upstream_residual_terminal_total': binding['upstream_residual_terminal_total'], 'collection': collection, 'slot_index': slot_index, 'failed_field_path': failed_field_path})
 
 
 def _extract_w2a_crosswalk(
-    account: FinlandCompiledExactSectionReplaceAccount,
+    account: FinlandCompiledExactSectionReplaceAccount | None,
+    binding: _PhaseAW2ABindingValues,
     failures: list[str],
-) -> tuple[
-    tuple[_FinlandActualEnactedFixedDatePhaseAPositive, ...],
-    tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...],
-]:
-    member_values, residual_values = (
-        _phase_a_exact(account.member_terminals, tuple, "checked_handoff.account.member_terminals", failures),
-        _phase_a_exact(account.upstream_residuals, tuple, "checked_handoff.account.upstream_residuals", failures),
-    )
+) -> _PhaseACrosswalkState:
     positives: list[_FinlandActualEnactedFixedDatePhaseAPositive] = []
     rows: list[FinlandActualEnactedFixedDateInputCrosswalkRow] = []
+    row_projections: list[dict[str, JsonValue]] = []
+    residuals: list[FinlandActualEnactedFixedDateClosureResidual] = []
+    unreadable_member_slots: list[tuple[int, str]] = []
+    member_values = None
+    residual_values = None
+    if account is not None:
+        member_values = _phase_a_exact(account, 'member_terminals', tuple, 'checked_handoff.account.member_terminals', failures)
+        residual_values = _phase_a_exact(account, 'upstream_residuals', tuple, 'checked_handoff.account.upstream_residuals', failures)
+    readable_non_positive_total = 0
     if member_values is not None:
         for index, terminal_value in enumerate(member_values):
-            prefix = f"checked_handoff.account.member_terminals[{index}]"
             if type(terminal_value) is CompiledExactSectionReplace:
-                positive = _phase_a_exact(terminal_value, CompiledExactSectionReplace, prefix, failures)
+                positive = _phase_a_exact(terminal_value, None, CompiledExactSectionReplace, f'checked_handoff.account.member_terminals[{index}]', failures)
                 if positive is None:
                     continue
                 occurrence, relation = (
-                    _phase_a_exact(positive.occurrence, FinlandCompiledExactSectionReplaceOccurrence, f"{prefix}.occurrence", failures),
-                    _phase_a_exact(positive.source_relation, FinlandCompiledMemberSourceRelation, f"{prefix}.source_relation", failures),
+                    _phase_a_exact(positive, 'occurrence', FinlandCompiledExactSectionReplaceOccurrence, f'checked_handoff.account.member_terminals[{index}].occurrence', failures),
+                    _phase_a_exact(positive, 'source_relation', FinlandCompiledMemberSourceRelation, f'checked_handoff.account.member_terminals[{index}].source_relation', failures),
                 )
                 construction, source = (
-                    _phase_a_exact(occurrence.construction, FinlandCompiledExactSectionReplaceConstruction, f"{prefix}.occurrence.construction", failures),
-                    _phase_a_exact(occurrence.source, FinlandCompiledExactSectionReplaceSource, f"{prefix}.occurrence.source", failures),
-                ) if occurrence is not None else (None, None)
-                request, formula_account, target = (
-                    _phase_a_exact(source.request, FinlandSourceFormulaOccurrenceRequest, f"{prefix}.occurrence.source.request", failures) if source is not None else None,
-                    _phase_a_exact(source.formula_account, FinlandSourceFormulaOccurrenceAccount, f"{prefix}.occurrence.source.formula_account", failures) if source is not None else None,
-                    _phase_a_exact(construction.target, NodeTarget, f"{prefix}.occurrence.construction.target", failures) if construction is not None else None,
+                    _phase_a_exact(occurrence, 'construction', FinlandCompiledExactSectionReplaceConstruction, f'checked_handoff.account.member_terminals[{index}].occurrence.construction', failures)
+                    if occurrence is not None
+                    else None,
+                    _phase_a_exact(occurrence, 'source', FinlandCompiledExactSectionReplaceSource, f'checked_handoff.account.member_terminals[{index}].occurrence.source', failures)
+                    if occurrence is not None
+                    else None,
                 )
-                address, occurrence_id, action_root, affecting_work_id, affected_work_id, source_order, source_root = (
-                    _phase_a_exact(target.address, LegalAddress, f"{prefix}.occurrence.construction.target.address", failures) if target is not None else None,
-                    _phase_a_exact(occurrence.occurrence_id, str, f"{prefix}.occurrence.occurrence_id", failures) if occurrence is not None else None,
-                    _phase_a_exact(construction.replace_action_root, str, f"{prefix}.occurrence.construction.replace_action_root", failures) if construction is not None else None,
-                    _phase_a_exact(request.affecting_work_id, str, f"{prefix}.occurrence.source.request.affecting_work_id", failures) if request is not None else None,
-                    _phase_a_exact(construction.affected_work_id, str, f"{prefix}.occurrence.construction.affected_work_id", failures) if construction is not None else None,
-                    _phase_a_exact(relation.source_order, int, f"{prefix}.source_relation.source_order", failures) if relation is not None else None,
-                    _phase_a_exact(formula_account.source_witness_record_leaf_hash, str, f"{prefix}.occurrence.source.formula_account.source_witness_record_leaf_hash", failures) if formula_account is not None else None,
+                request, formula_account = (
+                    _phase_a_exact(source, 'request', FinlandSourceFormulaOccurrenceRequest, f'checked_handoff.account.member_terminals[{index}].occurrence.source.request', failures)
+                    if source is not None
+                    else None,
+                    _phase_a_exact(source, 'formula_account', FinlandSourceFormulaOccurrenceAccount, f'checked_handoff.account.member_terminals[{index}].occurrence.source.formula_account', failures)
+                    if source is not None
+                    else None,
+                )
+                target = (
+                    _phase_a_exact(construction, 'target', NodeTarget, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target', failures)
+                    if construction is not None
+                    else None
+                )
+                address = (
+                    _phase_a_exact(target, 'address', LegalAddress, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address', failures)
+                    if target is not None
+                    else None
+                )
+                occurrence_id, action_root, affecting_work_id, affected_work_id, source_order, source_root = (
+                    _phase_a_exact(occurrence, 'occurrence_id', str, f'checked_handoff.account.member_terminals[{index}].occurrence.occurrence_id', failures)
+                    if occurrence is not None
+                    else None,
+                    _phase_a_exact(construction, 'replace_action_root', str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.replace_action_root', failures)
+                    if construction is not None
+                    else None,
+                    _phase_a_exact(request, 'affecting_work_id', str, f'checked_handoff.account.member_terminals[{index}].occurrence.source.request.affecting_work_id', failures)
+                    if request is not None
+                    else None,
+                    _phase_a_exact(construction, 'affected_work_id', str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.affected_work_id', failures)
+                    if construction is not None
+                    else None,
+                    _phase_a_exact(relation, 'source_order', int, f'checked_handoff.account.member_terminals[{index}].source_relation.source_order', failures)
+                    if relation is not None
+                    else None,
+                    _phase_a_exact(formula_account, 'source_witness_record_leaf_hash', str, f'checked_handoff.account.member_terminals[{index}].occurrence.source.formula_account.source_witness_record_leaf_hash', failures)
+                    if formula_account is not None
+                    else None,
                 )
                 write_region = None
                 if address is not None:
                     path, ordinals, root, special = (
-                        _phase_a_exact(address.path, tuple, f"{prefix}.occurrence.construction.target.address.path", failures),
-                        _phase_a_exact(address.ordinals, tuple, f"{prefix}.occurrence.construction.target.address.ordinals", failures),
-                        _phase_a_optional_exact(address.root, str, f"{prefix}.occurrence.construction.target.address.root", failures),
-                        _phase_a_optional_exact(address.special, FacetKind, f"{prefix}.occurrence.construction.target.address.special", failures),
+                        _phase_a_exact(address, 'path', tuple, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.path', failures),
+                        _phase_a_exact(address, 'ordinals', tuple, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.ordinals', failures),
+                        _phase_a_exact(address, 'root', str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.root', failures, allow_none=True),
+                        _phase_a_exact(address, 'special', FacetKind, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.special', failures, allow_none=True),
                     )
-                    segment = _phase_a_exact(path[0], tuple, f"{prefix}.occurrence.construction.target.address.path[0]", failures) if path is not None and len(path) == 1 else None
+                    segment_value = path[0] if path is not None and len(path) == 1 else None
+                    segment = _phase_a_exact(segment_value, None, tuple, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.path[0]', failures)
+                    kind_value, label_value = (
+                        segment[0] if segment is not None and len(segment) == 2 else None,
+                        segment[1] if segment is not None and len(segment) == 2 else None,
+                    )
                     kind, label = (
-                        _phase_a_exact(segment[0], str, f"{prefix}.occurrence.construction.target.address.path[0][0]", failures),
-                        _phase_a_exact(segment[1], str, f"{prefix}.occurrence.construction.target.address.path[0][1]", failures),
-                    ) if segment is not None and len(segment) == 2 else (None, None)
+                        _phase_a_exact(kind_value, None, str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.path[0][0]', failures),
+                        _phase_a_exact(label_value, None, str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.path[0][1]', failures),
+                    )
                     if kind == "section" and label and not ordinals and root is None and special is None:
                         write_region = FinlandActualEnactedFixedDateWholeSectionWriteRegion(address=LegalAddress(path=(("section", label),)))
                     else:
-                        failures.append(f"{prefix}.occurrence.construction.target.address.whole_section_shape")
+                        failures += [f"checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.whole_section_shape"]
                 profile_failures: list[str] = []
-                profile = _phase_a_exact(request.profile, FinlandSourceFormulaOccurrenceProfile, f"{prefix}.occurrence.source.request.profile", profile_failures) if request is not None else None
-                profile_artifact = _phase_a_exact(profile.source_artifact_id, str, f"{prefix}.occurrence.source.request.profile.source_artifact_id", profile_failures) if profile is not None else None
+                profile = (
+                    _phase_a_exact(request, 'profile', FinlandSourceFormulaOccurrenceProfile, f'checked_handoff.account.member_terminals[{index}].occurrence.source.request.profile', profile_failures)
+                    if request is not None
+                    else None
+                )
+                profile_artifact = (
+                    _phase_a_exact(profile, 'source_artifact_id', str, f'checked_handoff.account.member_terminals[{index}].occurrence.source.request.profile.source_artifact_id', profile_failures)
+                    if profile is not None
+                    else None
+                )
                 profile_observation = _decide_occurrence_profile(source_artifact_id=profile_artifact, affecting_work_id=affecting_work_id, failures=profile_failures)
-                if occurrence_id is not None and action_root is not None and source_order is not None:
-                    positives.append(_FinlandActualEnactedFixedDatePhaseAPositive(
-                        occurrence_id=occurrence_id,
-                        replace_action_root=action_root,
-                        affecting_work_id=affecting_work_id,
-                        affected_work_id=affected_work_id,
-                        write_region=write_region,
-                        source_member_order=source_order,
-                        source_use_evidence_root=source_root,
-                        occurrence_profile_observation=profile_observation,
-                    ))
-                    rows.append(FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=occurrence_id, owner_kind=FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE, owner_ref=action_root, source_member_order=source_order))
+                if occurrence_id is not None and action_root is not None:
+                    positives += [
+                        {
+                            "occurrence_id": occurrence_id,
+                            "replace_action_root": action_root,
+                            "affecting_work_id": affecting_work_id,
+                            "affected_work_id": affected_work_id,
+                            "write_region": write_region,
+                            "source_member_order": source_order,
+                            "source_use_evidence_root": source_root,
+                            "occurrence_profile_observation": profile_observation,
+                        }
+                    ]
             elif type(terminal_value) is NonPositiveMember:
-                terminal = _phase_a_exact(terminal_value, NonPositiveMember, prefix, failures)
+                slot_failures: list[str] = []
+                terminal = _phase_a_exact(terminal_value, None, NonPositiveMember, f'checked_handoff.account.member_terminals[{index}]', slot_failures)
                 if terminal is None:
                     continue
                 relation, disposition = (
-                    _phase_a_exact(terminal.source_relation, FinlandCompiledMemberSourceRelation, f"{prefix}.source_relation", failures),
-                    _phase_a_exact(terminal.disposition, FinlandAmendmentMemberDisposition, f"{prefix}.disposition", failures),
+                    _phase_a_exact(terminal, 'source_relation', FinlandCompiledMemberSourceRelation, f'checked_handoff.account.member_terminals[{index}].source_relation', slot_failures),
+                    _phase_a_exact(terminal, 'disposition', FinlandAmendmentMemberDisposition, f'checked_handoff.account.member_terminals[{index}].disposition', slot_failures),
                 )
                 member_effect, source_order = (
-                    _phase_a_exact(relation.member_effect, FinlandAmendmentMemberEffect, f"{prefix}.source_relation.member_effect", failures),
-                    _phase_a_exact(relation.source_order, int, f"{prefix}.source_relation.source_order", failures),
-                ) if relation is not None else (None, None)
-                effect_root = _phase_a_exact(member_effect.effect_root, str, f"{prefix}.source_relation.member_effect.effect_root", failures) if member_effect is not None else None
-                if disposition is not None and source_order is not None and effect_root is not None:
-                    exact_account_root = _phase_a_exact(account.account_root, str, "checked_handoff.account.account_root", failures)
-                    if exact_account_root is None:
-                        continue
-                    owner_ref = leaf_hash(_INPUT_CROSSWALK_DOMAIN + ".non_positive.v1", {
-                        "account_root": exact_account_root,
-                        "source_order": source_order,
-                        "effect_root": effect_root,
-                        "disposition": disposition.value,
-                    })
-                    rows.append(FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=effect_root, owner_kind=FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER, owner_ref=owner_ref, source_member_order=source_order))
+                    _phase_a_exact(relation, 'member_effect', FinlandAmendmentMemberEffect, f'checked_handoff.account.member_terminals[{index}].source_relation.member_effect', slot_failures)
+                    if relation is not None
+                    else None,
+                    _phase_a_exact(relation, 'source_order', int, f'checked_handoff.account.member_terminals[{index}].source_relation.source_order', slot_failures)
+                    if relation is not None
+                    else None,
+                )
+                effect_root = (
+                    _phase_a_exact(member_effect, 'effect_root', str, f'checked_handoff.account.member_terminals[{index}].source_relation.member_effect.effect_root', slot_failures)
+                    if member_effect is not None
+                    else None
+                )
+                disposition_value = _phase_a_exact(disposition, 'value', str, f'checked_handoff.account.member_terminals[{index}].disposition', slot_failures) if disposition is not None else None
+                if source_order is not None and effect_root is not None and disposition_value is not None:
+                    owner_ref = leaf_hash(_INPUT_CROSSWALK_DOMAIN + '.non_positive.v1', {'account_root': binding['account_root'], 'source_order': source_order, 'effect_root': effect_root, 'disposition': disposition_value})
+                    rows += [
+                        FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=effect_root, owner_kind=FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER, owner_ref=owner_ref, source_member_order=source_order)
+                    ]
+                    row_projections += [
+                        {
+                            "input_ref": effect_root,
+                            "owner_kind": "non_positive_member",
+                            "owner_ref": owner_ref,
+                            "source_member_order": source_order,
+                        }
+                    ]
+                    readable_non_positive_total += 1
+                else:
+                    unreadable_member_slots += [(index, slot_failures[0])]
             else:
-                failures.append(prefix)
+                unreadable_member_slots += [(index, f"checked_handoff.account.member_terminals[{index}]")]
+    needed_unreadable_non_positive = binding["non_positive_terminal_total"] - readable_non_positive_total
+    if needed_unreadable_non_positive != len(unreadable_member_slots) or (unreadable_member_slots and len(positives) != binding["positive_terminal_total"]):
+        raise FinlandActualEnactedFixedDateClosureAdmissionError("unreadable W2A member slots cannot be classified without invented identity")
+    if needed_unreadable_non_positive:
+        for slot_index, failed_path in unreadable_member_slots:
+            receipt_root = _unreadable_w2a_slot_root(binding, collection='member_terminals', slot_index=slot_index, failed_field_path=failed_path)
+            rows += [
+                FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=receipt_root, owner_kind=FinlandPlanInputOwnerKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT, owner_ref=None, source_member_order=None)
+            ]
+            row_projections += [
+                {
+                    "input_ref": receipt_root,
+                    "owner_kind": "unreadable_non_positive_member_slot",
+                    "owner_ref": None,
+                    "source_member_order": None,
+                }
+            ]
+            residuals += [
+                FinlandActualEnactedFixedDateClosureResidual(reason_code=FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES, witness_commitment_root=receipt_root)
+            ]
     if residual_values is not None:
         for index, residual_value in enumerate(residual_values):
-            prefix = f"checked_handoff.account.upstream_residuals[{index}]"
-            residual = _phase_a_exact(residual_value, ConservedUpstreamResidual, prefix, failures)
-            if residual is None:
-                continue
-            residual_id = _phase_a_exact(residual.residual_id, str, f"{prefix}.residual_id", failures)
+            slot_failures = []
+            residual = _phase_a_exact(residual_value, None, ConservedUpstreamResidual, f'checked_handoff.account.upstream_residuals[{index}]', slot_failures)
+            residual_id = _phase_a_exact(residual, 'residual_id', str, f'checked_handoff.account.upstream_residuals[{index}].residual_id', slot_failures) if residual is not None else None
             if residual_id is not None:
-                rows.append(FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=residual_id, owner_kind=FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL, owner_ref=residual_id, source_member_order=None))
-    return (
-        tuple(positives),
-        tuple(sorted(rows, key=lambda row: row.sort_key())),
-    )
+                rows += [
+                    FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=residual_id, owner_kind=FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL, owner_ref=None, source_member_order=None)
+                ]
+                row_projections += [
+                    {
+                        "input_ref": residual_id,
+                        "owner_kind": "upstream_residual",
+                        "owner_ref": None,
+                        "source_member_order": None,
+                    }
+                ]
+            else:
+                receipt_root = _unreadable_w2a_slot_root(binding, collection='upstream_residuals', slot_index=index, failed_field_path=slot_failures[0])
+                rows += [
+                    FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=receipt_root, owner_kind=FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT, owner_ref=None, source_member_order=None)
+                ]
+                row_projections += [
+                    {
+                        "input_ref": receipt_root,
+                        "owner_kind": "unreadable_upstream_residual_slot",
+                        "owner_ref": None,
+                        "source_member_order": None,
+                    }
+                ]
+                residuals += [
+                    FinlandActualEnactedFixedDateClosureResidual(reason_code=FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES, witness_commitment_root=receipt_root)
+                ]
+    return {
+        "positives": tuple(positives),
+        "rows": tuple(rows),
+        "row_projections": tuple(row_projections),
+        "residuals": tuple(residuals),
+    }
 
 
-def _decide_w2a_checked_binding(
+def _read_w2a_binding_values(
     account: FinlandCompiledExactSectionReplaceAccount | None,
     agreement: FinlandCompiledExactSectionReplaceVerificationAgreement | None,
-    crosswalk: tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...],
     failures: list[str],
-) -> tuple[
-    FinlandActualEnactedFixedDateW2ABinding,
-    FinlandActualEnactedFixedDateClosureObservation,
-    tuple[tuple[str, str], ...],
-]:
+) -> _PhaseAW2ABindingValues:
     coverage, source_population = (
-        _phase_a_exact(account.coverage, FinlandCompiledOccurrenceCoverage, "checked_handoff.account.coverage", failures) if account is not None else None,
-        _phase_a_exact(account.source_population, FinlandAmendmentMemberEffectPopulation, "checked_handoff.account.source_population", failures) if account is not None else None,
+        _phase_a_exact(account, 'coverage', FinlandCompiledOccurrenceCoverage, 'checked_handoff.account.coverage', failures) if account is not None else None,
+        _phase_a_exact(account, 'source_population', FinlandAmendmentMemberEffectPopulation, 'checked_handoff.account.source_population', failures)
+        if account is not None
+        else None,
     )
     account_checked, account_success, account_root, agreement_checked, agreement_success, agreement_root = (
-        _phase_a_exact(source_population.population_root, str, "checked_handoff.account.source_population.population_root", failures) if source_population is not None else None,
-        _phase_a_exact(account.successful_population_root, str, "checked_handoff.account.successful_population_root", failures) if account is not None else None,
-        _phase_a_exact(account.account_root, str, "checked_handoff.account.account_root", failures) if account is not None else None,
-        _phase_a_exact(agreement.checked_population_root, str, "checked_handoff.agreement.checked_population_root", failures) if agreement is not None else None,
-        _phase_a_exact(agreement.successful_population_root, str, "checked_handoff.agreement.successful_population_root", failures) if agreement is not None else None,
-        _phase_a_exact(agreement.account_root, str, "checked_handoff.agreement.account_root", failures) if agreement is not None else None,
+        _phase_a_exact(source_population, 'population_root', str, 'checked_handoff.account.source_population.population_root', failures)
+        if source_population is not None
+        else None,
+        _phase_a_exact(account, 'successful_population_root', str, 'checked_handoff.account.successful_population_root', failures) if account is not None else None,
+        _phase_a_exact(account, 'account_root', str, 'checked_handoff.account.account_root', failures) if account is not None else None,
+        _phase_a_exact(agreement, 'checked_population_root', str, 'checked_handoff.agreement.checked_population_root', failures) if agreement is not None else None,
+        _phase_a_exact(agreement, 'successful_population_root', str, 'checked_handoff.agreement.successful_population_root', failures)
+        if agreement is not None
+        else None,
+        _phase_a_exact(agreement, 'account_root', str, 'checked_handoff.agreement.account_root', failures) if agreement is not None else None,
     )
     agreement_counts = (
-        _phase_a_exact(agreement.input_member_total, int, "checked_handoff.agreement.input_member_total", failures) if agreement is not None else None,
-        _phase_a_exact(agreement.positive_terminal_total, int, "checked_handoff.agreement.positive_terminal_total", failures) if agreement is not None else None,
-        _phase_a_exact(agreement.non_positive_terminal_total, int, "checked_handoff.agreement.non_positive_terminal_total", failures) if agreement is not None else None,
-        _phase_a_exact(agreement.upstream_residual_terminal_total, int, "checked_handoff.agreement.upstream_residual_terminal_total", failures) if agreement is not None else None,
+        _phase_a_exact(agreement, 'input_member_total', int, 'checked_handoff.agreement.input_member_total', failures) if agreement is not None else None,
+        _phase_a_exact(agreement, 'positive_terminal_total', int, 'checked_handoff.agreement.positive_terminal_total', failures) if agreement is not None else None,
+        _phase_a_exact(agreement, 'non_positive_terminal_total', int, 'checked_handoff.agreement.non_positive_terminal_total', failures)
+        if agreement is not None
+        else None,
+        _phase_a_exact(agreement, 'upstream_residual_terminal_total', int, 'checked_handoff.agreement.upstream_residual_terminal_total', failures)
+        if agreement is not None
+        else None,
     )
     coverage_counts = (
-        _phase_a_exact(coverage.input_member_total, int, "checked_handoff.account.coverage.input_member_total", failures) if coverage is not None else None,
-        _phase_a_exact(coverage.positive_terminal_total, int, "checked_handoff.account.coverage.positive_terminal_total", failures) if coverage is not None else None,
-        _phase_a_exact(coverage.non_positive_terminal_total, int, "checked_handoff.account.coverage.non_positive_terminal_total", failures) if coverage is not None else None,
-        _phase_a_exact(coverage.upstream_residual_terminal_total, int, "checked_handoff.account.coverage.upstream_residual_terminal_total", failures) if coverage is not None else None,
+        _phase_a_exact(coverage, 'input_member_total', int, 'checked_handoff.account.coverage.input_member_total', failures) if coverage is not None else None,
+        _phase_a_exact(coverage, 'positive_terminal_total', int, 'checked_handoff.account.coverage.positive_terminal_total', failures)
+        if coverage is not None
+        else None,
+        _phase_a_exact(coverage, 'non_positive_terminal_total', int, 'checked_handoff.account.coverage.non_positive_terminal_total', failures)
+        if coverage is not None
+        else None,
+        _phase_a_exact(coverage, 'upstream_residual_terminal_total', int, 'checked_handoff.account.coverage.upstream_residual_terminal_total', failures)
+        if coverage is not None
+        else None,
     )
-    occurrence_ids = _phase_a_exact(agreement.occurrence_ids, tuple, "checked_handoff.agreement.occurrence_ids", failures) if agreement is not None else None
-    action_roots = _phase_a_exact(agreement.replace_action_roots, tuple, "checked_handoff.agreement.replace_action_roots", failures) if agreement is not None else None
-    pair_values: list[list[str]] = []
-    if occurrence_ids is not None and action_roots is not None and len(occurrence_ids) == len(action_roots):
-        for index, (occurrence_value, action_value) in enumerate(zip(occurrence_ids, action_roots, strict=True)):
-            occurrence_id, action_root_value = (
-                _phase_a_exact(occurrence_value, str, f"checked_handoff.agreement.occurrence_ids[{index}]", failures),
-                _phase_a_exact(action_value, str, f"checked_handoff.agreement.replace_action_roots[{index}]", failures),
+    occurrence_ids = _phase_a_exact(agreement, 'occurrence_ids', tuple, 'checked_handoff.agreement.occurrence_ids', failures) if agreement is not None else None
+    action_roots = _phase_a_exact(agreement, 'replace_action_roots', tuple, 'checked_handoff.agreement.replace_action_roots', failures) if agreement is not None else None
+    pair_values = (
+        [
+            (occurrence_id, action_root_value)
+            for index, (occurrence_value, action_value) in enumerate(zip(occurrence_ids, action_roots, strict=True))
+            if (
+                occurrence_id := _phase_a_exact(occurrence_value, None, str, f'checked_handoff.agreement.occurrence_ids[{index}]', failures)
             )
-            if occurrence_id is not None and action_root_value is not None:
-                pair_values.append([occurrence_id, action_root_value])
-    elif occurrence_ids is not None and action_roots is not None:
-        failures.append("checked_handoff.agreement.positive_pairs")
-    roots_current = (
-        account_checked == agreement_checked
-        and account_success == agreement_success
-        and account_root == agreement_root
+            is not None
+            and (
+                action_root_value := _phase_a_exact(action_value, None, str, f'checked_handoff.agreement.replace_action_roots[{index}]', failures)
+            )
+            is not None
+        ]
+        if occurrence_ids is not None and action_roots is not None and len(occurrence_ids) == len(action_roots)
+        else []
     )
-    counts_current = coverage_counts == agreement_counts
-    denominators_current = (
-        agreement_counts[0] == sum(value for value in agreement_counts[1:3] if value is not None)
-        and agreement_counts[1] == len(pair_values)
-        and agreement_counts[0] == sum(row.owner_kind is not FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL for row in crosswalk)
-        and agreement_counts[3] == sum(row.owner_kind is FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL for row in crosswalk)
-    )
-    account_pair_values = [
-        [row.input_ref, row.owner_ref]
-        for row in crosswalk
-        if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
-    ]
-    pairs_current = sorted(pair_values) == sorted(account_pair_values)
-    checked_root, successful_root, selected_account_root, input_total, positive_total, non_positive_total, residual_total = (
+    if occurrence_ids is not None and action_roots is not None and len(occurrence_ids) != len(action_roots):
+        failures += ["checked_handoff.agreement.positive_pairs"]
+    (
+        checked_root,
+        successful_root,
+        selected_account_root,
+        input_total,
+        positive_total,
+        non_positive_total,
+        residual_total,
+    ) = (
         agreement_checked if agreement_checked is not None else account_checked,
         agreement_success if agreement_success is not None else account_success,
         agreement_root if agreement_root is not None else account_root,
@@ -1071,61 +1283,93 @@ def _decide_w2a_checked_binding(
         agreement_counts[2] if agreement_counts[2] is not None else coverage_counts[2],
         agreement_counts[3] if agreement_counts[3] is not None else coverage_counts[3],
     )
-    if (
-        checked_root is None
-        or successful_root is None
-        or selected_account_root is None
-        or input_total is None
-        or positive_total is None
-        or non_positive_total is None
-        or residual_total is None
-    ):
-        raise TypeError("closure cannot recover exact W2A binding scalars")
-    binding = FinlandActualEnactedFixedDateW2ABinding(
-        checked_population_root=checked_root,
-        successful_population_root=successful_root,
-        account_root=selected_account_root,
-        input_member_total=input_total,
-        positive_terminal_total=positive_total,
-        non_positive_terminal_total=non_positive_total,
-        upstream_residual_terminal_total=residual_total,
-    )
-    current = roots_current and counts_current and denominators_current and pairs_current
-    observation = _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING,
-        reason=(FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT if current else FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING),
-        domain=_W2A_BINDING_EVIDENCE_DOMAIN,
-        schema=_W2A_BINDING_EVIDENCE_SCHEMA,
-        values={
-            "account_roots": [account_checked, account_success, account_root],
-            "agreement_roots": [agreement_checked, agreement_success, agreement_root],
-            "account_counts": list(coverage_counts),
-            "agreement_counts": list(agreement_counts),
-            "agreement_positive_pairs": sorted(pair_values),
-            "crosswalk": [row.projection() for row in crosswalk],
-        },
-        failures=failures,
-    )
-    selected_pairs = pair_values if len(pair_values) == positive_total else account_pair_values
-    return binding, observation, tuple((pair[0], pair[1]) for pair in selected_pairs)
+    if checked_root is None or successful_root is None or selected_account_root is None or input_total is None or positive_total is None or non_positive_total is None or residual_total is None:
+        raise FinlandActualEnactedFixedDateClosureAdmissionError("closure cannot recover the mandatory W2A roots and counts")
+    return {
+        "checked_population_root": checked_root,
+        "successful_population_root": successful_root,
+        "account_root": selected_account_root,
+        "input_member_total": input_total,
+        "positive_terminal_total": positive_total,
+        "non_positive_terminal_total": non_positive_total,
+        "upstream_residual_terminal_total": residual_total,
+        "account_roots": [account_checked, account_success, account_root],
+        "agreement_roots": [agreement_checked, agreement_success, agreement_root],
+        "account_counts": list(coverage_counts),
+        "agreement_counts": list(agreement_counts),
+        "agreement_positive_pairs": tuple(pair_values),
+    }
+
+
+def _decide_w2a_checked_binding(
+    binding_values: _PhaseAW2ABindingValues,
+    crosswalk: _PhaseACrosswalkState,
+    failures: list[str],
+) -> _PhaseAW2AClosedState:
+    binding = FinlandActualEnactedFixedDateW2ABinding(checked_population_root=binding_values['checked_population_root'], successful_population_root=binding_values['successful_population_root'], account_root=binding_values['account_root'], input_member_total=binding_values['input_member_total'], positive_terminal_total=binding_values['positive_terminal_total'], non_positive_terminal_total=binding_values['non_positive_terminal_total'], upstream_residual_terminal_total=binding_values['upstream_residual_terminal_total'])
+    agreement_pairs = binding_values["agreement_positive_pairs"]
+    account_pairs = tuple((positive["occurrence_id"], positive["replace_action_root"]) for positive in crosswalk["positives"])
+    positive_total = binding_values["positive_terminal_total"]
+    selected_pairs = agreement_pairs if len(agreement_pairs) == positive_total else account_pairs
+    if len(selected_pairs) != positive_total:
+        raise FinlandActualEnactedFixedDateClosureAdmissionError("closure cannot recover exact W2A positive identities")
+    rows = list(crosswalk["rows"])
+    row_projections = list(crosswalk["row_projections"])
+    for pair in selected_pairs:
+        source_order = next((positive['source_member_order'] for positive in crosswalk['positives'] if (positive['occurrence_id'], positive['replace_action_root']) == pair), None)
+        rows += [
+            FinlandActualEnactedFixedDateInputCrosswalkRow(input_ref=pair[0], owner_kind=FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE, owner_ref=pair[1], source_member_order=source_order)
+        ]
+        row_projections += [
+            {
+                "input_ref": pair[0],
+                "owner_kind": "positive_occurrence",
+                "owner_ref": pair[1],
+                "source_member_order": source_order,
+            }
+        ]
+    non_positive_rows = sum(projection["owner_kind"] in {"non_positive_member", "unreadable_non_positive_member_slot"} for projection in row_projections)
+    upstream_rows = sum(projection["owner_kind"] in {"upstream_residual", "unreadable_upstream_residual_slot"} for projection in row_projections)
+    denominators_current = binding_values["input_member_total"] == binding_values["positive_terminal_total"] + binding_values["non_positive_terminal_total"] and len(selected_pairs) == binding_values["positive_terminal_total"] and non_positive_rows == binding_values["non_positive_terminal_total"] and upstream_rows == binding_values["upstream_residual_terminal_total"]
+    pairs_current = sorted(agreement_pairs) == sorted(account_pairs)
+    current = binding_values["account_roots"] == binding_values["agreement_roots"] and binding_values["account_counts"] == binding_values["agreement_counts"] and denominators_current and pairs_current
+    observation = _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING, reason=FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT if current else FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING, domain=_W2A_BINDING_EVIDENCE_DOMAIN, schema=_W2A_BINDING_EVIDENCE_SCHEMA, values={'account_roots': binding_values['account_roots'], 'agreement_roots': binding_values['agreement_roots'], 'account_counts': binding_values['account_counts'], 'agreement_counts': binding_values['agreement_counts'], 'agreement_positive_pairs': [list(pair) for pair in sorted(agreement_pairs)], 'crosswalk': sorted(row_projections, key=canonical_json_bytes)}, failures=failures)
+    return {
+        "binding": binding,
+        "observation": observation,
+        "positive_pairs": selected_pairs,
+        "positives": crosswalk["positives"],
+        "rows": tuple(rows),
+        "residuals": crosswalk["residuals"],
+    }
 
 
 def _decide_source_availability(
     source_value: FiSourceWitnessProjection | None,
-) -> tuple[FinlandActualEnactedFixedDateClosureObservation, str | None]:
+) -> tuple[_PhaseAObservationState, str | None]:
     failures: list[str] = []
-    source = _phase_a_exact(source_value, FiSourceWitnessProjection, "date_fact.source_witness", failures) if source_value is not None else None
+    source = _phase_a_exact(source_value, None, FiSourceWitnessProjection, 'date_fact.source_witness', failures) if source_value is not None else None
     source_statute, projection_ids, record = (
-        _phase_a_exact(source.source_statute, str, "date_fact.source_witness.source_statute", failures) if source is not None else None,
-        _promotion_residual_ids(source.residuals, field_path="date_fact.source_witness.residuals", failures=failures) if source is not None else [],
-        _phase_a_optional_exact(source.record, SourceWitnessRecord, "date_fact.source_witness.record", failures) if source is not None else None,
+        _phase_a_exact(source, 'source_statute', str, 'date_fact.source_witness.source_statute', failures) if source is not None else None,
+        _promotion_residual_ids(_phase_a_exact(source, 'residuals', tuple, 'date_fact.source_witness.residuals', failures), record_level=False, failures=failures)
+        if source is not None
+        else [],
+        _phase_a_exact(source, 'record', SourceWitnessRecord, 'date_fact.source_witness.record', failures, allow_none=True) if source is not None else None,
     )
     source_root, record_ids, manifestation = (
-        _phase_a_exact(record.record_leaf_hash, str, "date_fact.source_witness.record.record_leaf_hash", failures),
-        _promotion_residual_ids(record.residuals, field_path="date_fact.source_witness.record.residuals", failures=failures),
-        _phase_a_exact(record.manifestation, SourceManifestation, "date_fact.source_witness.record.manifestation", failures),
-    ) if record is not None else (None, [], None)
-    availability = _phase_a_exact(manifestation.availability, Availability, "date_fact.source_witness.record.manifestation.availability", failures) if manifestation is not None else None
+        (
+            _phase_a_exact(record, 'record_leaf_hash', str, 'date_fact.source_witness.record.record_leaf_hash', failures),
+            _promotion_residual_ids(_phase_a_exact(record, 'residuals', tuple, 'date_fact.source_witness.record.residuals', failures), record_level=True, failures=failures),
+            _phase_a_exact(record, 'manifestation', SourceManifestation, 'date_fact.source_witness.record.manifestation', failures),
+        )
+        if record is not None
+        else (None, [], None)
+    )
+    availability = (
+        _phase_a_exact(manifestation, 'availability', Availability, 'date_fact.source_witness.record.manifestation.availability', failures)
+        if manifestation is not None
+        else None
+    )
     if source is None:
         reason = FinlandActualEnactedFixedDateClosureReason.SOURCE_PROJECTION_ABSENT
     elif record is None:
@@ -1134,99 +1378,104 @@ def _decide_source_availability(
         reason = FinlandActualEnactedFixedDateClosureReason.SOURCE_WITNESS_BLOCKED
     else:
         reason = FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE
-    observation = _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY,
-        reason=reason,
-        domain=_SOURCE_AVAILABILITY_EVIDENCE_DOMAIN,
-        schema=_SOURCE_AVAILABILITY_EVIDENCE_SCHEMA,
-        values={
-            "source_statute": source_statute,
-            "record_leaf_hash": source_root,
-            "availability": availability.value if availability is not None else None,
-            "projection_residual_ids": projection_ids,
-            "record_residual_ids": record_ids,
-        },
-        failures=failures,
-    )
-    return observation, source_root if observation.reason_code is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE else None
+    observation = _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY, reason=reason, domain=_SOURCE_AVAILABILITY_EVIDENCE_DOMAIN, schema=_SOURCE_AVAILABILITY_EVIDENCE_SCHEMA, values={'source_statute': source_statute, 'record_leaf_hash': source_root, 'availability': _phase_a_exact(availability, 'value', str, 'date_fact.source_witness.record.manifestation.availability', failures) if availability is not None else None, 'projection_residual_ids': projection_ids, 'record_residual_ids': record_ids}, failures=failures)
+    return observation, source_root if observation["reason_code"] is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE else None
+
 
 def _decide_source_domain(
     source_value: FiSourceWitnessProjection | None,
-    *,
-    profile_id: str,
-) -> FinlandActualEnactedFixedDateClosureObservation:
+) -> _PhaseAObservationState:
     failures: list[str] = []
-    source = _phase_a_exact(source_value, FiSourceWitnessProjection, "date_fact.source_witness", failures)
-    record = _phase_a_exact(source.record, SourceWitnessRecord, "date_fact.source_witness.record", failures) if source is not None else None
+    source = _phase_a_exact(source_value, None, FiSourceWitnessProjection, 'date_fact.source_witness', failures)
+    record = _phase_a_exact(source, 'record', SourceWitnessRecord, 'date_fact.source_witness.record', failures) if source is not None else None
     source_record, unit, manifestation, lane = (
-        _phase_a_exact(record.source_record, SourceRecord, "date_fact.source_witness.record.source_record", failures),
-        _phase_a_exact(record.source_unit, SourceUnit, "date_fact.source_witness.record.source_unit", failures),
-        _phase_a_exact(record.manifestation, SourceManifestation, "date_fact.source_witness.record.manifestation", failures),
-        _phase_a_exact(record.lane_selection, SourceLaneSelectionEvidence, "date_fact.source_witness.record.lane_selection", failures),
-    ) if record is not None else (None, None, None, None)
-    locator_ref, locator = (
-        _phase_a_exact(unit.source_locator, SourceLocatorRef, "date_fact.source_witness.record.source_unit.source_locator", failures) if unit is not None else None,
-        _phase_a_exact(manifestation.locator, Locator, "date_fact.source_witness.record.manifestation.locator", failures) if manifestation is not None else None,
+        (
+            _phase_a_exact(record, 'source_record', SourceRecord, 'date_fact.source_witness.record.source_record', failures),
+            _phase_a_exact(record, 'source_unit', SourceUnit, 'date_fact.source_witness.record.source_unit', failures),
+            _phase_a_exact(record, 'manifestation', SourceManifestation, 'date_fact.source_witness.record.manifestation', failures),
+            _phase_a_exact(record, 'lane_selection', SourceLaneSelectionEvidence, 'date_fact.source_witness.record.lane_selection', failures),
+        )
+        if record is not None
+        else (None, None, None, None)
     )
-    source_statute, jurisdiction, keeper, logical_kind, source_role, extraction_profile, locator_jurisdiction, artifact_kind, source_id, media_type, locator_scheme, locator_value, selected_lane, selected_locator = (
-        _phase_a_exact(source.source_statute, str, "date_fact.source_witness.source_statute", failures) if source is not None else None,
-        _phase_a_exact(source_record.jurisdiction, str, "date_fact.source_witness.record.source_record.jurisdiction", failures) if source_record is not None else None,
-        _phase_a_exact(source_record.keeper, str, "date_fact.source_witness.record.source_record.keeper", failures) if source_record is not None else None,
-        _phase_a_exact(source_record.logical_kind, LogicalKind, "date_fact.source_witness.record.source_record.logical_kind", failures) if source_record is not None else None,
-        _phase_a_exact(unit.source_role, SourceRole, "date_fact.source_witness.record.source_unit.source_role", failures) if unit is not None else None,
-        _phase_a_exact(unit.extraction_profile, str, "date_fact.source_witness.record.source_unit.extraction_profile", failures) if unit is not None else None,
-        _phase_a_exact(locator_ref.jurisdiction, str, "date_fact.source_witness.record.source_unit.source_locator.jurisdiction", failures) if locator_ref is not None else None,
-        _phase_a_exact(locator_ref.artifact_kind, str, "date_fact.source_witness.record.source_unit.source_locator.artifact_kind", failures) if locator_ref is not None else None,
-        _phase_a_exact(locator_ref.source_id, str, "date_fact.source_witness.record.source_unit.source_locator.source_id", failures) if locator_ref is not None else None,
-        _phase_a_exact(manifestation.media_type, str, "date_fact.source_witness.record.manifestation.media_type", failures) if manifestation is not None else None,
-        _phase_a_exact(locator.scheme, str, "date_fact.source_witness.record.manifestation.locator.scheme", failures) if locator is not None else None,
-        _phase_a_exact(locator.value, str, "date_fact.source_witness.record.manifestation.locator.value", failures) if locator is not None else None,
-        _phase_a_exact(lane.selected_lane, str, "date_fact.source_witness.record.lane_selection.selected_lane", failures) if lane is not None else None,
-        _phase_a_exact(lane.selected_locator, str, "date_fact.source_witness.record.lane_selection.selected_locator", failures) if lane is not None else None,
+    locator_ref, locator = (
+        _phase_a_exact(unit, 'source_locator', SourceLocatorRef, 'date_fact.source_witness.record.source_unit.source_locator', failures)
+        if unit is not None
+        else None,
+        _phase_a_exact(manifestation, 'locator', Locator, 'date_fact.source_witness.record.manifestation.locator', failures) if manifestation is not None else None,
+    )
+    (
+        source_statute,
+        jurisdiction,
+        keeper,
+        logical_kind,
+        source_role,
+        extraction_profile,
+        locator_jurisdiction,
+        artifact_kind,
+        source_id,
+        media_type,
+        locator_scheme,
+        locator_value,
+        selected_lane,
+        selected_locator,
+    ) = (
+        _phase_a_exact(source, 'source_statute', str, 'date_fact.source_witness.source_statute', failures) if source is not None else None,
+        _phase_a_exact(source_record, 'jurisdiction', str, 'date_fact.source_witness.record.source_record.jurisdiction', failures) if source_record is not None else None,
+        _phase_a_exact(source_record, 'keeper', str, 'date_fact.source_witness.record.source_record.keeper', failures) if source_record is not None else None,
+        _phase_a_exact(source_record, 'logical_kind', LogicalKind, 'date_fact.source_witness.record.source_record.logical_kind', failures)
+        if source_record is not None
+        else None,
+        _phase_a_exact(unit, 'source_role', SourceRole, 'date_fact.source_witness.record.source_unit.source_role', failures) if unit is not None else None,
+        _phase_a_exact(unit, 'extraction_profile', str, 'date_fact.source_witness.record.source_unit.extraction_profile', failures) if unit is not None else None,
+        _phase_a_exact(locator_ref, 'jurisdiction', str, 'date_fact.source_witness.record.source_unit.source_locator.jurisdiction', failures)
+        if locator_ref is not None
+        else None,
+        _phase_a_exact(locator_ref, 'artifact_kind', str, 'date_fact.source_witness.record.source_unit.source_locator.artifact_kind', failures)
+        if locator_ref is not None
+        else None,
+        _phase_a_exact(locator_ref, 'source_id', str, 'date_fact.source_witness.record.source_unit.source_locator.source_id', failures)
+        if locator_ref is not None
+        else None,
+        _phase_a_exact(manifestation, 'media_type', str, 'date_fact.source_witness.record.manifestation.media_type', failures) if manifestation is not None else None,
+        _phase_a_exact(locator, 'scheme', str, 'date_fact.source_witness.record.manifestation.locator.scheme', failures) if locator is not None else None,
+        _phase_a_exact(locator, 'value', str, 'date_fact.source_witness.record.manifestation.locator.value', failures) if locator is not None else None,
+        _phase_a_exact(lane, 'selected_lane', str, 'date_fact.source_witness.record.lane_selection.selected_lane', failures) if lane is not None else None,
+        _phase_a_exact(lane, 'selected_locator', str, 'date_fact.source_witness.record.lane_selection.selected_locator', failures) if lane is not None else None,
     )
     expected_locator = f"finlex://sd/{source_statute}/fin/main.xml" if source_statute is not None else None
-    selected = profile_id == _PLAN_PROFILE_ID and jurisdiction == "fi" and keeper == _FI_SOURCE_LANE and logical_kind is LogicalKind.ACT_XML and source_role is SourceRole.AMENDMENT and extraction_profile == FI_SOURCE_WITNESS_PROJECTION_RULE_ID and locator_jurisdiction == "fi" and artifact_kind == "amendment_xml" and source_id == source_statute and media_type == "application/xml" and locator_scheme == "farchive" and locator_value == expected_locator and selected_lane == _FI_SOURCE_LANE and selected_locator == expected_locator
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION,
-        reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_ADMITTED if selected else FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED,
-        domain=_SOURCE_DOMAIN_EVIDENCE_DOMAIN,
-        schema=_SOURCE_DOMAIN_EVIDENCE_SCHEMA,
-        values={
-            "profile_id": profile_id, "jurisdiction": jurisdiction, "keeper": keeper,
-            "logical_kind": logical_kind.value if logical_kind is not None else None,
-            "source_role": source_role.value if source_role is not None else None,
-            "extraction_profile": extraction_profile, "locator_jurisdiction": locator_jurisdiction,
-            "artifact_kind": artifact_kind, "source_id": source_id, "media_type": media_type,
-            "locator_scheme": locator_scheme, "locator_value": locator_value,
-            "selected_lane": selected_lane, "selected_locator": selected_locator,
-        },
-        failures=failures,
+    selected = (
+        jurisdiction == "fi"
+        and keeper == _FI_SOURCE_LANE
+        and logical_kind is LogicalKind.ACT_XML
+        and source_role is SourceRole.AMENDMENT
+        and extraction_profile == FI_SOURCE_WITNESS_PROJECTION_RULE_ID
+        and locator_jurisdiction == "fi"
+        and artifact_kind == "amendment_xml"
+        and source_id == source_statute
+        and media_type == "application/xml"
+        and locator_scheme == "farchive"
+        and locator_value == expected_locator
+        and selected_lane == _FI_SOURCE_LANE
+        and selected_locator == expected_locator
     )
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION, reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_ADMITTED if selected else FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED, domain=_SOURCE_DOMAIN_EVIDENCE_DOMAIN, schema=_SOURCE_DOMAIN_EVIDENCE_SCHEMA, values={'jurisdiction': jurisdiction, 'keeper': keeper, 'logical_kind': _phase_a_exact(logical_kind, 'value', str, 'date_fact.source_witness.record.source_record.logical_kind', failures) if logical_kind is not None else None, 'source_role': _phase_a_exact(source_role, 'value', str, 'date_fact.source_witness.record.source_unit.source_role', failures) if source_role is not None else None, 'extraction_profile': extraction_profile, 'locator_jurisdiction': locator_jurisdiction, 'artifact_kind': artifact_kind, 'source_id': source_id, 'media_type': media_type, 'locator_scheme': locator_scheme, 'locator_value': locator_value, 'selected_lane': selected_lane, 'selected_locator': selected_locator}, failures=failures)
+
 
 def _decide_occurrence_profile(
     *,
     source_artifact_id: str | None,
     affecting_work_id: str | None,
     failures: list[str],
-) -> FinlandActualEnactedFixedDateClosureObservation:
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION,
-        reason=(FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED if source_artifact_id == affecting_work_id and affecting_work_id is not None else FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_EXCLUDED),
-        domain=_OCCURRENCE_PROFILE_EVIDENCE_DOMAIN,
-        schema=_OCCURRENCE_PROFILE_EVIDENCE_SCHEMA,
-        values={
-            "profile_id": _PLAN_PROFILE_ID,
-            "source_artifact_id": source_artifact_id,
-            "affecting_work_id": affecting_work_id,
-        },
-        failures=failures,
-    )
+) -> _PhaseAObservationState:
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION, reason=FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED if source_artifact_id == affecting_work_id and affecting_work_id is not None else FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_EXCLUDED, domain=_OCCURRENCE_PROFILE_EVIDENCE_DOMAIN, schema=_OCCURRENCE_PROFILE_EVIDENCE_SCHEMA, values={'source_artifact_id': source_artifact_id, 'affecting_work_id': affecting_work_id}, failures=failures)
 
 
 def _decide_qualification(
     qualification_value: FixedEntryIntoForceQualification | None,
-) -> FinlandActualEnactedFixedDateClosureObservation:
+) -> tuple[_PhaseAObservationState, _PhaseAObservationState | None]:
     failures: list[str] = []
+    fixed_authority: _PhaseAObservationState | None = None
     values: dict[str, JsonValue] = {
         "qualification_status": None,
         "reason_code": None,
@@ -1235,138 +1484,66 @@ def _decide_qualification(
         "nested_root": None,
     }
     if qualification_value is None:
-        reason = FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT
+        reason = FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_ABSENT
     else:
-        qualification = _phase_a_exact(
-            qualification_value,
-            FixedEntryIntoForceQualification,
-            "date_fact.qualification",
-            failures,
-        )
-        reason = FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT
+        qualification = _phase_a_exact(qualification_value, None, FixedEntryIntoForceQualification, 'date_fact.qualification', failures)
+        reason = FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_ABSENT
         if qualification is not None:
             status, reason_code, snippet = (
-                _phase_a_exact(qualification.qualification_status, FixedEntryIntoForceQualificationStatus, "date_fact.qualification.qualification_status", failures),
-                _phase_a_exact(qualification.reason_code, str, "date_fact.qualification.reason_code", failures),
-                _phase_a_exact(qualification.clause_snippet, str, "date_fact.qualification.clause_snippet", failures),
+                _phase_a_exact(qualification, 'qualification_status', FixedEntryIntoForceQualificationStatus, 'date_fact.qualification.qualification_status', failures),
+                _phase_a_exact(qualification, 'reason_code', str, 'date_fact.qualification.reason_code', failures),
+                _phase_a_exact(qualification, 'clause_snippet', str, 'date_fact.qualification.clause_snippet', failures),
             )
             authority, cross_source, cross_act, cross_act_residual = (
-                _phase_a_optional_exact(qualification.authority, FixedEntryIntoForceAuthority, "date_fact.qualification.authority", failures),
-                _phase_a_optional_exact(qualification.cross_source_commencement_trigger, CrossSourceCommencementTrigger, "date_fact.qualification.cross_source_commencement_trigger", failures),
-                _phase_a_optional_exact(qualification.cross_act_commencement_change, CrossActCommencementChange, "date_fact.qualification.cross_act_commencement_change", failures),
-                _phase_a_optional_exact(qualification.cross_act_commencement_residual, CrossActCommencementResidual, "date_fact.qualification.cross_act_commencement_residual", failures),
+                _phase_a_exact(qualification, 'authority', FixedEntryIntoForceAuthority, 'date_fact.qualification.authority', failures, allow_none=True),
+                _phase_a_exact(qualification, 'cross_source_commencement_trigger', CrossSourceCommencementTrigger, 'date_fact.qualification.cross_source_commencement_trigger', failures, allow_none=True),
+                _phase_a_exact(qualification, 'cross_act_commencement_change', CrossActCommencementChange, 'date_fact.qualification.cross_act_commencement_change', failures, allow_none=True),
+                _phase_a_exact(qualification, 'cross_act_commencement_residual', CrossActCommencementResidual, 'date_fact.qualification.cross_act_commencement_residual', failures, allow_none=True),
             )
-            values.update({
-                "qualification_status": status.value if status is not None else None,
+            values = {
+                **values,
+                "qualification_status": _phase_a_exact(status, 'value', str, 'date_fact.qualification.qualification_status', failures) if status is not None else None,
                 "reason_code": reason_code,
                 "clause_snippet_digest": _text_digest(snippet) if snippet is not None else None,
-            })
+            }
             reason = (
                 FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED
-                if status in {
+                if status
+                in {
                     FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
                     FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
                 }
                 else FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED
                 if status is FixedEntryIntoForceQualificationStatus.UNRESOLVED
-                else FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT
+                else FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_ABSENT
             )
             if cross_act is not None:
                 values["nested_kind"], values["nested_root"], reason = (
                     "cross_act_change",
-                    _cross_act_root(cross_act, field_path="date_fact.qualification.cross_act_commencement_change", failures=failures),
+                    _cross_act_root(cross_act, failures=failures),
                     FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED,
                 )
             elif cross_source is not None:
                 values["nested_kind"], values["nested_root"], reason = (
                     "cross_source_trigger",
-                    _cross_source_root(cross_source, field_path="date_fact.qualification.cross_source_commencement_trigger", failures=failures),
+                    _cross_source_root(cross_source, failures=failures),
                     FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED,
                 )
             elif cross_act_residual is not None:
                 values["nested_kind"], values["nested_root"], reason = (
                     "cross_act_residual",
-                    _cross_act_residual_root(cross_act_residual, field_path="date_fact.qualification.cross_act_commencement_residual", failures=failures),
+                    _cross_act_residual_root(cross_act_residual, failures=failures),
                     FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED,
                 )
             elif authority is not None:
+                fixed_authority = _decide_fixed_authority(authority, failures=failures)
                 values["nested_kind"], values["nested_root"], reason = (
                     "fixed_authority",
-                    _fixed_authority_root(authority, field_path="date_fact.qualification.authority", failures=failures),
+                    fixed_authority["evidence_commitment_root"],
                     FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE,
                 )
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION,
-        reason=reason,
-        domain=_QUALIFICATION_EVIDENCE_DOMAIN,
-        schema=_QUALIFICATION_EVIDENCE_SCHEMA,
-        values=values,
-        failures=failures,
-    )
-
-
-def _decide_fixed_authority(
-    qualification_value: FixedEntryIntoForceQualification | None,
-) -> FinlandActualEnactedFixedDateClosureObservation | None:
-    failures: list[str] = []
-    qualification = _phase_a_optional_exact(
-        qualification_value,
-        FixedEntryIntoForceQualification,
-        "date_fact.qualification",
-        failures,
-    )
-    if qualification is None:
-        return None
-    authority = _phase_a_optional_exact(
-        qualification.authority,
-        FixedEntryIntoForceAuthority,
-        "date_fact.qualification.authority",
-        failures,
-    )
-    if authority is None:
-        return None
-    authority_root = _fixed_authority_root(authority, field_path="date_fact.qualification.authority", failures=failures)
-    source_ref, effective_date, scope, temporal_shape, clause, activation, anchor = (
-        _phase_a_exact(authority.source_ref, str, "date_fact.qualification.authority.source_ref", failures),
-        _phase_a_exact(authority.effective_date, dt.date, "date_fact.qualification.authority.effective_date", failures),
-        _phase_a_exact(authority.scope, MetaClauseScope, "date_fact.qualification.authority.scope", failures),
-        _phase_a_exact(authority.temporal_shape, MetaClauseTemporalShape, "date_fact.qualification.authority.temporal_shape", failures),
-        _phase_a_exact(authority.clause_text, str, "date_fact.qualification.authority.clause_text", failures),
-        _phase_a_exact(authority.activation_rule, ActivationRule, "date_fact.qualification.authority.activation_rule", failures),
-        _phase_a_exact(authority.source_anchor, SourceAnchor, "date_fact.qualification.authority.source_anchor", failures),
-    )
-    anchor_subject = _phase_a_exact(anchor.source_artifact_id, str, "date_fact.qualification.authority.source_anchor.source_artifact_id", failures) if anchor is not None else None
-    activation_kind, activation_date, activation_text = (
-        _phase_a_exact(activation.kind, str, "date_fact.qualification.authority.activation_rule.kind", failures),
-        _phase_a_exact(activation.effective_date, str, "date_fact.qualification.authority.activation_rule.effective_date", failures),
-        _phase_a_exact(activation.raw_text, str, "date_fact.qualification.authority.activation_rule.raw_text", failures),
-    ) if activation is not None else (None, None, None)
-    if source_ref is not None and anchor_subject is not None and source_ref != anchor_subject:
-        reason = FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT
-    elif (
-        scope is MetaClauseScope.LAW_WIDE
-        and temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
-        and activation_kind == "fixed_date"
-        and effective_date is not None
-        and activation_date == effective_date.isoformat()
-        and activation_text == clause
-    ):
-        reason = FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT
-    else:
-        failures.append("date_fact.qualification.authority.coherence")
-        reason = FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE,
-        reason=reason,
-        domain=_FIXED_AUTHORITY_EVIDENCE_DOMAIN,
-        schema=_FIXED_AUTHORITY_EVIDENCE_SCHEMA,
-        values={
-            "authority_evidence_root": authority_root,
-            "source_ref": source_ref,
-            "effective_date": effective_date.isoformat() if effective_date is not None else None,
-        },
-        failures=failures,
-    )
+    reason = FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_EVIDENCE_MISMATCH if failures and all("coherence" in failure for failure in failures) else reason
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION, reason=reason, domain=_QUALIFICATION_EVIDENCE_DOMAIN, schema=_QUALIFICATION_EVIDENCE_SCHEMA, values=values, failures=failures), fixed_authority
 
 
 def _decide_subject_agreement(
@@ -1374,153 +1551,112 @@ def _decide_subject_agreement(
     affecting_work_id: str | None,
     subject_candidates: tuple[tuple[str, str | None], ...],
     failures: tuple[str, ...],
-) -> FinlandActualEnactedFixedDateClosureObservation | None:
+) -> _PhaseAObservationState:
     candidates = dict(subject_candidates)
-    if candidates["authority_subject"] is None and not failures:
-        return None
     candidates["w2a_affecting_work_id"] = affecting_work_id
-    reason = FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE if None not in candidates.values() and len(set(candidates.values())) == 1 else FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT,
-        reason=reason,
-        domain=_SUBJECT_EVIDENCE_DOMAIN,
-        schema=_SUBJECT_EVIDENCE_SCHEMA,
-        values=candidates,
-        failures=list(failures),
-    )
+    candidate_values = tuple(candidates[key] for key in sorted(candidates))
+    reason = FinlandActualEnactedFixedDateClosureReason.SUBJECT_AGREEMENT_NOT_EVALUATED if failures or None in candidate_values else FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE if len(set(candidate_values)) == 1 else FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT, reason=reason, domain=_SUBJECT_EVIDENCE_DOMAIN, schema=_SUBJECT_EVIDENCE_SCHEMA, values={**candidates, 'failed_field_paths': list(failures)}, failures=[])
+
 
 def _decide_source_root_agreement(
     *,
     w2a_source_root: str | None,
     source_root: str | None,
-) -> FinlandActualEnactedFixedDateClosureObservation:
-    reason = (
-        FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES
-        if w2a_source_root is not None and w2a_source_root == source_root and _is_root(w2a_source_root)
-        else FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_DISAGREEMENT
-    )
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT,
-        reason=reason,
-        domain=_SOURCE_ROOT_EVIDENCE_DOMAIN,
-        schema=_SOURCE_ROOT_EVIDENCE_SCHEMA,
-        values={"w2a_source_root": w2a_source_root, "fact_source_root": source_root},
-        failures=[],
-    )
+) -> _PhaseAObservationState:
+    reason = FinlandActualEnactedFixedDateClosureReason.SOURCE_USE_ROOT_NOT_EVALUATED if w2a_source_root is None or source_root is None else FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES if w2a_source_root == source_root and _is_root(w2a_source_root) else FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_DISAGREEMENT
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT, reason=reason, domain=_SOURCE_ROOT_EVIDENCE_DOMAIN, schema=_SOURCE_ROOT_EVIDENCE_SCHEMA, values={'w2a_source_root': w2a_source_root, 'fact_source_root': source_root}, failures=[])
 
 
 def _decide_law_wide_date(
     law_date_value: dt.date | None,
     authority_date: str | None,
-) -> FinlandActualEnactedFixedDateClosureObservation:
+) -> _PhaseAObservationState:
     failures: list[str] = []
-    law_date = None if law_date_value is None else _phase_a_exact(law_date_value, dt.date, "law_wide_effective_date", failures)
-    law_date_text = law_date.isoformat() if law_date is not None else None
-    reason = FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT if authority_date is None or law_date_text is None else (FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES if law_date_text == authority_date else FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT)
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT,
-        reason=reason,
-        domain=_LAW_DATE_EVIDENCE_DOMAIN,
-        schema=_LAW_DATE_EVIDENCE_SCHEMA,
-        values={"law_wide_effective_date": law_date_text, "authority_effective_date": authority_date},
-        failures=failures,
-    )
+    law_date = _phase_a_exact(law_date_value, None, date, 'law_wide_effective_date', failures, allow_none=True)
+    law_date_text = date.isoformat(law_date) if law_date is not None else None
+    reason = FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_NOT_EVALUATED if authority_date is None else FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE if law_date_text is None else FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES if law_date_text == authority_date else FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT, reason=reason, domain=_LAW_DATE_EVIDENCE_DOMAIN, schema=_LAW_DATE_EVIDENCE_SCHEMA, values={'law_wide_effective_date': law_date_text, 'authority_effective_date': authority_date}, failures=failures)
 
 
 def _phase_a_fact_decision(
     fact_value: FinlandActualEnactedFixedDateFactInput,
     *,
-    field_path: str,
+    fact_index: int,
 ) -> _FinlandActualEnactedFixedDatePhaseAFactDecision:
     fact_failures: list[str] = []
-    fact = _phase_a_exact(fact_value, FinlandActualEnactedFixedDateFactInput, field_path, fact_failures)
+    source_input_failures: list[str] = []
+    qualification_input_failures: list[str] = []
+    fact = _phase_a_exact(fact_value, None, FinlandActualEnactedFixedDateFactInput, f"date_facts.facts[{fact_index}]", fact_failures)
     occurrence_id, action_root = (
-        _phase_a_exact(fact.occurrence_id, str, f"{field_path}.occurrence_id", fact_failures) if fact is not None else None,
-        _phase_a_exact(fact.replace_action_root, str, f"{field_path}.replace_action_root", fact_failures) if fact is not None else None,
+        _phase_a_exact(fact, 'occurrence_id', str, f'date_facts.facts[{fact_index}].occurrence_id', fact_failures) if fact is not None else None,
+        _phase_a_exact(fact, 'replace_action_root', str, f'date_facts.facts[{fact_index}].replace_action_root', fact_failures) if fact is not None else None,
     )
-    source_value = fact.source_witness if fact is not None else None
-    qualification_value = fact.qualification if fact is not None else None
-    (availability, source_use_root), (source_candidates, source_failures) = (
-        _decide_source_availability(source_value),
-        _source_subject_candidates(source_value),
+    source_value = (
+        _phase_a_exact(fact, 'source_witness', FiSourceWitnessProjection, f'date_facts.facts[{fact_index}].source_witness', source_input_failures, allow_none=True)
+        if fact is not None
+        else None
     )
-    source_domain = _decide_source_domain(source_value, profile_id=_PLAN_PROFILE_ID) if availability.reason_code is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE else None
-    qualification, fixed_authority, (authority_candidates, authority_failures) = (
-        _decide_qualification(qualification_value),
-        _decide_fixed_authority(qualification_value),
-        _authority_subject_date(qualification_value),
+    qualification_value = (
+        _phase_a_exact(fact, 'qualification', FixedEntryIntoForceQualification, f'date_facts.facts[{fact_index}].qualification', qualification_input_failures, allow_none=True)
+        if fact is not None
+        else None
     )
-    source_fact_root = _phase_a_commit(
-        _SOURCE_FACT_DOMAIN,
-        "lawvm.fi.actual_enacted_fixed_date.source_fact.v1",
-        {
-            "availability_observation_root": availability.evidence_commitment_root,
-            "source_use_root": source_use_root,
-            "source_domain_observation_root": source_domain.evidence_commitment_root if source_domain is not None else None,
-            "subject_candidates": source_candidates,
-            "failed_field_paths": list(source_failures),
-        },
+    availability_result = _decide_source_availability(source_value)
+    availability = availability_result[0]
+    source_use_root = availability_result[1]
+    source_subject_result = _source_subject_candidates(source_value)
+    source_candidates = source_subject_result[0]
+    source_failures = source_subject_result[1]
+    combined_source_failures = [*source_input_failures, *source_failures]
+    if combined_source_failures:
+        availability = _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY, reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE, domain=_SOURCE_AVAILABILITY_EVIDENCE_DOMAIN, schema=_SOURCE_AVAILABILITY_EVIDENCE_SCHEMA, values={'source_use_root': source_use_root}, failures=combined_source_failures)
+    availability_reason = availability["reason_code"]
+    source_domain = (
+        _decide_source_domain(source_value)
+        if availability_reason is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE
+        else _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION, reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_NOT_EVALUATED, domain=_SOURCE_DOMAIN_EVIDENCE_DOMAIN, schema=_SOURCE_DOMAIN_EVIDENCE_SCHEMA, values={'source_availability_reason': _phase_a_exact(availability_reason, 'value', str, 'date_fact.source_availability_reason.value', fact_failures)}, failures=fact_failures)
     )
+    qualification_result = _decide_qualification(qualification_value)
+    qualification = qualification_result[0]
+    fixed_authority = qualification_result[1]
+    if qualification_input_failures:
+        qualification = _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION, reason=qualification['reason_code'], domain=_QUALIFICATION_EVIDENCE_DOMAIN, schema=_QUALIFICATION_EVIDENCE_SCHEMA, values={'qualification': None}, failures=qualification_input_failures)
+        fixed_authority = None
+    authority_subject_result = _authority_subject_date(qualification_value)
+    authority_candidates = authority_subject_result[0]
+    authority_failures = authority_subject_result[1]
+    if authority_failures:
+        qualification = _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION, reason=qualification['reason_code'], domain=_QUALIFICATION_EVIDENCE_DOMAIN, schema=_QUALIFICATION_EVIDENCE_SCHEMA, values={'failed_authority_subject_paths': list(authority_failures)}, failures=list(authority_failures))
+        fixed_authority = None
+    source_fact_root = _phase_a_commit(_SOURCE_FACT_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.source_fact.v1', {'availability_observation_root': availability['evidence_commitment_root'], 'source_use_root': source_use_root, 'source_domain_observation_root': source_domain['evidence_commitment_root'], 'subject_candidates': source_candidates, 'failed_field_paths': list(source_failures)})
     if fact_failures:
-        source_fact_root = _phase_a_commit(
-            _SOURCE_FACT_DOMAIN,
-            "lawvm.fi.actual_enacted_fixed_date.source_fact.v1",
-            {"failed_field_paths": sorted(set(fact_failures)), "source_fact_commitment_root": source_fact_root},
-        )
-    return _FinlandActualEnactedFixedDatePhaseAFactDecision(
-        occurrence_id=occurrence_id,
-        replace_action_root=action_root,
-        projection={
+        source_fact_root = _phase_a_commit(_SOURCE_FACT_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.source_fact.v1', {'failed_field_paths': sorted(set(fact_failures)), 'source_fact_commitment_root': source_fact_root})
+    return {
+        "occurrence_id": occurrence_id,
+        "replace_action_root": action_root,
+        "projection": {
             "occurrence_id": occurrence_id,
             "replace_action_root": action_root,
             "source_fact_commitment_root": source_fact_root,
-            "date_fact_commitment_root": _phase_a_commit(
-                _DATE_FACT_DOMAIN,
-                "lawvm.fi.actual_enacted_fixed_date.date_fact.v1",
-                {
-                    "qualification_observation_root": qualification.evidence_commitment_root,
-                    "fixed_authority_observation_root": fixed_authority.evidence_commitment_root if fixed_authority is not None else None,
-                    **authority_candidates,
-                    "failed_field_paths": list(authority_failures),
-                },
-            ),
+            "date_fact_commitment_root": _phase_a_commit(_DATE_FACT_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.date_fact.v1', {'qualification_observation_root': qualification['evidence_commitment_root'], 'fixed_authority_observation_root': fixed_authority["evidence_commitment_root"] if fixed_authority is not None else None, **authority_candidates, 'failed_field_paths': list(authority_failures)}),
         },
-        source_use_evidence_root=source_use_root,
-        observations=tuple(item for item in (availability, source_domain, qualification, fixed_authority) if item is not None),
-        subject_candidates=tuple((*source_candidates.items(), ("authority_subject", authority_candidates["authority_subject"]))),
-        subject_failures=(*source_failures, *authority_failures),
-        authority_effective_date=authority_candidates["authority_date"],
-    )
+        "source_use_evidence_root": source_use_root,
+        "observations": tuple(item for item in (availability, source_domain, qualification, fixed_authority) if item is not None),
+        "subject_candidates": tuple((key, source_candidates[key]) for key in sorted(source_candidates)) + (("authority_subject", authority_candidates["authority_subject"]),),
+        "subject_failures": (*source_failures, *authority_failures),
+        "authority_effective_date": authority_candidates["authority_date"],
+    }
+
 
 def _decide_fact_join(
     *,
     occurrence_id: str,
     replace_action_root: str,
     matching_projections: tuple[dict[str, JsonValue], ...],
-) -> FinlandActualEnactedFixedDateClosureObservation:
-    reason = (
-        FinlandActualEnactedFixedDateClosureReason.MISSING_FACT
-        if not matching_projections
-        else FinlandActualEnactedFixedDateClosureReason.FACT_EXACT
-        if len(matching_projections) == 1
-        else FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT
-    )
-    matching_roots = sorted(
-        leaf_hash(_FACT_COMMITMENT_DOMAIN, projection)
-        for projection in matching_projections
-    )
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN,
-        reason=reason,
-        domain=_FACT_JOIN_EVIDENCE_DOMAIN,
-        schema=_FACT_JOIN_EVIDENCE_SCHEMA,
-        values={
-            "occurrence_id": occurrence_id,
-            "replace_action_root": replace_action_root,
-            "matching_fact_commitment_roots": matching_roots,
-        },
-        failures=[],
-    )
+) -> _PhaseAObservationState:
+    matching_roots = sorted(leaf_hash(_FACT_COMMITMENT_DOMAIN, projection) for projection in matching_projections)
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN, reason=FinlandActualEnactedFixedDateClosureReason.MISSING_FACT if not matching_projections else FinlandActualEnactedFixedDateClosureReason.FACT_EXACT if len(matching_projections) == 1 else FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT, domain=_FACT_JOIN_EVIDENCE_DOMAIN, schema=_FACT_JOIN_EVIDENCE_SCHEMA, values={'occurrence_id': occurrence_id, 'replace_action_root': replace_action_root, 'matching_fact_commitment_roots': matching_roots}, failures=[])
 
 
 def _decide_fact_population_claim(
@@ -1528,222 +1664,94 @@ def _decide_fact_population_claim(
     claimed_root_value: str,
     computed_root: str,
     failures: list[str],
-) -> FinlandActualEnactedFixedDateClosureObservation:
-    claimed_root = _phase_a_exact(
-        claimed_root_value,
-        str,
-        "date_facts.claimed_population_root",
-        failures,
-    )
-    reason = (
-        FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_CURRENT
-        if claimed_root == computed_root
-        else FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT
-    )
-    return _phase_a_observation(
-        proposition=FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT,
-        reason=reason,
-        domain=_FACT_CLAIM_EVIDENCE_DOMAIN,
-        schema=_FACT_CLAIM_EVIDENCE_SCHEMA,
-        values={"claimed_root": claimed_root, "computed_root": computed_root},
-        failures=failures,
-    )
+) -> _PhaseAObservationState:
+    claimed_root = _phase_a_exact(claimed_root_value, None, str, 'date_facts.claimed_population_root', failures)
+    return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT, reason=FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_CURRENT if claimed_root == computed_root else FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT, domain=_FACT_CLAIM_EVIDENCE_DOMAIN, schema=_FACT_CLAIM_EVIDENCE_SCHEMA, values={'claimed_root': claimed_root, 'computed_root': computed_root}, failures=failures)
 
 
-def _canonical_phase_a_observations(
-    observations: list[FinlandActualEnactedFixedDateClosureObservation],
-) -> tuple[FinlandActualEnactedFixedDateClosureObservation, ...]:
-    by_proposition: dict[
-        FinlandActualEnactedFixedDateClosureProposition,
-        FinlandActualEnactedFixedDateClosureObservation,
-    ] = {}
-    for observation in observations:
-        if observation.proposition in by_proposition:
-            raise FinlandActualEnactedFixedDatePlanInvariantError(
-                "phase A emitted two observations for one proposition"
-            )
-        by_proposition[observation.proposition] = observation
-    return tuple(
-        sorted(
-            by_proposition.values(),
-            key=lambda item: (item.proposition.value, item.reason_code.value),
-        )
-    )
-
-
-def _winning_phase_a_observation(
-    observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...],
-) -> FinlandActualEnactedFixedDateClosureObservation | None:
-    return next(
-        (
-            item
-            for reasons in (
-                _INVALID_REASONS,
-                _UNAVAILABLE_REASONS,
-                _CONTRADICTED_REASONS,
-                _HISTORY_EXCLUDED_REASONS,
-                _APPLICABILITY_EXCLUDED_REASONS,
-            )
-            for item in observations
-            if item.reason_code in reasons
-        ),
-        None,
-    )
-
-
-def _select_phase_a_terminal(
-    *,
-    occurrence_id: str,
-    replace_action_root: str,
-    affecting_work_id: str | None,
-    affected_work_id: str | None,
-    write_region: FinlandActualEnactedFixedDateWholeSectionWriteRegion | None,
-    source_member_order: int | None,
-    source_use_evidence_root: str | None,
-    observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...],
-    global_observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...],
-    law_wide_effective_date: str | None,
-    w2a_account_root: str,
-    profile_root: str,
-    policy_root: str,
-) -> FinlandActualEnactedFixedDateOccurrenceTerminal:
-    winner = _winning_phase_a_observation((*global_observations, *observations))
-    if winner is not None:
-        terminal_type = (
-            InvalidBoundaryInput
-            if winner.reason_code in _INVALID_REASONS
-            else UnavailableFixedDateFact
-            if winner.reason_code in _UNAVAILABLE_REASONS
-            else ContradictedFixedDateFact
-            if winner.reason_code in _CONTRADICTED_REASONS
-            else ExcludedHistoryDomain
-            if winner.reason_code in _HISTORY_EXCLUDED_REASONS
-            else ExcludedApplicability
-        )
-        return terminal_type(
-            occurrence_id=occurrence_id,
-            replace_action_root=replace_action_root,
-            reason_code=winner.reason_code,
-            witness_commitment_root=winner.evidence_commitment_root,
-        )
-    if (
-        affecting_work_id is None
-        or affected_work_id is None
-        or write_region is None
-        or source_member_order is None
-        or source_use_evidence_root is None
-        or law_wide_effective_date is None
-    ):
-        raise FinlandActualEnactedFixedDatePlanInvariantError(
-            "phase A classified incomplete retained facts as included"
-        )
-    satisfied = [
-        item.evidence_commitment_root
-        for item in (*global_observations, *observations)
-        if item.reason_code in _SUCCESS_REASONS
-    ]
-    fixed_relation_root = IncludedFixedDateOccurrence.commitment_root(
-        occurrence_id=occurrence_id,
-        replace_action_root=replace_action_root,
-        affecting_work_id=affecting_work_id,
-        affected_work_id=affected_work_id,
-        write_region=write_region,
-        source_member_order=source_member_order,
-        source_use_evidence_root=source_use_evidence_root,
-        w2a_account_root=w2a_account_root,
-        law_wide_effective_date=law_wide_effective_date,
-        profile_root=profile_root,
-        policy_root=policy_root,
-        satisfied_observation_roots=satisfied,
-    )
-    return IncludedFixedDateOccurrence(
-        occurrence_id=occurrence_id,
-        replace_action_root=replace_action_root,
-        affecting_work_id=affecting_work_id,
-        affected_work_id=affected_work_id,
-        write_region=write_region,
-        source_member_order=source_member_order,
-        source_use_evidence_root=source_use_evidence_root,
-        fixed_date_relation_root=fixed_relation_root,
-    )
+def _not_evaluated_observation(
+    proposition: FinlandActualEnactedFixedDateClosureProposition,
+    blocking_reason: FinlandActualEnactedFixedDateClosureReason,
+) -> _PhaseAObservationState:
+    failures: list[str] = []
+    return _phase_a_observation(proposition=proposition, reason=_NOT_EVALUATED_REASON_BY_PROPOSITION[proposition], domain='fi.actual_enacted_fixed_date.phase_a.not_evaluated.v1', schema='lawvm.fi.actual_enacted_fixed_date.phase_a.not_evaluated.v1', values={'blocking_reason': _phase_a_exact(blocking_reason, 'value', str, 'blocking_reason', failures)}, failures=failures)
 
 
 def _decide_relation(
     *,
-    positive: _FinlandActualEnactedFixedDatePhaseAPositive,
+    occurrence_id: str,
+    replace_action_root: str,
+    positive: _FinlandActualEnactedFixedDatePhaseAPositive | None,
     facts: tuple[_FinlandActualEnactedFixedDatePhaseAFactDecision, ...],
     law_wide_date_value: dt.date | None,
-    global_observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...],
-    w2a_account_root: str,
-    profile_root: str,
-    policy_root: str,
+    global_observations: tuple[_PhaseAObservationState, ...],
 ) -> FinlandActualEnactedFixedDateOccurrenceRelation:
-    occurrence_id, action_root = positive.occurrence_id, positive.replace_action_root
-    matching_indexes = tuple(
-        index
-        for index, fact in enumerate(facts)
-        if fact.occurrence_id == occurrence_id
-        and fact.replace_action_root == action_root
-    )
-    matching_projections = tuple(facts[index].projection for index in matching_indexes)
-    local_observations = [
-        _decide_fact_join(
-            occurrence_id=occurrence_id,
-            replace_action_root=action_root,
-            matching_projections=matching_projections,
-        )
-    ]
+    matching_indexes = tuple(index for index, fact in enumerate(facts) if fact["occurrence_id"] == occurrence_id and fact["replace_action_root"] == replace_action_root)
+    matching_projections = tuple(facts[index]["projection"] for index in matching_indexes)
+    fact_join = _decide_fact_join(occurrence_id=occurrence_id, replace_action_root=replace_action_root, matching_projections=matching_projections)
     source_use_root: str | None = None
+    affecting_work_id, affected_work_id, write_region, source_member_order, w2a_source_root = (
+        positive["affecting_work_id"] if positive is not None else None,
+        positive["affected_work_id"] if positive is not None else None,
+        positive["write_region"] if positive is not None else None,
+        positive["source_member_order"] if positive is not None else None,
+        positive["source_use_evidence_root"] if positive is not None else None,
+    )
+    occurrence_profile = (
+        positive["occurrence_profile_observation"]
+        if positive is not None
+        else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION, global_observations[0]['reason_code'])
+    )
     if len(matching_indexes) == 1:
         fact = facts[matching_indexes[0]]
-        source_use_root = fact.source_use_evidence_root
-        local_observations.extend(
-            observation
-            for observation in (
-                *fact.observations,
-                positive.occurrence_profile_observation,
-                _decide_subject_agreement(
-                    affecting_work_id=positive.affecting_work_id,
-                    subject_candidates=fact.subject_candidates,
-                    failures=fact.subject_failures,
-                ),
-                _decide_source_root_agreement(
-                    w2a_source_root=positive.source_use_evidence_root,
-                    source_root=source_use_root,
-                )
-                if source_use_root is not None and positive.source_use_evidence_root is not None
-                else None,
-                _decide_law_wide_date(law_wide_date_value, fact.authority_effective_date)
-                if any(item.reason_code is FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE for item in fact.observations)
-                else None,
-            )
-            if observation is not None
+        source_use_root = fact["source_use_evidence_root"]
+        fact_states = {_PROPOSITION_BY_REASON[state["reason_code"]]: state for state in fact["observations"]}
+        availability, source_domain, qualification = (
+            fact_states[FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY],
+            fact_states[FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION],
+            fact_states[FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION],
         )
-    canonical = _canonical_phase_a_observations(local_observations)
-    law_date = (
-        law_wide_date_value.isoformat()
-        if type(law_wide_date_value) is dt.date
-        else None
+        fixed_authority = (
+            fact_states[FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE]
+            if FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE in fact_states
+            else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE, qualification['reason_code'])
+        )
+        subject, source_root = (
+            _decide_subject_agreement(affecting_work_id=affecting_work_id, subject_candidates=fact['subject_candidates'], failures=fact['subject_failures']),
+            _decide_source_root_agreement(w2a_source_root=w2a_source_root, source_root=source_use_root),
+        )
+        law_date = (
+            _decide_law_wide_date(law_wide_date_value, fact["authority_effective_date"])
+            if fixed_authority["reason_code"] is FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT
+            else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT, fixed_authority['reason_code'])
+        )
+    else:
+        availability, qualification = (
+            _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY, fact_join['reason_code']),
+            _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION, fact_join['reason_code']),
+        )
+        source_domain, fixed_authority, subject, source_root = (
+            _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION, availability['reason_code']),
+            _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE, qualification['reason_code']),
+            _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT, availability['reason_code']),
+            _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT, availability['reason_code']),
+        )
+        law_date = _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT, fixed_authority['reason_code'])
+    local_states = (
+        availability,
+        source_domain,
+        occurrence_profile,
+        qualification,
+        fixed_authority,
+        subject,
+        source_root,
+        law_date,
+        fact_join,
     )
-    terminal = _select_phase_a_terminal(
-        occurrence_id=occurrence_id,
-        replace_action_root=action_root,
-        affecting_work_id=positive.affecting_work_id,
-        affected_work_id=positive.affected_work_id,
-        write_region=positive.write_region,
-        source_member_order=positive.source_member_order,
-        source_use_evidence_root=source_use_root,
-        observations=canonical,
-        global_observations=global_observations,
-        law_wide_effective_date=law_date,
-        w2a_account_root=w2a_account_root,
-        profile_root=profile_root,
-        policy_root=policy_root,
-    )
-    return FinlandActualEnactedFixedDateOccurrenceRelation(
-        terminal=terminal,
-        observations=canonical,
-    )
+    law_date = date.isoformat(law_wide_date_value) if type(law_wide_date_value) is date else None
+    reasons = tuple(state["reason_code"] for state in (*global_observations, *local_states))
+    terminal = FinlandActualEnactedFixedDateOccurrenceRelation.terminal_from_phase_a(occurrence_id=occurrence_id, replace_action_root=replace_action_root, affecting_work_id=affecting_work_id, affected_work_id=affected_work_id, write_region=write_region, source_member_order=source_member_order, source_use_evidence_root=source_use_root, law_wide_effective_date=law_date, reasons=reasons)
+    return FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(terminal=terminal, observations=tuple(state['observation'] for state in local_states))
 
 
 def close_finland_actual_enacted_fixed_date_plan_input(
@@ -1754,186 +1762,52 @@ def close_finland_actual_enacted_fixed_date_plan_input(
     if type(plan_input) is not FinlandActualEnactedFixedDatePlanInput:
         raise TypeError("closure requires the exact rich plan input")
     w2a_failures: list[str] = []
-    checked = _phase_a_exact(
-        plan_input.checked_handoff,
-        FinlandCheckedCompiledExactSectionReplace,
-        "checked_handoff",
-        w2a_failures,
-    )
+    checked = _phase_a_exact(plan_input, 'checked_handoff', FinlandCheckedCompiledExactSectionReplace, 'checked_handoff', w2a_failures)
     if checked is None:
-        raise TypeError("closure cannot recover a wrong-species W2A wrapper")
+        raise FinlandActualEnactedFixedDateClosureAdmissionError("closure requires the exact checked W2A wrapper")
     account, agreement = (
-        _phase_a_exact(checked.account, FinlandCompiledExactSectionReplaceAccount, "checked_handoff.account", w2a_failures),
-        _phase_a_exact(checked.agreement, FinlandCompiledExactSectionReplaceVerificationAgreement, "checked_handoff.agreement", w2a_failures),
+        _phase_a_exact(checked, 'account', FinlandCompiledExactSectionReplaceAccount, 'checked_handoff.account', w2a_failures),
+        _phase_a_exact(checked, 'agreement', FinlandCompiledExactSectionReplaceVerificationAgreement, 'checked_handoff.agreement', w2a_failures),
     )
-    positives, crosswalk = _extract_w2a_crosswalk(account, w2a_failures) if account is not None else ((), ())
-    binding, w2a_observation, agreement_pairs = _decide_w2a_checked_binding(account, agreement, crosswalk, w2a_failures)
-    account_rows = crosswalk
-    crosswalk = tuple(sorted((
-        *(row for row in account_rows if row.owner_kind is not FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE),
-        *(FinlandActualEnactedFixedDateInputCrosswalkRow(
-            input_ref=pair[0],
-            owner_kind=FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE,
-            owner_ref=pair[1],
-            source_member_order=next((row.source_member_order for row in account_rows if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE and (row.input_ref, row.owner_ref) == pair), None),
-        ) for pair in agreement_pairs),
-    ), key=lambda row: row.sort_key()))
-    if len(crosswalk) != binding.input_member_total + binding.upstream_residual_terminal_total:
-        raise TypeError("closure cannot recover exact W2A crosswalk identities")
-    (profile_id, profile_observation), policy_observation = (
-        _decide_plan_profile(plan_input.profile),
-        _decide_policy(plan_input.policy),
-    )
-    profile_root, policy_root = (
-        profile_observation.evidence_commitment_root,
-        policy_observation.evidence_commitment_root,
-    )
+    binding_values = _read_w2a_binding_values(account, agreement, w2a_failures)
+    if account is None and (binding_values["non_positive_terminal_total"] or binding_values["upstream_residual_terminal_total"]):
+        raise FinlandActualEnactedFixedDateClosureAdmissionError("closure cannot conserve unreadable W2A collection slots")
+    crosswalk_state = _extract_w2a_crosswalk(account, binding_values, w2a_failures)
+    w2a_state = _decide_w2a_checked_binding(binding_values, crosswalk_state, w2a_failures)
+    profile_observation = _decide_plan_profile(plan_input)
+    policy_observation = _decide_policy(plan_input)
     population_failures: list[str] = []
-    population = _phase_a_exact(
-        plan_input.date_facts,
-        FinlandActualEnactedFixedDateFactPopulation,
-        "date_facts",
-        population_failures,
-    )
+    population = _phase_a_exact(plan_input, 'date_facts', FinlandActualEnactedFixedDateFactPopulation, 'date_facts', population_failures)
     fact_values, claimed_root_value = (), ""
     if population is not None:
-        exact_facts = _phase_a_exact(
-            population.facts,
-            tuple,
-            "date_facts.facts",
-            population_failures,
-        )
+        exact_facts = _phase_a_exact(population, 'facts', tuple, 'date_facts.facts', population_failures)
         if exact_facts is not None:
             fact_values = exact_facts
-        claimed_root_value = _phase_a_exact(
-            population.claimed_population_root, str, "date_facts.claimed_population_root", population_failures
-        ) or ""
-    law_date = _phase_a_optional_exact(
-        plan_input.law_wide_effective_date,
-        dt.date,
-        "law_wide_effective_date",
-        population_failures,
-    )
-    fact_decisions = tuple(
-        _phase_a_fact_decision(value, field_path=f"date_facts.facts[{index}]")
-        for index, value in enumerate(fact_values)
-    )
-    fact_projections = tuple(item.projection for item in fact_decisions)
-    fact_population_root = leaf_hash(
-        _FACT_POPULATION_DOMAIN,
-        {
-            "schema": "lawvm.fi.actual_enacted_fixed_date_boundary_facts.v3",
-            "facts": sorted(fact_projections, key=canonical_json_bytes),
-        },
-    )
-    fact_claim_observation = _decide_fact_population_claim(
-        claimed_root_value=claimed_root_value,
-        computed_root=fact_population_root,
-        failures=population_failures,
-    )
-    population_observations = _canonical_phase_a_observations(
-        [w2a_observation, profile_observation, policy_observation, fact_claim_observation]
+        claimed_root_value = _phase_a_exact(population, 'claimed_population_root', str, 'date_facts.claimed_population_root', population_failures) or ""
+    law_date = _phase_a_exact(plan_input, 'law_wide_effective_date', date, 'law_wide_effective_date', population_failures, allow_none=True)
+    fact_decisions = tuple(_phase_a_fact_decision(value, fact_index=index) for index, value in enumerate(fact_values))
+    fact_projections = tuple(item["projection"] for item in fact_decisions)
+    fact_population_root = leaf_hash(_FACT_POPULATION_DOMAIN, {'schema': 'lawvm.fi.actual_enacted_fixed_date_boundary_facts.v3', 'facts': sorted(fact_projections, key=canonical_json_bytes)})
+    fact_claim_observation = _decide_fact_population_claim(claimed_root_value=claimed_root_value, computed_root=fact_population_root, failures=population_failures)
+    population_states = (
+        w2a_state["observation"],
+        profile_observation,
+        policy_observation,
+        fact_claim_observation,
     )
     relations: list[FinlandActualEnactedFixedDateOccurrenceRelation] = []
-    represented: set[tuple[str, str]] = set()
-    for positive in positives:
-        if (positive.occurrence_id, positive.replace_action_root) not in agreement_pairs:
-            continue
-        relation = _decide_relation(
-            positive=positive,
-            facts=fact_decisions,
-            law_wide_date_value=law_date,
-            global_observations=population_observations,
-            w2a_account_root=binding.account_root,
-            profile_root=profile_root,
-            policy_root=policy_root,
-        )
-        identity = FinlandActualEnactedFixedDateClosedInput.terminal_identity(relation.terminal)
-        if identity not in represented:
-            relations.append(relation)
-            represented.add(identity)
-    residuals = [
-        FinlandActualEnactedFixedDateClosureResidual(
-            reason_code=observation.reason_code,
-            witness_commitment_root=observation.evidence_commitment_root,
-        )
-        for observation in (w2a_observation, fact_claim_observation)
-        if observation.reason_code not in _SUCCESS_REASONS
-    ]
-    for pair in agreement_pairs:
-        if (
-            len(pair) == 2
-            and type(pair[0]) is str
-            and type(pair[1]) is str
-            and pair not in represented
-        ):
-            fallback_terminal = InvalidBoundaryInput(
-                occurrence_id=pair[0],
-                replace_action_root=pair[1],
-                reason_code=w2a_observation.reason_code,
-                witness_commitment_root=w2a_observation.evidence_commitment_root,
-            )
-            relations.append(
-                FinlandActualEnactedFixedDateOccurrenceRelation(
-                    terminal=fallback_terminal,
-                    observations=(),
-                )
-            )
-            represented.add(pair)
-    positive_keys = set(agreement_pairs)
-    residuals.extend(
-        FinlandActualEnactedFixedDateClosureResidual(
-            reason_code=(
-                FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT
-                if type(projection["occurrence_id"]) is str
-                and type(projection["replace_action_root"]) is str
-                else FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
-            ),
-            witness_commitment_root=leaf_hash(_FACT_COMMITMENT_DOMAIN, projection),
-        )
+    for pair in w2a_state["positive_pairs"]:
+        positive = next((candidate for candidate in w2a_state['positives'] if (candidate['occurrence_id'], candidate['replace_action_root']) == pair), None)
+        relation = _decide_relation(occurrence_id=pair[0], replace_action_root=pair[1], positive=positive, facts=fact_decisions, law_wide_date_value=law_date, global_observations=population_states)
+        relations += [relation]
+    positive_keys = set(w2a_state["positive_pairs"])
+    residuals = list(w2a_state["residuals"])
+    residuals += [
+        FinlandActualEnactedFixedDateClosureResidual(reason_code=FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT if type(projection['occurrence_id']) is str and type(projection['replace_action_root']) is str else FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES, witness_commitment_root=leaf_hash(_FACT_COMMITMENT_DOMAIN, projection))
         for projection in fact_projections
-        if type(projection["occurrence_id"]) is not str
-        or type(projection["replace_action_root"]) is not str
-        or (projection["occurrence_id"], projection["replace_action_root"]) not in positive_keys
-    )
-    return FinlandActualEnactedFixedDateClosedInput(
-        closure_producer_id=_CLOSURE_PRODUCER_ID,
-        w2a_binding=binding,
-        profile_id=profile_id,
-        law_wide_effective_date=(law_date.isoformat() if type(law_date) is dt.date else None),
-        fact_population_root=fact_population_root,
-        population_observations=population_observations,
-        relations=tuple(
-            sorted(
-                relations,
-                key=lambda item: (
-                    next(
-                        (
-                            row.source_member_order
-                            if row.source_member_order is not None
-                            else 10**9
-                            for row in crosswalk
-                            if (row.input_ref, row.owner_ref) == FinlandActualEnactedFixedDateClosedInput.terminal_identity(item.terminal)
-                        ),
-                        10**9,
-                    ),
-                    *FinlandActualEnactedFixedDateClosedInput.terminal_identity(item.terminal),
-                ),
-            )
-        ),
-        input_crosswalk=tuple(sorted(crosswalk, key=lambda row: row.sort_key())),
-        residuals=tuple(
-            sorted(
-                residuals,
-                key=lambda item: (
-                    item.reason_code.value,
-                    item.witness_commitment_root,
-                ),
-            )
-        ),
-        whole_work_programme=FinlandPlanComputationStatus.NOT_COMPUTED,
-        base_origin=FinlandPlanComputationStatus.NOT_COMPUTED,
-    )
+        if type(projection["occurrence_id"]) is not str or type(projection["replace_action_root"]) is not str or (projection["occurrence_id"], projection["replace_action_root"]) not in positive_keys
+    ]
+    return FinlandActualEnactedFixedDateClosedInput.from_phase_a(w2a_binding=w2a_state['binding'], law_wide_effective_date=date.isoformat(law_date) if type(law_date) is date else None, fact_population_root=fact_population_root, population_observations=tuple(state['observation'] for state in population_states), relations=tuple(relations), input_crosswalk=w2a_state['rows'], residuals=tuple(residuals))
 
 
 # _FIXED_DATE_PHASE_B_SENTINEL
@@ -1944,23 +1818,8 @@ class FinlandActualEnactedFixedDateWholeSectionWriteRegion:
     address: LegalAddress
 
     def __post_init__(self) -> None:
-        if (
-            type(self.address) is not LegalAddress
-            or self.address.root is not None
-            or self.address.special is not None
-            or type(self.address.ordinals) is not tuple
-            or self.address.ordinals
-            or type(self.address.path) is not tuple
-            or len(self.address.path) != 1
-            or type(self.address.path[0]) is not tuple
-            or len(self.address.path[0]) != 2
-            or self.address.path[0][0] != "section"
-            or type(self.address.path[0][1]) is not str
-            or not self.address.path[0][1]
-        ):
-            raise FinlandActualEnactedFixedDateWriteRegionError(
-                "first fixed-date profile requires one ordinary section address"
-            )
+        if type(self.address) is not LegalAddress or self.address.root is not None or self.address.special is not None or type(self.address.ordinals) is not tuple or self.address.ordinals or type(self.address.path) is not tuple or len(self.address.path) != 1 or type(self.address.path[0]) is not tuple or len(self.address.path[0]) != 2 or self.address.path[0][0] != "section" or type(self.address.path[0][1]) is not str or not self.address.path[0][1]:
+            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
 
     def projection(self) -> dict:
         return {
@@ -1993,12 +1852,15 @@ class FinlandActualEnactedFixedDateW2ABinding:
         ):
             FinlandActualEnactedFixedDateClosedInput.require_root(value)
         if (
-            any(type(value) is not int or value < 0 for value in (
-                self.input_member_total,
-                self.positive_terminal_total,
-                self.non_positive_terminal_total,
-                self.upstream_residual_terminal_total,
-            ))
+            any(
+                type(value) is not int or value < 0
+                for value in (
+                    self.input_member_total,
+                    self.positive_terminal_total,
+                    self.non_positive_terminal_total,
+                    self.upstream_residual_terminal_total,
+                )
+            )
             or self.input_member_total != self.positive_terminal_total + self.non_positive_terminal_total
         ):
             raise FinlandActualEnactedFixedDatePlanInvariantError("W2A binding counts must be exact and conserve")
@@ -2017,19 +1879,15 @@ class FinlandActualEnactedFixedDateW2ABinding:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FinlandActualEnactedFixedDateClosureObservation:
-    proposition: FinlandActualEnactedFixedDateClosureProposition
     reason_code: FinlandActualEnactedFixedDateClosureReason
     evidence_commitment_root: str
+    proposition: FinlandActualEnactedFixedDateClosureProposition = field(init=False)
 
     def __post_init__(self) -> None:
-        if (
-            type(self.proposition) is not FinlandActualEnactedFixedDateClosureProposition
-            or type(self.reason_code) is not FinlandActualEnactedFixedDateClosureReason
-        ):
-            raise TypeError("closure proposition and reason must be exactly typed")
-        FinlandActualEnactedFixedDateClosedInput.require_root(
-            self.evidence_commitment_root
-        )
+        if type(self.reason_code) is not FinlandActualEnactedFixedDateClosureReason:
+            raise FinlandActualEnactedFixedDatePlanInvariantError("closure reason must be exactly typed")
+        object.__setattr__(self, "proposition", _PROPOSITION_BY_REASON[self.reason_code])
+        FinlandActualEnactedFixedDateClosedInput.require_root(self.evidence_commitment_root)
 
     def projection(self) -> dict:
         return {
@@ -2048,10 +1906,13 @@ class IncludedFixedDateOccurrence:
     write_region: FinlandActualEnactedFixedDateWholeSectionWriteRegion
     source_member_order: int
     source_use_evidence_root: str
-    fixed_date_relation_root: str
 
     def __post_init__(self) -> None:
-        for value in (self.occurrence_id, self.replace_action_root, self.source_use_evidence_root, self.fixed_date_relation_root):
+        for value in (
+            self.occurrence_id,
+            self.replace_action_root,
+            self.source_use_evidence_root,
+        ):
             FinlandActualEnactedFixedDateClosedInput.require_root(value)
         for value in (self.affecting_work_id, self.affected_work_id):
             FinlandActualEnactedFixedDateClosedInput.require_text(value)
@@ -2059,25 +1920,6 @@ class IncludedFixedDateOccurrence:
             raise TypeError("included occurrence write region must be exactly typed")
         if type(self.source_member_order) is not int or self.source_member_order < 0:
             raise FinlandActualEnactedFixedDatePlanInvariantError("included occurrence source order must be non-negative")
-
-    @staticmethod
-    def commitment_root(
-        *, occurrence_id: str, replace_action_root: str, affecting_work_id: str,
-        affected_work_id: str, write_region: FinlandActualEnactedFixedDateWholeSectionWriteRegion,
-        source_member_order: int, source_use_evidence_root: str, w2a_account_root: str,
-        law_wide_effective_date: str, profile_root: str, policy_root: str,
-        satisfied_observation_roots: list[str],
-    ) -> str:
-        return leaf_hash("fi.actual_enacted_fixed_date_plan.fixed_date_relation.v2", {
-            "schema": "lawvm.fi.actual_enacted_fixed_date_relation.v2",
-            "occurrence_id": occurrence_id, "replace_action_root": replace_action_root,
-            "affecting_work_id": affecting_work_id, "affected_work_id": affected_work_id,
-            "write_region": write_region.projection(), "source_member_order": source_member_order,
-            "w2a_account_root": w2a_account_root, "law_wide_effective_date": law_wide_effective_date,
-            "profile_root": profile_root, "policy_root": policy_root,
-            "source_use_evidence_root": source_use_evidence_root,
-            "satisfied_observation_roots": sorted(satisfied_observation_roots),
-        })
 
     def projection(self) -> dict:
         return {
@@ -2089,7 +1931,6 @@ class IncludedFixedDateOccurrence:
             "write_region": self.write_region.projection(),
             "source_member_order": self.source_member_order,
             "source_use_evidence_root": self.source_use_evidence_root,
-            "fixed_date_relation_root": self.fixed_date_relation_root,
         }
 
 
@@ -2097,31 +1938,28 @@ class IncludedFixedDateOccurrence:
 class ExcludedHistoryDomain:
     occurrence_id: str
     replace_action_root: str
-    reason_code: FinlandActualEnactedFixedDateClosureReason
-    witness_commitment_root: str
-
-    def terminal_parameters(self) -> tuple[str, frozenset[FinlandActualEnactedFixedDateClosureReason]]:
-        return (
-            ("excluded_history_domain", _HISTORY_EXCLUDED_REASONS)
-            if type(self) is ExcludedHistoryDomain
-            else ("excluded_applicability", _APPLICABILITY_EXCLUDED_REASONS)
-            if type(self) is ExcludedApplicability
-            else ("unavailable_fixed_date_fact", _UNAVAILABLE_REASONS)
-            if type(self) is UnavailableFixedDateFact
-            else ("contradicted_fixed_date_fact", _CONTRADICTED_REASONS)
-            if type(self) is ContradictedFixedDateFact
-            else ("invalid_boundary_input", _INVALID_REASONS)
-        )
 
     def __post_init__(self) -> None:
-        FinlandActualEnactedFixedDateClosedInput.validate_non_positive(
-            self, self.terminal_parameters()[1]
-        )
+        FinlandActualEnactedFixedDateClosedInput.require_root(self.occurrence_id)
+        FinlandActualEnactedFixedDateClosedInput.require_root(self.replace_action_root)
 
     def projection(self) -> dict:
-        return FinlandActualEnactedFixedDateClosedInput.non_positive_projection(
-            self, self.terminal_parameters()[0]
-        )
+        labels = {
+            ExcludedHistoryDomain: "excluded_history_domain",
+            ExcludedApplicability: "excluded_applicability",
+            UnavailableFixedDateFact: "unavailable_fixed_date_fact",
+            ContradictedFixedDateFact: "contradicted_fixed_date_fact",
+            InvalidBoundaryInput: "invalid_boundary_input",
+        }
+        try:
+            label = labels[type(self)]
+        except KeyError as error:
+            raise FinlandActualEnactedFixedDatePlanInvariantError("non-positive terminal species is not classified") from error
+        return {
+            "terminal": label,
+            "occurrence_id": self.occurrence_id,
+            "replace_action_root": self.replace_action_root,
+        }
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -2144,14 +1982,33 @@ class InvalidBoundaryInput(ExcludedHistoryDomain):
     pass
 
 
-type FinlandActualEnactedFixedDateOccurrenceTerminal = (
-    IncludedFixedDateOccurrence
-    | ExcludedHistoryDomain
-    | ExcludedApplicability
-    | UnavailableFixedDateFact
-    | ContradictedFixedDateFact
-    | InvalidBoundaryInput
+type FinlandActualEnactedFixedDateOccurrenceTerminal = IncludedFixedDateOccurrence | ExcludedHistoryDomain | ExcludedApplicability | UnavailableFixedDateFact | ContradictedFixedDateFact | InvalidBoundaryInput
+
+
+_RELATION_PROPOSITIONS = frozenset(
+    {
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY,
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION,
+        FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION,
+        FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION,
+        FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE,
+        FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT,
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT,
+        FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT,
+        FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN,
+    }
 )
+_APPLICABLE_PROPOSITIONS_BY_TERMINAL: dict[
+    type[FinlandActualEnactedFixedDateOccurrenceTerminal],
+    frozenset[FinlandActualEnactedFixedDateClosureProposition],
+] = {
+    IncludedFixedDateOccurrence: _RELATION_PROPOSITIONS,
+    ExcludedHistoryDomain: _RELATION_PROPOSITIONS,
+    ExcludedApplicability: _RELATION_PROPOSITIONS,
+    UnavailableFixedDateFact: _RELATION_PROPOSITIONS,
+    ContradictedFixedDateFact: _RELATION_PROPOSITIONS,
+    InvalidBoundaryInput: _RELATION_PROPOSITIONS,
+}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -2160,20 +2017,59 @@ class FinlandActualEnactedFixedDateOccurrenceRelation:
     observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...]
     relation_root: str = field(init=False)
 
+    @staticmethod
+    def terminal_type_for_reasons(
+        reasons: tuple[FinlandActualEnactedFixedDateClosureReason, ...],
+    ) -> type[FinlandActualEnactedFixedDateOccurrenceTerminal]:
+        winning_category = next((category for category in ('invalid', 'unavailable', 'contradicted', 'history_excluded', 'applicability_excluded') if any((_TERMINAL_CATEGORY_BY_REASON[reason] == category for reason in reasons))), None)
+        return InvalidBoundaryInput if winning_category == "invalid" else UnavailableFixedDateFact if winning_category == "unavailable" else ContradictedFixedDateFact if winning_category == "contradicted" else ExcludedHistoryDomain if winning_category == "history_excluded" else ExcludedApplicability if winning_category == "applicability_excluded" else IncludedFixedDateOccurrence
+
+    @staticmethod
+    def terminal_from_phase_a(
+        *,
+        occurrence_id: str,
+        replace_action_root: str,
+        affecting_work_id: str | None,
+        affected_work_id: str | None,
+        write_region: FinlandActualEnactedFixedDateWholeSectionWriteRegion | None,
+        source_member_order: int | None,
+        source_use_evidence_root: str | None,
+        law_wide_effective_date: str | None,
+        reasons: tuple[FinlandActualEnactedFixedDateClosureReason, ...],
+    ) -> FinlandActualEnactedFixedDateOccurrenceTerminal:
+        terminal_type = FinlandActualEnactedFixedDateOccurrenceRelation.terminal_type_for_reasons(reasons)
+        if terminal_type is not IncludedFixedDateOccurrence:
+            return terminal_type(occurrence_id=occurrence_id, replace_action_root=replace_action_root)
+        if affecting_work_id is None or affected_work_id is None or write_region is None or source_member_order is None or source_use_evidence_root is None or law_wide_effective_date is None:
+            raise FinlandActualEnactedFixedDatePlanInvariantError("phase A classified incomplete retained facts as included")
+        return IncludedFixedDateOccurrence(occurrence_id=occurrence_id, replace_action_root=replace_action_root, affecting_work_id=affecting_work_id, affected_work_id=affected_work_id, write_region=write_region, source_member_order=source_member_order, source_use_evidence_root=source_use_evidence_root)
+
+    @classmethod
+    def from_phase_a(
+        cls,
+        *,
+        terminal: FinlandActualEnactedFixedDateOccurrenceTerminal,
+        observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...],
+    ) -> FinlandActualEnactedFixedDateOccurrenceRelation:
+        return cls(
+            terminal=terminal,
+            observations=tuple(
+                sorted(
+                    observations,
+                    key=lambda item: (item.proposition.value, item.reason_code.value),
+                )
+            ),
+        )
+
     def __post_init__(self) -> None:
         if (
-            type(self.terminal) not in {
-                IncludedFixedDateOccurrence,
-                ExcludedHistoryDomain,
-                ExcludedApplicability,
-                UnavailableFixedDateFact,
-                ContradictedFixedDateFact,
-                InvalidBoundaryInput,
-            }
+            type(self.terminal) not in _APPLICABLE_PROPOSITIONS_BY_TERMINAL
             or type(self.observations) is not tuple
             or any(type(item) is not FinlandActualEnactedFixedDateClosureObservation for item in self.observations)
             or (keys := [(item.proposition.value, item.reason_code.value) for item in self.observations]) != sorted(keys)
             or len(self.observations) != len({item.proposition for item in self.observations})
+            or {item.proposition for item in self.observations} != _APPLICABLE_PROPOSITIONS_BY_TERMINAL[type(self.terminal)]
+            or any(item.reason_code is FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT for item in self.observations)
         ):
             raise FinlandActualEnactedFixedDatePlanInvariantError("relation terminal or observations are not canonical")
         object.__setattr__(self, "relation_root", leaf_hash(_RELATION_DOMAIN, self.projection()))
@@ -2190,21 +2086,33 @@ class FinlandActualEnactedFixedDateOccurrenceRelation:
 class FinlandActualEnactedFixedDateInputCrosswalkRow:
     input_ref: str
     owner_kind: FinlandPlanInputOwnerKind
-    owner_ref: str
+    owner_ref: str | None
     source_member_order: int | None
 
     def __post_init__(self) -> None:
         FinlandActualEnactedFixedDateClosedInput.require_root(self.input_ref)
-        FinlandActualEnactedFixedDateClosedInput.require_root(self.owner_ref)
-        if type(self.owner_kind) is not FinlandPlanInputOwnerKind or (
-            self.source_member_order is not None
-            and (type(self.source_member_order) is not int or self.source_member_order < 0)
-        ):
+        if self.owner_ref is not None:
+            FinlandActualEnactedFixedDateClosedInput.require_root(self.owner_ref)
+        if type(self.owner_kind) is not FinlandPlanInputOwnerKind or (self.source_member_order is not None and (type(self.source_member_order) is not int or self.source_member_order < 0)):
             raise FinlandActualEnactedFixedDatePlanInvariantError("crosswalk owner or source order is invalid")
+        if self.owner_kind in {
+            FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL,
+            FinlandPlanInputOwnerKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
+            FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+        } and (self.owner_ref is not None or self.source_member_order is not None):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("receipt-only crosswalk rows cannot invent owner identity or source order")
+        if self.owner_kind is FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER and (self.owner_ref is None or self.source_member_order is None):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("readable non-positive rows require disposition ownership and source order")
 
     def sort_key(self) -> str:
         order = str(self.source_member_order) if self.source_member_order is not None else ""
-        rank = {FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE: 0, FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER: 1, FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL: 2}[self.owner_kind]
+        rank = {
+            FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE: 0,
+            FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER: 1,
+            FinlandPlanInputOwnerKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT: 2,
+            FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL: 3,
+            FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT: 4,
+        }[self.owner_kind]
         return f"{rank}:{'1' if self.source_member_order is None else '0'}:{len(order):020d}:{order}:{self.input_ref}:{self.owner_ref}"
 
     def projection(self) -> dict:
@@ -2224,14 +2132,10 @@ class FinlandActualEnactedFixedDateClosureResidual:
     def __post_init__(self) -> None:
         if self.reason_code not in {
             FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
-            FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING,
-            FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT,
             FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
         }:
             raise FinlandActualEnactedFixedDatePlanInvariantError("closure residual has no population-level owner")
-        FinlandActualEnactedFixedDateClosedInput.require_root(
-            self.witness_commitment_root
-        )
+        FinlandActualEnactedFixedDateClosedInput.require_root(self.witness_commitment_root)
 
     def projection(self) -> dict:
         return {
@@ -2242,9 +2146,8 @@ class FinlandActualEnactedFixedDateClosureResidual:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FinlandActualEnactedFixedDateClosedInput:
-    closure_producer_id: str
+    closure_producer_id: str = field(init=False)
     w2a_binding: FinlandActualEnactedFixedDateW2ABinding
-    profile_id: str
     profile_root: str = field(init=False)
     policy_root: str = field(init=False)
     law_wide_effective_date: str | None
@@ -2256,9 +2159,50 @@ class FinlandActualEnactedFixedDateClosedInput:
     event_population_root: str = field(init=False)
     migration_population_root: str = field(init=False)
     committed_contribution_population_root: str = field(init=False)
-    whole_work_programme: FinlandPlanComputationStatus
-    base_origin: FinlandPlanComputationStatus
+    whole_work_programme: FinlandPlanComputationStatus = field(init=False)
+    base_origin: FinlandPlanComputationStatus = field(init=False)
     closed_input_root: str = field(init=False)
+
+    @classmethod
+    def from_phase_a(
+        cls,
+        *,
+        w2a_binding: FinlandActualEnactedFixedDateW2ABinding,
+        law_wide_effective_date: str | None,
+        fact_population_root: str,
+        population_observations: tuple[FinlandActualEnactedFixedDateClosureObservation, ...],
+        relations: tuple[FinlandActualEnactedFixedDateOccurrenceRelation, ...],
+        input_crosswalk: tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...],
+        residuals: tuple[FinlandActualEnactedFixedDateClosureResidual, ...],
+    ) -> FinlandActualEnactedFixedDateClosedInput:
+        source_orders = {(row.input_ref, row.owner_ref): (row.source_member_order if row.source_member_order is not None else 10**9) for row in input_crosswalk if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE}
+        return cls(
+            w2a_binding=w2a_binding,
+            law_wide_effective_date=law_wide_effective_date,
+            fact_population_root=fact_population_root,
+            population_observations=tuple(
+                sorted(
+                    population_observations,
+                    key=lambda item: (item.proposition.value, item.reason_code.value),
+                )
+            ),
+            relations=tuple(
+                sorted(
+                    relations,
+                    key=lambda item: (
+                        source_orders.get(cls.terminal_identity(item.terminal), 10**9),
+                        *cls.terminal_identity(item.terminal),
+                    ),
+                )
+            ),
+            input_crosswalk=tuple(sorted(input_crosswalk, key=lambda row: row.sort_key())),
+            residuals=tuple(
+                sorted(
+                    residuals,
+                    key=lambda item: (item.reason_code.value, item.witness_commitment_root),
+                )
+            ),
+        )
 
     @staticmethod
     def terminal_identity(
@@ -2268,12 +2212,7 @@ class FinlandActualEnactedFixedDateClosedInput:
 
     @staticmethod
     def require_root(value: str) -> None:
-        if (
-            type(value) is not str
-            or len(value) != 71
-            or not value.startswith("sha256:")
-            or any(character not in "0123456789abcdef" for character in value[7:])
-        ):
+        if type(value) is not str or len(value) != 71 or not value.startswith("sha256:") or any(character not in "0123456789abcdef" for character in value[7:]):
             raise FinlandActualEnactedFixedDatePlanInvariantError("closed root must be an exact sha256 digest")
 
     @staticmethod
@@ -2291,41 +2230,33 @@ class FinlandActualEnactedFixedDateClosedInput:
         if parsed.isoformat() != value:
             raise FinlandActualEnactedFixedDatePlanInvariantError("closed date must be exact ISO text")
 
-    @staticmethod
-    def validate_non_positive(
-        terminal: ExcludedHistoryDomain | ExcludedApplicability | UnavailableFixedDateFact | ContradictedFixedDateFact | InvalidBoundaryInput,
-        reasons: frozenset[FinlandActualEnactedFixedDateClosureReason],
-    ) -> None:
-        FinlandActualEnactedFixedDateClosedInput.require_root(terminal.occurrence_id)
-        FinlandActualEnactedFixedDateClosedInput.require_root(terminal.replace_action_root)
-        if type(terminal.reason_code) is not FinlandActualEnactedFixedDateClosureReason:
-            raise TypeError("non-positive terminal reason must be exactly typed")
-        if terminal.reason_code not in reasons:
-            raise FinlandActualEnactedFixedDatePlanInvariantError(
-                "non-positive reason is outside its terminal subset"
-            )
-        FinlandActualEnactedFixedDateClosedInput.require_root(
-            terminal.witness_commitment_root
-        )
-
-    @staticmethod
-    def non_positive_projection(
-        terminal: ExcludedHistoryDomain | ExcludedApplicability | UnavailableFixedDateFact | ContradictedFixedDateFact | InvalidBoundaryInput,
-        label: str,
-    ) -> dict:
-        return {
-            "terminal": label,
-            "occurrence_id": terminal.occurrence_id,
-            "replace_action_root": terminal.replace_action_root,
-            "reason_code": terminal.reason_code.value,
-            "witness_commitment_root": terminal.witness_commitment_root,
-        }
-
     def __post_init__(self) -> None:
-        self.require_text(self.closure_producer_id)
+        for name, value in (
+            ("closure_producer_id", _CLOSURE_PRODUCER_ID),
+            ("whole_work_programme", FinlandPlanComputationStatus.NOT_COMPUTED),
+            ("base_origin", FinlandPlanComputationStatus.NOT_COMPUTED),
+            (
+                "event_population_root",
+                leaf_hash(_EMPTY_EVENT_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_events.v2", "count": 0}),
+            ),
+            (
+                "migration_population_root",
+                leaf_hash(
+                    _EMPTY_MIGRATION_DOMAIN,
+                    {"schema": "lawvm.fi.actual_enacted_fixed_date_migrations.v2", "count": 0},
+                ),
+            ),
+            (
+                "committed_contribution_population_root",
+                leaf_hash(
+                    _EMPTY_CONTRIBUTION_DOMAIN,
+                    {"schema": "lawvm.fi.actual_enacted_fixed_date_contributions.v2", "count": 0},
+                ),
+            ),
+        ):
+            object.__setattr__(self, name, value)
         if type(self.w2a_binding) is not FinlandActualEnactedFixedDateW2ABinding:
             raise TypeError("closed input W2A binding must be exactly typed")
-        self.require_text(self.profile_id)
         self.require_root(self.fact_population_root)
         if self.law_wide_effective_date is not None:
             self.require_date(self.law_wide_effective_date)
@@ -2341,53 +2272,51 @@ class FinlandActualEnactedFixedDateClosedInput:
         ):
             raise TypeError("closed populations must be exact tuples")
         population_keys = [item.proposition.value for item in self.population_observations]
-        if population_keys != sorted(population_keys) or len(population_keys) != len(set(population_keys)):
-            raise FinlandActualEnactedFixedDatePlanInvariantError("population observations are not proposition-canonical")
+        if population_keys != sorted(population_keys) or {item.proposition for item in self.population_observations} != _POPULATION_PROPOSITIONS:
+            raise FinlandActualEnactedFixedDatePlanInvariantError("population observations are not the exact proposition set")
         roots_by_proposition = {item.proposition: item.evidence_commitment_root for item in self.population_observations}
-        try:
-            profile_root = roots_by_proposition[FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE]
-            policy_root = roots_by_proposition[FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY]
-        except KeyError as error:
-            raise FinlandActualEnactedFixedDatePlanInvariantError("closed input lacks a profile or policy commitment") from error
-        object.__setattr__(self, "profile_root", profile_root)
-        object.__setattr__(self, "policy_root", policy_root)
-        empty_roots = (
-            leaf_hash(_EMPTY_EVENT_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_events.v2", "count": 0}),
-            leaf_hash(_EMPTY_MIGRATION_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_migrations.v2", "count": 0}),
-            leaf_hash(_EMPTY_CONTRIBUTION_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_contributions.v2", "count": 0}),
+        object.__setattr__(
+            self,
+            "profile_root",
+            roots_by_proposition[FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE],
         )
-        for name, root in zip(("event_population_root", "migration_population_root", "committed_contribution_population_root"), empty_roots, strict=True):
-            object.__setattr__(self, name, root)
-        if [item.sort_key() for item in self.input_crosswalk] != sorted(
-            item.sort_key() for item in self.input_crosswalk
-        ):
+        object.__setattr__(
+            self,
+            "policy_root",
+            roots_by_proposition[FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY],
+        )
+        if [item.sort_key() for item in self.input_crosswalk] != sorted(item.sort_key() for item in self.input_crosswalk):
             raise FinlandActualEnactedFixedDatePlanInvariantError("closed crosswalk must be canonical")
         identities = [self.terminal_identity(item.terminal) for item in self.relations]
         if len(identities) != len(set(identities)):
             raise FinlandActualEnactedFixedDatePlanInvariantError("closed relations must have unique identities")
-        positive_rows = {
-            (row.input_ref, row.owner_ref)
-            for row in self.input_crosswalk
-            if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
-        }
+        positive_rows = {(row.input_ref, row.owner_ref) for row in self.input_crosswalk if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE}
         if positive_rows != set(identities):
             raise FinlandActualEnactedFixedDatePlanInvariantError("closed relations and positive crosswalk disagree")
+        owner_totals = {kind: sum(row.owner_kind is kind for row in self.input_crosswalk) for kind in FinlandPlanInputOwnerKind}
         expected_crosswalk = self.w2a_binding.input_member_total + self.w2a_binding.upstream_residual_terminal_total
         if (
             len(self.relations) != self.w2a_binding.positive_terminal_total
             or len(self.input_crosswalk) != expected_crosswalk
+            or owner_totals[FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE] != self.w2a_binding.positive_terminal_total
+            or (owner_totals[FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER] + owner_totals[FinlandPlanInputOwnerKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT]) != self.w2a_binding.non_positive_terminal_total
+            or (owner_totals[FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL] + owner_totals[FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT]) != self.w2a_binding.upstream_residual_terminal_total
         ):
-            raise FinlandActualEnactedFixedDatePlanInvariantError(
-                f"closed input does not conserve its W2A denominator: relations={len(self.relations)}/"
-                f"{self.w2a_binding.positive_terminal_total}, crosswalk={len(self.input_crosswalk)}/{expected_crosswalk}"
-            )
+            raise FinlandActualEnactedFixedDatePlanInvariantError(f"closed input does not conserve its W2A denominator: relations={len(self.relations)}/{self.w2a_binding.positive_terminal_total}, crosswalk={len(self.input_crosswalk)}/{expected_crosswalk}")
+        unreadable_roots = [
+            row.input_ref
+            for row in self.input_crosswalk
+            if row.owner_kind
+            in {
+                FinlandPlanInputOwnerKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
+                FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+            }
+        ]
+        wrong_residual_roots = [residual.witness_commitment_root for residual in self.residuals if residual.reason_code is FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES]
+        if any(unreadable_roots.count(root) != wrong_residual_roots.count(root) for root in set(unreadable_roots)):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("unreadable W2A slot receipts and residuals disagree")
         for relation in self.relations:
             self.validate_relation_terminal(relation)
-        if (
-            self.whole_work_programme is not FinlandPlanComputationStatus.NOT_COMPUTED
-            or self.base_origin is not FinlandPlanComputationStatus.NOT_COMPUTED
-        ):
-            raise FinlandActualEnactedFixedDatePlanInvariantError("first profile requires noncomputed arms")
         object.__setattr__(
             self,
             "closed_input_root",
@@ -2401,79 +2330,62 @@ class FinlandActualEnactedFixedDateClosedInput:
         observations = (*self.population_observations, *relation.observations)
         if len(observations) != len({item.proposition for item in observations}):
             raise FinlandActualEnactedFixedDatePlanInvariantError("population and relation observations overlap")
-        winner = next(
-            (
-                item
-                for reasons in (
-                    _INVALID_REASONS,
-                    _UNAVAILABLE_REASONS,
-                    _CONTRADICTED_REASONS,
-                    _HISTORY_EXCLUDED_REASONS,
-                    _APPLICABILITY_EXCLUDED_REASONS,
-                )
-                for item in observations
-                if item.reason_code in reasons
-            ),
-            None,
-        )
+        reasons_by_proposition = {item.proposition: item.reason_code for item in observations}
+        self.validate_not_evaluated(relation, reasons_by_proposition)
+        expected_type = FinlandActualEnactedFixedDateOccurrenceRelation.terminal_type_for_reasons(tuple(item.reason_code for item in observations))
         terminal = relation.terminal
-        if winner is None:
-            if type(terminal) is not IncludedFixedDateOccurrence:
-                raise FinlandActualEnactedFixedDatePlanInvariantError(
-                    "successful relation does not carry the included terminal"
-                )
-            if self.law_wide_effective_date is None or terminal.fixed_date_relation_root != terminal.commitment_root(
-                occurrence_id=terminal.occurrence_id,
-                replace_action_root=terminal.replace_action_root,
-                affecting_work_id=terminal.affecting_work_id,
-                affected_work_id=terminal.affected_work_id,
-                write_region=terminal.write_region,
-                source_member_order=terminal.source_member_order,
-                source_use_evidence_root=terminal.source_use_evidence_root,
-                w2a_account_root=self.w2a_binding.account_root,
-                law_wide_effective_date=self.law_wide_effective_date or "",
-                profile_root=self.profile_root,
-                policy_root=self.policy_root,
-                satisfied_observation_roots=[item.evidence_commitment_root for item in observations if item.reason_code in _SUCCESS_REASONS],
-            ):
-                raise FinlandActualEnactedFixedDatePlanInvariantError("included relation commitment is not closed over its inputs")
-            return
-        expected_type = (
-            InvalidBoundaryInput
-            if winner.reason_code in _INVALID_REASONS
-            else UnavailableFixedDateFact
-            if winner.reason_code in _UNAVAILABLE_REASONS
-            else ContradictedFixedDateFact
-            if winner.reason_code in _CONTRADICTED_REASONS
-            else ExcludedHistoryDomain
-            if winner.reason_code in _HISTORY_EXCLUDED_REASONS
-            else ExcludedApplicability
+        if type(terminal) is not expected_type or (expected_type is IncludedFixedDateOccurrence and any(item.reason_code not in _SUCCESS_REASONS for item in observations)):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("relation terminal disagrees with proposition precedence")
+
+    def validate_not_evaluated(
+        self,
+        relation: FinlandActualEnactedFixedDateOccurrenceRelation,
+        reasons: dict[
+            FinlandActualEnactedFixedDateClosureProposition,
+            FinlandActualEnactedFixedDateClosureReason,
+        ],
+    ) -> None:
+        w2a_current, fact_exact, source_available, qualification_fixed, authority_coherent = (
+            reasons[FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING] is FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT,
+            reasons[FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN] is FinlandActualEnactedFixedDateClosureReason.FACT_EXACT,
+            reasons[FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY] is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE,
+            reasons[FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION] is FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE,
+            reasons[FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE] is FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT,
         )
-        if isinstance(terminal, IncludedFixedDateOccurrence):
-            raise FinlandActualEnactedFixedDatePlanInvariantError(
-                "non-positive precedence selected an included terminal"
-            )
-        terminal_reason, terminal_root = terminal.reason_code, terminal.witness_commitment_root
-        if type(terminal) is not expected_type or terminal_reason is not winner.reason_code or terminal_root != winner.evidence_commitment_root:
-            raise FinlandActualEnactedFixedDatePlanInvariantError(
-                "relation terminal disagrees with proposition precedence"
-            )
+        positive_row = next(row for row in self.input_crosswalk if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE and (row.input_ref, row.owner_ref) == self.terminal_identity(relation.terminal))
+        checks = (
+            (FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY, not fact_exact),
+            (FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION, not source_available),
+            (
+                FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION,
+                reasons[FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING] is not FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT and positive_row.source_member_order is None,
+            ),
+            (FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION, not fact_exact),
+            (FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE, not qualification_fixed),
+            (
+                FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT,
+                not (w2a_current and source_available and authority_coherent),
+            ),
+            (
+                FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT,
+                not (w2a_current and source_available),
+            ),
+            (FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT, not authority_coherent),
+        )
+        if any(reasons[proposition] is _NOT_EVALUATED_REASON_BY_PROPOSITION[proposition] and not prerequisite_blocked for proposition, prerequisite_blocked in checks):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("not-evaluated observation lacks its blocking prerequisite")
 
     def projection(self) -> dict:
         return {
             "schema": "lawvm.fi.actual_enacted_fixed_date_closed_input.v3",
             "closure_producer_id": self.closure_producer_id,
             "w2a_binding": self.w2a_binding.projection(),
-            "profile_id": self.profile_id,
             "profile_root": self.profile_root,
             "policy_root": self.policy_root,
             "law_wide_effective_date": self.law_wide_effective_date,
             "fact_population_root": self.fact_population_root,
             "population_observations": [item.projection() for item in self.population_observations],
-            "relations": [
-                {**item.projection(), "relation_root": item.relation_root}
-                for item in self.relations
-            ],
+            "relations": [{**item.projection(), "relation_root": item.relation_root} for item in self.relations],
             "input_crosswalk": [item.projection() for item in self.input_crosswalk],
             "residuals": [item.projection() for item in self.residuals],
             "event_population_root": self.event_population_root,
@@ -2484,24 +2396,13 @@ class FinlandActualEnactedFixedDateClosedInput:
         }
 
     def assert_integrity(self) -> None:
-        if (
-            leaf_hash(_CLOSED_INPUT_DOMAIN, self.projection()) != self.closed_input_root
-            or any(leaf_hash(_RELATION_DOMAIN, relation.projection()) != relation.relation_root for relation in self.relations)
-        ):
-            raise FinlandActualEnactedFixedDatePlanInvariantError(
-                "closed input commitment changed after closure"
-            )
+        if leaf_hash(_CLOSED_INPUT_DOMAIN, self.projection()) != self.closed_input_root or any(leaf_hash(_RELATION_DOMAIN, relation.projection()) != relation.relation_root for relation in self.relations):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("closed input commitment changed after closure")
 
     def build_plan(self) -> FinlandActualEnactedFixedDatePlan:
-        included = tuple(
-            relation.terminal
-            for relation in self.relations
-            if type(relation.terminal) is IncludedFixedDateOccurrence
-        )
+        included = tuple(relation.terminal for relation in self.relations if type(relation.terminal) is IncludedFixedDateOccurrence)
         if included and self.law_wide_effective_date is None:
-            raise FinlandActualEnactedFixedDatePlanInvariantError(
-                "included membership lacks the law-wide date"
-            )
+            raise FinlandActualEnactedFixedDatePlanInvariantError("included membership lacks the law-wide date")
         members = tuple(
             FinlandActualEnactedFixedDatePlanMember.from_terminal(
                 terminal,
@@ -2543,7 +2444,7 @@ class FinlandActualEnactedFixedDateClosedInput:
         )
         value_projection: dict[str, JsonValue] = {
             "schema": "lawvm.fi.actual_enacted_fixed_date_plan_value.v2",
-            "profile_id": self.profile_id,
+            "profile_id": _PLAN_PROFILE_ID,
             "profile_root": self.profile_root,
             "policy_root": self.policy_root,
             "members": [member.projection() for member in members],
@@ -2553,7 +2454,7 @@ class FinlandActualEnactedFixedDateClosedInput:
             "wave_root": wave_root,
         }
         return FinlandActualEnactedFixedDatePlan(
-            profile_id=self.profile_id,
+            profile_id=_PLAN_PROFILE_ID,
             profile_root=self.profile_root,
             policy_root=self.policy_root,
             members=members,
@@ -2566,13 +2467,8 @@ class FinlandActualEnactedFixedDateClosedInput:
 
     def result_reason(self) -> FinlandActualEnactedFixedDatePlanResultReason:
         terminal_types = {type(relation.terminal) for relation in self.relations}
-        return (
-            FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_CONTRADICTED
-            if ContradictedFixedDateFact in terminal_types
-            else FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_UNAVAILABLE
-            if UnavailableFixedDateFact in terminal_types or InvalidBoundaryInput in terminal_types or self.residuals
-            else FinlandActualEnactedFixedDatePlanResultReason.PRODUCED
-        )
+        population_categories = {_TERMINAL_CATEGORY_BY_REASON[item.reason_code] for item in self.population_observations}
+        return FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_CONTRADICTED if ContradictedFixedDateFact in terminal_types or "contradicted" in population_categories else FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_UNAVAILABLE if (UnavailableFixedDateFact in terminal_types or InvalidBoundaryInput in terminal_types or "unavailable" in population_categories or "invalid" in population_categories or self.residuals) else FinlandActualEnactedFixedDatePlanResultReason.PRODUCED
 
     def coverage(
         self,
@@ -2610,9 +2506,7 @@ class FinlandActualEnactedFixedDateClosedInput:
                     "residuals": [item.projection() for item in self.residuals],
                 },
             ),
-            plan.plan_value_root
-            if reason is FinlandActualEnactedFixedDatePlanResultReason.PRODUCED
-            else None,
+            plan.plan_value_root if reason is FinlandActualEnactedFixedDatePlanResultReason.PRODUCED else None,
         )
         projection: dict[str, JsonValue] = {
             "schema": "lawvm.fi.actual_enacted_fixed_date_plan_account.v3",
@@ -2654,13 +2548,7 @@ class FinlandActualEnactedFixedDateClosedInput:
         plan = self.build_plan()
         reason = self.result_reason()
         account = self.build_account(plan, reason)
-        return (
-            PlanContradicted(account=account)
-            if reason is FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_CONTRADICTED
-            else PlanUnavailable(account=account)
-            if reason is FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_UNAVAILABLE
-            else Produced(plan=plan, account=account)
-        )
+        return PlanContradicted(account=account) if reason is FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_CONTRADICTED else PlanUnavailable(account=account) if reason is FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_UNAVAILABLE else Produced(plan=plan, account=account)
 
 
 class FinlandActualEnactedFixedDatePlanResultReason(Enum):
@@ -2685,11 +2573,7 @@ class FinlandActualEnactedFixedDatePlanMember:
             FinlandActualEnactedFixedDateClosedInput.require_root(root)
         FinlandActualEnactedFixedDateClosedInput.require_text(self.affecting_work_id)
         FinlandActualEnactedFixedDateClosedInput.require_text(self.affected_work_id)
-        if (
-            type(self.write_region) is not FinlandActualEnactedFixedDateWholeSectionWriteRegion
-            or type(self.source_member_order) is not int
-            or self.source_member_order < 0
-        ):
+        if type(self.write_region) is not FinlandActualEnactedFixedDateWholeSectionWriteRegion or type(self.source_member_order) is not int or self.source_member_order < 0:
             raise FinlandActualEnactedFixedDatePlanInvariantError("plan member region or source order is invalid")
         FinlandActualEnactedFixedDateClosedInput.require_date(self.effective_date)
 
@@ -2700,11 +2584,14 @@ class FinlandActualEnactedFixedDatePlanMember:
         effective_date: str,
     ) -> FinlandActualEnactedFixedDatePlanMember:
         return cls(
-            member_ref=leaf_hash(_MEMBER_REF_DOMAIN, {
-                "schema": "lawvm.fi.actual_enacted_fixed_date_member_ref.v3",
-                "occurrence_id": terminal.occurrence_id,
-                "replace_action_root": terminal.replace_action_root,
-            }),
+            member_ref=leaf_hash(
+                _MEMBER_REF_DOMAIN,
+                {
+                    "schema": "lawvm.fi.actual_enacted_fixed_date_member_ref.v3",
+                    "occurrence_id": terminal.occurrence_id,
+                    "replace_action_root": terminal.replace_action_root,
+                },
+            ),
             occurrence_id=terminal.occurrence_id,
             replace_action_root=terminal.replace_action_root,
             affecting_work_id=terminal.affecting_work_id,
@@ -2733,12 +2620,7 @@ class FinlandActualEnactedFixedDateWave:
     effective_dates: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        if (
-            type(self.member_refs) is not tuple
-            or not self.member_refs
-            or type(self.effective_dates) is not tuple
-            or len(self.effective_dates) != 1
-        ):
+        if type(self.member_refs) is not tuple or not self.member_refs or type(self.effective_dates) is not tuple or len(self.effective_dates) != 1:
             raise FinlandActualEnactedFixedDatePlanInvariantError("a fixed-date wave requires exact members and one date")
         for value in self.member_refs:
             FinlandActualEnactedFixedDateClosedInput.require_root(value)
@@ -2770,7 +2652,17 @@ class FinlandActualEnactedFixedDatePlanCoverage:
     def __post_init__(self) -> None:
         if (
             any(type(value) is not int or value < 0 for value in self.projection().values())
-            or self.w2a_positive_total != sum((self.included_total, self.history_excluded_total, self.applicability_excluded_total, self.unavailable_total, self.contradicted_total, self.invalid_total))
+            or self.w2a_positive_total
+            != sum(
+                (
+                    self.included_total,
+                    self.history_excluded_total,
+                    self.applicability_excluded_total,
+                    self.unavailable_total,
+                    self.contradicted_total,
+                    self.invalid_total,
+                )
+            )
             or self.planned_member_total != self.included_total
             or self.wave_total not in {0, 1}
             or ((self.planned_member_total == 0) != (self.wave_total == 0))
@@ -2809,16 +2701,16 @@ class FinlandActualEnactedFixedDatePlan:
 
     def __post_init__(self) -> None:
         FinlandActualEnactedFixedDateClosedInput.require_text(self.profile_id)
-        for root in (self.profile_root, self.policy_root, self.membership_root, self.serialization_root, self.wave_root, self.plan_value_root):
-            FinlandActualEnactedFixedDateClosedInput.require_root(root)
-        if (
-            type(self.members) is not tuple
-            or any(type(item) is not FinlandActualEnactedFixedDatePlanMember for item in self.members)
-            or type(self.waves) is not tuple
-            or any(type(item) is not FinlandActualEnactedFixedDateWave for item in self.waves)
-            or (keys := [(item.source_member_order, item.occurrence_id, item.replace_action_root) for item in self.members]) != sorted(keys)
-            or len(self.waves) != (1 if self.members else 0)
+        for root in (
+            self.profile_root,
+            self.policy_root,
+            self.membership_root,
+            self.serialization_root,
+            self.wave_root,
+            self.plan_value_root,
         ):
+            FinlandActualEnactedFixedDateClosedInput.require_root(root)
+        if type(self.members) is not tuple or any(type(item) is not FinlandActualEnactedFixedDatePlanMember for item in self.members) or type(self.waves) is not tuple or any(type(item) is not FinlandActualEnactedFixedDateWave for item in self.waves) or (keys := [(item.source_member_order, item.occurrence_id, item.replace_action_root) for item in self.members]) != sorted(keys) or len(self.waves) != (1 if self.members else 0):
             raise FinlandActualEnactedFixedDatePlanInvariantError("plan populations, order, or wave cardinality are inconsistent")
 
 
@@ -2842,10 +2734,7 @@ class FinlandActualEnactedFixedDatePlanAccount:
 
     def __post_init__(self) -> None:
         FinlandActualEnactedFixedDateClosedInput.require_text(self.producer_id)
-        if (
-            type(self.result_reason) is not FinlandActualEnactedFixedDatePlanResultReason
-            or type(self.coverage) is not FinlandActualEnactedFixedDatePlanCoverage
-        ):
+        if type(self.result_reason) is not FinlandActualEnactedFixedDatePlanResultReason or type(self.coverage) is not FinlandActualEnactedFixedDatePlanCoverage:
             raise TypeError("plan account reason and coverage must be exactly typed")
         for root in (
             self.closed_input_root,
