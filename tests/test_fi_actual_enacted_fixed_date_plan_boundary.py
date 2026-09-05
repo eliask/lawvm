@@ -11,6 +11,7 @@ import datetime as dt
 import dis
 import inspect
 from enum import Enum
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateClosureReason,
     FinlandActualEnactedFixedDateFactPopulation,
     FinlandActualEnactedFixedDateOccurrenceRelation,
+    FinlandActualEnactedFixedDateInputCrosswalkRow,
     FinlandActualEnactedFixedDatePlanInvariantError,
     FinlandActualEnactedFixedDatePlanInput,
     FinlandPlanInputOwnerKind,
@@ -66,6 +68,7 @@ from tests.test_fi_actual_enacted_fixed_date_plan import (
     _plan_input,
     _produce,
     _real_input,
+    _relation_with_date_cell,
     _replace_first_fact,
 )
 from tests.test_fi_compiled_exact_section_replace import _request, _run_process_route
@@ -75,6 +78,34 @@ from tests.test_fi_compiled_exact_section_replace_determinism import _synthetic_
 _ROOT_ZERO = "sha256:" + "0" * 64
 _ROOT_ONE = "sha256:" + "1" * 64
 _ROOT_TWO = "sha256:" + "2" * 64
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ClosedPairReasonRule:
+    alternate_reason: FinlandActualEnactedFixedDateClosureReason
+    terminal_category: str
+    admitted: bool
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ClosedPairSpec:
+    group_name: str
+    left: str
+    right: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ClosedOrderPairValues:
+    terminal_order: int
+    crosswalk_order: int
+    admitted: bool
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ClosedIdentityPairValues:
+    terminal_value: str
+    row_value: str
+    admitted: bool
 
 
 class _OtherLogicalKind(Enum):
@@ -1563,6 +1594,19 @@ def _replace_closed_carrier_field(
             )
             if changed is child:
                 continue
+            if (
+                type(value) is FinlandActualEnactedFixedDateClosedInput
+                and field.name == "input_crosswalk"
+                and field_name == "source_member_order"
+                and type(target) is FinlandActualEnactedFixedDateInputCrosswalkRow
+                and target.owner_kind is FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER
+            ):
+                changed = tuple(
+                    sorted(
+                        changed,
+                        key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key,
+                    )
+                )
             if field.init:
                 constructor_values = {
                     nested.name: getattr(value, nested.name)
@@ -1992,6 +2036,58 @@ def _alternate_for_rejected_field(carrier: object, field_name: str, qualifier: s
     raise AssertionError((name, field_name, qualifier))
 
 
+def _replace_positive_order_pair(
+    closed: FinlandActualEnactedFixedDateClosedInput,
+    *,
+    carrier: IncludedFixedDateOccurrence | FinlandActualEnactedFixedDateInputCrosswalkRow,
+    source_member_order: int,
+) -> FinlandActualEnactedFixedDateClosedInput:
+    """Perturb the one owned positive order commitment in both carriers."""
+
+    if type(carrier) is IncludedFixedDateOccurrence:
+        identity = (carrier.occurrence_id, carrier.replace_action_root)
+    elif type(carrier) is FinlandActualEnactedFixedDateInputCrosswalkRow:
+        if (
+            carrier.owner_kind is not FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+            or carrier.owner_ref is None
+        ):
+            raise AssertionError("order owner must be a positive crosswalk row")
+        identity = (carrier.input_ref, carrier.owner_ref)
+    else:
+        raise AssertionError("order owner must be an included terminal or positive row")
+    changed_relations = tuple(
+        dataclasses.replace(
+            relation,
+            terminal=dataclasses.replace(relation.terminal, source_member_order=source_member_order)
+            if (
+                type(relation.terminal) is IncludedFixedDateOccurrence
+                and (relation.terminal.occurrence_id, relation.terminal.replace_action_root) == identity
+            )
+            else relation.terminal,
+        )
+        for relation in closed.relations
+    )
+    changed_crosswalk = tuple(
+        dataclasses.replace(item, source_member_order=source_member_order)
+        if (
+            item.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+            and (item.input_ref, item.owner_ref) == identity
+        )
+        else item
+        for item in closed.input_crosswalk
+    )
+    return dataclasses.replace(
+        closed,
+        relations=changed_relations,
+        input_crosswalk=tuple(
+            sorted(
+                changed_crosswalk,
+                key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key,
+            )
+        ),
+    )
+
+
 def _representative_closed_carriers(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
     mixed_input: FinlandActualEnactedFixedDatePlanInput,
@@ -2063,27 +2159,36 @@ def test_closed_field_dispositions_are_constructor_total(
                 if disposition == "FREE":
                     if species == "FinlandActualEnactedFixedDateClosedInput" and field.name == "residuals" and not carrier.residuals:
                         continue
-                    if (
-                        species == "IncludedFixedDateOccurrence"
-                        and field.name == "source_member_order"
-                        and carrier.source_member_order == 0
-                    ):
-                        continue
-                    if (
-                        species == "FinlandActualEnactedFixedDateInputCrosswalkRow"
-                        and field.name == "source_member_order"
-                        and qualifier in {"POSITIVE_OCCURRENCE", "NON_POSITIVE_MEMBER"}
-                        and carrier.source_member_order == 0
-                    ):
-                        continue
                     replacement = _alternate_for_free_field(carrier, field.name, qualifier)
                     try:
-                        perturbed = _replace_closed_carrier_field(
-                            closed,
-                            carrier,
-                            field.name,
-                            replacement,
-                        )
+                        if (
+                            species == "IncludedFixedDateOccurrence"
+                            and field.name == "source_member_order"
+                        ):
+                            assert type(replacement) is int
+                            perturbed = _replace_positive_order_pair(
+                                closed,
+                                carrier=carrier,
+                                source_member_order=replacement,
+                            )
+                        elif (
+                            species == "FinlandActualEnactedFixedDateInputCrosswalkRow"
+                            and field.name == "source_member_order"
+                            and qualifier == "POSITIVE_OCCURRENCE"
+                        ):
+                            assert type(replacement) is int
+                            perturbed = _replace_positive_order_pair(
+                                closed,
+                                carrier=carrier,
+                                source_member_order=replacement,
+                            )
+                        else:
+                            perturbed = _replace_closed_carrier_field(
+                                closed,
+                                carrier,
+                                field.name,
+                                replacement,
+                            )
                     except Exception as error:
                         pytest.fail(f"free field {species}.{field.name}[{qualifier}] failed during construction: {error}")
                     try:
@@ -2112,3 +2217,545 @@ def test_field_disposition_union_rejects_an_unclassified_primary_field() -> None
     synthetic = entries | {("SyntheticClosedCarrier", "new_primary", None)}
     with pytest.raises(AssertionError):
         _assert_field_disposition_universe(synthetic)
+
+
+def test_primary_closed_input_rejects_or_admits_every_ruled_field_pair(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    """Exercise the finite cross-field rules without repairing extra fields."""
+
+    closed = _close(primary_input)
+    assert len(closed.relations) == 2
+    population_propositions = tuple(
+        sorted(plan_owner._POPULATION_PROPOSITIONS, key=lambda item: item.value)
+    )
+    relation_propositions = tuple(
+        sorted(
+            plan_owner._APPLICABLE_PROPOSITIONS_BY_TERMINAL[IncludedFixedDateOccurrence],
+            key=lambda item: item.value,
+        )
+    )
+    all_propositions = (*population_propositions, *relation_propositions)
+    assert len(population_propositions) == 4
+    assert len(relation_propositions) == 9
+
+    reason_rules = {
+        FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING,
+            terminal_category="invalid",
+            admitted=False,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_EXCLUDED,
+            terminal_category="history_excluded",
+            admitted=False,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.POLICY_EXCLUDED,
+            terminal_category="applicability_excluded",
+            admitted=False,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT,
+            terminal_category="invalid",
+            admitted=False,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_PROJECTION_ABSENT,
+            terminal_category="unavailable",
+            admitted=False,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED,
+            terminal_category="history_excluded",
+            admitted=True,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_EXCLUDED,
+            terminal_category="history_excluded",
+            admitted=True,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED,
+            terminal_category="history_excluded",
+            admitted=False,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT,
+            terminal_category="unavailable",
+            admitted=False,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_SUBJECT_DISAGREEMENT,
+            terminal_category="contradicted",
+            admitted=True,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_DISAGREEMENT,
+            terminal_category="invalid",
+            admitted=True,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
+            terminal_category="contradicted",
+            admitted=True,
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN: _ClosedPairReasonRule(
+            alternate_reason=FinlandActualEnactedFixedDateClosureReason.DUPLICATE_FACT,
+            terminal_category="invalid",
+            admitted=False,
+        ),
+    }
+    assert set(reason_rules) == set(all_propositions)
+    for proposition, rule in reason_rules.items():
+        assert rule.alternate_reason in plan_owner._REASONS_BY_PROPOSITION[proposition]
+        assert plan_owner._TERMINAL_CATEGORY_BY_REASON[rule.alternate_reason] == rule.terminal_category
+
+    terminal_type_by_category = {
+        "invalid": InvalidBoundaryInput,
+        "unavailable": UnavailableFixedDateFact,
+        "contradicted": ContradictedFixedDateFact,
+        "history_excluded": ExcludedHistoryDomain,
+        "applicability_excluded": ExcludedApplicability,
+    }
+    result_type_by_category = {
+        "invalid": PlanUnavailable,
+        "unavailable": PlanUnavailable,
+        "contradicted": PlanContradicted,
+        "history_excluded": Produced,
+        "applicability_excluded": Produced,
+    }
+    date_proposition = FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT
+    date_cells = {
+        (
+            False,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
+        ): (IncludedFixedDateOccurrence, False),
+        (
+            False,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE,
+        ): (UnavailableFixedDateFact, True),
+        (
+            False,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
+        ): (ContradictedFixedDateFact, False),
+        (
+            True,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
+        ): (IncludedFixedDateOccurrence, True),
+        (
+            True,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE,
+        ): (UnavailableFixedDateFact, False),
+        (
+            True,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
+        ): (ContradictedFixedDateFact, True),
+    }
+    assert {
+        cell: admitted for cell, (_, admitted) in date_cells.items()
+    } == plan_owner._LAW_WIDE_DATE_PRESENCE_REASON_ALLOWED
+    date_reason_field = f"relation_reason:{date_proposition.value}"
+    pair_groups = (
+        (
+            "date",
+            ("law_wide_effective_date", date_reason_field, "relation_terminal"),
+        ),
+        ("order", ("terminal_order", "crosswalk_order")),
+        (
+            "occurrence_identity",
+            ("terminal_occurrence_id", "crosswalk_input_ref"),
+        ),
+        (
+            "action_identity",
+            ("terminal_replace_action_root", "crosswalk_owner_ref"),
+        ),
+    )
+    reason_groups = tuple(
+        (
+            f"population_reason:{proposition.value}",
+            (f"population_reason:{proposition.value}", "relation_terminal"),
+        )
+        for proposition in population_propositions
+    ) + tuple(
+        (
+            f"relation_reason:{proposition.value}",
+            (f"relation_reason:{proposition.value}", "relation_terminal"),
+        )
+        for proposition in relation_propositions
+    )
+    pair_specs: list[_ClosedPairSpec] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for group_name, fields in (*pair_groups, *reason_groups):
+        for left, right in permutations(fields, 2):
+            if (left, right) in seen_pairs:
+                continue
+            seen_pairs.add((left, right))
+            pair_specs.append(
+                _ClosedPairSpec(group_name=group_name, left=left, right=right)
+            )
+    assert len(pair_specs) == 36
+
+    def terminal_for_category(
+        relation: FinlandActualEnactedFixedDateOccurrenceRelation,
+        category: str,
+    ) -> (
+        ExcludedHistoryDomain
+        | ExcludedApplicability
+        | UnavailableFixedDateFact
+        | ContradictedFixedDateFact
+        | InvalidBoundaryInput
+    ):
+        occurrence_id = relation.terminal.occurrence_id
+        replace_action_root = relation.terminal.replace_action_root
+        terminal_type = terminal_type_by_category[category]
+        if terminal_type is InvalidBoundaryInput:
+            return InvalidBoundaryInput(
+                occurrence_id=occurrence_id,
+                replace_action_root=replace_action_root,
+            )
+        if terminal_type is UnavailableFixedDateFact:
+            return UnavailableFixedDateFact(
+                occurrence_id=occurrence_id,
+                replace_action_root=replace_action_root,
+            )
+        if terminal_type is ContradictedFixedDateFact:
+            return ContradictedFixedDateFact(
+                occurrence_id=occurrence_id,
+                replace_action_root=replace_action_root,
+            )
+        if terminal_type is ExcludedHistoryDomain:
+            return ExcludedHistoryDomain(
+                occurrence_id=occurrence_id,
+                replace_action_root=replace_action_root,
+            )
+        if terminal_type is ExcludedApplicability:
+            return ExcludedApplicability(
+                occurrence_id=occurrence_id,
+                replace_action_root=replace_action_root,
+            )
+        raise AssertionError(f"unexpected finite terminal category: {category}")
+
+    value_cases = 0
+    for relation_index in range(len(closed.relations)):
+        relation = closed.relations[relation_index]
+        assert type(relation.terminal) is IncludedFixedDateOccurrence
+        terminal = relation.terminal
+        identity = (terminal.occurrence_id, terminal.replace_action_root)
+        positive_row = next(
+            row
+            for row in closed.input_crosswalk
+            if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+            and (row.input_ref, row.owner_ref) == identity
+        )
+
+        for spec in pair_specs:
+            coordinates = {spec.left, spec.right}
+            if spec.group_name == "date":
+                value_cases += 1
+                if coordinates == {"law_wide_effective_date", date_reason_field}:
+                    cell_terminal_type, cell_admitted = date_cells[
+                        (
+                            True,
+                            reason_rules[date_proposition].alternate_reason,
+                        )
+                    ]
+                    changed_relation = _relation_with_date_cell(
+                        relation,
+                        reason_code=reason_rules[date_proposition].alternate_reason,
+                        terminal_type=IncludedFixedDateOccurrence,
+                    )
+                    expected_admitted = (
+                        cell_admitted and cell_terminal_type is IncludedFixedDateOccurrence
+                    )
+                    expected_result_type = (
+                        result_type_by_category[reason_rules[date_proposition].terminal_category]
+                        if expected_admitted
+                        else None
+                    )
+                    candidate_date = "2026-01-27"
+                elif coordinates == {"law_wide_effective_date", "relation_terminal"}:
+                    cell_terminal_type, cell_admitted = date_cells[
+                        (
+                            False,
+                            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
+                        )
+                    ]
+                    changed_relation = _relation_with_date_cell(
+                        relation,
+                        reason_code=FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
+                        terminal_type=UnavailableFixedDateFact,
+                    )
+                    expected_admitted = (
+                        cell_admitted and cell_terminal_type is UnavailableFixedDateFact
+                    )
+                    expected_result_type = (
+                        result_type_by_category["unavailable"]
+                        if expected_admitted
+                        else None
+                    )
+                    candidate_date = None
+                elif coordinates == {date_reason_field, "relation_terminal"}:
+                    cell_terminal_type, cell_admitted = date_cells[
+                        (
+                            True,
+                            reason_rules[date_proposition].alternate_reason,
+                        )
+                    ]
+                    changed_relation = _relation_with_date_cell(
+                        relation,
+                        reason_code=reason_rules[date_proposition].alternate_reason,
+                        terminal_type=ContradictedFixedDateFact,
+                    )
+                    expected_admitted = (
+                        cell_admitted and cell_terminal_type is ContradictedFixedDateFact
+                    )
+                    expected_result_type = (
+                        result_type_by_category[reason_rules[date_proposition].terminal_category]
+                        if expected_admitted
+                        else None
+                    )
+                    candidate_date = closed.law_wide_effective_date
+                else:
+                    raise AssertionError((spec.left, spec.right))
+                try:
+                    candidate = dataclasses.replace(
+                        closed,
+                        law_wide_effective_date=candidate_date,
+                        relations=(
+                            *closed.relations[:relation_index],
+                            changed_relation,
+                            *closed.relations[relation_index + 1 :],
+                        ),
+                    )
+                except FinlandActualEnactedFixedDatePlanInvariantError:
+                    assert not expected_admitted, (spec, relation_index)
+                    continue
+                assert expected_admitted, (spec, relation_index)
+                assert type(produce_finland_actual_enacted_fixed_date_plan(candidate)) is expected_result_type
+                continue
+
+            if spec.group_name == "order":
+                for values in (
+                    _ClosedOrderPairValues(
+                        terminal_order=99,
+                        crosswalk_order=99,
+                        admitted=True,
+                    ),
+                    _ClosedOrderPairValues(
+                        terminal_order=99,
+                        crosswalk_order=98,
+                        admitted=False,
+                    ),
+                ):
+                    value_cases += 1
+                    if values.admitted:
+                        try:
+                            candidate = _replace_positive_order_pair(
+                                closed,
+                                carrier=terminal,
+                                source_member_order=values.terminal_order,
+                            )
+                        except FinlandActualEnactedFixedDatePlanInvariantError:
+                            pytest.fail(f"matching order pair rejected for relation {relation_index}")
+                    else:
+                        changed_relation = dataclasses.replace(
+                            relation,
+                            terminal=dataclasses.replace(
+                                terminal,
+                                source_member_order=values.terminal_order,
+                            ),
+                        )
+                        changed_rows = tuple(
+                            dataclasses.replace(
+                                row,
+                                source_member_order=values.crosswalk_order,
+                            )
+                            if row is positive_row
+                            else row
+                            for row in closed.input_crosswalk
+                        )
+                        try:
+                            candidate = dataclasses.replace(
+                                closed,
+                                relations=(
+                                    *closed.relations[:relation_index],
+                                    changed_relation,
+                                    *closed.relations[relation_index + 1 :],
+                                ),
+                                input_crosswalk=tuple(
+                                    sorted(
+                                        changed_rows,
+                                        key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key,
+                                    )
+                                ),
+                            )
+                        except FinlandActualEnactedFixedDatePlanInvariantError:
+                            continue
+                        pytest.fail(f"mismatching order pair was accepted for relation {relation_index}")
+                    changed_row = next(
+                        row
+                        for row in candidate.input_crosswalk
+                        if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+                        and (row.input_ref, row.owner_ref)
+                        == (terminal.occurrence_id, terminal.replace_action_root)
+                    )
+                    changed_terminal = candidate.relations[relation_index].terminal
+                    assert type(changed_terminal) is IncludedFixedDateOccurrence
+                    assert changed_terminal.source_member_order == values.terminal_order
+                    assert changed_row.source_member_order == values.terminal_order
+                    assert type(produce_finland_actual_enacted_fixed_date_plan(candidate)) is Produced
+                continue
+
+            if spec.group_name in {"occurrence_identity", "action_identity"}:
+                for values in (
+                    _ClosedIdentityPairValues(
+                        terminal_value=_ROOT_ONE,
+                        row_value=_ROOT_ONE,
+                        admitted=True,
+                    ),
+                    _ClosedIdentityPairValues(
+                        terminal_value=_ROOT_ONE,
+                        row_value=_ROOT_TWO,
+                        admitted=False,
+                    ),
+                ):
+                    value_cases += 1
+                    if spec.group_name == "occurrence_identity":
+                        changed_terminal = dataclasses.replace(
+                            terminal,
+                            occurrence_id=values.terminal_value,
+                        )
+                        changed_rows = tuple(
+                            dataclasses.replace(row, input_ref=values.row_value)
+                            if row is positive_row
+                            else row
+                            for row in closed.input_crosswalk
+                        )
+                    else:
+                        changed_terminal = dataclasses.replace(
+                            terminal,
+                            replace_action_root=values.terminal_value,
+                        )
+                        changed_rows = tuple(
+                            dataclasses.replace(row, owner_ref=values.row_value)
+                            if row is positive_row
+                            else row
+                            for row in closed.input_crosswalk
+                        )
+                    changed_relation = dataclasses.replace(
+                        relation,
+                        terminal=changed_terminal,
+                    )
+                    try:
+                        candidate = dataclasses.replace(
+                            closed,
+                            relations=(
+                                *closed.relations[:relation_index],
+                                changed_relation,
+                                *closed.relations[relation_index + 1 :],
+                            ),
+                            input_crosswalk=tuple(
+                                sorted(
+                                    changed_rows,
+                                    key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key,
+                                )
+                            ),
+                        )
+                    except FinlandActualEnactedFixedDatePlanInvariantError:
+                        assert not values.admitted, (spec, relation_index)
+                        continue
+                    assert values.admitted, (spec, relation_index)
+                    changed_positive_row = next(
+                        row
+                        for row in candidate.input_crosswalk
+                        if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+                        and (row.input_ref, row.owner_ref)
+                        == (
+                            values.terminal_value
+                            if spec.group_name == "occurrence_identity"
+                            else terminal.occurrence_id,
+                            values.terminal_value
+                            if spec.group_name == "action_identity"
+                            else terminal.replace_action_root,
+                        )
+                    )
+                    changed_candidate_terminal = candidate.relations[relation_index].terminal
+                    assert type(changed_candidate_terminal) is IncludedFixedDateOccurrence
+                    if spec.group_name == "occurrence_identity":
+                        assert changed_candidate_terminal.occurrence_id == values.terminal_value
+                        assert changed_positive_row.input_ref == values.row_value
+                    else:
+                        assert changed_candidate_terminal.replace_action_root == values.terminal_value
+                        assert changed_positive_row.owner_ref == values.row_value
+                    assert type(produce_finland_actual_enacted_fixed_date_plan(candidate)) is Produced
+                continue
+
+            if spec.group_name.startswith(("population_reason:", "relation_reason:")):
+                value_cases += 1
+                proposition = next(
+                    item
+                    for item in all_propositions
+                    if (
+                        spec.group_name
+                        == f"population_reason:{item.value}"
+                        or spec.group_name == f"relation_reason:{item.value}"
+                    )
+                )
+                rule = reason_rules[proposition]
+                changed_terminal = terminal_for_category(relation, rule.terminal_category)
+                if spec.group_name.startswith("population_reason:"):
+                    changed_population = tuple(
+                        dataclasses.replace(item, reason_code=rule.alternate_reason)
+                        if item.proposition is proposition
+                        else item
+                        for item in closed.population_observations
+                    )
+                    changed_relation = dataclasses.replace(
+                        relation,
+                        terminal=changed_terminal,
+                    )
+                    try:
+                        candidate = dataclasses.replace(
+                            closed,
+                            population_observations=changed_population,
+                            relations=(
+                                *closed.relations[:relation_index],
+                                changed_relation,
+                                *closed.relations[relation_index + 1 :],
+                            ),
+                        )
+                    except FinlandActualEnactedFixedDatePlanInvariantError:
+                        assert not rule.admitted, (spec, relation_index)
+                        continue
+                else:
+                    changed_observations = tuple(
+                        dataclasses.replace(item, reason_code=rule.alternate_reason)
+                        if item.proposition is proposition
+                        else item
+                        for item in relation.observations
+                    )
+                    changed_relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+                        terminal=changed_terminal,
+                        observations=changed_observations,
+                    )
+                    try:
+                        candidate = dataclasses.replace(
+                            closed,
+                            relations=(
+                                *closed.relations[:relation_index],
+                                changed_relation,
+                                *closed.relations[relation_index + 1 :],
+                            ),
+                        )
+                    except FinlandActualEnactedFixedDatePlanInvariantError:
+                        assert not rule.admitted, (spec, relation_index)
+                        continue
+                assert rule.admitted, (spec, relation_index)
+                expected_result_type = result_type_by_category[rule.terminal_category]
+                assert type(produce_finland_actual_enacted_fixed_date_plan(candidate)) is expected_result_type
+                continue
+
+            raise AssertionError((spec.group_name, spec.left, spec.right))
+
+    assert value_cases == 84

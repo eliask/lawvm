@@ -786,6 +786,18 @@ _REASONS_BY_PROPOSITION = {
 _PROPOSITION_BY_REASON = {reason: proposition for proposition, reasons in dict.items(_REASONS_BY_PROPOSITION) for reason in reasons}
 assert len(_PROPOSITION_BY_REASON) == sum(map(len, dict.values(_REASONS_BY_PROPOSITION))) and set(_PROPOSITION_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)
 
+_LAW_WIDE_DATE_PRESENCE_REASON_ALLOWED = {
+    (False, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES): False,
+    (False, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE): True,
+    (False, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT): False,
+    (True, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES): True,
+    (True, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE): False,
+    (True, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT): True,
+}
+_LAW_WIDE_DATE_EVALUATED_REASONS = frozenset(
+    reason for _present, reason in _LAW_WIDE_DATE_PRESENCE_REASON_ALLOWED
+)
+
 _TERMINAL_CATEGORY_BY_REASON = {
     **{
         reason: "invalid"
@@ -1828,7 +1840,21 @@ class FinlandActualEnactedFixedDateWholeSectionWriteRegion:
     address: LegalAddress
 
     def __post_init__(self) -> None:
-        if type(self.address) is not LegalAddress or self.address.root is not None or self.address.special is not None or type(self.address.ordinals) is not tuple or self.address.ordinals or type(self.address.path) is not tuple or len(self.address.path) != 1 or type(self.address.path[0]) is not tuple or len(self.address.path[0]) != 2 or self.address.path[0][0] != "section" or type(self.address.path[0][1]) is not str or not self.address.path[0][1]:
+        if type(self.address) is not LegalAddress:
+            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
+        if self.address.root is not None or self.address.special is not None:
+            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
+        if type(self.address.ordinals) is not tuple or self.address.ordinals:
+            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
+        if type(self.address.path) is not tuple or len(self.address.path) != 1:
+            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
+        segment = self.address.path[0]
+        if type(segment) is not tuple or len(segment) != 2:
+            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
+        kind, label = segment
+        if type(kind) is not str or type(label) is not str:
+            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
+        if kind != "section" or not label:
             raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
 
     def projection(self) -> dict:
@@ -2140,7 +2166,7 @@ class FinlandActualEnactedFixedDateClosureResidual:
     witness_commitment_root: str
 
     def __post_init__(self) -> None:
-        if self.reason_code not in {
+        if type(self.reason_code) is not FinlandActualEnactedFixedDateClosureReason or self.reason_code not in {
             FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
             FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES,
         }:
@@ -2273,6 +2299,15 @@ class FinlandActualEnactedFixedDateClosedInput:
             or (owner_totals[FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL] + owner_totals[FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT]) != self.w2a_binding.upstream_residual_terminal_total
         ):
             raise FinlandActualEnactedFixedDatePlanInvariantError(f"closed input does not conserve its W2A denominator: relations={len(self.relations)}/{self.w2a_binding.positive_terminal_total}, crosswalk={len(self.input_crosswalk)}/{expected_crosswalk}")
+        positive_orders = {
+            (row.input_ref, row.owner_ref): row.source_member_order
+            for row in self.input_crosswalk
+            if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+        }
+        for relation in self.relations:
+            terminal = relation.terminal
+            if type(terminal) is IncludedFixedDateOccurrence and positive_orders[self.terminal_identity(terminal)] != terminal.source_member_order:
+                raise FinlandActualEnactedFixedDatePlanInvariantError("included terminal and positive crosswalk source orders disagree")
         unreadable_roots = [
             row.input_ref
             for row in self.input_crosswalk
@@ -2308,6 +2343,11 @@ class FinlandActualEnactedFixedDateClosedInput:
         self.validate_not_evaluated(relation, reasons_by_proposition)
         expected_type = FinlandActualEnactedFixedDateOccurrenceRelation.terminal_type_for_reasons(tuple(item.reason_code for item in observations))
         terminal = relation.terminal
+        date_reason = reasons_by_proposition[FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT]
+        if date_reason in _LAW_WIDE_DATE_EVALUATED_REASONS and not _LAW_WIDE_DATE_PRESENCE_REASON_ALLOWED[(self.law_wide_effective_date is not None, date_reason)]:
+            raise FinlandActualEnactedFixedDatePlanInvariantError("law-wide date presence disagrees with its evaluated reason")
+        if type(terminal) is IncludedFixedDateOccurrence and (self.law_wide_effective_date is None or date_reason is not FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("included terminal requires an agreeing present law-wide date")
         if type(terminal) is not expected_type or (expected_type is IncludedFixedDateOccurrence and any(item.reason_code not in _SUCCESS_REASONS for item in observations)):
             raise FinlandActualEnactedFixedDatePlanInvariantError("relation terminal disagrees with proposition precedence")
 

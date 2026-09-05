@@ -36,6 +36,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateClosureObservation,
     FinlandActualEnactedFixedDateClosureProposition,
     FinlandActualEnactedFixedDateClosureReason,
+    FinlandActualEnactedFixedDateClosureResidual,
     FinlandActualEnactedFixedDateFactInput,
     FinlandActualEnactedFixedDateFactPopulation,
     FinlandActualEnactedFixedDateOccurrenceRelation,
@@ -96,6 +97,42 @@ class _OtherQualificationStatus(Enum):
 
 class _OtherLogicalKind(Enum):
     ACT_XML = "act_xml"
+
+
+class _WrongSectionKind(str):
+    def __eq__(self, other: object) -> bool:
+        return other == "section"
+
+    def __ne__(self, other: object) -> bool:
+        return not self.__eq__(other)
+
+    __hash__ = str.__hash__
+
+
+class _EqualityRaisingSectionKind(str):
+    def __eq__(self, other: object) -> bool:
+        raise AssertionError("section-kind equality was evaluated")
+
+    def __ne__(self, other: object) -> bool:
+        raise AssertionError("section-kind inequality was evaluated")
+
+    __hash__ = str.__hash__
+
+
+class _TruthyEmptySectionLabel(str):
+    def __bool__(self) -> bool:
+        return True
+
+
+class _HostileResidualReason:
+    def __hash__(self) -> int:
+        return hash(FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT)
+
+    def __eq__(self, other: object) -> bool:
+        raise AssertionError("closure residual reason equality was evaluated")
+
+    def __ne__(self, other: object) -> bool:
+        raise AssertionError("closure residual reason inequality was evaluated")
 
 
 def _checked(population) -> FinlandCheckedCompiledExactSectionReplace:
@@ -862,6 +899,42 @@ def test_whole_section_write_region_is_exact() -> None:
         FinlandActualEnactedFixedDateWholeSectionWriteRegion(address=subsection)
 
 
+def test_whole_section_write_region_rejects_wrong_kind_subclass_before_equality() -> None:
+    wrong_kind = _WrongSectionKind("subsection")
+    assert str(wrong_kind) == "subsection"
+    with pytest.raises(FinlandActualEnactedFixedDateWriteRegionError):
+        FinlandActualEnactedFixedDateWholeSectionWriteRegion(
+            address=LegalAddress(path=((wrong_kind, "3"),)),
+        )
+
+
+def test_whole_section_write_region_checks_kind_species_before_comparison() -> None:
+    with pytest.raises(FinlandActualEnactedFixedDateWriteRegionError):
+        FinlandActualEnactedFixedDateWholeSectionWriteRegion(
+            address=LegalAddress(path=((_EqualityRaisingSectionKind("section"), "3"),)),
+        )
+
+
+def test_whole_section_write_region_rejects_wrong_label_subclass_before_truthiness() -> None:
+    wrong_label = _TruthyEmptySectionLabel("")
+    with pytest.raises(FinlandActualEnactedFixedDateWriteRegionError):
+        FinlandActualEnactedFixedDateWholeSectionWriteRegion(
+            address=LegalAddress(path=(("section", wrong_label),)),
+        )
+
+
+def test_closure_residual_rejects_wrong_reason_species_before_membership() -> None:
+    residual = FinlandActualEnactedFixedDateClosureResidual(
+        reason_code=FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
+        witness_commitment_root=_ROOT_ZERO,
+    )
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="closure residual has no population-level owner",
+    ):
+        dataclasses.replace(residual, reason_code=_HostileResidualReason())
+
+
 def test_wrong_exact_boundary_species_is_invalid(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
@@ -1230,6 +1303,237 @@ def _closed_with_first_change(
         relations=(changed_relation, *closed.relations[1:]),
         input_crosswalk=tuple(sorted(rows, key=lambda row: row.sort_key())),
     )
+
+
+def _terminal_for_date_cell(
+    relation: FinlandActualEnactedFixedDateOccurrenceRelation,
+    terminal_type: type[IncludedFixedDateOccurrence]
+    | type[UnavailableFixedDateFact]
+    | type[ContradictedFixedDateFact],
+) -> IncludedFixedDateOccurrence | UnavailableFixedDateFact | ContradictedFixedDateFact:
+    occurrence_id = relation.terminal.occurrence_id
+    replace_action_root = relation.terminal.replace_action_root
+    if terminal_type is IncludedFixedDateOccurrence:
+        assert type(relation.terminal) is IncludedFixedDateOccurrence
+        return relation.terminal
+    if terminal_type is UnavailableFixedDateFact:
+        return UnavailableFixedDateFact(occurrence_id=occurrence_id, replace_action_root=replace_action_root)
+    assert terminal_type is ContradictedFixedDateFact
+    return ContradictedFixedDateFact(occurrence_id=occurrence_id, replace_action_root=replace_action_root)
+
+
+def _relation_with_date_cell(
+    relation: FinlandActualEnactedFixedDateOccurrenceRelation,
+    *,
+    reason_code: FinlandActualEnactedFixedDateClosureReason,
+    terminal_type: type[IncludedFixedDateOccurrence]
+    | type[UnavailableFixedDateFact]
+    | type[ContradictedFixedDateFact],
+) -> FinlandActualEnactedFixedDateOccurrenceRelation:
+    observations = tuple(
+        dataclasses.replace(observation, reason_code=reason_code)
+        if observation.proposition is FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT
+        else observation
+        for observation in relation.observations
+    )
+    return FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=_terminal_for_date_cell(relation, terminal_type),
+        observations=observations,
+    )
+
+
+def _closed_with_date_cell(
+    closed: FinlandActualEnactedFixedDateClosedInput,
+    *,
+    law_wide_effective_date: str | None,
+    reason_code: FinlandActualEnactedFixedDateClosureReason,
+    terminal_type: type[IncludedFixedDateOccurrence]
+    | type[UnavailableFixedDateFact]
+    | type[ContradictedFixedDateFact],
+) -> FinlandActualEnactedFixedDateClosedInput:
+    relations = tuple(
+        _relation_with_date_cell(
+            relation,
+            reason_code=reason_code,
+            terminal_type=terminal_type,
+        )
+        for relation in closed.relations
+    )
+    return dataclasses.replace(
+        closed,
+        law_wide_effective_date=law_wide_effective_date,
+        relations=relations,
+    )
+
+
+@pytest.mark.parametrize(
+    ("date_present", "reason_code", "terminal_type", "admitted"),
+    (
+        pytest.param(
+            False,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
+            IncludedFixedDateOccurrence,
+            False,
+            id="absent-agrees-reject",
+        ),
+        pytest.param(
+            False,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE,
+            UnavailableFixedDateFact,
+            True,
+            id="absent-unavailable-admit",
+        ),
+        pytest.param(
+            False,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
+            ContradictedFixedDateFact,
+            False,
+            id="absent-disagreement-reject",
+        ),
+        pytest.param(
+            True,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
+            IncludedFixedDateOccurrence,
+            True,
+            id="present-agrees-admit",
+        ),
+        pytest.param(
+            True,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE,
+            UnavailableFixedDateFact,
+            False,
+            id="present-unavailable-reject",
+        ),
+        pytest.param(
+            True,
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT,
+            ContradictedFixedDateFact,
+            True,
+            id="present-disagreement-admit-assertion",
+        ),
+    ),
+)
+def test_closed_input_enforces_date_presence_reason_terminal_table(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    date_present: bool,
+    reason_code: FinlandActualEnactedFixedDateClosureReason,
+    terminal_type: type[IncludedFixedDateOccurrence]
+    | type[UnavailableFixedDateFact]
+    | type[ContradictedFixedDateFact],
+    admitted: bool,
+) -> None:
+    baseline = _close(primary_input)
+    date_value = baseline.law_wide_effective_date if date_present else None
+    assert not date_present or date_value is not None
+    if not admitted:
+        with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError):
+            _closed_with_date_cell(
+                baseline,
+                law_wide_effective_date=date_value,
+                reason_code=reason_code,
+                terminal_type=terminal_type,
+            )
+        return
+
+    changed = _closed_with_date_cell(
+        baseline,
+        law_wide_effective_date=date_value,
+        reason_code=reason_code,
+        terminal_type=terminal_type,
+    )
+    assert all(type(relation.terminal) is terminal_type for relation in changed.relations)
+    result = produce_finland_actual_enacted_fixed_date_plan(changed)
+    expected_result = (
+        Produced
+        if terminal_type is IncludedFixedDateOccurrence
+        else PlanUnavailable
+        if terminal_type is UnavailableFixedDateFact
+        else PlanContradicted
+    )
+    assert type(result) is expected_result
+
+
+def test_closed_input_rejects_date_none_with_included_terminal_at_construction(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="law-wide date presence disagrees with its evaluated reason",
+    ):
+        dataclasses.replace(closed, law_wide_effective_date=None)
+
+
+def test_closed_input_rejects_sibling_date_reason_contradiction_at_construction(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    changed_first = _relation_with_date_cell(
+        closed.relations[0],
+        reason_code=FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_UNAVAILABLE,
+        terminal_type=UnavailableFixedDateFact,
+    )
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="law-wide date presence disagrees with its evaluated reason",
+    ):
+        dataclasses.replace(closed, relations=(changed_first, *closed.relations[1:]))
+
+
+def test_member_order_owner_rejects_independent_order_alternates_at_construction(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="included terminal and positive crosswalk source orders disagree",
+    ):
+        _closed_with_first_change(primary_input, source_member_order=99)
+
+    closed = _close(primary_input)
+    identity = FinlandActualEnactedFixedDateClosedInput.terminal_identity(closed.relations[0].terminal)
+    changed_rows = tuple(
+        dataclasses.replace(row, source_member_order=99)
+        if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+        and (row.input_ref, row.owner_ref) == identity
+        else row
+        for row in closed.input_crosswalk
+    )
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanInvariantError,
+        match="included terminal and positive crosswalk source orders disagree",
+    ):
+        dataclasses.replace(closed, input_crosswalk=tuple(sorted(changed_rows, key=lambda row: row.sort_key())))
+
+
+def test_member_order_owner_accepts_jointly_changed_order_alternate(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    first_relation = closed.relations[0]
+    first_terminal = first_relation.terminal
+    assert type(first_terminal) is IncludedFixedDateOccurrence
+    changed_relation = dataclasses.replace(first_relation, terminal=dataclasses.replace(first_terminal, source_member_order=99))
+    identity = FinlandActualEnactedFixedDateClosedInput.terminal_identity(first_terminal)
+    changed_rows = tuple(
+        dataclasses.replace(row, source_member_order=99)
+        if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+        and (row.input_ref, row.owner_ref) == identity
+        else row
+        for row in closed.input_crosswalk
+    )
+    changed = dataclasses.replace(
+        closed,
+        relations=(changed_relation, *closed.relations[1:]),
+        input_crosswalk=tuple(sorted(changed_rows, key=lambda row: row.sort_key())),
+    )
+    result = produce_finland_actual_enacted_fixed_date_plan(changed)
+    assert type(result) is Produced
+    assert changed.closed_input_root != closed.closed_input_root
+    baseline_result = _require_produced(produce_finland_actual_enacted_fixed_date_plan(closed))
+    assert [member.source_member_order for member in result.plan.members] == [1, 99]
+    assert [member.source_member_order for member in baseline_result.plan.members] == [0, 1]
+    assert [member.member_ref for member in result.plan.members] != [member.member_ref for member in baseline_result.plan.members]
+    assert result.account.account_root != baseline_result.account.account_root
 
 
 def _input_without_first_member(
