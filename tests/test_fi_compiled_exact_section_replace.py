@@ -12,6 +12,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import zipfile
 from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
@@ -108,6 +109,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
 )
 from lawvm.finland.actual_enacted_fixed_date_plan import (
     FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE,
+    FinlandActualEnactedFixedDateClosureProposition,
     FinlandActualEnactedFixedDateClosedInput,
     FinlandActualEnactedFixedDatePlan,
     FinlandActualEnactedFixedDatePlanAccount,
@@ -478,6 +480,85 @@ def _run_process_route(
         ),
         tuple(member_populations or ()),
     )
+
+
+def _checked_plan_without_selected_policy_observation(
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+) -> FinlandCheckedActualEnactedFixedDatePlan:
+    """Make an observation-corruption witness without re-running closure."""
+
+    closed_input = copy.copy(checked_plan.closed_input)
+    selected_policy = tuple(
+        observation
+        for observation in closed_input.population_observations
+        if observation.proposition
+        is FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY
+    )
+    assert len(selected_policy) == 1
+    object.__setattr__(
+        closed_input,
+        "population_observations",
+        tuple(
+            observation
+            for observation in closed_input.population_observations
+            if observation.proposition
+            is not FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY
+        ),
+    )
+    corrupted = copy.copy(checked_plan)
+    object.__setattr__(corrupted, "closed_input", closed_input)
+    return corrupted
+
+
+def _rewiden_process_resolved_key_error_handler() -> Callable[..., object]:
+    """Return an in-memory old-style wide KeyError boundary for the meta-test."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    source = inspect.cleandoc(
+        inspect.getsource(process_pipeline.process_muutoslaki_resolved)
+    )
+    tree = ast.parse(source)
+    function = next(
+        node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+    read_try_index, read_try = next(
+        (
+            (index, node)
+            for index, node in enumerate(function.body)
+            if isinstance(node, ast.Try)
+            and any(
+                isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "read_source_staged"
+                for call in ast.walk(node)
+            )
+        ),
+        (None, None),
+    )
+    assert read_try_index is not None
+    assert isinstance(read_try, ast.Try)
+    assert len(read_try.handlers) == 1
+    handler = copy.deepcopy(read_try.handlers[0])
+    assert isinstance(handler.type, ast.Name)
+    assert handler.type.id == "KeyError"
+    # Recreate the former wide boundary: move the real acquisition handler to
+    # the entire function body, leaving only the source read in its inner body.
+    function.body[read_try_index : read_try_index + 1] = read_try.body
+    function.body = [
+        ast.Try(
+            body=function.body,
+            handlers=[handler],
+            orelse=[],
+            finalbody=[],
+        )
+    ]
+    ast.fix_missing_locations(tree)
+    namespace = vars(process_pipeline).copy()
+    exec(compile(tree, "<wide-process-route-key-error-meta>", "exec"), namespace)
+    return cast(Callable[..., object], namespace[function.name])
 
 
 def test_predecessor_slot_and_retain_forms_are_absent_from_live_route() -> None:
@@ -1198,6 +1279,305 @@ def test_non_selected_route_matches_accepted_base_projection(
         pit_date=pit_date,
     )
     assert actual == _ACCEPTED_BASE_NONSELECTED[(amendment_id, e2_sink_present)]
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_selected_route_missing_policy_observation_key_error_is_loud(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+) -> None:
+    """A post-verification missing policy observation cannot become a skip."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_gate = cast(
+        Callable[..., object], process_pipeline._check_fixed_date_plan_route_entry
+    )
+    gate_calls = 0
+
+    def corrupt_route_gate(**kwargs: object) -> object:
+        nonlocal gate_calls
+        gate_calls += 1
+        checked = kwargs["checked_plan"]
+        if type(checked) is not FinlandCheckedActualEnactedFixedDatePlan:
+            raise AssertionError("selected route did not build a checked plan")
+        changed = dict(kwargs)
+        changed["checked_plan"] = _checked_plan_without_selected_policy_observation(
+            checked
+        )
+        return original_gate(**changed)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_check_fixed_date_plan_route_entry",
+        corrupt_route_gate,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    with pytest.raises(KeyError) as raised:
+        _run_process_route(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            request=source_request,
+            member_sink_present=True,
+        )
+    assert raised.value.args == (
+        FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY,
+    )
+    assert gate_calls == 1
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    captured = capsys.readouterr()
+    assert "not found in zip" not in captured.out
+    assert "not found in zip" not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_selected_route_producer_key_error_is_loud(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+) -> None:
+    """An implementation KeyError from the selected producer stays visible."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    producer_calls = 0
+
+    def fail_producer(*_args: object, **_kwargs: object) -> object:
+        nonlocal producer_calls
+        producer_calls += 1
+        raise KeyError("synthetic selected producer failure")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "produce_finland_actual_enacted_fixed_date_plan",
+        fail_producer,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    with pytest.raises(KeyError, match="synthetic selected producer failure"):
+        _run_process_route(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            request=source_request,
+            member_sink_present=True,
+        )
+    assert producer_calls == 1
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    captured = capsys.readouterr()
+    assert "not found in zip" not in captured.out
+    assert "not found in zip" not in captured.err
+
+
+def test_public_route_typed_missing_source_retains_existing_skip_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A typed absent corpus record still returns the ordinary skip result."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    surface, populations = _run_process_route(
+        amendment_id="2099/999",
+        parent_id="2023/127",
+        request=None,
+        member_sink_present=True,
+    )
+    assert populations == ()
+    assert surface.state_revision == 0
+    assert surface.transition_populations == ()
+    assert surface.transition_consumers == ()
+    assert surface.legal_operations == ()
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    captured = capsys.readouterr()
+    assert "not found in corpus — skipping" in captured.out
+    assert "not found in zip" not in captured.out
+    assert "not found in zip" not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_public_route_missing_zip_member_retains_existing_skip_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+) -> None:
+    """A real missing ZIP member exercises only the public source-read seam."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    from lawvm.finland.archive_store import statute_url
+
+    corpus = get_corpus()
+    parent_xml = corpus.read_source(parent_id)
+    assert parent_xml is not None
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    reads: list[str] = []
+    with zipfile.ZipFile(tmp_path / "missing-amendment.zip", "w") as archive:
+        archive.writestr(statute_url(parent_id), parent_xml)
+        assert statute_url(amendment_id) not in archive.namelist()
+
+        def read_zip_source(sid: str, lang: str = "fin") -> bytes:
+            reads.append(sid)
+            return archive.read(statute_url(sid, lang))
+
+        # Keep the real staged reader and parser; replace only its byte store.
+        monkeypatch.setattr(corpus, "_read_source_bytes", read_zip_source)
+        surface, populations = _run_process_route(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            request=source_request,
+            member_sink_present=True,
+        )
+    assert reads.count(amendment_id) == 1
+    assert populations == ()
+    assert surface.state_revision == 0
+    assert surface.transition_populations == ()
+    assert surface.transition_consumers == ()
+    assert surface.legal_operations == ()
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    assert "SKIPPED — not found in zip" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "stage_name",
+    ("_validate_source_read_result_profile", "compile_amendment_ops"),
+)
+def test_non_selected_route_post_acquisition_key_error_is_loud(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stage_name: str,
+) -> None:
+    """Ordinary validation and compilation errors also escape the public route."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    calls = 0
+
+    def fail_stage(*_args: object, **_kwargs: object) -> NoReturn:
+        nonlocal calls
+        calls += 1
+        raise KeyError("ordinary post-acquisition failure")
+
+    monkeypatch.setattr(process_pipeline, stage_name, fail_stage)
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    with pytest.raises(KeyError, match="ordinary post-acquisition failure"):
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=None,
+            member_sink_present=True,
+        )
+    assert calls == 1
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    captured = capsys.readouterr()
+    assert "not found in zip" not in captured.out + captured.err
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request", "probe"),
+    tuple(
+        (*case, probe)
+        for case in _selected_route_cases()
+        for probe in ("missing-policy", "producer")
+    ),
+    ids=(
+        "2026-87-missing-policy",
+        "2026-87-producer",
+        "2026-100-missing-policy",
+        "2026-100-producer",
+    ),
+)
+def test_process_route_key_error_handler_rewidening_meta_regresses(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+    probe: str,
+) -> None:
+    """The AST guard-removal witness demonstrates why the narrow boundary matters."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    if probe == "missing-policy":
+        original_gate = cast(
+            Callable[..., object], process_pipeline._check_fixed_date_plan_route_entry
+        )
+
+        def corrupt_route_gate(**kwargs: object) -> object:
+            checked = kwargs["checked_plan"]
+            if type(checked) is not FinlandCheckedActualEnactedFixedDatePlan:
+                raise AssertionError("selected route did not build a checked plan")
+            changed = dict(kwargs)
+            changed["checked_plan"] = _checked_plan_without_selected_policy_observation(
+                checked
+            )
+            return original_gate(**changed)
+
+        monkeypatch.setattr(
+            process_pipeline,
+            "_check_fixed_date_plan_route_entry",
+            corrupt_route_gate,
+        )
+    else:
+
+        def fail_producer(*_args: object, **_kwargs: object) -> object:
+            raise KeyError("synthetic selected producer failure")
+
+        monkeypatch.setattr(
+            process_pipeline,
+            "produce_finland_actual_enacted_fixed_date_plan",
+            fail_producer,
+        )
+
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    original_resolved = process_pipeline.process_muutoslaki_resolved
+    widened = _rewiden_process_resolved_key_error_handler()
+    monkeypatch.setattr(process_pipeline, "process_muutoslaki_resolved", widened)
+    try:
+        surface, populations = _run_process_route(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            request=source_request,
+            member_sink_present=True,
+        )
+    finally:
+        monkeypatch.setattr(
+            process_pipeline, "process_muutoslaki_resolved", original_resolved
+        )
+
+    assert len(populations) == 1
+    assert surface.state_revision == 0
+    assert surface.transition_populations == ()
+    assert surface.transition_consumers == ()
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    captured = capsys.readouterr()
+    assert "SKIPPED — not found in zip" in captured.out
 
 
 @pytest.mark.parametrize(
