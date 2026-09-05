@@ -6,7 +6,10 @@ those inputs. Phase A is the trusted substrate: source/date closure, terminal
 reasons, W2A copying, and opaque evidence preimages are assumed. A coherently
 wrong closed assertion and matching product remains indistinguishable here.
 Source interpretation belongs to the source/compiler owner; a source-to-terminal
-checker requires a separately adjudicated Phase-A checker.
+checker requires a separately adjudicated Phase-A checker. A frozen slotted
+carrier whose slot is deleted after closure is forced post-closure corruption
+under the threat contract: the explicit typed field read raises AttributeError
+and is not translated into a named malformed-shape finding.
 
 Claim table (each obligation has exactly one basis)
 =================================================
@@ -91,10 +94,10 @@ Phase-B guarantee; accepted pass-16 date/order corrections. These internal
 references explain this bounded checker; they do not grant replay authority.
 """
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Never, TypeVar
+from typing import Never, TypeVar, cast
 
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.actual_enacted_fixed_date_plan import (
@@ -147,6 +150,11 @@ _MIGRATION_DOMAIN = "fi.actual_enacted_fixed_date_plan.migrations.v2"
 _CONTRIBUTION_DOMAIN = "fi.actual_enacted_fixed_date_plan.contributions.v2"
 _PROFILE_ID = "lawvm.fi.actual_enacted_fixed_date_plan.v1"
 _PRODUCER_ID = "lawvm.finland.actual_enacted_fixed_date_plan_producer.v2"
+
+
+def _is_exact(value: object, *species: type) -> bool:
+    """Admit exact runtime species without invoking supplied equality or hashing."""
+    return any(type(value) is candidate for candidate in species)
 
 
 class FinlandActualEnactedFixedDatePlanDisagreementCode(Enum):
@@ -221,20 +229,38 @@ class FinlandCheckedActualEnactedFixedDatePlan:
 
     def __post_init__(self) -> None:
         if (
-            type(self.product) not in {Produced, PlanUnavailable, PlanContradicted}
-            or type(self.agreement) is not FinlandActualEnactedFixedDatePlanVerificationAgreement
+            not _is_exact(self.closed_input, FinlandActualEnactedFixedDateClosedInput)
+            or not _is_exact(self.product, Produced, PlanUnavailable, PlanContradicted)
+            or not _is_exact(self.agreement, FinlandActualEnactedFixedDatePlanVerificationAgreement)
         ):
             raise TypeError("checked report requires exact closed/result/agreement species")
-        verified = verify_finland_actual_enacted_fixed_date_plan(
-            closed_input=self.closed_input, product=self.product
+        product = self.product
+        account = product.account
+        if not _is_exact(account, FinlandActualEnactedFixedDatePlanAccount):
+            raise TypeError("checked report requires exact account species")
+        if _is_exact(product, Produced):
+            produced = cast(Produced, product)
+            if not _is_exact(produced.plan, FinlandActualEnactedFixedDatePlan):
+                raise TypeError("checked report requires exact plan species")
+        closed_input_root = _root(
+            self.closed_input.closed_input_root, "checked_report.closed_input.closed_input_root", True
         )
-        if type(verified) is FinlandActualEnactedFixedDatePlanVerificationDisagreement:
-            raise ValueError(
-                f"checked report product disagrees:{verified.code.value}:{verified.path}:{verified.detail}"
+        account_closed_input_root = _root(
+            account.closed_input_root, "checked_report.product.account.closed_input_root", True
+        )
+        account_root = _root(account.account_root, "checked_report.product.account.account_root", True)
+        account_plan_root = (
+            None
+            if account.plan_value_root is None
+            else _root(account.plan_value_root, "checked_report.product.account.plan_value_root", True)
+        )
+        plan_value_root = None
+        if _is_exact(product, Produced):
+            plan_value_root = _root(
+                cast(Produced, product).plan.plan_value_root, "checked_report.product.plan.plan_value_root", True
             )
-        if type(verified) is not FinlandActualEnactedFixedDatePlanVerificationAgreement:
-            raise AssertionError("unexpected verification result species")
-        _initialized_fields(self.agreement, "checked_report.agreement", True)
+        elif account_plan_root is not None:
+            raise ValueError("checked report plan root does not match its result")
         _text(self.agreement.checker_id, "checked_report.agreement.checker_id", True)
         _text(self.agreement.boundary, "checked_report.agreement.boundary", True)
         _root(self.agreement.closed_input_root, "checked_report.agreement.closed_input_root", True)
@@ -242,13 +268,16 @@ class FinlandCheckedActualEnactedFixedDatePlan:
         if self.agreement.plan_value_root is not None:
             _root(self.agreement.plan_value_root, "checked_report.agreement.plan_value_root", True)
         if (
-            self.agreement.checker_id != verified.checker_id
-            or self.agreement.boundary != verified.boundary
-            or self.agreement.closed_input_root != verified.closed_input_root
-            or self.agreement.account_root != verified.account_root
+            self.agreement.checker_id != CHECKER_ID
+            or self.agreement.boundary != CHECKER_BOUNDARY
+            or self.agreement.closed_input_root != closed_input_root
+            or self.agreement.closed_input_root != account_closed_input_root
+            or self.agreement.account_root != account_root
         ):
             raise ValueError("checked report subject does not match its agreement")
-        if self.agreement.plan_value_root != verified.plan_value_root:
+        if self.agreement.plan_value_root != account_plan_root:
+            raise ValueError("checked report plan root does not match its result")
+        if self.agreement.plan_value_root != plan_value_root:
             raise ValueError("checked report plan root does not match its result")
 
 
@@ -532,30 +561,9 @@ def _closed(path: str, detail: str) -> Never:
     raise _ClosedFailure(f"{path}:{detail}")
 
 
-def _initialized_fields(
-    value: _T,
-    path: str,
-    product: bool,
-    code: FinlandActualEnactedFixedDatePlanDisagreementCode =
-    FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
-) -> None:
-    """Admit that an exact dataclass carrier still has every declared slot.
-
-    This is the sole local dataclass-introspection boundary.  It checks slot
-    presence only; field values remain owned by their typed readers below.
-    """
-    # The dynamic lookup is confined to slot-presence admission; no value read
-    # here participates in a semantic decision or crosses this boundary.
-    for field in fields(type(value)):
-        try:
-            object.__getattribute__(value, field.name)
-        except AttributeError:
-            _fail_or_closed(product, code, f"{path}.{field.name}", "required field is absent")
-
-
 def _root(value: str, path: str, product: bool) -> str:
     if (
-        type(value) is not str
+        not _is_exact(value, str)
         or len(value) != 71
         or not value.startswith("sha256:")
         or any(c not in "0123456789abcdef" for c in value[7:])
@@ -585,7 +593,7 @@ def _canonical_primitive(
 
 
 def _text(value: str, path: str, product: bool, maximum: int = 400) -> str:
-    if type(value) is not str or not value or value != value.strip() or len(value) > maximum:
+    if not _is_exact(value, str) or not value or value != value.strip() or len(value) > maximum:
         if product:
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.MALFORMED_PRIMITIVE,
@@ -598,7 +606,7 @@ def _text(value: str, path: str, product: bool, maximum: int = 400) -> str:
 
 
 def _integer(value: int, path: str, product: bool) -> int:
-    if type(value) is not int or value < 0:
+    if not _is_exact(value, int) or value < 0:
         if product:
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.MALFORMED_PRIMITIVE,
@@ -630,7 +638,7 @@ def _date(value: str, path: str, product: bool) -> str:
 
 
 def _tuple(value: tuple[_T, ...], path: str, product: bool) -> tuple[_T, ...]:
-    if type(value) is not tuple:
+    if not _is_exact(value, tuple):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES, path, "expected exact tuple")
         _closed(path, "expected exact tuple")
@@ -768,14 +776,13 @@ def _terminal_label(terminal_type: TerminalType) -> str:
 
 
 def _observation(obs: FinlandActualEnactedFixedDateClosureObservation, path: str, product: bool) -> _CheckedObservation:
-    if type(obs) is not FinlandActualEnactedFixedDateClosureObservation:
+    if not _is_exact(obs, FinlandActualEnactedFixedDateClosureObservation):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.OBSERVATIONS, path, "wrong observation species")
         _closed(path, "wrong observation species")
-    _initialized_fields(obs, path, product, FinlandActualEnactedFixedDatePlanDisagreementCode.OBSERVATIONS)
     if (
-        type(obs.proposition) is not FinlandActualEnactedFixedDateClosureProposition
-        or type(obs.reason_code) is not FinlandActualEnactedFixedDateClosureReason
+        not _is_exact(obs.proposition, FinlandActualEnactedFixedDateClosureProposition)
+        or not _is_exact(obs.reason_code, FinlandActualEnactedFixedDateClosureReason)
     ):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.OBSERVATIONS, path, "wrong enum species")
@@ -794,21 +801,16 @@ def _observation(obs: FinlandActualEnactedFixedDateClosureObservation, path: str
 
 
 def _address(region: FinlandActualEnactedFixedDateWholeSectionWriteRegion, path: str, product: bool) -> _SectionRegion:
-    if type(region) is not FinlandActualEnactedFixedDateWholeSectionWriteRegion:
+    if not _is_exact(region, FinlandActualEnactedFixedDateWholeSectionWriteRegion):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION, path, "wrong write-region species")
         _closed(path, "wrong write-region species")
-    _initialized_fields(region, path, product, FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION)
     address = region.address
-    if type(address) is LegalAddress:
-        _initialized_fields(
-            address, f"{path}.address", product, FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION
-        )
     if (
-        type(address) is not LegalAddress
-        or type(address.path) is not tuple
+        not _is_exact(address, LegalAddress)
+        or not _is_exact(address.path, tuple)
         or len(address.path) != 1
-        or type(address.ordinals) is not tuple
+        or not _is_exact(address.ordinals, tuple)
         or address.ordinals
         or address.root is not None
         or address.special is not None
@@ -820,10 +822,10 @@ def _address(region: FinlandActualEnactedFixedDateWholeSectionWriteRegion, path:
         _closed(path, "not an ordinary section address")
     segment = address.path[0]
     if (
-        type(segment) is not tuple
+        not _is_exact(segment, tuple)
         or len(segment) != 2
-        or type(segment[0]) is not str
-        or type(segment[1]) is not str
+        or not _is_exact(segment[0], str)
+        or not _is_exact(segment[1], str)
         or segment[0] != "section"
         or not segment[1]
     ):
@@ -857,32 +859,32 @@ def _terminal_fields(
         ContradictedFixedDateFact,
         InvalidBoundaryInput,
     )
-    if type(terminal) not in allowed:
+    if not _is_exact(terminal, *allowed):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.TERMINAL, path, "wrong terminal species")
         _closed(path, "wrong terminal species")
-    _initialized_fields(terminal, path, product, FinlandActualEnactedFixedDatePlanDisagreementCode.TERMINAL)
+    terminal_type = next(candidate for candidate in allowed if _is_exact(terminal, candidate))
     occurrence = _root(terminal.occurrence_id, f"{path}.occurrence_id", product)
     action = _root(terminal.replace_action_root, f"{path}.replace_action_root", product)
     included: _IncludedTerminalFields | None = None
-    if type(terminal) is IncludedFixedDateOccurrence:
+    if _is_exact(terminal, IncludedFixedDateOccurrence):
+        included_terminal = cast(IncludedFixedDateOccurrence, terminal)
         included = _IncludedTerminalFields(
-            _text(terminal.affecting_work_id, f"{path}.affecting_work_id", product),
-            _text(terminal.affected_work_id, f"{path}.affected_work_id", product),
-            _address(terminal.write_region, f"{path}.write_region", product),
-            _integer(terminal.source_member_order, f"{path}.source_member_order", product),
-            _root(terminal.source_use_evidence_root, f"{path}.source_use_evidence_root", product),
+            _text(included_terminal.affecting_work_id, f"{path}.affecting_work_id", product),
+            _text(included_terminal.affected_work_id, f"{path}.affected_work_id", product),
+            _address(included_terminal.write_region, f"{path}.write_region", product),
+            _integer(included_terminal.source_member_order, f"{path}.source_member_order", product),
+            _root(included_terminal.source_use_evidence_root, f"{path}.source_use_evidence_root", product),
         )
-    return _CheckedTerminal(occurrence, action, type(terminal), included)
+    return _CheckedTerminal(occurrence, action, terminal_type, included)
 
 
 def _crosswalk_row(row: FinlandActualEnactedFixedDateInputCrosswalkRow, path: str, product: bool) -> _CheckedRow:
-    if type(row) is not FinlandActualEnactedFixedDateInputCrosswalkRow:
+    if not _is_exact(row, FinlandActualEnactedFixedDateInputCrosswalkRow):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK, path, "wrong crosswalk-row species")
         _closed(path, "wrong crosswalk-row species")
-    _initialized_fields(row, path, product, FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK)
-    if type(row.owner_kind) is not FinlandPlanInputOwnerKind:
+    if not _is_exact(row.owner_kind, FinlandPlanInputOwnerKind):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK, path, "wrong owner enum species")
         _closed(path, "wrong owner enum species")
@@ -936,13 +938,12 @@ def _row_sort(row: _CheckedRow) -> _RowSortKey:
 
 
 def _residual(residual: FinlandActualEnactedFixedDateClosureResidual, path: str, product: bool) -> _CheckedResidual:
-    if type(residual) is not FinlandActualEnactedFixedDateClosureResidual:
+    if not _is_exact(residual, FinlandActualEnactedFixedDateClosureResidual):
         if product:
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK, path, "wrong residual species")
         _closed(path, "wrong residual species")
-    _initialized_fields(residual, path, product, FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK)
     if (
-        type(residual.reason_code) is not FinlandActualEnactedFixedDateClosureReason
+        not _is_exact(residual.reason_code, FinlandActualEnactedFixedDateClosureReason)
         or not any(member is residual.reason_code for member in FinlandActualEnactedFixedDateClosureReason)
         or residual.reason_code.value not in {"extra_fact", "wrong_boundary_species"}
     ):
@@ -1179,11 +1180,10 @@ def _validate_prerequisites(
 
 
 def _check_binding(binding: FinlandActualEnactedFixedDateW2ABinding, path: str, product: bool) -> _Binding:
-    if type(binding) is not FinlandActualEnactedFixedDateW2ABinding:
+    if not _is_exact(binding, FinlandActualEnactedFixedDateW2ABinding):
         _fail_or_closed(
             product, FinlandActualEnactedFixedDatePlanDisagreementCode.SUBJECT, path, "wrong W2A binding species"
         )
-    _initialized_fields(binding, path, product, FinlandActualEnactedFixedDatePlanDisagreementCode.SUBJECT)
     result = _Binding(
         _root(binding.checked_population_root, f"{path}.checked_population_root", product),
         _root(binding.successful_population_root, f"{path}.successful_population_root", product),
@@ -1219,11 +1219,10 @@ def _empty(domain: str, schema: str) -> str:
 
 
 def _validate_closed(value: FinlandActualEnactedFixedDateClosedInput) -> _ClosedFacts:
-    if type(value) is not FinlandActualEnactedFixedDateClosedInput:
+    if not _is_exact(value, FinlandActualEnactedFixedDateClosedInput):
         raise FinlandActualEnactedFixedDatePlanVerificationInvariantError(
             "closed_input:checker requires exact closed input"
         )
-    _initialized_fields(value, "closed_input", False, FinlandActualEnactedFixedDatePlanDisagreementCode.SUBJECT)
     binding = _check_binding(value.w2a_binding, "closed_input.w2a_binding", False)
     law_date = value.law_wide_effective_date
     if law_date is not None:
@@ -1270,14 +1269,8 @@ def _validate_closed(value: FinlandActualEnactedFixedDateClosedInput) -> _Closed
     relation_projections: list[dict[str, JsonValue]] = []
     relation_data: list[_CheckedRelation] = []
     for index, relation in enumerate(relations):
-        if type(relation) is not FinlandActualEnactedFixedDateOccurrenceRelation:
+        if not _is_exact(relation, FinlandActualEnactedFixedDateOccurrenceRelation):
             _closed(f"closed_input.relations[{index}]", "wrong relation species")
-        _initialized_fields(
-            relation,
-            f"closed_input.relations[{index}]",
-            False,
-            FinlandActualEnactedFixedDatePlanDisagreementCode.TERMINAL,
-        )
         checked_terminal = _terminal_fields(relation.terminal, f"closed_input.relations[{index}].terminal", False)
         terminal_id = checked_terminal.occurrence_id
         terminal_action = checked_terminal.action_root
@@ -1298,7 +1291,7 @@ def _validate_closed(value: FinlandActualEnactedFixedDateClosedInput) -> _Closed
             f"closed_input.relations[{index}]",
         )
         expected_type = _terminal_expected(tuple(item.reason for item in all_obs))
-        if type(relation.terminal) is not expected_type:
+        if not _is_exact(relation.terminal, expected_type):
             _closed(f"closed_input.relations[{index}].terminal", "terminal precedence disagrees with observations")
         _validate_date(
             law_date,
@@ -1314,7 +1307,7 @@ def _validate_closed(value: FinlandActualEnactedFixedDateClosedInput) -> _Closed
         }
         if leaf_hash(_RELATION_DOMAIN, relation_projection) != relation_root:
             _closed(f"closed_input.relations[{index}].relation_root", "relation root does not bind fields")
-        if type(relation.terminal) is IncludedFixedDateOccurrence:
+        if _is_exact(relation.terminal, IncludedFixedDateOccurrence):
             row = next(
                 item for item in positive_rows if (item.input_ref, item.owner_ref) == (terminal_id, terminal_action)
             )
@@ -1364,9 +1357,9 @@ def _validate_closed(value: FinlandActualEnactedFixedDateClosedInput) -> _Closed
     _root(value.closed_input_root, "closed_input.closed_input_root", False)
     if (
         value.closure_producer_id != "lawvm.finland.actual_enacted_fixed_date_closure.v3"
-        or type(value.whole_work_programme) is not FinlandPlanComputationStatus
+        or not _is_exact(value.whole_work_programme, FinlandPlanComputationStatus)
         or value.whole_work_programme is not FinlandPlanComputationStatus.NOT_COMPUTED
-        or type(value.base_origin) is not FinlandPlanComputationStatus
+        or not _is_exact(value.base_origin, FinlandPlanComputationStatus)
         or value.base_origin is not FinlandPlanComputationStatus.NOT_COMPUTED
     ):
         _closed("closed_input", "derived closure/status fields are invalid")
@@ -1638,9 +1631,8 @@ def _expected_product(closed: _ClosedFacts) -> _ExpectedProduct:
 def _check_product_relation(
     relation: FinlandActualEnactedFixedDateOccurrenceRelation, expected: _CheckedRelation, path: str
 ) -> None:
-    if type(relation) is not FinlandActualEnactedFixedDateOccurrenceRelation:
+    if not _is_exact(relation, FinlandActualEnactedFixedDateOccurrenceRelation):
         _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES, path, "wrong relation species")
-    _initialized_fields(relation, path, True, FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES)
     terminal = _terminal_fields(relation.terminal, f"{path}.terminal", True)
     if (
         terminal.terminal_type is not expected.terminal.terminal_type
@@ -1668,7 +1660,6 @@ def _check_product_relation(
 
 
 def _check_product_plan(plan: FinlandActualEnactedFixedDatePlan, expected: _ExpectedProduct) -> None:
-    _initialized_fields(plan, "product.plan", True, FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES)
     _text(plan.profile_id, "product.plan.profile_id", True)
     _equal(
         plan.profile_id,
@@ -1705,18 +1696,12 @@ def _check_product_plan(plan: FinlandActualEnactedFixedDatePlan, expected: _Expe
             "member cardinality differs",
         )
     for index, (member, wanted) in enumerate(zip(members, expected.members, strict=True)):
-        if type(member) is not FinlandActualEnactedFixedDatePlanMember:
+        if not _is_exact(member, FinlandActualEnactedFixedDatePlanMember):
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
                 f"product.plan.members[{index}]",
                 "wrong member species",
             )
-        _initialized_fields(
-            member,
-            f"product.plan.members[{index}]",
-            True,
-            FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
-        )
         _root(member.member_ref, f"product.plan.members[{index}].member_ref", True)
         _root(member.occurrence_id, f"product.plan.members[{index}].occurrence_id", True)
         _root(member.replace_action_root, f"product.plan.members[{index}].replace_action_root", True)
@@ -1777,18 +1762,12 @@ def _check_product_plan(plan: FinlandActualEnactedFixedDatePlan, expected: _Expe
     if len(waves) != len(expected.waves):
         _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.WAVES, "product.plan.waves", "wave cardinality differs")
     for index, (wave, wanted) in enumerate(zip(waves, expected.waves, strict=True)):
-        if type(wave) is not FinlandActualEnactedFixedDateWave:
+        if not _is_exact(wave, FinlandActualEnactedFixedDateWave):
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
                 f"product.plan.waves[{index}]",
                 "wrong wave species",
             )
-        _initialized_fields(
-            wave,
-            f"product.plan.waves[{index}]",
-            True,
-            FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
-        )
         refs = _tuple(wave.member_refs, f"product.plan.waves[{index}].member_refs", True)
         dates = _tuple(wave.effective_dates, f"product.plan.waves[{index}].effective_dates", True)
         for ref_index, ref in enumerate(refs):
@@ -1834,13 +1813,12 @@ def _check_product_plan(plan: FinlandActualEnactedFixedDatePlan, expected: _Expe
 
 
 def _checked_coverage(value: FinlandActualEnactedFixedDatePlanCoverage) -> _ExpectedCoverage:
-    if type(value) is not FinlandActualEnactedFixedDatePlanCoverage:
+    if not _is_exact(value, FinlandActualEnactedFixedDatePlanCoverage):
         _bad(
             FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
             "product.account.coverage",
             "wrong coverage species",
         )
-    _initialized_fields(value, "product.account.coverage", True, FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES)
     return _ExpectedCoverage(
         w2a_input_member_total=_integer(
             value.w2a_input_member_total, "product.account.coverage.w2a_input_member_total", True
@@ -1873,8 +1851,7 @@ def _checked_coverage(value: FinlandActualEnactedFixedDatePlanCoverage) -> _Expe
 
 
 def _check_product_account(account: FinlandActualEnactedFixedDatePlanAccount, expected: _ExpectedProduct) -> None:
-    _initialized_fields(account, "product.account", True, FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES)
-    if type(account.result_reason) is not FinlandActualEnactedFixedDatePlanResultReason or not any(
+    if not _is_exact(account.result_reason, FinlandActualEnactedFixedDatePlanResultReason) or not any(
         member is account.result_reason for member in FinlandActualEnactedFixedDatePlanResultReason
     ):
         _bad(
@@ -2043,10 +2020,10 @@ def _check_product_account(account: FinlandActualEnactedFixedDatePlanAccount, ex
             "empty accounting arm differs",
         )
     if (
-        type(account.whole_work_programme) is not FinlandPlanComputationStatus
+        not _is_exact(account.whole_work_programme, FinlandPlanComputationStatus)
         or not any(member is account.whole_work_programme for member in FinlandPlanComputationStatus)
         or account.whole_work_programme is not FinlandPlanComputationStatus.NOT_COMPUTED
-        or type(account.base_origin) is not FinlandPlanComputationStatus
+        or not _is_exact(account.base_origin, FinlandPlanComputationStatus)
         or not any(member is account.base_origin for member in FinlandPlanComputationStatus)
         or account.base_origin is not FinlandPlanComputationStatus.NOT_COMPUTED
     ):
@@ -2070,36 +2047,36 @@ def verify_finland_actual_enacted_fixed_date_plan(
     closed = _validate_closed(closed_input)
     expected = _expected_product(closed)
     try:
-        if type(product) not in {Produced, PlanUnavailable, PlanContradicted}:
+        if not _is_exact(product, Produced, PlanUnavailable, PlanContradicted):
             _bad(FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES, "product", "wrong result species")
-        _initialized_fields(product, "product", True, FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES)
         account = product.account
-        if type(account) is not FinlandActualEnactedFixedDatePlanAccount:
+        if not _is_exact(account, FinlandActualEnactedFixedDatePlanAccount):
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
                 "product.account",
                 "wrong account species",
             )
         if expected.reason is FinlandActualEnactedFixedDatePlanResultReason.PRODUCED:
-            if type(product) is not Produced:
+            if not _is_exact(product, Produced):
                 _bad(
                     FinlandActualEnactedFixedDatePlanDisagreementCode.OUTER,
                     "product",
                     "produced subject has non-produced result",
                 )
-            if type(product.plan) is not FinlandActualEnactedFixedDatePlan:
+            produced = cast(Produced, product)
+            if not _is_exact(produced.plan, FinlandActualEnactedFixedDatePlan):
                 _bad(
                     FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
                     "product.plan",
                     "wrong plan species",
                 )
-            _check_product_plan(product.plan, expected)
+            _check_product_plan(produced.plan, expected)
         _check_product_account(account, expected)
         if expected.reason is FinlandActualEnactedFixedDatePlanResultReason.PRODUCED:
             # The plan has already established the semantic membership/wave
             # predicates; account checks now establish its copied binding.
             pass
-        elif type(product) is Produced:
+        elif _is_exact(product, Produced):
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.OUTER,
                 "product",
@@ -2107,7 +2084,7 @@ def verify_finland_actual_enacted_fixed_date_plan(
             )
         elif (
             expected.reason is FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_UNAVAILABLE
-            and type(product) is not PlanUnavailable
+            and not _is_exact(product, PlanUnavailable)
         ):
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.OUTER,
@@ -2116,7 +2093,7 @@ def verify_finland_actual_enacted_fixed_date_plan(
             )
         elif (
             expected.reason is FinlandActualEnactedFixedDatePlanResultReason.CLOSED_INPUT_CONTRADICTED
-            and type(product) is not PlanContradicted
+            and not _is_exact(product, PlanContradicted)
         ):
             _bad(
                 FinlandActualEnactedFixedDatePlanDisagreementCode.OUTER,

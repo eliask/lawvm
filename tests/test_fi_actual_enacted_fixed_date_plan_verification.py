@@ -82,6 +82,7 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.roots import leaf_hash
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     FinlandActualEnactedFixedDatePlanVerificationAgreement,
+    FinlandActualEnactedFixedDatePlanVerificationDisagreement,
     FinlandActualEnactedFixedDatePlanVerificationInvariantError,
     verify_finland_actual_enacted_fixed_date_plan,
 )
@@ -92,6 +93,34 @@ import lawvm.finland.actual_enacted_fixed_date_plan as producer_owner
 _ROOT = "sha256:" + "a" * 64
 _ROOT_B = "sha256:" + "b" * 64
 _ROOT_C = "sha256:" + "c" * 64
+
+
+class _UnhashableSpeciesMeta(type):
+    """Make hashing the supplied product species fail immediately."""
+
+    __hash__ = None
+
+
+class _UnhashableSpecies(Produced, metaclass=_UnhashableSpeciesMeta):
+    pass
+
+
+def _unhashable_product() -> _UnhashableSpecies:
+    return object.__new__(_UnhashableSpecies)
+
+
+class _ExplosiveSpeciesMeta(type):
+    equality_calls = 0
+
+    def __eq__(cls, other: object) -> bool:
+        cls.equality_calls += 1
+        raise AssertionError("supplied terminal species equality was executed")
+
+    __hash__ = type.__hash__
+
+
+class _ExplosiveSpecies(metaclass=_ExplosiveSpeciesMeta):
+    pass
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _RelationInventoryEntry:
@@ -715,6 +744,231 @@ def _terminal_category(terminal: FinlandActualEnactedFixedDateOccurrenceTerminal
     raise AssertionError(f"unknown terminal species: {type(terminal)!r}")
 
 
+class _SpeciesAdmissionAst(ast.NodeVisitor):
+    """Collect the source forms that can execute supplied-type semantics."""
+
+    def __init__(self) -> None:
+        self.function_stack: list[str] = []
+        self.membership_comparisons: list[ast.Compare] = []
+        self.direct_type_comparisons: list[ast.Compare] = []
+        self.isinstance_calls: list[ast.Call] = []
+        self.bypassed_type_calls: list[ast.Call] = []
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.function_stack.append(node.name)
+        self.generic_visit(node)
+        self.function_stack.pop()
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.function_stack.append(node.name)
+        self.generic_visit(node)
+        self.function_stack.pop()
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if isinstance(node.func, ast.Name) and node.func.id == "isinstance":
+            self.isinstance_calls.append(node)
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "type"
+            and (not self.function_stack or self.function_stack[-1] != "_is_exact")
+        ):
+            self.bypassed_type_calls.append(node)
+        self.generic_visit(node)
+
+    def visit_Compare(self, node: ast.Compare) -> None:
+        type_operands = (
+            node.left,
+            *node.comparators,
+        )
+        if any(
+            isinstance(operand, ast.Call)
+            and isinstance(operand.func, ast.Name)
+            and operand.func.id == "type"
+            for operand in type_operands
+        ):
+            if any(isinstance(op, (ast.In, ast.NotIn)) for op in node.ops):
+                self.membership_comparisons.append(node)
+            if (
+                any(isinstance(op, (ast.Is, ast.IsNot)) for op in node.ops)
+                and (not self.function_stack or self.function_stack[-1] != "_is_exact")
+            ):
+                self.direct_type_comparisons.append(node)
+        self.generic_visit(node)
+
+
+def _assert_identity_only_species_admission(source: str) -> None:
+    tree = ast.parse(source)
+    helpers = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "_is_exact"
+    ]
+    assert len(helpers) == 1, "checker must have exactly one species helper"
+    helper = helpers[0]
+    body = [
+        statement
+        for statement in helper.body
+        if not (
+            isinstance(statement, ast.Expr)
+            and isinstance(statement.value, ast.Constant)
+            and isinstance(statement.value.value, str)
+        )
+    ]
+    assert len(body) == 1, "_is_exact must be one any(type(value) is candidate ...) return"
+    statement = body[0]
+    assert isinstance(statement, ast.Return)
+    assert isinstance(statement.value, ast.Call)
+    assert isinstance(statement.value.func, ast.Name)
+    assert statement.value.func.id == "any"
+    assert len(statement.value.args) == 1
+    generator = statement.value.args[0]
+    assert isinstance(generator, ast.GeneratorExp)
+    assert len(generator.generators) == 1
+    comprehension = generator.generators[0]
+    assert isinstance(comprehension.target, ast.Name)
+    assert isinstance(comprehension.iter, ast.Name)
+    assert comprehension.iter.id == "species"
+    assert not comprehension.ifs and not comprehension.is_async
+    assert isinstance(generator.elt, ast.Compare)
+    assert len(generator.elt.ops) == 1 and isinstance(generator.elt.ops[0], ast.Is)
+    assert isinstance(generator.elt.left, ast.Call)
+    assert isinstance(generator.elt.left.func, ast.Name)
+    assert generator.elt.left.func.id == "type"
+    assert len(generator.elt.left.args) == 1
+    assert isinstance(generator.elt.left.args[0], ast.Name)
+    assert generator.elt.left.args[0].id == "value"
+    assert len(generator.elt.comparators) == 1
+    assert isinstance(generator.elt.comparators[0], ast.Name)
+    assert generator.elt.comparators[0].id == comprehension.target.id
+
+    visitor = _SpeciesAdmissionAst()
+    visitor.visit(tree)
+    assert not visitor.membership_comparisons, "type() membership is not identity-only"
+    assert not visitor.direct_type_comparisons, "supplied species bypasses _is_exact"
+    assert not visitor.isinstance_calls, "isinstance is not exact species admission"
+    assert not visitor.bypassed_type_calls, "type() call bypasses _is_exact"
+
+
+def test_checker_species_admission_is_identity_only() -> None:
+    _assert_identity_only_species_admission(inspect.getsource(checker_owner))
+
+
+@pytest.mark.parametrize(
+    ("probe", "rule"),
+    (
+        (
+            """
+def _is_exact(value, *species):
+    return any(type(value) is species_type for species_type in species)
+
+def _probe(value):
+    return type(value) in {str, int}
+""",
+            r"type\(\) membership",
+        ),
+        (
+            """
+def _is_exact(value, *species):
+    return any(type(value) is species_type for species_type in species)
+
+def _probe(value):
+    return type(value) is str
+""",
+            "supplied species bypasses",
+        ),
+        (
+            """
+def _is_exact(value, *species):
+    return any(type(value) is species_type for species_type in species)
+
+def _probe(value):
+    return str is type(value)
+""",
+            "supplied species bypasses",
+        ),
+        (
+            """
+def _is_exact(value, *species):
+    return any(type(value) is species_type for species_type in species)
+
+def _probe(value):
+    actual = type(value)
+    return actual is str
+""",
+            r"type\(\) call bypasses",
+        ),
+        (
+            """
+def _is_exact(value, *species):
+    return any(type(value) is species_type for species_type in species)
+
+def _probe(value):
+    return isinstance(value, str)
+""",
+            "isinstance",
+        ),
+    ),
+)
+def test_checker_species_ast_ratchet_rejects_bypass_probes(probe: str, rule: str) -> None:
+    with pytest.raises(AssertionError, match=rule):
+        _assert_identity_only_species_admission(probe)
+
+
+def test_product_species_admission_does_not_hash_supplied_class(
+    primary_closed: FinlandActualEnactedFixedDateClosedInput,
+) -> None:
+    result = verify_finland_actual_enacted_fixed_date_plan(
+        closed_input=primary_closed,
+        product=_unhashable_product(),
+    )
+    assert type(result) is FinlandActualEnactedFixedDatePlanVerificationDisagreement
+    assert result.code is checker_owner.FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES
+    assert result.path == "product"
+
+
+def test_terminal_species_admission_does_not_execute_supplied_equality(
+    primary_closed: FinlandActualEnactedFixedDateClosedInput,
+) -> None:
+    corrupted = copy.deepcopy(primary_closed)
+    relation = copy.deepcopy(corrupted.relations[0])
+    object.__setattr__(relation, "terminal", _ExplosiveSpecies())
+    object.__setattr__(corrupted, "relations", (relation, *corrupted.relations[1:]))
+    _ExplosiveSpeciesMeta.equality_calls = 0
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+        match=r"\Aclosed_input\.relations\[0\]\.terminal:wrong terminal species\Z",
+    ):
+        verify_finland_actual_enacted_fixed_date_plan(
+            closed_input=corrupted, product=_product(primary_closed)
+        )
+    assert _ExplosiveSpeciesMeta.equality_calls == 0
+
+
+@pytest.mark.parametrize(
+    ("category", "outer"),
+    (
+        ("included", "P"),
+        ("history", "P"),
+        ("applicability", "P"),
+        ("unavailable", "U"),
+        ("contradicted", "C"),
+        ("invalid", "U"),
+    ),
+)
+def test_all_six_exact_terminal_species_remain_admitted(
+    primary_closed: FinlandActualEnactedFixedDateClosedInput,
+    category: str,
+    outer: str,
+) -> None:
+    closed = build_closed_case(
+        primary_closed, focal_terminal=category, positive_total=1, outer=outer
+    )
+    result = verify_finland_actual_enacted_fixed_date_plan(
+        closed_input=closed, product=_product(closed)
+    )
+    assert type(result) is FinlandActualEnactedFixedDatePlanVerificationAgreement
+
+
 def test_real_primary_is_an_independent_nonauthorizing_agreement(primary_closed: FinlandActualEnactedFixedDateClosedInput) -> None:
     product = _product(primary_closed)
     packet = _packet_oracle(primary_closed)
@@ -884,8 +1138,13 @@ def test_extra_fact_observation_is_residual_only_even_with_invalid_terminal(
 ) -> None:
     """A relation observation may not smuggle the residual-only reason."""
     _assert_literal_roots(primary_closed)
-    closed = build_closed_case(primary_closed, focal_terminal="invalid", positive_total=1, outer="U")
-    relation = copy.deepcopy(closed.relations[0])
+    source_relation = primary_closed.relations[0]
+    identity = (source_relation.terminal.occurrence_id, source_relation.terminal.replace_action_root)
+    positive_row = next(
+        row
+        for row in primary_closed.input_crosswalk
+        if (row.input_ref, row.owner_ref) == identity
+    )
     blocked_reasons = {
         "SOURCE_AVAILABILITY": FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABILITY_NOT_EVALUATED,
         "SOURCE_DOMAIN_ADMISSION": FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_NOT_EVALUATED,
@@ -894,23 +1153,72 @@ def test_extra_fact_observation_is_residual_only_even_with_invalid_terminal(
         "SUBJECT_AGREEMENT": FinlandActualEnactedFixedDateClosureReason.SUBJECT_AGREEMENT_NOT_EVALUATED,
         "SOURCE_USE_ROOT_AGREEMENT": FinlandActualEnactedFixedDateClosureReason.SOURCE_USE_ROOT_NOT_EVALUATED,
         "LAW_WIDE_DATE_AGREEMENT": FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_DATE_NOT_EVALUATED,
-        "FACT_MULTIPLICITY_JOIN": FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT,
+        "FACT_MULTIPLICITY_JOIN": FinlandActualEnactedFixedDateClosureReason.FACT_JOIN_WRONG_BOUNDARY_SPECIES,
     }
-    object.__setattr__(
-        relation,
-        "observations",
-        tuple(
-            dataclasses.replace(item, reason_code=blocked_reasons[item.proposition.name])
-            if item.proposition.name in blocked_reasons else item
-            for item in relation.observations
-        ),
+    blocked_observations = tuple(
+        dataclasses.replace(item, reason_code=blocked_reasons[item.proposition.name])
+        if item.proposition.name in blocked_reasons else item
+        for item in source_relation.observations
     )
-    corrupted = copy.deepcopy(closed)
-    object.__setattr__(corrupted, "relations", (relation,))
-    old_relation_roots, old_closed_root = _recommit_literal_roots(corrupted)
-    assert old_relation_roots != tuple(item.relation_root for item in corrupted.relations)
-    assert old_closed_root != corrupted.closed_input_root
-    _assert_literal_roots(corrupted)
+    blocked_relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=InvalidBoundaryInput(
+            occurrence_id=source_relation.terminal.occurrence_id,
+            replace_action_root=source_relation.terminal.replace_action_root,
+        ),
+        observations=blocked_observations,
+    )
+    blocked_binding = dataclasses.replace(
+        primary_closed.w2a_binding,
+        input_member_total=1,
+        positive_terminal_total=1,
+        non_positive_terminal_total=0,
+        upstream_residual_terminal_total=0,
+    )
+    control = FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+        w2a_binding=blocked_binding,
+        law_wide_effective_date=primary_closed.law_wide_effective_date,
+        fact_population_root=primary_closed.fact_population_root,
+        population_observations=primary_closed.population_observations,
+        relations=(blocked_relation,),
+        input_crosswalk=(positive_row,),
+        residuals=(),
+    )
+
+    def with_fact_reason(
+        source: FinlandActualEnactedFixedDateClosedInput,
+        reason: FinlandActualEnactedFixedDateClosureReason,
+    ) -> FinlandActualEnactedFixedDateClosedInput:
+        changed = copy.deepcopy(source)
+        relation = copy.deepcopy(changed.relations[0])
+        object.__setattr__(
+            relation,
+            "observations",
+            tuple(
+                dataclasses.replace(item, reason_code=reason)
+                if item.proposition is FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN
+                else item
+                for item in relation.observations
+            ),
+        )
+        object.__setattr__(changed, "relations", (relation, *changed.relations[1:]))
+        old_relation_roots, old_closed_root = _recommit_literal_roots(changed)
+        assert old_relation_roots != tuple(item.relation_root for item in changed.relations)
+        assert old_closed_root != changed.closed_input_root
+        _assert_literal_roots(changed)
+        return changed
+
+    # A constructor-valid blocked prerequisite is the control.  The only
+    # subsequent checked-field mutation is FACT_MULTIPLICITY_JOIN -> EXTRA_FACT.
+    control_product = _product(control)
+    control_result = verify_finland_actual_enacted_fixed_date_plan(
+        closed_input=control, product=control_product
+    )
+    assert type(control_result) is FinlandActualEnactedFixedDatePlanVerificationAgreement
+    corrupted = with_fact_reason(control, FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT)
+    control_reasons = tuple(item.reason_code for item in control.relations[0].observations)
+    corrupted_reasons = tuple(item.reason_code for item in corrupted.relations[0].observations)
+    assert sum(left != right for left, right in zip(control_reasons, corrupted_reasons, strict=True)) == 1
+    assert corrupted_reasons != control_reasons
     with pytest.raises(
         FinlandActualEnactedFixedDatePlanVerificationInvariantError,
         match=(
@@ -919,7 +1227,7 @@ def test_extra_fact_observation_is_residual_only_even_with_invalid_terminal(
         ),
     ):
         verify_finland_actual_enacted_fixed_date_plan(
-            closed_input=corrupted, product=_product(closed)
+            closed_input=corrupted, product=control_product
         )
 
 
@@ -1126,7 +1434,7 @@ def test_terminal_precedence_assertions_fail_when_checker_guard_disabled(
 
     class RemoveTerminalRejection(ast.NodeTransformer):
         def visit_If(self, node):
-            if ast.unparse(node.test) == "type(relation.terminal) is not expected_type":
+            if ast.unparse(node.test) == "not _is_exact(relation.terminal, expected_type)":
                 removed.append(node)
                 return None
             return self.generic_visit(node)
