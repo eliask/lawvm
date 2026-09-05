@@ -25,6 +25,7 @@ import dataclasses
 import datetime as dt
 import inspect
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -42,6 +43,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateClosureProposition,
     FinlandActualEnactedFixedDateClosureReason,
     FinlandActualEnactedFixedDateClosureResidual,
+    FinlandActualEnactedFixedDateInputCrosswalkRow,
     FinlandActualEnactedFixedDateFactInput,
     FinlandActualEnactedFixedDateFactPopulation,
     FinlandActualEnactedFixedDateOccurrenceRelation,
@@ -49,7 +51,6 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDatePlanInput,
     FinlandActualEnactedFixedDatePlanResult,
     FinlandActualEnactedFixedDatePlanAccount,
-    FinlandActualEnactedFixedDatePlanInvariantError,
     FinlandPlanInputOwnerKind,
     IncludedFixedDateOccurrence,
     InvalidBoundaryInput,
@@ -78,6 +79,7 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks, FinlandCheckedCompiledExactSectionReplace
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest, FinlandSourceFormulaOccurrenceResult
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.substrate.roots import leaf_hash
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     FinlandActualEnactedFixedDatePlanVerificationAgreement,
     FinlandActualEnactedFixedDatePlanVerificationInvariantError,
@@ -186,10 +188,7 @@ _SUCCESS_REASON_BY_PROPOSITION = {
     "SOURCE_USE_ROOT_AGREEMENT": "SOURCE_EVIDENCE_AGREES",
     "LAW_WIDE_DATE_AGREEMENT": "LAW_WIDE_FIXED_DATE_AGREES",
 }
-_PACKET_CITATION = (
-    "w2b2_checker_spec.md §Closed relation grammar: OBSERVATIONS, TERMINAL, "
-    "CROSSWALK, OUTER; §Oracle and battery plan: 54-cell matrix"
-)
+_PACKET_CITATION = "Independent terminal-category and precedence tables"
 
 
 def _literal_category(reason_name: str) -> str:
@@ -272,6 +271,8 @@ def _packet_oracle(closed: FinlandActualEnactedFixedDateClosedInput) -> _PacketE
         outer=outer,
         citation=_PACKET_CITATION,
     )
+
+
 
 
 def _literal_terminal_winner(categories: tuple[str, ...]) -> str:
@@ -416,6 +417,112 @@ def _rooted_observation(
     reason: FinlandActualEnactedFixedDateClosureReason,
 ) -> FinlandActualEnactedFixedDateClosureObservation:
     return dataclasses.replace(observation, reason_code=reason)
+
+
+_RELATION_ROOT_DOMAIN = "fi.actual_enacted_fixed_date_plan.occurrence_relation.v4"
+_CLOSED_INPUT_ROOT_DOMAIN = "fi.actual_enacted_fixed_date_plan.closed_input.v3"
+
+
+def _wire_relation(relation: FinlandActualEnactedFixedDateOccurrenceRelation) -> dict[str, object]:
+    # This is an observation-only reuse of the adversarial battery's literal
+    # relation encoder.  The function-local import avoids a module cycle.
+    from tests.test_fi_actual_enacted_fixed_date_plan_verification_adversarial import _relation_projection
+
+    return _relation_projection(relation)
+
+
+def _wire_observation(observation: FinlandActualEnactedFixedDateClosureObservation) -> dict[str, object]:
+    from tests.test_fi_actual_enacted_fixed_date_plan_verification_adversarial import _observation_projection
+
+    return _observation_projection(observation)
+
+
+def _wire_crosswalk(row: FinlandActualEnactedFixedDateInputCrosswalkRow) -> dict[str, object]:
+    return {
+        "input_ref": row.input_ref,
+        "owner_kind": row.owner_kind.value,
+        "owner_ref": row.owner_ref,
+        "source_member_order": row.source_member_order,
+    }
+
+
+def _wire_residual(residual: FinlandActualEnactedFixedDateClosureResidual) -> dict[str, object]:
+    return {
+        "reason_code": residual.reason_code.value,
+        "witness_commitment_root": residual.witness_commitment_root,
+    }
+
+
+def _wire_closed_input(closed: FinlandActualEnactedFixedDateClosedInput) -> dict[str, object]:
+    """Encode the finite relation fixtures without producer/checker decisions.
+
+    Retain this test-only seam while recommitted corruptions exercise the
+    production checker; replace it if an independent canonical codec owns
+    this projection. New grammar or persistent-schema needs require review.
+    """
+    by_identity = {
+        (relation.terminal.occurrence_id, relation.terminal.replace_action_root): relation
+        for relation in closed.relations
+    }
+    assert len(by_identity) == len(closed.relations)
+    canonical_relations: list[FinlandActualEnactedFixedDateOccurrenceRelation] = []
+    for row in closed.input_crosswalk:
+        if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE:
+            assert row.owner_ref is not None
+            canonical_relations.append(by_identity[(row.input_ref, row.owner_ref)])
+    return {
+        "schema": "lawvm.fi.actual_enacted_fixed_date_closed_input.v3",
+        "closure_producer_id": closed.closure_producer_id,
+        "w2a_binding": {
+            "checked_population_root": closed.w2a_binding.checked_population_root,
+            "successful_population_root": closed.w2a_binding.successful_population_root,
+            "account_root": closed.w2a_binding.account_root,
+            "input_member_total": closed.w2a_binding.input_member_total,
+            "positive_terminal_total": closed.w2a_binding.positive_terminal_total,
+            "non_positive_terminal_total": closed.w2a_binding.non_positive_terminal_total,
+            "upstream_residual_terminal_total": closed.w2a_binding.upstream_residual_terminal_total,
+        },
+        "profile_root": closed.profile_root,
+        "policy_root": closed.policy_root,
+        "law_wide_effective_date": closed.law_wide_effective_date,
+        "fact_population_root": closed.fact_population_root,
+        "population_observations": [_wire_observation(item) for item in closed.population_observations],
+        "relations": [
+            {**_wire_relation(item), "relation_root": item.relation_root}
+            for item in canonical_relations
+        ],
+        "input_crosswalk": [_wire_crosswalk(item) for item in closed.input_crosswalk],
+        "residuals": [_wire_residual(item) for item in closed.residuals],
+        "event_population_root": closed.event_population_root,
+        "migration_population_root": closed.migration_population_root,
+        "committed_contribution_population_root": closed.committed_contribution_population_root,
+        "whole_work_programme": closed.whole_work_programme.value,
+        "base_origin": closed.base_origin.value,
+    }
+
+
+def _recommit_literal_roots(
+    closed: FinlandActualEnactedFixedDateClosedInput,
+) -> tuple[tuple[str, ...], str]:
+    old_relation_roots = tuple(item.relation_root for item in closed.relations)
+    old_closed_root = closed.closed_input_root
+    from tests.test_fi_actual_enacted_fixed_date_plan_verification_adversarial import _recommit_relation
+
+    for relation in closed.relations:
+        _recommit_relation(relation)
+    object.__setattr__(
+        closed,
+        "closed_input_root",
+        leaf_hash(_CLOSED_INPUT_ROOT_DOMAIN, _wire_closed_input(closed)),
+    )
+    return old_relation_roots, old_closed_root
+
+
+def _assert_literal_roots(closed: FinlandActualEnactedFixedDateClosedInput) -> None:
+    assert tuple(item.relation_root for item in closed.relations) == tuple(
+        leaf_hash(_RELATION_ROOT_DOMAIN, _wire_relation(item)) for item in closed.relations
+    )
+    assert closed.closed_input_root == leaf_hash(_CLOSED_INPUT_ROOT_DOMAIN, _wire_closed_input(closed))
 
 
 def _terminal_for_category(
@@ -1045,6 +1152,16 @@ def test_permuted_closed_relations_are_a_coherent_alternative(primary_closed: Fi
 def test_all_eight_prerequisite_iff_cells_have_acceptance_and_loud_corruption(
     primary_closed: FinlandActualEnactedFixedDateClosedInput,
 ) -> None:
+    """Each corrupted fixture first violates one named prerequisite iff.
+
+    A coherent blocked fixture carries the cell's ``not-evaluated`` reason;
+    its corruption flips that reason to an evaluated success. The opposite
+    corruption marks the unblocked primary relation ``not-evaluated``. Every changed
+    observation therefore refreshes its relation root and the encompassing
+    closed-input root.  The supplied product remains the coherent product
+    from before corruption; its later mismatch is not the witness.
+    """
+    _assert_literal_roots(primary_closed)
     baseline_product = _product(primary_closed)
     baseline = verify_finland_actual_enacted_fixed_date_plan(closed_input=primary_closed, product=baseline_product)
     assert type(baseline) is FinlandActualEnactedFixedDatePlanVerificationAgreement
@@ -1110,12 +1227,17 @@ def test_all_eight_prerequisite_iff_cells_have_acceptance_and_loud_corruption(
         )
         terminal = terminal_type(occurrence_id=relation.terminal.occurrence_id, replace_action_root=relation.terminal.replace_action_root)
         blocked_relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(terminal=terminal, observations=observations)
-        return FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+        closed = FinlandActualEnactedFixedDateClosedInput.from_phase_a(
             w2a_binding=binding, law_wide_effective_date=date,
             fact_population_root=primary_closed.fact_population_root,
             population_observations=population, relations=(blocked_relation,),
             input_crosswalk=(positive_row,), residuals=(),
         )
+        old_relation_roots, old_closed_root = _recommit_literal_roots(closed)
+        assert old_relation_roots == tuple(item.relation_root for item in closed.relations)
+        assert old_closed_root == closed.closed_input_root
+        _assert_literal_roots(closed)
+        return closed
 
     def corrupt_reason(value: FinlandActualEnactedFixedDateClosedInput, proposition: str, reason_name: str) -> FinlandActualEnactedFixedDateClosedInput:
         corrupted = copy.deepcopy(value)
@@ -1126,6 +1248,10 @@ def test_all_eight_prerequisite_iff_cells_have_acceptance_and_loud_corruption(
             for item in relation_value.observations
         )
         object.__setattr__(relation_value, "observations", observations)
+        old_relation_roots, old_closed_root = _recommit_literal_roots(corrupted)
+        assert old_relation_roots != tuple(item.relation_root for item in corrupted.relations)
+        assert old_closed_root != corrupted.closed_input_root
+        _assert_literal_roots(corrupted)
         return corrupted
 
     for cell in _PREREQUISITE_CELLS:
@@ -1136,14 +1262,18 @@ def test_all_eight_prerequisite_iff_cells_have_acceptance_and_loud_corruption(
         blocked = blocked_case(cell)
         accepted = verify_finland_actual_enacted_fixed_date_plan(closed_input=blocked, product=_product(blocked))
         assert type(accepted) is FinlandActualEnactedFixedDatePlanVerificationAgreement
-        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+        expected = (
+            f"closed_input.relations[0].{cell.proposition.lower()}:"
+            "not-evaluated reason disagrees with prerequisites"
+        )
+        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError, match=rf"\A{re.escape(expected)}\Z"):
             verify_finland_actual_enacted_fixed_date_plan(
                 closed_input=corrupt_reason(
                     blocked, cell.proposition, _SUCCESS_REASON_BY_PROPOSITION[cell.proposition]
                 ),
                 product=_product(blocked),
             )
-        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError, match=rf"\A{re.escape(expected)}\Z"):
             verify_finland_actual_enacted_fixed_date_plan(
                 closed_input=corrupt_reason(primary_closed, cell.proposition, cell.not_evaluated_reason),
                 product=baseline_product,
@@ -1153,7 +1283,14 @@ def test_all_eight_prerequisite_iff_cells_have_acceptance_and_loud_corruption(
 def test_six_literal_date_cells_have_three_coherent_and_three_rejected_forms(
     primary_closed: FinlandActualEnactedFixedDateClosedInput,
 ) -> None:
-    """Pin date presence/reason coupling independently of terminal choice."""
+    """Pin date presence/reason coupling independently of terminal choice.
+
+    The three rejected forms begin with a coherent relation/closed fixture and
+    then violate the date presence/reason relation. The changed closed-input
+    root is refreshed; the relation root remains coherent, so the checker
+    date diagnostic is the first witness rather than constructor rejection or
+    a later product mismatch.
+    """
     relation = primary_closed.relations[0]
     date_proposition = FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT
     identity = (relation.terminal.occurrence_id, relation.terminal.replace_action_root)
@@ -1168,12 +1305,17 @@ def test_six_literal_date_cells_have_three_coherent_and_three_rejected_forms(
         return FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(terminal=source_relation.terminal, observations=observations)
 
     def singleton(date: str | None, source_relation: FinlandActualEnactedFixedDateOccurrenceRelation, reason: FinlandActualEnactedFixedDateClosureReason) -> FinlandActualEnactedFixedDateClosedInput:
-        return FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+        closed = FinlandActualEnactedFixedDateClosedInput.from_phase_a(
             w2a_binding=binding, law_wide_effective_date=date,
             fact_population_root=primary_closed.fact_population_root,
             population_observations=primary_closed.population_observations,
             relations=(with_date_reason(source_relation, reason),), input_crosswalk=(row,), residuals=(),
         )
+        old_relation_roots, old_closed_root = _recommit_literal_roots(closed)
+        assert old_relation_roots == tuple(item.relation_root for item in closed.relations)
+        assert old_closed_root == closed.closed_input_root
+        _assert_literal_roots(closed)
+        return closed
 
     valid = (
         _DateCell(primary_closed.law_wide_effective_date, relation, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES),
@@ -1191,8 +1333,6 @@ def test_six_literal_date_cells_have_three_coherent_and_three_rejected_forms(
         _DateCell(None, _relation_with_category(relation, "contradicted"), FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT),
     )
     for cell in invalid:
-        with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError):
-            singleton(cell.effective_date, cell.relation, cell.reason)
         coherent = (
             _DateCell(primary_closed.law_wide_effective_date, relation, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES)
             if cell.reason is FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES
@@ -1201,11 +1341,54 @@ def test_six_literal_date_cells_have_three_coherent_and_three_rejected_forms(
             else _DateCell(primary_closed.law_wide_effective_date, _relation_with_category(relation, "contradicted"), FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_DISAGREEMENT)
         )
         coherent_closed = singleton(coherent.effective_date, coherent.relation, coherent.reason)
+        product = _product(coherent_closed)
+        old_closed_root = coherent_closed.closed_input_root
         object.__setattr__(coherent_closed, "law_wide_effective_date", cell.effective_date)
-        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
-            verify_finland_actual_enacted_fixed_date_plan(
-                closed_input=coherent_closed, product=_product(singleton(coherent.effective_date, coherent.relation, coherent.reason))
-            )
+        _recommit_literal_roots(coherent_closed)
+        assert old_closed_root != coherent_closed.closed_input_root
+        _assert_literal_roots(coherent_closed)
+        expected = (
+            "law_wide_effective_date:"
+            "date presence disagrees with evaluated reason"
+        )
+        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError, match=rf"\A{re.escape(expected)}\Z"):
+            verify_finland_actual_enacted_fixed_date_plan(closed_input=coherent_closed, product=product)
+
+
+def test_prerequisite_relation_assertions_fail_when_checker_guard_disabled(
+    primary_closed: FinlandActualEnactedFixedDateClosedInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = checker_owner._validate_prerequisites
+
+    def disabled(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(checker_owner, "_validate_prerequisites", disabled)
+    try:
+        with pytest.raises((AssertionError, pytest.fail.Exception)):
+            test_all_eight_prerequisite_iff_cells_have_acceptance_and_loud_corruption(primary_closed)
+    finally:
+        monkeypatch.setattr(checker_owner, "_validate_prerequisites", original)
+    test_all_eight_prerequisite_iff_cells_have_acceptance_and_loud_corruption(primary_closed)
+
+
+def test_date_relation_assertions_fail_when_checker_guard_disabled(
+    primary_closed: FinlandActualEnactedFixedDateClosedInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = checker_owner._validate_date
+
+    def disabled(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(checker_owner, "_validate_date", disabled)
+    try:
+        with pytest.raises((AssertionError, pytest.fail.Exception)):
+            test_six_literal_date_cells_have_three_coherent_and_three_rejected_forms(primary_closed)
+    finally:
+        monkeypatch.setattr(checker_owner, "_validate_date", original)
+    test_six_literal_date_cells_have_three_coherent_and_three_rejected_forms(primary_closed)
 
 
 def _matrix_row(focal: str, total: int, outer: str) -> _MatrixCell:
@@ -1270,7 +1453,6 @@ def test_realized_54_cell_terminal_outer_matrix(
     assert type(result) is FinlandActualEnactedFixedDatePlanVerificationAgreement
     packet = _packet_oracle(closed)
     observed_categories = tuple(_terminal_category(relation.terminal) for relation in closed.relations)
-    assert packet.citation == _PACKET_CITATION
     assert packet.terminal_categories == observed_categories
     assert packet.positive_total == total
     assert focal in packet.terminal_categories

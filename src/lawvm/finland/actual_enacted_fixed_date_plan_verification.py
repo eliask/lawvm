@@ -1152,7 +1152,9 @@ def _empty(domain: str, schema: str) -> str:
 
 def _validate_closed(value: FinlandActualEnactedFixedDateClosedInput) -> _ClosedFacts:
     if type(value) is not FinlandActualEnactedFixedDateClosedInput:
-        raise TypeError("checker requires exact closed input")
+        raise FinlandActualEnactedFixedDatePlanVerificationInvariantError(
+            "closed_input:checker requires exact closed input"
+        )
     binding = _check_binding(value.w2a_binding, "closed_input.w2a_binding", False)
     law_date = value.law_wide_effective_date
     if law_date is not None:

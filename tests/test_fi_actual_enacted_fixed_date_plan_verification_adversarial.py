@@ -232,6 +232,24 @@ def test_real_public_entry_agrees_and_is_nonauthorizing(real_case: tuple[Finland
     _assert_agreement(result)
 
 
+def test_wrong_closed_input_outer_species_raise_named_invariant(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+) -> None:
+    """Admit the closed species before reading fields or comparing values."""
+    closed, product = real_case
+    _assert_agreement(_check(closed, product))
+    for alleged_closed in (None, object(), product, ()):
+        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError) as caught:
+            # Intentional wrong-species injection at the public closed boundary.
+            verify_finland_actual_enacted_fixed_date_plan(
+                closed_input=alleged_closed, product=product,  # ty: ignore[invalid-argument-type]
+            )
+        assert type(caught.value) is FinlandActualEnactedFixedDatePlanVerificationInvariantError
+        assert str(caught.value) == "closed_input:checker requires exact closed input"
+        assert not isinstance(caught.value, (TypeError, ValueError))
+    _assert_agreement(_check(closed, product))
+
+
 @pytest.mark.parametrize(
     ("focal", "outer"),
     (("included", "P"), ("included", "U"), ("history", "P"),
