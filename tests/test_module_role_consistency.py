@@ -1531,20 +1531,17 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
         banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan.py",
         parity_or_replacement=(
-            "One total ingress projector accepts one exact W2A handoff, copies "
-            "the finite rich fact graph into deeply owned closed carriers, and "
-            "is the only closure helper that may read the rich plan input. "
-            "Relation evaluation consumes only that ingress and projects each "
-            "positive into one constructor-enforced terminal after canonically "
-            "accounting every matching fact commitment. Population profile, "
-            "policy, handoff date, and W2A facts have one closed owner; an "
-            "included terminal carries no duplicate copies. Each occurrence "
-            "owns one typed whole-section write region and its source-evidence "
-            "root; occurrence disagreement with the handoff is contradictory. "
-            "The first profile conserves the handoff with exact-empty event, "
-            "migration, and contribution arms; whole-work and base-origin "
-            "remain NOT_COMPUTED. Planning does not change the selected route "
-            "or serving output."
+            "One decide-and-discard closure reads the exact W2A handoff and "
+            "rich source/date facts once at their proposition owners, commits "
+            "one observation and evidence root per applicable proposition, "
+            "and returns the thirteen-species minimal closed grammar. No rich "
+            "source, qualification, temporal, or W2A object survives phase A. "
+            "The structurally isolated planner consumes only closed carriers "
+            "and selects one of six constructor-enforced terminals per exact "
+            "positive. The first profile conserves crosswalk and residual "
+            "accounting with exact-empty event, migration, and contribution "
+            "arms; whole-work and base-origin remain NOT_COMPUTED. Planning "
+            "does not change the selected route or serving output."
         ),
         deletion_trigger=(
             "Remove this frontier row when 2B-3 direct-route wiring installs "
