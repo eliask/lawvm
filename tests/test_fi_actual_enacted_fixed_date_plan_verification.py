@@ -883,6 +883,7 @@ def test_extra_fact_observation_is_residual_only_even_with_invalid_terminal(
     primary_closed: FinlandActualEnactedFixedDateClosedInput,
 ) -> None:
     """A relation observation may not smuggle the residual-only reason."""
+    _assert_literal_roots(primary_closed)
     closed = build_closed_case(primary_closed, focal_terminal="invalid", positive_total=1, outer="U")
     relation = copy.deepcopy(closed.relations[0])
     blocked_reasons = {
@@ -906,7 +907,17 @@ def test_extra_fact_observation_is_residual_only_even_with_invalid_terminal(
     )
     corrupted = copy.deepcopy(closed)
     object.__setattr__(corrupted, "relations", (relation,))
-    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+    old_relation_roots, old_closed_root = _recommit_literal_roots(corrupted)
+    assert old_relation_roots != tuple(item.relation_root for item in corrupted.relations)
+    assert old_closed_root != corrupted.closed_input_root
+    _assert_literal_roots(corrupted)
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+        match=(
+            r"\Aclosed_input\.relations\[0\]\.observations\.fact_multiplicity_join:"
+            r"extra-fact is residual-only\Z"
+        ),
+    ):
         verify_finland_actual_enacted_fixed_date_plan(
             closed_input=corrupted, product=_product(closed)
         )
@@ -1076,6 +1087,7 @@ def test_all_fifteen_terminal_precedence_pairs_use_distinct_reason_slots(
                 input_crosswalk=(row,),
                 residuals=(),
             )
+            _assert_literal_roots(coherent)
             packet = _packet_oracle(coherent)
             assert packet.terminal_categories == (expected,)
             assert type(coherent.relations[0].terminal) is type(terminal)
@@ -1089,10 +1101,79 @@ def test_all_fifteen_terminal_precedence_pairs_use_distinct_reason_slots(
             forced_relation = copy.deepcopy(forced.relations[0])
             object.__setattr__(forced_relation, "terminal", _terminal_for_category(relation, lower))
             object.__setattr__(forced, "relations", (forced_relation,))
-            with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+            old_relation_roots, old_closed_root = _recommit_literal_roots(forced)
+            assert old_relation_roots != tuple(item.relation_root for item in forced.relations)
+            assert old_closed_root != forced.closed_input_root
+            _assert_literal_roots(forced)
+            with pytest.raises(
+                FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+                match=(
+                    r"\Aclosed_input\.relations\[0\]\.terminal:"
+                    r"terminal precedence disagrees with observations\Z"
+                ),
+            ):
                 verify_finland_actual_enacted_fixed_date_plan(
                     closed_input=forced, product=_product(coherent)
                 )
+
+
+def test_terminal_precedence_assertions_fail_when_checker_guard_disabled(
+    primary_closed: FinlandActualEnactedFixedDateClosedInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = checker_owner._validate_closed
+    removed = []
+
+    class RemoveTerminalRejection(ast.NodeTransformer):
+        def visit_If(self, node):
+            if ast.unparse(node.test) == "type(relation.terminal) is not expected_type":
+                removed.append(node)
+                return None
+            return self.generic_visit(node)
+
+    tree = RemoveTerminalRejection().visit(ast.parse(inspect.getsource(original)))
+    ast.fix_missing_locations(tree)
+    assert len(removed) == 1
+    namespace = dict(vars(checker_owner))
+    exec(compile(tree, "<terminal guard probe>", "exec"), namespace)
+    monkeypatch.setattr(checker_owner, "_validate_closed", namespace["_validate_closed"])
+    try:
+        with pytest.raises((AssertionError, pytest.fail.Exception)):
+            test_all_fifteen_terminal_precedence_pairs_use_distinct_reason_slots(primary_closed)
+    finally:
+        monkeypatch.setattr(checker_owner, "_validate_closed", original)
+    test_all_fifteen_terminal_precedence_pairs_use_distinct_reason_slots(primary_closed)
+
+
+def test_extra_fact_assertion_fails_when_checker_guard_disabled(
+    primary_closed: FinlandActualEnactedFixedDateClosedInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = checker_owner._check_observations
+    removed = []
+
+    class RemoveExtraFactRejection(ast.NodeTransformer):
+        def visit_If(self, node):
+            if any(
+                isinstance(item, ast.Constant) and item.value == "extra-fact is residual-only"
+                for item in ast.walk(node)
+            ):
+                removed.append(node)
+                return None
+            return self.generic_visit(node)
+
+    tree = RemoveExtraFactRejection().visit(ast.parse(inspect.getsource(original)))
+    ast.fix_missing_locations(tree)
+    assert len(removed) == 1
+    namespace = dict(vars(checker_owner))
+    exec(compile(tree, "<extra fact guard probe>", "exec"), namespace)
+    monkeypatch.setattr(checker_owner, "_check_observations", namespace["_check_observations"])
+    try:
+        with pytest.raises((AssertionError, pytest.fail.Exception)):
+            test_extra_fact_observation_is_residual_only_even_with_invalid_terminal(primary_closed)
+    finally:
+        monkeypatch.setattr(checker_owner, "_check_observations", original)
+    test_extra_fact_observation_is_residual_only_even_with_invalid_terminal(primary_closed)
 
 
 def test_relation_inventory_is_explicit_and_each_relation_has_witness(primary_closed: FinlandActualEnactedFixedDateClosedInput) -> None:

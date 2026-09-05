@@ -12,7 +12,10 @@ closure and interpretation of the source are outside this claim.
 """
 
 import copy
+from collections.abc import Callable
+import ast
 import dataclasses
+import inspect
 import os
 import subprocess
 import sys
@@ -57,7 +60,12 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
 )
 from lawvm.substrate.roots import leaf_hash
 
-from tests.test_fi_actual_enacted_fixed_date_plan_verification import build_closed_case, build_real_closed_input
+from tests.test_fi_actual_enacted_fixed_date_plan_verification import (
+    _assert_literal_roots,
+    _recommit_literal_roots,
+    build_closed_case,
+    build_real_closed_input,
+)
 
 # Keep the test call sites readable while binding to the public enum spelling.
 FinlandActualEnactedFixedDatePlanVerificationDisagreementCode = FinlandActualEnactedFixedDatePlanDisagreementCode
@@ -85,8 +93,19 @@ def _count_root(domain: str, schema: str, count: int) -> str:
 
 def _base() -> tuple[FinlandActualEnactedFixedDateClosedInput, Produced]:
     closed = build_real_closed_input()
+    _assert_literal_roots(closed)
+    before_closed_relation_roots = tuple(item.relation_root for item in closed.relations)
     product = produce_finland_actual_enacted_fixed_date_plan(closed)
     assert type(product) is Produced
+    before_plan_root = product.plan.plan_value_root
+    before_relation_account_root = product.account.relation_account_root
+    before_account_root = product.account.account_root
+    _recommit_product(product)
+    assert product.plan.plan_value_root == before_plan_root
+    assert product.account.relation_account_root == before_relation_account_root
+    assert product.account.account_root == before_account_root
+    _assert_literal_roots(closed)
+    assert tuple(item.relation_root for item in closed.relations) == before_closed_relation_roots
     return closed, product
 
 
@@ -103,9 +122,16 @@ def _check_bad(closed: FinlandActualEnactedFixedDateClosedInput, product: object
     return verify_finland_actual_enacted_fixed_date_plan(closed_input=closed, product=product)  # ty: ignore[invalid-argument-type]
 
 
-def _assert_code(result: FinlandActualEnactedFixedDatePlanVerificationAgreement | FinlandActualEnactedFixedDatePlanVerificationDisagreement, code: FinlandActualEnactedFixedDatePlanDisagreementCode) -> None:
+def _assert_code(
+    result: FinlandActualEnactedFixedDatePlanVerificationAgreement | FinlandActualEnactedFixedDatePlanVerificationDisagreement,
+    code: FinlandActualEnactedFixedDatePlanDisagreementCode,
+    *,
+    path: str | None = None,
+) -> None:
     assert type(result) is FinlandActualEnactedFixedDatePlanVerificationDisagreement
     assert result.code is code
+    if path is not None:
+        assert result.path == path
 
 
 def _assert_agreement(result: FinlandActualEnactedFixedDatePlanVerificationAgreement | FinlandActualEnactedFixedDatePlanVerificationDisagreement) -> None:
@@ -199,7 +225,7 @@ def _recommit_plan(plan: FinlandActualEnactedFixedDatePlan) -> None:
     _force(plan, "membership_root", membership)
     _force(plan, "serialization_root", serialization)
     _force(plan, "wave_root", wave_root)
-    _force(plan, "plan_value_root", leaf_hash(_VALUE_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_plan_value.v2", "profile_id": plan.profile_id, "profile_root": plan.profile_root, "policy_root": plan.policy_root, "members": members, "membership_root": membership, "serialization_root": serialization, "waves": waves, "wave_root": wave_root}))
+    _recommit_plan_value_root_only(plan)
 
 
 def _recommit_account(account: FinlandActualEnactedFixedDatePlanAccount) -> None:
@@ -207,12 +233,114 @@ def _recommit_account(account: FinlandActualEnactedFixedDatePlanAccount) -> None
         _recommit_relation(relation)
     relation_roots = [relation.relation_root for relation in account.relations]
     residuals = [{"reason_code": item.reason_code.value, "witness_commitment_root": item.witness_commitment_root} for item in account.residuals]
-    crosswalk = [{"input_ref": item.input_ref, "owner_kind": item.owner_kind.value, "owner_ref": item.owner_ref, "source_member_order": item.source_member_order} for item in account.input_crosswalk]
     relation_account_root = leaf_hash(_RELATION_ACCOUNT_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_relation_population.v1", "relation_roots": relation_roots, "residuals": residuals})
     _force(account, "relation_account_root", relation_account_root)
-    coverage = {"w2a_input_member_total": account.coverage.w2a_input_member_total, "w2a_positive_total": account.coverage.w2a_positive_total, "w2a_non_positive_total": account.coverage.w2a_non_positive_total, "w2a_upstream_residual_total": account.coverage.w2a_upstream_residual_total, "included_total": account.coverage.included_total, "history_excluded_total": account.coverage.history_excluded_total, "applicability_excluded_total": account.coverage.applicability_excluded_total, "unavailable_total": account.coverage.unavailable_total, "contradicted_total": account.coverage.contradicted_total, "invalid_total": account.coverage.invalid_total, "closure_residual_total": account.coverage.closure_residual_total, "planned_member_total": account.coverage.planned_member_total, "wave_total": account.coverage.wave_total}
-    projection = {"schema": "lawvm.fi.actual_enacted_fixed_date_plan_account.v3", "producer_id": account.producer_id, "result_reason": account.result_reason.value, "closed_input_root": account.closed_input_root, "relation_account_root": relation_account_root, "plan_value_root": account.plan_value_root, "coverage": coverage, "relation_roots": relation_roots, "input_crosswalk": crosswalk, "residuals": residuals, "event_population_root": account.event_population_root, "migration_population_root": account.migration_population_root, "committed_contribution_population_root": account.committed_contribution_population_root, "whole_work_programme": account.whole_work_programme.value, "base_origin": account.base_origin.value}
+    _recommit_account_root_only(account)
+
+
+def _recommit_account_root_only(account: FinlandActualEnactedFixedDatePlanAccount) -> None:
+    """Refresh only the enclosing account commitment, preserving field roots."""
+    projection = {
+        "schema": "lawvm.fi.actual_enacted_fixed_date_plan_account.v3",
+        "producer_id": account.producer_id,
+        "result_reason": account.result_reason.value,
+        "closed_input_root": account.closed_input_root,
+        "relation_account_root": account.relation_account_root,
+        "plan_value_root": account.plan_value_root,
+        "coverage": {
+            "w2a_input_member_total": account.coverage.w2a_input_member_total,
+            "w2a_positive_total": account.coverage.w2a_positive_total,
+            "w2a_non_positive_total": account.coverage.w2a_non_positive_total,
+            "w2a_upstream_residual_total": account.coverage.w2a_upstream_residual_total,
+            "included_total": account.coverage.included_total,
+            "history_excluded_total": account.coverage.history_excluded_total,
+            "applicability_excluded_total": account.coverage.applicability_excluded_total,
+            "unavailable_total": account.coverage.unavailable_total,
+            "contradicted_total": account.coverage.contradicted_total,
+            "invalid_total": account.coverage.invalid_total,
+            "closure_residual_total": account.coverage.closure_residual_total,
+            "planned_member_total": account.coverage.planned_member_total,
+            "wave_total": account.coverage.wave_total,
+        },
+        "relation_roots": [item.relation_root for item in account.relations],
+        "input_crosswalk": [
+            {
+                "input_ref": item.input_ref,
+                "owner_kind": item.owner_kind.value,
+                "owner_ref": item.owner_ref,
+                "source_member_order": item.source_member_order,
+            }
+            for item in account.input_crosswalk
+        ],
+        "residuals": [
+            {"reason_code": item.reason_code.value, "witness_commitment_root": item.witness_commitment_root}
+            for item in account.residuals
+        ],
+        "event_population_root": account.event_population_root,
+        "migration_population_root": account.migration_population_root,
+        "committed_contribution_population_root": account.committed_contribution_population_root,
+        "whole_work_programme": account.whole_work_programme.value,
+        "base_origin": account.base_origin.value,
+    }
     _force(account, "account_root", leaf_hash(_ACCOUNT_DOMAIN, projection))
+
+
+def _recommit_relation_account_root_only(account: FinlandActualEnactedFixedDatePlanAccount) -> None:
+    residuals = [
+        {"reason_code": item.reason_code.value, "witness_commitment_root": item.witness_commitment_root}
+        for item in account.residuals
+    ]
+    _force(
+        account,
+        "relation_account_root",
+        leaf_hash(
+            _RELATION_ACCOUNT_DOMAIN,
+            {
+                "schema": "lawvm.fi.actual_enacted_fixed_date_relation_population.v1",
+                "relation_roots": [item.relation_root for item in account.relations],
+                "residuals": residuals,
+            },
+        ),
+    )
+    _recommit_account_root_only(account)
+
+
+def _recommit_plan_value_root_only(plan: FinlandActualEnactedFixedDatePlan) -> None:
+    members = [
+        {
+            "member_ref": member.member_ref,
+            "occurrence_id": member.occurrence_id,
+            "replace_action_root": member.replace_action_root,
+            "affecting_work_id": member.affecting_work_id,
+            "affected_work_id": member.affected_work_id,
+            "write_region": _write_region_projection(member.write_region),
+            "source_member_order": member.source_member_order,
+            "effective_date": member.effective_date,
+        }
+        for member in plan.members
+    ]
+    waves = [
+        {"member_refs": list(wave.member_refs), "effective_dates": list(wave.effective_dates)}
+        for wave in plan.waves
+    ]
+    _force(
+        plan,
+        "plan_value_root",
+        leaf_hash(
+            _VALUE_DOMAIN,
+            {
+                "schema": "lawvm.fi.actual_enacted_fixed_date_plan_value.v2",
+                "profile_id": plan.profile_id,
+                "profile_root": plan.profile_root,
+                "policy_root": plan.policy_root,
+                "members": members,
+                "membership_root": plan.membership_root,
+                "serialization_root": plan.serialization_root,
+                "waves": waves,
+                "wave_root": plan.wave_root,
+            },
+        ),
+    )
 
 
 def _recommit_product(product: Produced) -> None:
@@ -343,9 +471,17 @@ def test_all_crosswalk_owner_kinds_and_unreadable_receipts_are_conserved(real_ca
     alternative = FinlandActualEnactedFixedDateClosedInput.from_phase_a(w2a_binding=binding, law_wide_effective_date=closed.law_wide_effective_date, fact_population_root=closed.fact_population_root, population_observations=closed.population_observations, relations=(closed.relations[0],), input_crosswalk=rows, residuals=residuals)
     product = produce_finland_actual_enacted_fixed_date_plan(alternative)
     _assert_agreement(_check(alternative, product))
+    _assert_literal_roots(alternative)
     broken = copy.deepcopy(alternative)
     _force(broken, "residuals", broken.residuals[:-1])
-    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+    old_relation_roots, old_closed_root = _recommit_literal_roots(broken)
+    assert old_relation_roots == tuple(item.relation_root for item in broken.relations)
+    assert old_closed_root != broken.closed_input_root
+    _assert_literal_roots(broken)
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+        match=r"\Aclosed_input\.residuals:unreadable slot receipts lack matching residual multiplicity\Z",
+    ):
         _check(broken, product)
 
 
@@ -354,8 +490,10 @@ def test_product_bound_to_old_closed_subject_cannot_cross_a_coherent_alternative
 ) -> None:
     closed, product = real_case
     alternative = build_closed_case(closed, focal_terminal="history", positive_total=1, outer="P")
+    _assert_literal_roots(alternative)
+    _assert_agreement(_check(alternative, produce_finland_actual_enacted_fixed_date_plan(alternative)))
     result = _check(alternative, product)
-    assert type(result) is FinlandActualEnactedFixedDatePlanVerificationDisagreement
+    _assert_code(result, FinlandActualEnactedFixedDatePlanDisagreementCode.MEMBERSHIP, path="product.plan.members")
 
 
 @pytest.mark.parametrize("bad_product", [None, object(), "produced", 4, True])
@@ -369,7 +507,14 @@ def test_stale_account_roots_are_not_trusted(real_case: tuple[FinlandActualEnact
     closed, product = real_case
     forged = copy.deepcopy(product)
     _force(forged.account, field, _root("stale:" + field))
-    _assert_code(_check(closed, forged), code)
+    if field != "account_root":
+        _recommit_account_root_only(forged.account)
+    expected_path = (
+        "product.account"
+        if field in {"event_population_root", "migration_population_root", "committed_contribution_population_root"}
+        else f"product.account.{field}"
+    )
+    _assert_code(_check(closed, forged), code, path=expected_path)
 
 
 @pytest.mark.parametrize("field", ("membership_root", "serialization_root", "wave_root", "plan_value_root"))
@@ -377,20 +522,36 @@ def test_stale_value_roots_are_not_trusted(real_case: tuple[FinlandActualEnacted
     closed, product = real_case
     forged = copy.deepcopy(product)
     _force(forged.plan, field, _root("stale:" + field))
-    _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS)
+    if field != "plan_value_root":
+        _recommit_plan_value_root_only(forged.plan)
+    _force(forged.account, "plan_value_root", forged.plan.plan_value_root)
+    _recommit_account_root_only(forged.account)
+    _assert_code(
+        _check(closed, forged),
+        FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS,
+        path=f"product.plan.{field}",
+    )
 
 
 def test_stale_relation_root_is_not_trusted(real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced]) -> None:
     closed, product = real_case
     forged = copy.deepcopy(product)
     _force(forged.account.relations[0], "relation_root", _root("stale:relation"))
-    _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS)
+    _recommit_relation_account_root_only(forged.account)
+    _assert_code(
+        _check(closed, forged),
+        FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS,
+        path="product.account.relations[0].relation_root",
+    )
 
 
 def test_stale_closed_root_is_not_trusted(real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced]) -> None:
     closed, product = copy.deepcopy(real_case)
     _force(closed, "closed_input_root", _root("stale:closed"))
-    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+        match=r"\Aclosed_input\.closed_input_root:closed root does not bind fields\Z",
+    ):
         _check(closed, product)
 
 
@@ -453,7 +614,11 @@ def test_policy_and_profile_roots_are_bound_to_the_closed_subject(real_case: tup
         _recommit_plan(forged.plan)
         _force(forged.account, "plan_value_root", forged.plan.plan_value_root)
         _recommit_account(forged.account)
-        _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS)
+        _assert_code(
+            _check(closed, forged),
+            FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS,
+            path=f"product.plan.{field}",
+        )
 
 
 @pytest.mark.parametrize("field", ("profile_root", "policy_root"))
@@ -461,7 +626,14 @@ def test_different_valid_plan_roots_are_rejected_without_rebinding(real_case: tu
     closed, product = real_case
     forged = copy.deepcopy(product)
     _force(forged.plan, field, _root("different-valid-" + field))
-    _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS)
+    _recommit_plan_value_root_only(forged.plan)
+    _force(forged.account, "plan_value_root", forged.plan.plan_value_root)
+    _recommit_account_root_only(forged.account)
+    _assert_code(
+        _check(closed, forged),
+        FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.ROOTS,
+        path=f"product.plan.{field}",
+    )
 
 
 def test_wrong_effective_date_is_rejected_after_rehashing_value(real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced]) -> None:
@@ -724,6 +896,7 @@ def test_equal_valued_subclass_account_plan_root_is_not_admitted(real_case: tupl
     closed, product = real_case
     forged = copy.deepcopy(product)
     _force(forged.account, "plan_value_root", _EqualText(forged.account.plan_value_root))
+    _recommit_account_root_only(forged.account)
     _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.MALFORMED_PRIMITIVE)
 
 
@@ -771,8 +944,15 @@ def test_exact_plan_species_is_required_even_for_a_public_subclass(
         wave_root=plan.wave_root,
         plan_value_root=plan.plan_value_root,
     )
+    before_plan_root = plan.plan_value_root
+    before_account_root = product.account.account_root
+    _recommit_plan(hostile)
+    assert hostile.plan_value_root == before_plan_root
     forged = copy.deepcopy(product)
     _force(forged, "plan", hostile)
+    _force(forged.account, "plan_value_root", hostile.plan_value_root)
+    _recommit_account_root_only(forged.account)
+    assert forged.account.account_root == before_account_root
     _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.PRODUCT_SPECIES)
 
 
@@ -798,6 +978,9 @@ def test_exact_account_species_is_required_even_for_a_public_subclass(
         base_origin=account.base_origin,
         account_root=account.account_root,
     )
+    before_account_root = account.account_root
+    _recommit_account(hostile)
+    assert hostile.account_root == before_account_root
     forged = copy.deepcopy(product)
     _force(forged, "account", hostile)
     _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.PRODUCT_SPECIES)
@@ -818,8 +1001,15 @@ def test_exact_member_species_is_required_even_for_a_public_subclass(
         source_member_order=member.source_member_order,
         effective_date=member.effective_date,
     )
+    before_plan_root = product.plan.plan_value_root
+    before_account_root = product.account.account_root
     forged = copy.deepcopy(product)
     _force(forged.plan, "members", (hostile, *forged.plan.members[1:]))
+    _recommit_plan(forged.plan)
+    assert forged.plan.plan_value_root == before_plan_root
+    _force(forged.account, "plan_value_root", forged.plan.plan_value_root)
+    _recommit_account_root_only(forged.account)
+    assert forged.account.account_root == before_account_root
     _assert_code(_check(closed, forged), FinlandActualEnactedFixedDatePlanVerificationDisagreementCode.PRODUCT_SPECIES)
 
 
@@ -827,7 +1017,13 @@ def test_exact_member_species_is_required_even_for_a_public_subclass(
 def test_closed_derived_fields_require_exact_plain_strings(real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced], field: str) -> None:
     closed, product = copy.deepcopy(real_case)
     _force(closed, field, _EqualText(getattr(closed, field)))
-    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+    _recommit_literal_roots(closed)
+    _assert_literal_roots(closed)
+    if field == "closure_producer_id":
+        expected = r"closed_input\.closure_producer_id:expected bounded nonblank text"
+    else:
+        expected = rf"closed_input\.{field}:expected lowercase sha256 digest"
+    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError, match=rf"\A{expected}\Z"):
         _check(closed, product)
 
 
@@ -835,7 +1031,7 @@ def test_checked_wrapper_cannot_bind_swapped_agreement_subject(real_case: tuple[
     closed, product = real_case
     agreement = _agreement_only(_check(closed, product))
     swapped = replace(agreement, plan_value_root=agreement.account_root, account_root=agreement.closed_input_root)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"\Achecked report subject does not match its agreement\Z"):
         FinlandCheckedActualEnactedFixedDatePlan(closed_input=closed, product=product, agreement=swapped)
 
 
@@ -843,7 +1039,7 @@ def test_checked_wrapper_cannot_bind_checker_identity_or_boundary(real_case: tup
     closed, product = real_case
     agreement = _agreement_only(_check(closed, product))
     swapped = replace(agreement, checker_id="attacker", boundary="attacker-boundary")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"\Achecked report subject does not match its agreement\Z"):
         FinlandCheckedActualEnactedFixedDatePlan(closed_input=closed, product=product, agreement=swapped)
 
 
@@ -882,7 +1078,14 @@ def test_counterfeit_reason_member_with_known_wire_value_is_not_admitted(real_ca
     corrupted_closed = copy.deepcopy(closed)
     closed_observation = corrupted_closed.relations[0].observations[0]
     _force(closed_observation, "reason_code", counterfeit)
-    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+    old_relation_roots, old_closed_root = _recommit_literal_roots(corrupted_closed)
+    assert old_relation_roots == tuple(item.relation_root for item in corrupted_closed.relations)
+    assert old_closed_root == corrupted_closed.closed_input_root
+    _assert_literal_roots(corrupted_closed)
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+        match=r"\Aclosed_input\.relations\[0\]\.observations\[0\]:unknown enum member\Z",
+    ):
         _check(corrupted_closed, product)
 
 
@@ -913,18 +1116,123 @@ def test_frozen_inputs_reject_normal_mutation_and_forced_corruption_fails_loud(r
     with pytest.raises(dataclasses.FrozenInstanceError):
         closed.law_wide_effective_date = closed.law_wide_effective_date  # ty: ignore[invalid-assignment]
     _force(closed, "closed_input_root", _root("forced-corruption"))
-    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError):
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+        match=r"\Aclosed_input\.closed_input_root:closed root does not bind fields\Z",
+    ):
         _check(closed, product)
 
 
-def test_unexpected_checker_failure_is_not_swallowed(real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced], monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("diagnostic", "case"),
+    (
+        ("unreadable slot receipts lack matching residual multiplicity", "receipts"),
+        ("closed root does not bind fields", "closed_root"),
+    ),
+)
+def test_closed_validation_rejection_guards_are_live(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+    monkeypatch: pytest.MonkeyPatch,
+    diagnostic: str,
+    case: str,
+) -> None:
+    original = checker_owner._validate_closed
+    removed = []
+
+    class RemoveClosedRejection(ast.NodeTransformer):
+        def visit_If(self, node):
+            if any(
+                isinstance(item, ast.Constant) and item.value == diagnostic
+                for item in ast.walk(node)
+            ):
+                removed.append(node)
+                return None
+            return self.generic_visit(node)
+
+    tree = RemoveClosedRejection().visit(ast.parse(inspect.getsource(original)))
+    ast.fix_missing_locations(tree)
+    assert len(removed) == 1
+    namespace = dict(vars(checker_owner))
+    exec(compile(tree, "<closed guard probe>", "exec"), namespace)
+    monkeypatch.setattr(checker_owner, "_validate_closed", namespace["_validate_closed"])
+    try:
+        with pytest.raises((AssertionError, pytest.fail.Exception)):
+            if case == "receipts":
+                test_all_crosswalk_owner_kinds_and_unreadable_receipts_are_conserved(real_case)
+            else:
+                test_stale_closed_root_is_not_trusted(real_case)
+    finally:
+        monkeypatch.setattr(checker_owner, "_validate_closed", original)
+    if case == "receipts":
+        test_all_crosswalk_owner_kinds_and_unreadable_receipts_are_conserved(real_case)
+    else:
+        test_stale_closed_root_is_not_trusted(real_case)
+
+
+@pytest.mark.parametrize(
+    ("guard", "field"),
+    (("_root", "profile_root"), ("_text", "closure_producer_id")),
+)
+def test_closed_derived_field_admission_guards_are_live(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+    monkeypatch: pytest.MonkeyPatch,
+    guard: str,
+    field: str,
+) -> None:
+    original = checker_owner._root if guard == "_root" else checker_owner._text
+
+    def disabled(value: object, *_args: object, **_kwargs: object) -> object:
+        return value
+
+    monkeypatch.setattr(checker_owner, guard, disabled)
+    try:
+        with pytest.raises((AssertionError, pytest.fail.Exception)):
+            test_closed_derived_fields_require_exact_plain_strings(real_case, field)
+    finally:
+        monkeypatch.setattr(checker_owner, guard, original)
+    test_closed_derived_fields_require_exact_plain_strings(real_case, field)
+
+
+def test_unknown_enum_member_admission_guard_is_live(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = checker_owner._observation
+    removed = []
+
+    class RemoveUnknownMemberRejection(ast.NodeTransformer):
+        def visit_If(self, node):
+            if any(
+                isinstance(item, ast.Constant) and item.value == "unknown enum member"
+                for item in ast.walk(node)
+            ):
+                removed.append(node)
+                return None
+            return self.generic_visit(node)
+
+    tree = RemoveUnknownMemberRejection().visit(ast.parse(inspect.getsource(original)))
+    ast.fix_missing_locations(tree)
+    assert len(removed) == 1
+    namespace = dict(vars(checker_owner))
+    exec(compile(tree, "<enum guard probe>", "exec"), namespace)
+    monkeypatch.setattr(checker_owner, "_observation", namespace["_observation"])
+    try:
+        with pytest.raises((AssertionError, pytest.fail.Exception)):
+            test_counterfeit_reason_member_with_known_wire_value_is_not_admitted(real_case)
+    finally:
+        monkeypatch.setattr(checker_owner, "_observation", original)
+    test_counterfeit_reason_member_with_known_wire_value_is_not_admitted(real_case)
+
+
+@pytest.mark.parametrize("error_type", (AssertionError, AttributeError, TypeError))
+def test_unexpected_checker_failure_is_not_swallowed(real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced], monkeypatch: pytest.MonkeyPatch, error_type: type[Exception]) -> None:
     closed, product = real_case
 
     def explode(_domain: str, _value: object) -> str:
-        raise AssertionError("unexpected checker failure")
+        raise error_type("unexpected checker failure")
 
     monkeypatch.setattr(checker_owner, "leaf_hash", explode)
-    with pytest.raises(AssertionError, match="unexpected checker failure"):
+    with pytest.raises(error_type, match=r"\Aunexpected checker failure\Z"):
         _check(closed, product)
 
 
@@ -951,12 +1259,13 @@ def test_reordered_product_relations_cannot_change_account_order(real_case: tupl
 
 def test_hash_seed_determinism(real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced]) -> None:
     del real_case
-    code = """from tests.test_fi_actual_enacted_fixed_date_plan_verification import build_real_closed_input
+    code = """from tests.test_fi_actual_enacted_fixed_date_plan_verification_adversarial import _base, _recommit_account_root_only
 from lawvm.finland.actual_enacted_fixed_date_plan import produce_finland_actual_enacted_fixed_date_plan
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import verify_finland_actual_enacted_fixed_date_plan
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import FinlandActualEnactedFixedDatePlanVerificationAgreement, FinlandActualEnactedFixedDatePlanVerificationDisagreement, FinlandActualEnactedFixedDatePlanDisagreementCode
-c=build_real_closed_input(); p=produce_finland_actual_enacted_fixed_date_plan(c); r=verify_finland_actual_enacted_fixed_date_plan(closed_input=c, product=p)
+c,p=_base(); r=verify_finland_actual_enacted_fixed_date_plan(closed_input=c, product=p)
 object.__setattr__(p.account, 'event_population_root', 'sha256:' + 'f' * 64)
+_recommit_account_root_only(p.account)
 bad=verify_finland_actual_enacted_fixed_date_plan(closed_input=c, product=p)
 assert type(r) is FinlandActualEnactedFixedDatePlanVerificationAgreement
 assert type(bad) is FinlandActualEnactedFixedDatePlanVerificationDisagreement
@@ -969,3 +1278,268 @@ print(r.account_root, bad.code)
         run = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True, env=env)
         outputs.append(run.stdout)
     assert outputs[0] == outputs[1] == outputs[2]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _AdmissionMutation:
+    apply: Callable[[object], None]
+    path: str
+    detail: str
+    code: FinlandActualEnactedFixedDatePlanDisagreementCode
+    encodable: bool = False
+
+
+# This test-only adapter selects fixture fields for hostile slot mutations.
+# Its dynamic values enter a production carrier only at the explicit mutation.
+def _fixture_field(owner: object, path: tuple[str | int, ...]) -> object:
+    for part in path:
+        if type(part) is int:
+            owner = owner[part]  # ty: ignore[not-subscriptable]
+        else:
+            assert type(part) is str
+            owner = getattr(owner, part)
+    return owner
+
+
+def _field_mutation(path: tuple[str | int, ...], value: object) -> Callable[[object], None]:
+    def mutate(owner: object) -> None:
+        field = path[-1]
+        assert type(field) is str
+        _force(_fixture_field(owner, path[:-1]), field, copy.deepcopy(value))
+    return mutate
+
+
+def test_positive_owner_is_admitted_before_crosswalk_sort(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+) -> None:
+    closed, product = real_case
+    _assert_literal_roots(closed)
+    bad = copy.deepcopy(closed)
+    first, second = bad.input_crosswalk[:2]
+    object.__setattr__(second, "input_ref", first.input_ref)
+    object.__setattr__(second, "source_member_order", first.source_member_order)
+    object.__setattr__(second, "owner_ref", None)
+    # The literal closed encoder requires a positive-owner join; this shape
+    # has no such preimage. Require the admission diagnostic before sorting.
+    with pytest.raises(
+        FinlandActualEnactedFixedDatePlanVerificationInvariantError,
+        match=r"\Aclosed_input\.input_crosswalk\[1\]:positive row lacks action identity\Z",
+    ):
+        verify_finland_actual_enacted_fixed_date_plan(closed_input=bad, product=product)
+    _assert_agreement(_check(closed, product))
+
+
+def test_equal_order_and_input_reference_with_distinct_actions_agrees(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+) -> None:
+    closed, _ = real_case
+    first, second = closed.relations
+    first_terminal = _included_terminal(first)
+    second_terminal = replace(
+        _included_terminal(second),
+        occurrence_id=first_terminal.occurrence_id,
+        source_member_order=first_terminal.source_member_order,
+    )
+    assert first_terminal.replace_action_root != second_terminal.replace_action_root
+    relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=second_terminal, observations=second.observations,
+    )
+    rows = tuple(
+        replace(row, input_ref=first_terminal.occurrence_id, source_member_order=first_terminal.source_member_order)
+        if row.owner_ref == second_terminal.replace_action_root else row
+        for row in closed.input_crosswalk
+    )
+    tied = FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+        w2a_binding=closed.w2a_binding, law_wide_effective_date=closed.law_wide_effective_date,
+        fact_population_root=closed.fact_population_root, population_observations=closed.population_observations,
+        relations=(first, relation), input_crosswalk=rows, residuals=closed.residuals,
+    )
+    _assert_literal_roots(tied)
+    product = produce_finland_actual_enacted_fixed_date_plan(tied)
+    assert type(product) is Produced
+    assert len(product.plan.members) == 2
+    assert len({member.member_ref for member in product.plan.members}) == 2
+    _assert_agreement(_check(tied, product))
+
+
+def test_closed_field_admission_precedes_sorting_and_projection(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+) -> None:
+    closed, product = real_case
+    primitive = FinlandActualEnactedFixedDatePlanDisagreementCode.MALFORMED_PRIMITIVE
+    cases = (
+        _AdmissionMutation(_field_mutation(("input_crosswalk", 0, "source_member_order"), "1"), "closed_input.input_crosswalk[0].source_member_order", "expected nonnegative integer", primitive, True),
+        _AdmissionMutation(_field_mutation(("input_crosswalk", 0, "input_ref"), []), "closed_input.input_crosswalk[0].input_ref", "expected lowercase sha256 digest", primitive),
+        _AdmissionMutation(_field_mutation(("input_crosswalk", 0, "owner_ref"), []), "closed_input.input_crosswalk[0].owner_ref", "expected lowercase sha256 digest", primitive),
+        _AdmissionMutation(_field_mutation(("input_crosswalk",), list(closed.input_crosswalk)), "closed_input.input_crosswalk", "expected exact tuple", primitive, True),
+        _AdmissionMutation(_field_mutation(("relations",), list(closed.relations)), "closed_input.relations", "expected exact tuple", primitive, True),
+        _AdmissionMutation(_field_mutation(("population_observations",), list(closed.population_observations)), "closed_input.population_observations", "expected exact tuple", primitive, True),
+        _AdmissionMutation(_field_mutation(("input_crosswalk", 0, "source_member_order"), 10**5000), "closed_input.input_crosswalk[0].source_member_order", "value is not canonical JSON", primitive),
+        _AdmissionMutation(_field_mutation(("relations", 0, "terminal", "affecting_work_id"), "work-\ud800"), "closed_input.relations[0].terminal.affecting_work_id", "value is not canonical JSON", primitive),
+        _AdmissionMutation(_field_mutation(("relations", 0, "terminal", "write_region", "address", "path"), (("section", "12\ud800"),)), "closed_input.relations[0].terminal.write_region.address.path[0][1]", "value is not canonical JSON", primitive),
+    )
+    _assert_literal_roots(closed)
+    # Deterministically exercise the active encoder limit, then restore it.
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(4300)
+    try:
+        for case in cases:
+            forged = copy.deepcopy(closed)
+            case.apply(forged)
+            if case.encodable:
+                _recommit_literal_roots(forged)
+                _assert_literal_roots(forged)
+            with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError) as failure:
+                _check(forged, product)
+            assert str(failure.value) == f"{case.path}:{case.detail}"
+    finally:
+        sys.set_int_max_str_digits(before)
+
+
+def test_product_field_admission_precedes_comparison(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+) -> None:
+    closed, product = real_case
+    primitive = FinlandActualEnactedFixedDatePlanDisagreementCode.MALFORMED_PRIMITIVE
+    species = FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES
+    cases = (
+        _AdmissionMutation(_field_mutation(("plan", "members"), list(product.plan.members)), "product.plan.members", "expected exact tuple", species, True),
+        _AdmissionMutation(_field_mutation(("plan", "waves"), list(product.plan.waves)), "product.plan.waves", "expected exact tuple", species, True),
+        _AdmissionMutation(_field_mutation(("plan", "waves", 0, "member_refs"), list(product.plan.waves[0].member_refs)), "product.plan.waves[0].member_refs", "expected exact tuple", species, True),
+        _AdmissionMutation(_field_mutation(("account", "relations"), list(product.account.relations)), "product.account.relations", "expected exact tuple", species, True),
+        _AdmissionMutation(_field_mutation(("account", "input_crosswalk", 0, "owner_ref"), None), "product.account.input_crosswalk[0]", "positive row lacks action identity", FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK, True),
+        _AdmissionMutation(_field_mutation(("plan", "members", 0, "source_member_order"), "1"), "product.plan.members[0].source_member_order", "expected nonnegative integer", primitive, True),
+        _AdmissionMutation(_field_mutation(("plan", "members", 0, "source_member_order"), 10**5000), "product.plan.members[0].source_member_order", "value is not canonical JSON", primitive),
+        _AdmissionMutation(_field_mutation(("plan", "members", 0, "affecting_work_id"), _EqualText(product.plan.members[0].affecting_work_id)), "product.plan.members[0].affecting_work_id", "expected bounded nonblank text", primitive, True),
+    )
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(4300)
+    try:
+        for case in cases:
+            forged = copy.deepcopy(product)
+            case.apply(forged)
+            if case.encodable:
+                _recommit_product(forged)
+            result = _check(closed, forged)
+            _assert_code(result, case.code, path=case.path)
+            assert type(result) is FinlandActualEnactedFixedDatePlanVerificationDisagreement
+            assert result.detail == case.detail
+    finally:
+        sys.set_int_max_str_digits(before)
+
+
+@pytest.mark.parametrize("side", ("closed", "product"))
+def test_required_slots_are_admitted_before_field_reads(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced], side: str,
+) -> None:
+    closed, product = real_case
+    # Each tuple denotes fixture navigation, not a stored domain address.
+    paths = (
+        (("w2a_binding", "account_root"), ("population_observations", 0, "reason_code"), ("relations", 0, "relation_root"),
+         ("relations", 0, "terminal", "occurrence_id"), ("relations", 0, "terminal", "write_region", "address"),
+         ("relations", 0, "terminal", "write_region", "address", "path"), ("input_crosswalk", 0, "owner_ref"), ("closed_input_root",))
+        if side == "closed" else
+        (("account",), ("account", "account_root"), ("plan", "members"), ("plan", "members", 0, "member_ref"),
+         ("plan", "members", 0, "write_region", "address"), ("plan", "members", 0, "write_region", "address", "path"),
+         ("plan", "waves", 0, "member_refs"), ("account", "coverage", "included_total"),
+         ("account", "relations", 0, "relation_root"), ("account", "relations", 0, "terminal", "occurrence_id"),
+         ("account", "relations", 0, "observations", 0, "reason_code"), ("account", "input_crosswalk", 0, "owner_ref"))
+    )
+    for path in paths:
+        changed_closed, changed_product = (copy.deepcopy(closed), copy.deepcopy(product))
+        field = path[-1]
+        assert type(field) is str
+        owner = changed_closed if side == "closed" else changed_product
+        object.__delattr__(_fixture_field(owner, path[:-1]), field)
+        expected_path = ("closed_input" if side == "closed" else "product") + "".join(
+            f"[{part}]" if type(part) is int else f".{part}" for part in path
+        )
+        if side == "closed":
+            with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError) as failure:
+                _check(changed_closed, changed_product)
+            assert str(failure.value) == f"{expected_path}:required field is absent"
+        else:
+            code = FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES
+            if "write_region" in path:
+                code = FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION
+            elif "observations" in path:
+                code = FinlandActualEnactedFixedDatePlanDisagreementCode.OBSERVATIONS
+            elif "terminal" in path:
+                code = FinlandActualEnactedFixedDatePlanDisagreementCode.TERMINAL
+            elif "input_crosswalk" in path:
+                code = FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK
+            result = _check(changed_closed, changed_product)
+            _assert_code(result, code, path=expected_path)
+            assert type(result) is FinlandActualEnactedFixedDatePlanVerificationDisagreement
+            assert result.detail == "required field is absent"
+    residual_closed = build_closed_case(closed, focal_terminal="included", positive_total=1, outer="U")
+    residual_product = produce_finland_actual_enacted_fixed_date_plan(residual_closed)
+    _assert_agreement(_check(residual_closed, residual_product))
+    if side == "closed":
+        object.__delattr__(residual_closed.residuals[0], "witness_commitment_root")
+        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError) as residual_failure:
+            _check(residual_closed, residual_product)
+        assert str(residual_failure.value) == "closed_input.residuals[0].witness_commitment_root:required field is absent"
+    else:
+        # Producer account and closed input may alias; corrupt a detached copy.
+        residual_product = copy.deepcopy(residual_product)
+        object.__delattr__(residual_product.account.residuals[0], "witness_commitment_root")
+        result = _check(residual_closed, residual_product)
+        _assert_code(result, FinlandActualEnactedFixedDatePlanDisagreementCode.CROSSWALK, path="product.account.residuals[0].witness_commitment_root")
+        assert type(result) is FinlandActualEnactedFixedDatePlanVerificationDisagreement
+        assert result.detail == "required field is absent"
+
+
+@pytest.mark.parametrize("field", ("checker_id", "boundary", "closed_input_root", "account_root", "plan_value_root"))
+def test_checked_wrapper_admits_agreement_scalars_before_equality(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced], field: str,
+) -> None:
+    closed, product = real_case
+    agreement = _agreement_only(_check(closed, product))
+    value = getattr(agreement, field)
+    assert type(value) is str
+    _force(agreement, field, _EqualText(value))
+    detail = "expected bounded nonblank text" if field in {"checker_id", "boundary"} else "expected lowercase sha256 digest"
+    with pytest.raises(ValueError) as failure:
+        FinlandCheckedActualEnactedFixedDatePlan(closed_input=closed, product=product, agreement=agreement)
+    assert str(failure.value) == f"malformed_primitive:checked_report.agreement.{field}:{detail}"
+
+
+@pytest.mark.parametrize("side", ("closed", "product", "agreement"))
+def test_checked_wrapper_admits_nested_carriers_before_subject_comparison(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced], side: str,
+) -> None:
+    closed, product = copy.deepcopy(real_case)
+    agreement = _agreement_only(_check(closed, product))
+    if side == "closed":
+        object.__delattr__(closed.w2a_binding, "account_root")
+        with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError) as failure:
+            FinlandCheckedActualEnactedFixedDatePlan(closed_input=closed, product=product, agreement=agreement)
+        assert str(failure.value) == "closed_input.w2a_binding.account_root:required field is absent"
+    elif side == "product":
+        _force(product, "account", None)
+        with pytest.raises(ValueError) as product_failure:
+            FinlandCheckedActualEnactedFixedDatePlan(closed_input=closed, product=product, agreement=agreement)
+        assert str(product_failure.value) == "checked report product disagrees:product_species:product.account:wrong account species"
+    else:
+        object.__delattr__(agreement, "account_root")
+        with pytest.raises(ValueError) as agreement_failure:
+            FinlandCheckedActualEnactedFixedDatePlan(closed_input=closed, product=product, agreement=agreement)
+        assert str(agreement_failure.value) == "product_species:checked_report.agreement.account_root:required field is absent"
+
+
+def test_closed_relation_root_is_admitted_before_commitment_equality(
+    real_case: tuple[FinlandActualEnactedFixedDateClosedInput, Produced],
+) -> None:
+    closed, product = copy.deepcopy(real_case)
+    _assert_literal_roots(closed)
+    _force(closed.relations[0], "relation_root", "not-a-digest")
+    # Only the target digest is malformed; refresh its enclosing commitment.
+    from tests.test_fi_actual_enacted_fixed_date_plan_verification import _wire_closed_input
+
+    _force(closed, "closed_input_root", leaf_hash(
+        "fi.actual_enacted_fixed_date_plan.closed_input.v3", _wire_closed_input(closed)
+    ))
+    with pytest.raises(FinlandActualEnactedFixedDatePlanVerificationInvariantError) as failure:
+        _check(closed, product)
+    assert str(failure.value) == "closed_input.relations[0].relation_root:expected lowercase sha256 digest"
