@@ -1854,6 +1854,26 @@ def _nested_phase_b_callables(node: ast.AST) -> list[ast.FunctionDef | ast.Async
     return nested
 
 
+def _phase_b_method_parameters(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    owner: str | None,
+    root_ids: set[int],
+) -> tuple[ast.arg, ...]:
+    parameters = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+    if owner is None or id(node) not in root_ids:
+        return parameters
+    decorators = {
+        decorator.id
+        for decorator in node.decorator_list
+        if isinstance(decorator, ast.Name)
+    }
+    implicit_parameter_count = 0 if "staticmethod" in decorators else 1
+    if "classmethod" in decorators:
+        implicit_parameter_count = 1
+    return parameters[implicit_parameter_count:]
+
+
 def _phase_b_key_lambda_is_projection(node: ast.Lambda, parents: dict[int, ast.AST]) -> bool:
     parameters = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
     if len(parameters) != 1 or node.args.vararg is not None or node.args.kwarg is not None:
@@ -1882,6 +1902,20 @@ def _assert_phase_b_structure(source: str) -> None:
     parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     source_is_module = source == Path(plan_owner.__file__).read_text()
     sentinel_line, body = _phase_b_region(tree, source)
+    module_level_compound_types = (
+        ast.If,
+        ast.For,
+        ast.AsyncFor,
+        ast.While,
+        ast.Try,
+        ast.TryStar,
+        ast.With,
+        ast.AsyncWith,
+        ast.Match,
+    )
+    assert not any(isinstance(node, module_level_compound_types) for node in body), (
+        "phase-B has an unsupported module-level compound statement"
+    )
     phase_a_starts = [
         index + 1 for index, line in enumerate(source.splitlines()) if line.strip() == "# _FIXED_DATE_PHASE_A_SENTINEL"
     ]
@@ -1948,9 +1982,7 @@ def _assert_phase_b_structure(source: str) -> None:
         if isinstance(node, ast.Lambda):
             assert _phase_b_key_lambda_is_projection(node, parents), "phase-B lambda is not a key attribute projection"
         else:
-            parameters = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
-            if owner is not None and id(node) in root_ids:
-                parameters = parameters[1:]
+            parameters = _phase_b_method_parameters(node, owner=owner, root_ids=root_ids)
             assert node.returns is not None and all(parameter.annotation is not None for parameter in parameters), (
                 "phase-B callable annotations are incomplete"
             )
@@ -2106,6 +2138,30 @@ def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFi
 """
     with pytest.raises(AssertionError, match="incomplete"):
         _assert_phase_b_structure(fixture)
+
+
+def test_phase_b_wall_negative_meta_test_rejects_unannotated_static_method() -> None:
+    source = Path(plan_owner.__file__).read_text()
+    static_probe = source.replace(
+        "    def assert_integrity(self) -> None:",
+        "    @staticmethod\n"
+        "    def review_probe(unannotated) -> None:\n"
+        "        pass\n\n"
+        "    def assert_integrity(self) -> None:",
+    )
+    with pytest.raises(AssertionError, match="incomplete"):
+        _assert_phase_b_structure(static_probe)
+
+
+def test_phase_b_wall_negative_meta_test_rejects_module_level_compound_callable() -> None:
+    source = Path(plan_owner.__file__).read_text()
+    conditional_probe = source + (
+        "\nif False:\n"
+        "    def review_probe(value: SourceWitnessRecord) -> None:\n"
+        "        pass\n"
+    )
+    with pytest.raises(AssertionError, match="module-level compound"):
+        _assert_phase_b_structure(conditional_probe)
 
 
 def test_planner_vocabulary_uses_ordinary_enum() -> None:
