@@ -97,7 +97,7 @@ references explain this bounded checker; they do not grant replay authority.
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Never, TypeVar, cast
+from typing import Never, TypeGuard, TypeVar
 
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.actual_enacted_fixed_date_plan import (
@@ -155,6 +155,27 @@ _PRODUCER_ID = "lawvm.finland.actual_enacted_fixed_date_plan_producer.v2"
 def _is_exact(value: object, *species: type) -> bool:
     """Admit exact runtime species without invoking supplied equality or hashing."""
     return any(type(value) is candidate for candidate in species)
+
+
+def _is_produced(value: Produced | PlanUnavailable | PlanContradicted) -> TypeGuard[Produced]:
+    """Static narrowing only; the runtime decision is the identity predicate.
+
+    A positive result states exactly what ``_is_exact`` proves: the runtime
+    species is ``Produced`` itself. It establishes no semantic validity.
+    """
+    return _is_exact(value, Produced)
+
+
+def _is_included_terminal(
+    value: IncludedFixedDateOccurrence
+    | ExcludedHistoryDomain
+    | ExcludedApplicability
+    | UnavailableFixedDateFact
+    | ContradictedFixedDateFact
+    | InvalidBoundaryInput,
+) -> TypeGuard[IncludedFixedDateOccurrence]:
+    """Static narrowing only; the runtime decision is the identity predicate."""
+    return _is_exact(value, IncludedFixedDateOccurrence)
 
 
 class FinlandActualEnactedFixedDatePlanDisagreementCode(Enum):
@@ -238,9 +259,8 @@ class FinlandCheckedActualEnactedFixedDatePlan:
         account = product.account
         if not _is_exact(account, FinlandActualEnactedFixedDatePlanAccount):
             raise TypeError("checked report requires exact account species")
-        if _is_exact(product, Produced):
-            produced = cast(Produced, product)
-            if not _is_exact(produced.plan, FinlandActualEnactedFixedDatePlan):
+        if _is_produced(product):
+            if not _is_exact(product.plan, FinlandActualEnactedFixedDatePlan):
                 raise TypeError("checked report requires exact plan species")
         closed_input_root = _root(
             self.closed_input.closed_input_root, "checked_report.closed_input.closed_input_root", True
@@ -255,9 +275,9 @@ class FinlandCheckedActualEnactedFixedDatePlan:
             else _root(account.plan_value_root, "checked_report.product.account.plan_value_root", True)
         )
         plan_value_root = None
-        if _is_exact(product, Produced):
+        if _is_produced(product):
             plan_value_root = _root(
-                cast(Produced, product).plan.plan_value_root, "checked_report.product.plan.plan_value_root", True
+                product.plan.plan_value_root, "checked_report.product.plan.plan_value_root", True
             )
         elif account_plan_root is not None:
             raise ValueError("checked report plan root does not match its result")
@@ -867,14 +887,13 @@ def _terminal_fields(
     occurrence = _root(terminal.occurrence_id, f"{path}.occurrence_id", product)
     action = _root(terminal.replace_action_root, f"{path}.replace_action_root", product)
     included: _IncludedTerminalFields | None = None
-    if _is_exact(terminal, IncludedFixedDateOccurrence):
-        included_terminal = cast(IncludedFixedDateOccurrence, terminal)
+    if _is_included_terminal(terminal):
         included = _IncludedTerminalFields(
-            _text(included_terminal.affecting_work_id, f"{path}.affecting_work_id", product),
-            _text(included_terminal.affected_work_id, f"{path}.affected_work_id", product),
-            _address(included_terminal.write_region, f"{path}.write_region", product),
-            _integer(included_terminal.source_member_order, f"{path}.source_member_order", product),
-            _root(included_terminal.source_use_evidence_root, f"{path}.source_use_evidence_root", product),
+            _text(terminal.affecting_work_id, f"{path}.affecting_work_id", product),
+            _text(terminal.affected_work_id, f"{path}.affected_work_id", product),
+            _address(terminal.write_region, f"{path}.write_region", product),
+            _integer(terminal.source_member_order, f"{path}.source_member_order", product),
+            _root(terminal.source_use_evidence_root, f"{path}.source_use_evidence_root", product),
         )
     return _CheckedTerminal(occurrence, action, terminal_type, included)
 
@@ -2057,20 +2076,20 @@ def verify_finland_actual_enacted_fixed_date_plan(
                 "wrong account species",
             )
         if expected.reason is FinlandActualEnactedFixedDatePlanResultReason.PRODUCED:
-            if not _is_exact(product, Produced):
+            if _is_produced(product):
+                if not _is_exact(product.plan, FinlandActualEnactedFixedDatePlan):
+                    _bad(
+                        FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
+                        "product.plan",
+                        "wrong plan species",
+                    )
+                _check_product_plan(product.plan, expected)
+            else:
                 _bad(
                     FinlandActualEnactedFixedDatePlanDisagreementCode.OUTER,
                     "product",
                     "produced subject has non-produced result",
                 )
-            produced = cast(Produced, product)
-            if not _is_exact(produced.plan, FinlandActualEnactedFixedDatePlan):
-                _bad(
-                    FinlandActualEnactedFixedDatePlanDisagreementCode.PRODUCT_SPECIES,
-                    "product.plan",
-                    "wrong plan species",
-                )
-            _check_product_plan(produced.plan, expected)
         _check_product_account(account, expected)
         if expected.reason is FinlandActualEnactedFixedDatePlanResultReason.PRODUCED:
             # The plan has already established the semantic membership/wave

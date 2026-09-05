@@ -914,6 +914,55 @@ def test_checker_species_ast_ratchet_rejects_bypass_probes(probe: str, rule: str
         _assert_identity_only_species_admission(probe)
 
 
+def _assert_no_cast(source: str) -> None:
+    """Static narrowing must follow the identity predicate, never a cast."""
+    tree = ast.parse(source)
+    cast_calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == "cast")
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == "cast")
+        )
+    ]
+    assert not cast_calls, "cast() does not establish species; narrow through the identity predicate"
+    cast_imports = [
+        alias
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "typing"
+        for alias in node.names
+        if alias.name == "cast"
+    ]
+    assert not cast_imports, "typing.cast must not be imported by the checker"
+
+
+def test_checker_has_no_cast() -> None:
+    _assert_no_cast(inspect.getsource(checker_owner))
+
+
+@pytest.mark.parametrize(
+    "probe",
+    (
+        """
+from typing import cast
+
+def _probe(value):
+    return cast(str, value)
+""",
+        """
+import typing
+
+def _probe(value):
+    return typing.cast(str, value)
+""",
+    ),
+)
+def test_checker_no_cast_ratchet_rejects_probe(probe: str) -> None:
+    with pytest.raises(AssertionError, match="cast"):
+        _assert_no_cast(probe)
+
+
 def test_product_species_admission_does_not_hash_supplied_class(
     primary_closed: FinlandActualEnactedFixedDateClosedInput,
 ) -> None:
