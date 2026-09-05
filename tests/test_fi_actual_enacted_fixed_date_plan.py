@@ -75,7 +75,10 @@ from lawvm.finland.effective_date_authority import (
     qualify_fixed_entry_into_force_authority,
 )
 from lawvm.finland.johtolause.surface_model import MetaClauseScope
-from lawvm.finland.process_acquisition import FiSourceWitnessProjection
+from lawvm.finland.process_acquisition import (
+    FiSourceWitnessProjection,
+    project_fi_source_witness,
+)
 from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
     FinlandFixedDatePlanRouteAdmissionError,
@@ -88,14 +91,17 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     verify_finland_actual_enacted_fixed_date_plan,
 )
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
+from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.structural_replace_transition import (
     FinlandStructuralReplaceTransitionPopulation,
 )
 from tests.test_fi_compiled_exact_section_replace import (
     _ProcessRouteSurface,
     _all_unavailable_population,
+    _install_preseal_side_effect_traps,
     _request,
     _run_process_route,
+    _selected_route_cases,
 )
 from tests.test_fi_effective_date_authority import _cross_act_xml
 
@@ -502,6 +508,136 @@ def _assert_public_route_block(
     return caught_error
 
 
+def _assert_unavailable_current_record_route_block(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    request: FinlandSourceFormulaOccurrenceRequest,
+    gate_function: typing.Callable[..., object] | None = None,
+) -> FinlandFixedDatePlanRouteBlocked:
+    """Assert the receiving route refuses a live unavailable source record."""
+
+    original_gate = process_pipeline._check_fixed_date_plan_route_entry
+    captured: dict[str, object] = {}
+    patch = pytest.MonkeyPatch()
+
+    def gate(**kwargs: object) -> None:
+        unavailable = project_fi_source_witness(
+            amendment_id=typing.cast(str, kwargs["current_amendment_id"]),
+            source_model=typing.cast(AmendmentSourceModel, kwargs["source_model"]),
+            read_witness=None,
+            source_admission=None,
+        )
+        assert type(unavailable) is FiSourceWitnessProjection
+        assert unavailable.record is None
+        assert len(unavailable.residuals) == 1
+        assert unavailable.residuals[0].code == "fi_source_witness_lane_locator_unavailable"
+        assert unavailable.residuals[0].blocking
+        captured["projection"] = unavailable
+        captured["checked_handoff"] = kwargs["checked_handoff"]
+        captured["checked_plan"] = kwargs["checked_plan"]
+        changed = dict(kwargs)
+        changed["source_witness_projection"] = unavailable
+        checked_gate = typing.cast(
+            typing.Callable[..., object],
+            gate_function if gate_function is not None else original_gate,
+        )
+        assert checked_gate(**changed) is None
+
+    patch.setattr(process_pipeline, "_check_fixed_date_plan_route_entry", gate)
+    counts = _install_preseal_side_effect_traps(patch)
+    try:
+        with pytest.raises(FinlandFixedDatePlanRouteBlocked) as caught:
+            _run_process_route(
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                request=request,
+                member_sink_present=True,
+            )
+        error = caught.value
+        assert error.reason is FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT
+        assert error.field_path == (
+            "route_entry.current_source_work.source_witness_projection.record"
+        )
+        projection = typing.cast(FiSourceWitnessProjection, captured["projection"])
+        assert repr(projection.residuals) in error.detail
+        assert "fi_source_witness_lane_locator_unavailable" in error.detail
+        assert error.checked_handoff is captured["checked_handoff"]
+        assert error.checked_plan is captured["checked_plan"]
+        checked_plan = captured["checked_plan"]
+        assert type(checked_plan.product) is Produced
+        assert error.checked_plan.product.account is checked_plan.product.account
+        coverage = error.checked_handoff.account.coverage
+        assert coverage.member_terminal_total == coverage.input_member_total
+        assert coverage.positive_terminal_total + coverage.non_positive_terminal_total == coverage.member_terminal_total
+        assert coverage.upstream_residual_terminal_total == coverage.upstream_residual_input_total
+        assert coverage.output_terminal_total == coverage.member_terminal_total + coverage.upstream_residual_terminal_total
+        assert counts == {"seal": 0, "consumer": 0, "fold": 0}
+        return error
+    finally:
+        patch.undo()
+
+
+def _assert_faithful_unavailable_plan_route_block(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    request: FinlandSourceFormulaOccurrenceRequest,
+) -> FinlandFixedDatePlanRouteBlocked:
+    """Build and receive one exact PlanUnavailable witness through the route."""
+
+    original_builder = process_pipeline._build_checked_fixed_date_plan
+    original_gate = process_pipeline._check_fixed_date_plan_route_entry
+    captured: dict[str, object] = {}
+    patch = pytest.MonkeyPatch()
+
+    def build(**kwargs: object) -> object:
+        source_model = typing.cast(AmendmentSourceModel, kwargs["source_model"])
+        unavailable = project_fi_source_witness(
+            amendment_id=source_model.source_ref,
+            source_model=source_model,
+            read_witness=None,
+            source_admission=None,
+        )
+        assert type(unavailable) is FiSourceWitnessProjection
+        assert unavailable.record is None
+        assert unavailable.residuals[0].blocking
+        captured["projection"] = unavailable
+        changed = dict(kwargs)
+        changed["source_witness_projection"] = unavailable
+        checked_builder = typing.cast(typing.Callable[..., object], original_builder)
+        return checked_builder(**changed)
+
+    def gate(**kwargs: object) -> None:
+        unavailable = captured.get("projection")
+        assert type(unavailable) is FiSourceWitnessProjection
+        checked_plan = typing.cast(FinlandCheckedActualEnactedFixedDatePlan, kwargs["checked_plan"])
+        assert type(checked_plan.product) is PlanUnavailable
+        changed = dict(kwargs)
+        changed["source_witness_projection"] = unavailable
+        checked_gate = typing.cast(typing.Callable[..., object], original_gate)
+        assert checked_gate(**changed) is None
+
+    patch.setattr(process_pipeline, "_build_checked_fixed_date_plan", build)
+    patch.setattr(process_pipeline, "_check_fixed_date_plan_route_entry", gate)
+    counts = _install_preseal_side_effect_traps(patch)
+    try:
+        with pytest.raises(FinlandFixedDatePlanRouteBlocked) as caught:
+            _run_process_route(
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                request=request,
+                member_sink_present=True,
+            )
+        error = caught.value
+        assert error.reason is FinlandFixedDatePlanRouteBlockReason.PLAN_UNAVAILABLE
+        assert error.field_path == "route_entry.outer_result"
+        assert counts == {"seal": 0, "consumer": 0, "fold": 0}
+        return error
+    finally:
+        patch.undo()
+
+
 def _assert_public_realization_block(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -808,6 +944,75 @@ def test_public_route_rejects_current_source_work_before_seal(
         reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
         field_path="route_entry.current_source_work",
     )
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_public_route_rejects_unavailable_current_source_record_before_seal(
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+) -> None:
+    _assert_unavailable_current_record_route_block(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+    )
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_public_route_preserves_faithful_current_context_plan_unavailable(
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+) -> None:
+    _assert_faithful_unavailable_plan_route_block(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+    )
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_route_guard_removal_meta_unavailable_current_source_record(
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+) -> None:
+    field_path = "route_entry.current_source_work.source_witness_projection.record"
+    _assert_unavailable_current_record_route_block(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+    )
+    removed_gate = _route_gate_without_guard(field_path)
+    try:
+        with pytest.raises(
+            AssertionError, match="route seal was entered after a pre-seal refusal"
+        ):
+            _assert_unavailable_current_record_route_block(
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                request=source_request,
+                gate_function=removed_gate,
+            )
+    finally:
+        _assert_unavailable_current_record_route_block(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            request=source_request,
+        )
 
 
 def test_public_route_rejects_report_binding_before_seal(
@@ -1198,6 +1403,7 @@ def test_fixed_date_route_guard_liveness_meta_contract() -> None:
     for field_path in (
         "route_entry.live_w2a_subject.account_source_population_root",
         "route_entry.current_source_work",
+        "route_entry.current_source_work.source_witness_projection.record",
         "route_entry.report_binding",
         "route_entry.outer_result",
         "route_entry.upstream_residuals",

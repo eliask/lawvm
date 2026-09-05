@@ -1017,6 +1017,20 @@ def _check_fixed_date_plan_route_entry(
             field_path="route_entry.current_source_work",
             detail="population, acquired source, and witness do not join the current amendment/work",
         )
+    # A Produced plan requires the current acquired record before any optional
+    # record join.  Non-produced plans retain their outer-result diagnostic;
+    # an unavailable current witness cannot admit an earlier Produced plan.
+    if record is None and type(product) is Produced:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+            field_path="route_entry.current_source_work.source_witness_projection.record",
+            detail=(
+                "Produced plan requires the current acquired source-witness record; "
+                f"source_witness_projection.residuals={source_witness_projection.residuals!r}"
+            ),
+        )
     if record is not None:
         from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 
