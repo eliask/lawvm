@@ -9,8 +9,9 @@ compile projection, apply, temporal postprocessing, and failed-op governance.
 import hashlib
 import logging
 from collections.abc import Callable
-from dataclasses import replace
-from typing import TYPE_CHECKING, TypeVar
+from dataclasses import dataclass, replace
+from datetime import date
+from typing import TYPE_CHECKING, NoReturn, TypeVar
 
 if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
@@ -27,8 +28,12 @@ if TYPE_CHECKING:
         FiDryRunTransitionVerificationResult,
     )
     from lawvm.finland.fi_substitutions_occurrence import FiOccurrenceResult
+    from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionPopulation,
+    )
 
 from lawvm.core.compile_result import StrictProfile
+from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
 from lawvm.core.invariant_surface_matrix import (
     FI_REPLAY_FOLD_SURFACE,
     project_transition_detector_findings,
@@ -86,7 +91,33 @@ from lawvm.finland.citation_routing import (
     johtolause_cited_target_ids,
 )
 from lawvm.finland.compile_amendment import compile_amendment_ops
+from lawvm.finland.actual_enacted_fixed_date_plan import (
+    FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE,
+    FinlandActualEnactedFixedDateFactInput,
+    FinlandActualEnactedFixedDateFactPopulation,
+    FinlandActualEnactedFixedDateClosureProposition,
+    FinlandActualEnactedFixedDateClosureReason,
+    FinlandActualEnactedFixedDateClosedInput,
+    FinlandActualEnactedFixedDatePlan,
+    FinlandActualEnactedFixedDatePlanAccount,
+    FinlandActualEnactedFixedDatePlanInput,
+    FinlandActualEnactedFixedDateW2ABinding,
+    FinlandPlanComputationStatus,
+    IncludedFixedDateOccurrence,
+    PlanContradicted,
+    PlanUnavailable,
+    Produced,
+    close_finland_actual_enacted_fixed_date_plan_input,
+    produce_finland_actual_enacted_fixed_date_plan,
+)
+from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
+    FinlandActualEnactedFixedDatePlanVerificationAgreement,
+    FinlandActualEnactedFixedDatePlanVerificationDisagreement,
+    FinlandCheckedActualEnactedFixedDatePlan,
+    verify_finland_actual_enacted_fixed_date_plan,
+)
 from lawvm.finland.compiled_exact_section_replace import (
+    CompiledExactSectionReplace,
     adapt_finland_amendment_member_effect_population,
 )
 from lawvm.finland.compiled_exact_section_replace_verification import (
@@ -101,6 +132,11 @@ from lawvm.finland.elaboration_rule_dispatch import (
     run_registered_elaboration_stage,
     validate_elaboration_pipeline,
 )
+from lawvm.finland.effective_date_authority import (
+    FixedEntryIntoForceAuthority,
+    FixedEntryIntoForceQualification,
+    FixedEntryIntoForceQualificationStatus,
+)
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.frontend_compile import (
     build_target_version_recovery_binding_set,
@@ -114,7 +150,10 @@ from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_SAMPLED,
 )
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
-from lawvm.finland.process_acquisition import ProcessAcquisitionContext
+from lawvm.finland.process_acquisition import (
+    FiSourceWitnessProjection,
+    ProcessAcquisitionContext,
+)
 from lawvm.finland.process_apply_fold import normalize_process_apply_fold
 from lawvm.finland.process_apply_projection import ProcessApplyProjectionContext
 from lawvm.finland.process_call import ResolvedProcessAmendmentCall, resolve_process_amendment_call
@@ -127,13 +166,20 @@ from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
     FinlandCompiledExactSectionReplaceHandoffDisagreement,
     FinlandCompiledExactSectionReplaceUnknownVerificationResult,
+    FinlandFixedDatePlanRouteAdmissionError,
+    FinlandFixedDatePlanRouteBlockReason,
+    FinlandFixedDatePlanRouteBlocked,
+    FinlandFixedDatePlanRouteDisagreement,
     ProcessAmendmentSinks,
     ProcessResultBuilder,
 )
 from lawvm.finland.process_route_rejection import ProcessRouteRejectionContext
 from lawvm.finland.process_runtime import build_process_runtime
 from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
-from lawvm.finland.process_temporal_authority import ProcessTemporalAuthorityContext
+from lawvm.finland.process_temporal_authority import (
+    AmendmentTemporalAuthority,
+    ProcessTemporalAuthorityContext,
+)
 from lawvm.finland.process_temporal_postprocessing import ProcessTemporalPostprocessContext
 from lawvm.finland.fi_validation_traversal import validation_traversal_boundary
 from lawvm.finland.payload_realization_audit import payload_realization_findings
@@ -204,6 +250,23 @@ from lawvm.finland.vts import extract_vts_repeals_fallback
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _FixedDatePlanRouteOccurrenceIdentity:
+    """One occurrence/action identity used for multiplicity joins."""
+
+    occurrence_id: str
+    replace_action_root: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _FixedDatePlanRouteOrderRow:
+    """One source-order coordinate and its occurrence/action identity."""
+
+    source_order: int
+    occurrence: _FixedDatePlanRouteOccurrenceIdentity
+
 
 def _payload_free_operation_for_expression_gap(rop: ResolvedOp) -> bool:
     """Return whether a typed FI operation needs no missing body payload.
@@ -523,12 +586,16 @@ def _finish_process_amendment(
     return result
 
 
-def _retain_checked_compiled_exact_section_replace(
+def _construct_checked_compiled_exact_section_replace(
     *,
     population: "FinlandAmendmentMemberEffectPopulation",
-    result_builder: ProcessResultBuilder,
-) -> None:
-    """Construct, independently check, and retain one process-local result."""
+) -> FinlandCheckedCompiledExactSectionReplace:
+    """Construct and independently check one local W2A handoff.
+
+    The checked report is returned to the selected route as an ordinary local
+    value.  No process-result builder, slot, sink, or reusable capability is
+    involved.
+    """
 
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
@@ -538,7 +605,18 @@ def _retain_checked_compiled_exact_section_replace(
     )
 
     if type(population) is not FinlandAmendmentMemberEffectPopulation:
-        raise TypeError("compiled Replace route population must be exactly typed")
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_POPULATION_SPECIES",
+            "population",
+            "supply FinlandAmendmentMemberEffectPopulation",
+        )
+    if not population.members:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_EMPTY_POPULATION",
+            "population.members",
+            "supply the complete non-empty selected member-effect population",
+            0,
+        )
     check_finland_amendment_member_effect_population(population)
     account = adapt_finland_amendment_member_effect_population(
         checked_population=population,
@@ -548,13 +626,10 @@ def _retain_checked_compiled_exact_section_replace(
         product=account,
     )
     if type(verification) is FinlandCompiledExactSectionReplaceVerificationAgreement:
-        result_builder.retain_checked_compiled_exact_section_replace(
-            FinlandCheckedCompiledExactSectionReplace(
-                account=account,
-                agreement=verification,
-            )
+        return FinlandCheckedCompiledExactSectionReplace(
+            account=account,
+            agreement=verification,
         )
-        return
     if type(verification) is FinlandCompiledExactSectionReplaceVerificationDisagreement:
         raise FinlandCompiledExactSectionReplaceHandoffDisagreement(verification)
     raise FinlandCompiledExactSectionReplaceUnknownVerificationResult(
@@ -562,6 +637,951 @@ def _retain_checked_compiled_exact_section_replace(
         f"checker returned {type(verification).__module__}."
         f"{type(verification).__qualname__}"
     )
+
+
+def _raise_fixed_date_plan_route_block(
+    *,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    reason: FinlandFixedDatePlanRouteBlockReason,
+    field_path: str,
+    detail: str,
+    sealed_population: "FinlandStructuralReplaceTransitionPopulation | None" = None,
+) -> NoReturn:
+    """Raise the one typed refusal used by the fixed-date route gate."""
+
+    if sealed_population is None:
+        raise FinlandFixedDatePlanRouteBlocked(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=reason,
+            field_path=field_path,
+            detail=detail,
+        )
+    from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionPopulation,
+    )
+
+    if type(sealed_population) is not FinlandStructuralReplaceTransitionPopulation:
+        raise TypeError("sealed population must be exactly typed")
+    raise FinlandFixedDatePlanRouteBlocked(
+        checked_handoff=checked_handoff,
+        checked_plan=checked_plan,
+        reason=reason,
+        field_path=field_path,
+        detail=detail,
+        sealed_population=sealed_population,
+    )
+
+
+def _raise_fixed_date_plan_route_admission(
+    diagnostic_code: str,
+    field_path: str,
+    repair: str,
+    actual_cardinality: int | None = None,
+) -> NoReturn:
+    raise FinlandFixedDatePlanRouteAdmissionError(
+        diagnostic_code,
+        field_path,
+        repair,
+        actual_cardinality,
+    )
+
+
+def _build_checked_fixed_date_plan(
+    *,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    source_model: AmendmentSourceModel,
+    source_witness_projection: FiSourceWitnessProjection,
+    qualification: FixedEntryIntoForceQualification | None,
+    temporal_authority: AmendmentTemporalAuthority,
+) -> FinlandCheckedActualEnactedFixedDatePlan:
+    """Close, produce, verify once, and wrap one exact local W2A input."""
+
+    if type(checked_handoff) is not FinlandCheckedCompiledExactSectionReplace:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_HANDOFF_SPECIES",
+            "checked_handoff",
+            "supply the exact checked W2A handoff before closing the plan",
+        )
+    if type(source_model) is not AmendmentSourceModel:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_SOURCE_MODEL_SPECIES",
+            "source_model",
+            "supply the acquired AmendmentSourceModel before closing the plan",
+        )
+    if type(source_witness_projection) is not FiSourceWitnessProjection:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_SOURCE_WITNESS_SPECIES",
+            "source_witness_projection",
+            "supply the acquired FiSourceWitnessProjection before closing the plan",
+        )
+    if qualification is not None and type(qualification) is not FixedEntryIntoForceQualification:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_QUALIFICATION_SPECIES",
+            "qualification",
+            "supply the source-model FixedEntryIntoForceQualification or None",
+        )
+    if type(temporal_authority) is not AmendmentTemporalAuthority:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_TEMPORAL_AUTHORITY_SPECIES",
+            "temporal_authority",
+            "supply the current AmendmentTemporalAuthority before closing the plan",
+        )
+
+    facts = tuple(
+        FinlandActualEnactedFixedDateFactInput.from_occurrence(
+            occurrence=terminal,
+            source_witness=source_witness_projection,
+            qualification=qualification,
+        )
+        for terminal in checked_handoff.account.member_terminals
+        if type(terminal) is CompiledExactSectionReplace
+    )
+    plan_input = FinlandActualEnactedFixedDatePlanInput(
+        checked_handoff=checked_handoff,
+        date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(facts),
+        law_wide_effective_date=temporal_authority.effective_date,
+        profile=FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE,
+        policy=DEFAULT_ENACTED_CONTEXT,
+    )
+    closed_input = close_finland_actual_enacted_fixed_date_plan_input(plan_input)
+    if type(closed_input) is not FinlandActualEnactedFixedDateClosedInput:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_CLOSED_INPUT_SPECIES",
+            "closed_input",
+            "return the exact FinlandActualEnactedFixedDateClosedInput",
+        )
+    product = produce_finland_actual_enacted_fixed_date_plan(closed_input)
+    if (
+        type(product) is not Produced
+        and type(product) is not PlanUnavailable
+        and type(product) is not PlanContradicted
+    ):
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PRODUCT_SPECIES",
+            "product",
+            "return Produced, PlanUnavailable, or PlanContradicted before verification",
+        )
+    verification = verify_finland_actual_enacted_fixed_date_plan(
+        closed_input=closed_input,
+        product=product,
+    )
+    if type(verification) is FinlandActualEnactedFixedDatePlanVerificationDisagreement:
+        raise FinlandFixedDatePlanRouteDisagreement(
+            disagreement=verification,
+            checked_handoff=checked_handoff,
+            closed_input=closed_input,
+            product=product,
+        )
+    if type(verification) is not FinlandActualEnactedFixedDatePlanVerificationAgreement:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_UNKNOWN_VERIFICATION_RESULT",
+            "plan_verification",
+            "return the exact typed plan Agreement or Disagreement",
+        )
+    checked_plan = FinlandCheckedActualEnactedFixedDatePlan(
+        closed_input=closed_input,
+        product=product,
+        agreement=verification,
+    )
+    return checked_plan
+
+
+def _check_fixed_date_plan_route_entry(
+    *,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    population: "FinlandAmendmentMemberEffectPopulation",
+    source_model: AmendmentSourceModel,
+    source_witness_projection: FiSourceWitnessProjection,
+    qualification: FixedEntryIntoForceQualification | None,
+    temporal_authority: AmendmentTemporalAuthority,
+    current_amendment_id: str,
+    current_affected_work_id: str,
+) -> None:
+    """Admit the checked fixed-date route against the live W2A population.
+
+    This is an entry gate, not a capability.  It checks the pre-seal
+    relations; realization of the remaining relation is checked immediately
+    after the unchanged transition seal by the local companion below.  No
+    input population is sorted or filtered for the seal.
+    """
+
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+        FinlandAmendmentMemberDisposition,
+    )
+    from lawvm.finland.compiled_exact_section_replace import (
+        CompiledExactSectionReplace,
+        FinlandCompiledExactSectionReplaceAccount,
+    )
+
+    if type(checked_plan) is not FinlandCheckedActualEnactedFixedDatePlan:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_CHECKED_PLAN_SPECIES",
+            "checked_plan",
+            "supply FinlandCheckedActualEnactedFixedDatePlan",
+        )
+    if type(checked_handoff) is not FinlandCheckedCompiledExactSectionReplace:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_HANDOFF_SPECIES",
+            "checked_handoff",
+            "supply FinlandCheckedCompiledExactSectionReplace",
+        )
+    if type(population) is not FinlandAmendmentMemberEffectPopulation:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_POPULATION_SPECIES",
+            "population",
+            "supply FinlandAmendmentMemberEffectPopulation",
+        )
+    if type(source_model) is not AmendmentSourceModel:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_SOURCE_MODEL_SPECIES",
+            "source_model",
+            "supply the acquired AmendmentSourceModel",
+        )
+    if type(source_witness_projection) is not FiSourceWitnessProjection:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_SOURCE_WITNESS_SPECIES",
+            "source_witness_projection",
+            "supply the acquired FiSourceWitnessProjection",
+        )
+    if qualification is not None and type(qualification) is not FixedEntryIntoForceQualification:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_QUALIFICATION_SPECIES",
+            "qualification",
+            "supply the source-model FixedEntryIntoForceQualification or None",
+        )
+    if type(temporal_authority) is not AmendmentTemporalAuthority:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_TEMPORAL_AUTHORITY_SPECIES",
+            "temporal_authority",
+            "supply the current AmendmentTemporalAuthority",
+        )
+    if type(current_amendment_id) is not str or not current_amendment_id.strip():
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_CURRENT_AMENDMENT_SPECIES",
+            "current_amendment_id",
+            "supply the acquired amendment identifier",
+        )
+    if type(current_affected_work_id) is not str or not current_affected_work_id.strip():
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_CURRENT_WORK_SPECIES",
+            "current_affected_work_id",
+            "supply the current target work identifier",
+        )
+
+    account = checked_handoff.account
+    checked_input = checked_plan.closed_input
+    product = checked_plan.product
+    agreement = checked_plan.agreement
+    if type(account) is not FinlandCompiledExactSectionReplaceAccount:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_ACCOUNT_SPECIES",
+            "checked_handoff.account",
+            "supply the exact compiled Replace account",
+        )
+    if type(checked_input) is not FinlandActualEnactedFixedDateClosedInput:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_CLOSED_INPUT_SPECIES",
+            "checked_plan.closed_input",
+            "supply the exact closed fixed-date plan input",
+        )
+    binding = checked_input.w2a_binding
+    if type(binding) is not FinlandActualEnactedFixedDateW2ABinding:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_W2A_BINDING_SPECIES",
+            "checked_plan.closed_input.w2a_binding",
+            "supply the exact fixed-date W2A binding",
+        )
+    if (
+        type(product) is not Produced
+        and type(product) is not PlanUnavailable
+        and type(product) is not PlanContradicted
+    ):
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PRODUCT_SPECIES",
+            "checked_plan.product",
+            "supply Produced, PlanUnavailable, or PlanContradicted",
+        )
+    if type(product.account) is not FinlandActualEnactedFixedDatePlanAccount:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PLAN_ACCOUNT_SPECIES",
+            "checked_plan.product.account",
+            "supply the exact fixed-date plan account",
+        )
+    if type(agreement) is not FinlandActualEnactedFixedDatePlanVerificationAgreement:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PLAN_AGREEMENT_SPECIES",
+            "checked_plan.agreement",
+            "supply the exact fixed-date plan verification Agreement",
+        )
+
+    # Live W2A subject: the three roots/four cardinalities carried by the
+    # closed binding must all name this exact population.
+    if account.source_population.population_root != population.population_root:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+            field_path="route_entry.live_w2a_subject.account_source_population_root",
+            detail="compiled account source population is not the live population",
+        )
+    live_binding = FinlandActualEnactedFixedDateW2ABinding(
+        checked_population_root=population.population_root,
+        successful_population_root=account.successful_population_root,
+        account_root=account.account_root,
+        input_member_total=account.coverage.input_member_total,
+        positive_terminal_total=account.coverage.positive_terminal_total,
+        non_positive_terminal_total=account.coverage.non_positive_terminal_total,
+        upstream_residual_terminal_total=account.coverage.upstream_residual_terminal_total,
+    )
+    binding_values = FinlandActualEnactedFixedDateW2ABinding(
+        checked_population_root=binding.checked_population_root,
+        successful_population_root=binding.successful_population_root,
+        account_root=binding.account_root,
+        input_member_total=binding.input_member_total,
+        positive_terminal_total=binding.positive_terminal_total,
+        non_positive_terminal_total=binding.non_positive_terminal_total,
+        upstream_residual_terminal_total=binding.upstream_residual_terminal_total,
+    )
+    if binding_values != live_binding:
+        if binding_values.checked_population_root != live_binding.checked_population_root:
+            field_path = "route_entry.live_w2a_subject.checked_population_root"
+        elif binding_values.successful_population_root != live_binding.successful_population_root:
+            field_path = "route_entry.live_w2a_subject.successful_population_root"
+        elif binding_values.account_root != live_binding.account_root:
+            field_path = "route_entry.live_w2a_subject.account_root"
+        elif binding_values.input_member_total != live_binding.input_member_total:
+            field_path = "route_entry.live_w2a_subject.input_member_total"
+        elif binding_values.positive_terminal_total != live_binding.positive_terminal_total:
+            field_path = "route_entry.live_w2a_subject.positive_terminal_total"
+        elif binding_values.non_positive_terminal_total != live_binding.non_positive_terminal_total:
+            field_path = "route_entry.live_w2a_subject.non_positive_terminal_total"
+        else:
+            field_path = "route_entry.live_w2a_subject.upstream_residual_terminal_total"
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+            field_path=field_path,
+            detail="closed W2A binding does not name the live population",
+        )
+    handoff_binding = FinlandActualEnactedFixedDateW2ABinding(
+        checked_population_root=checked_handoff.agreement.checked_population_root,
+        successful_population_root=checked_handoff.agreement.successful_population_root,
+        account_root=checked_handoff.agreement.account_root,
+        input_member_total=checked_handoff.agreement.input_member_total,
+        positive_terminal_total=checked_handoff.agreement.positive_terminal_total,
+        non_positive_terminal_total=checked_handoff.agreement.non_positive_terminal_total,
+        upstream_residual_terminal_total=checked_handoff.agreement.upstream_residual_terminal_total,
+    )
+    if binding_values != handoff_binding:
+        if binding_values.checked_population_root != handoff_binding.checked_population_root:
+            field_path = "route_entry.live_w2a_report.checked_population_root"
+        elif binding_values.successful_population_root != handoff_binding.successful_population_root:
+            field_path = "route_entry.live_w2a_report.successful_population_root"
+        elif binding_values.account_root != handoff_binding.account_root:
+            field_path = "route_entry.live_w2a_report.account_root"
+        elif binding_values.input_member_total != handoff_binding.input_member_total:
+            field_path = "route_entry.live_w2a_report.input_member_total"
+        elif binding_values.positive_terminal_total != handoff_binding.positive_terminal_total:
+            field_path = "route_entry.live_w2a_report.positive_terminal_total"
+        elif binding_values.non_positive_terminal_total != handoff_binding.non_positive_terminal_total:
+            field_path = "route_entry.live_w2a_report.non_positive_terminal_total"
+        else:
+            field_path = "route_entry.live_w2a_report.upstream_residual_terminal_total"
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+            field_path=field_path,
+            detail="closed W2A binding does not join its checked report",
+        )
+
+    # Current source/work context comes from the acquired source model and
+    # witness, never from detached planner facts.
+    request = population.request
+    record = source_witness_projection.record
+    if (
+        request.affecting_work_id != current_amendment_id
+        or request.affected_work_id != current_affected_work_id
+        or source_model.source_ref != current_amendment_id
+        or source_witness_projection.source_statute != current_amendment_id
+    ):
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+            field_path="route_entry.current_source_work",
+            detail="population, acquired source, and witness do not join the current amendment/work",
+        )
+    if record is not None:
+        from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+
+        if type(record) is not SourceWitnessRecord:
+            _raise_fixed_date_plan_route_admission(
+                "FI_FIXED_DATE_PLAN_ROUTE_SOURCE_RECORD_SPECIES",
+                "source_witness_projection.record",
+                "supply the exact acquired SourceWitnessRecord or an owned residual",
+            )
+        if record.record_leaf_hash != record.recompute_leaf_hash():
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+                field_path="route_entry.current_source_work.source_record_leaf_hash",
+                detail="acquired source-witness record leaf is not reproducible",
+            )
+        if (
+            record.source_record.logical_key != current_amendment_id
+            or record.source_record.work_id_hint != current_amendment_id
+            or record.source_unit.work_id != current_amendment_id
+            or record.source_unit.source_locator.source_id != current_amendment_id
+        ):
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+                field_path="route_entry.current_source_work.source_record_work",
+                detail="acquired source-witness record does not name the current amendment",
+            )
+    if qualification is not None and qualification.authority is not None:
+        if type(qualification.authority) is not FixedEntryIntoForceAuthority:
+            _raise_fixed_date_plan_route_admission(
+                "FI_FIXED_DATE_PLAN_ROUTE_AUTHORITY_SPECIES",
+                "qualification.authority",
+                "supply the exact fixed entry-into-force authority or None",
+            )
+        authority = qualification.authority
+        if (
+            authority.source_ref != current_amendment_id
+            or authority.source_anchor.source_artifact_id != current_amendment_id
+        ):
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+                field_path="route_entry.current_source_work.authority_source_root",
+                detail="fixed authority source root does not name the current amendment",
+            )
+
+    for terminal in account.member_terminals:
+        if type(terminal) is not CompiledExactSectionReplace:
+            continue
+        occurrence = terminal.occurrence
+        formula_account = occurrence.source.formula_account
+        if (
+            occurrence.source.request != request
+            or occurrence.source.request.affecting_work_id != current_amendment_id
+            or occurrence.source.request.affected_work_id != current_affected_work_id
+        ):
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+                field_path="route_entry.current_source_work.occurrence_request",
+                detail="W2A occurrence source/work does not join the current route",
+            )
+        if record is not None and (
+            formula_account.source_witness_record_leaf_hash != record.record_leaf_hash
+            or formula_account.source_witness_record_leaf_hash
+            != record.recompute_leaf_hash()
+        ):
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+                field_path="route_entry.current_source_work.formula_witness_record_leaf_hash",
+                detail="occurrence formula witness is not the acquired witness record leaf",
+            )
+
+    # Report binding: the repaired checked-plan wrapper carries the exact scalar
+    # binding.  The route joins it to the local closed/product roots without a
+    # second plan-verifier invocation.
+    if (
+        agreement.closed_input_root != checked_input.closed_input_root
+        or agreement.closed_input_root != product.account.closed_input_root
+        or agreement.account_root != product.account.account_root
+        or agreement.plan_value_root != product.account.plan_value_root
+        or (
+            type(product) is Produced
+            and agreement.plan_value_root != product.plan.plan_value_root
+        )
+    ):
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+            field_path="route_entry.report_binding",
+            detail="checked plan report does not join its local closed input/product",
+        )
+
+    # The outer result is deliberately tested only after live context binding,
+    # so a coherent wrong-context unavailable/contradicted plan cannot mask the
+    # live-subject error.
+    if type(product) is PlanUnavailable:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.PLAN_UNAVAILABLE,
+            field_path="route_entry.outer_result",
+            detail="checked fixed-date plan is unavailable",
+        )
+    if type(product) is PlanContradicted:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.PLAN_CONTRADICTED,
+            field_path="route_entry.outer_result",
+            detail="checked fixed-date plan is contradicted",
+        )
+    if type(product) is not Produced:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PRODUCT_SPECIES",
+            "checked_plan.product",
+            "supply Produced, PlanUnavailable, or PlanContradicted",
+        )
+
+    # Upstream and non-positive residuals retain every denominator.  A positive subset is not a selected
+    # transition when any non-positive member or upstream residual exists.
+    if account.coverage.upstream_residual_terminal_total != 0 or account.upstream_residuals:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.UPSTREAM_RESIDUALS,
+            field_path="route_entry.upstream_residuals",
+            detail="W2A upstream residual terminals remain in the conserved account",
+        )
+    if account.coverage.non_positive_terminal_total != 0 or any(
+        terminal.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED
+        for terminal in account.member_terminals
+        if type(terminal) is not CompiledExactSectionReplace
+    ):
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.NON_POSITIVE_MEMBERS,
+            field_path="route_entry.non_positive_members",
+            detail="W2A contains conserved non-positive member terminals",
+        )
+
+    if type(product) is not Produced:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PRODUCED_REQUIRED",
+            "checked_plan.product",
+            "supply a Produced plan after the outer result gate",
+        )
+    if type(product.plan) is not FinlandActualEnactedFixedDatePlan:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PLAN_SPECIES",
+            "checked_plan.product.plan",
+            "supply the exact FinlandActualEnactedFixedDatePlan",
+        )
+    planned = product.plan
+
+    # The account is checked as a complete population.  Build an index from
+    # each checked source relation, then read it in source-coordinate order;
+    # never use account storage order as the route's order or repair a mismatch
+    # by filtering the population passed to the unchanged seal.
+    positive_by_source_order: dict[int, CompiledExactSectionReplace] = {}
+    for terminal in account.member_terminals:
+        if type(terminal) is not CompiledExactSectionReplace:
+            continue
+        source_order = terminal.source_relation.source_order
+        if source_order in positive_by_source_order:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+                field_path="route_entry.order.live_source_relation",
+                detail="live W2A source relations contain a duplicate source coordinate",
+            )
+        positive_by_source_order[source_order] = terminal
+    expected_source_orders = frozenset(range(len(population.members)))
+    if frozenset(positive_by_source_order) != expected_source_orders:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+            field_path="route_entry.membership.live_source_coordinates",
+            detail="live positive source relations do not cover the complete W2A coordinates",
+        )
+    live_positive = tuple(
+        positive_by_source_order[source_order]
+        for source_order in range(len(population.members))
+    )
+    for source_order, terminal in positive_by_source_order.items():
+        if terminal.source_relation.member_effect != population.members[source_order]:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+                field_path="route_entry.membership.live_source_relation_member",
+                detail="live source relation does not join its W2A population coordinate",
+            )
+
+    closed_included = tuple(
+        relation.terminal
+        for relation in checked_input.canonical_relations()
+        if type(relation.terminal) is IncludedFixedDateOccurrence
+    )
+    live_identities = tuple(
+        _FixedDatePlanRouteOccurrenceIdentity(
+            occurrence_id=terminal.occurrence.occurrence_id,
+            replace_action_root=terminal.occurrence.construction.replace_action_root,
+        )
+        for terminal in live_positive
+    )
+    planned_identities = tuple(
+        _FixedDatePlanRouteOccurrenceIdentity(
+            occurrence_id=member.occurrence_id,
+            replace_action_root=member.replace_action_root,
+        )
+        for member in planned.members
+    )
+    included_identities = tuple(
+        _FixedDatePlanRouteOccurrenceIdentity(
+            occurrence_id=terminal.occurrence_id,
+            replace_action_root=terminal.replace_action_root,
+        )
+        for terminal in closed_included
+    )
+    if (
+        len(planned_identities) != len(live_identities)
+        or len(included_identities) != len(live_identities)
+        or tuple(sorted(planned_identities, key=lambda item: (item.occurrence_id, item.replace_action_root)))
+        != tuple(sorted(live_identities, key=lambda item: (item.occurrence_id, item.replace_action_root)))
+        or tuple(sorted(included_identities, key=lambda item: (item.occurrence_id, item.replace_action_root)))
+        != tuple(sorted(live_identities, key=lambda item: (item.occurrence_id, item.replace_action_root)))
+    ):
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+            field_path="route_entry.membership",
+            detail="plan, Included terminals, and live positive terminals are not a one-to-one pair",
+        )
+
+    # Member meaning: paired work identities and explicitly leveled whole-
+    # section write regions remain tied to the exact source relation.
+    live_by_identity = {
+        _FixedDatePlanRouteOccurrenceIdentity(
+            occurrence_id=terminal.occurrence.occurrence_id,
+            replace_action_root=terminal.occurrence.construction.replace_action_root,
+        ): terminal
+        for terminal in live_positive
+    }
+    for member in planned.members:
+        member_identity = _FixedDatePlanRouteOccurrenceIdentity(
+            occurrence_id=member.occurrence_id,
+            replace_action_root=member.replace_action_root,
+        )
+        terminal = live_by_identity[member_identity]
+        occurrence = terminal.occurrence
+        if (
+            member.affecting_work_id != occurrence.source.request.affecting_work_id
+            or member.affected_work_id != occurrence.source.request.affected_work_id
+            or member.write_region.address != occurrence.construction.target.address
+        ):
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+                field_path="route_entry.member_meaning",
+                detail="plan member work, write region, or source relation does not join W2A",
+            )
+        source_order = terminal.source_relation.source_order
+        if member.source_member_order != source_order:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+                field_path="route_entry.order.member_source_relation",
+                detail="plan member source order does not equal its W2A source relation",
+            )
+        if source_order < 0 or source_order >= len(population.members):
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+                field_path="route_entry.order.population_coordinate",
+                detail="W2A source relation points outside the live population coordinate range",
+            )
+        live_member = population.members[source_order]
+        if terminal.source_relation.member_effect != live_member:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+                field_path="route_entry.member_meaning.population_member",
+                detail="W2A source relation does not equal its live population member",
+            )
+        member_reference = live_member.member_reference
+        if member_reference is None or member_reference.source_order != source_order:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+                field_path="route_entry.order.population_member_reference",
+                detail="live population member reference does not carry its source coordinate",
+            )
+
+    # Ordered sequence: compare source-order coordinates and paired identities
+    # without changing the population that the unchanged seal will consume.
+    live_sequence = tuple(
+        _FixedDatePlanRouteOrderRow(
+            source_order=terminal.source_relation.source_order,
+            occurrence=_FixedDatePlanRouteOccurrenceIdentity(
+                occurrence_id=terminal.occurrence.occurrence_id,
+                replace_action_root=terminal.occurrence.construction.replace_action_root,
+            ),
+        )
+        for terminal in live_positive
+    )
+    plan_sequence = tuple(
+        _FixedDatePlanRouteOrderRow(
+            source_order=member.source_member_order,
+            occurrence=_FixedDatePlanRouteOccurrenceIdentity(
+                occurrence_id=member.occurrence_id,
+                replace_action_root=member.replace_action_root,
+            ),
+        )
+        for member in planned.members
+    )
+    if plan_sequence != live_sequence:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+            field_path="route_entry.order",
+            detail="checked plan sequence does not equal the live source-order sequence",
+        )
+
+    # Instant/profile: bind the exact first profile, policy observation, one
+    # wave and its qualified law-wide date.  Event, migration and contribution
+    # arms remain the constructor-owned empty arms.
+    observation_reasons = {
+        observation.proposition: observation.reason_code
+        for observation in checked_input.population_observations
+    }
+    if (
+        planned.profile_id != FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE.profile_id
+        or planned.profile_root != checked_input.profile_root
+        or planned.policy_root != checked_input.policy_root
+        or observation_reasons[
+            FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE
+        ]
+        is not FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_ADMITTED
+        or observation_reasons[
+            FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY
+        ]
+        is not FinlandActualEnactedFixedDateClosureReason.POLICY_ADMITTED
+        or len(planned.waves) != 1
+        or not planned.members
+        or planned.waves[0].member_refs
+        != tuple(member.member_ref for member in planned.members)
+        or qualification is None
+        or type(qualification) is not FixedEntryIntoForceQualification
+        or qualification.qualification_status is not FixedEntryIntoForceQualificationStatus.QUALIFIED
+        or qualification.authority is None
+        or type(qualification.authority) is not FixedEntryIntoForceAuthority
+        or temporal_authority.fixed_entry_into_force_authority is None
+        or type(temporal_authority.fixed_entry_into_force_authority)
+        is not FixedEntryIntoForceAuthority
+        or qualification.authority != temporal_authority.fixed_entry_into_force_authority
+        or type(temporal_authority.effective_date) is not date
+        or checked_input.law_wide_effective_date != temporal_authority.effective_date.isoformat()
+        or qualification.authority.effective_date != temporal_authority.effective_date
+        or planned.waves[0].effective_dates != (temporal_authority.effective_date.isoformat(),)
+        or any(
+            member.effective_date != temporal_authority.effective_date.isoformat()
+            for member in planned.members
+        )
+        or checked_input.whole_work_programme
+        is not FinlandPlanComputationStatus.NOT_COMPUTED
+        or checked_input.base_origin is not FinlandPlanComputationStatus.NOT_COMPUTED
+        or product.account.event_population_root != checked_input.event_population_root
+        or product.account.migration_population_root
+        != checked_input.migration_population_root
+        or product.account.committed_contribution_population_root
+        != checked_input.committed_contribution_population_root
+    ):
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.INSTANT_MISMATCH,
+            field_path="route_entry.instant_profile",
+            detail="plan profile, policy, wave, or fixed-date authority does not join current context",
+        )
+
+
+def _check_fixed_date_plan_route_realization(
+    *,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    population: "FinlandAmendmentMemberEffectPopulation",
+    sealed_population: "FinlandStructuralReplaceTransitionPopulation",
+) -> None:
+    """Join the unchanged seal's complete outcome sequence to W2A and plan."""
+
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
+    from lawvm.finland.compiled_exact_section_replace import (
+        FinlandCompiledExactSectionReplaceAccount,
+    )
+    from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionPopulation,
+    )
+
+    if type(checked_plan) is not FinlandCheckedActualEnactedFixedDatePlan:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_CHECKED_PLAN_SPECIES",
+            "checked_plan",
+            "supply FinlandCheckedActualEnactedFixedDatePlan",
+        )
+    if type(checked_handoff) is not FinlandCheckedCompiledExactSectionReplace:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_HANDOFF_SPECIES",
+            "checked_handoff",
+            "supply FinlandCheckedCompiledExactSectionReplace",
+        )
+    if type(population) is not FinlandAmendmentMemberEffectPopulation:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_POPULATION_SPECIES",
+            "population",
+            "supply FinlandAmendmentMemberEffectPopulation",
+        )
+    if type(sealed_population) is not FinlandStructuralReplaceTransitionPopulation:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_SEALED_POPULATION_SPECIES",
+            "sealed_population",
+            "supply FinlandStructuralReplaceTransitionPopulation",
+        )
+    account = checked_handoff.account
+    if type(account) is not FinlandCompiledExactSectionReplaceAccount:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_ACCOUNT_SPECIES",
+            "checked_handoff.account",
+            "supply the exact compiled Replace account",
+        )
+    product = checked_plan.product
+    if type(product) is not Produced:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PRODUCED_REQUIRED",
+            "checked_plan.product",
+            "supply a Produced plan for outcome realization",
+        )
+
+    planned = product.plan
+    if type(planned) is not FinlandActualEnactedFixedDatePlan:
+        _raise_fixed_date_plan_route_admission(
+            "FI_FIXED_DATE_PLAN_ROUTE_PLAN_SPECIES",
+            "checked_plan.product.plan",
+            "supply the exact FinlandActualEnactedFixedDatePlan",
+        )
+    if sealed_population.member_effect_population_root != population.population_root:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+            field_path="route_realization.member_effect_population_root",
+            detail="sealed outcomes do not name the live W2A population",
+            sealed_population=sealed_population,
+        )
+    if sealed_population.affected_work_id != population.request.affected_work_id:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+            field_path="route_realization.affected_work_id",
+            detail="sealed outcomes do not name the live affected work",
+            sealed_population=sealed_population,
+        )
+    if (
+        sealed_population.coverage_total != len(planned.members)
+        or len(sealed_population.outcomes) != len(planned.members)
+    ):
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+            field_path="route_realization.coverage_total",
+            detail="sealed outcome count does not equal the admitted plan population",
+            sealed_population=sealed_population,
+        )
+
+    live_by_identity = {
+        _FixedDatePlanRouteOccurrenceIdentity(
+            occurrence_id=terminal.occurrence.occurrence_id,
+            replace_action_root=terminal.occurrence.construction.replace_action_root,
+        ): terminal
+        for terminal in account.member_terminals
+        if type(terminal) is CompiledExactSectionReplace
+    }
+    for index, member in enumerate(planned.members):
+        identity = _FixedDatePlanRouteOccurrenceIdentity(
+            occurrence_id=member.occurrence_id,
+            replace_action_root=member.replace_action_root,
+        )
+        if identity not in live_by_identity:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+                field_path="route_realization.member_identity",
+                detail="sealed outcome mapping lacks an admitted live W2A member",
+                sealed_population=sealed_population,
+            )
+        terminal = live_by_identity[identity]
+        outcome = sealed_population.outcomes[index]
+        if outcome.attempt_order != index:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+                field_path=f"route_realization.outcomes[{index}].attempt_order",
+                detail="sealed outcome attempt order does not equal the admitted plan order",
+                sealed_population=sealed_population,
+            )
+        if outcome.member_identity != terminal.source_relation.member_effect.member_identity:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+                field_path=f"route_realization.outcomes[{index}].member_identity",
+                detail="sealed outcome member identity does not join the live W2A member",
+                sealed_population=sealed_population,
+            )
+        if outcome.member_effect_root != terminal.source_relation.member_effect.effect_root:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+                field_path=f"route_realization.outcomes[{index}].member_effect_root",
+                detail="sealed outcome effect root does not join the live W2A member",
+                sealed_population=sealed_population,
+            )
+    if sealed_population.coverage_residual != 0:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+            field_path="route_realization.coverage_residual",
+            detail="sealed transition retains residual outcomes; consumer and fold are blocked",
+            sealed_population=sealed_population,
+        )
+    if sealed_population.coverage_applied_or_no_write != sealed_population.coverage_total:
+        _raise_fixed_date_plan_route_block(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+            field_path="route_realization.coverage_applied_or_no_write",
+            detail="sealed transition coverage is not entirely applied or no-write",
+            sealed_population=sealed_population,
+        )
 
 
 def _accepted_route_should_use_vts_side_repeal_only(
@@ -2127,127 +3147,152 @@ def process_muutoslaki_resolved(
         if call_member_effect_populations is not None:
             if member_effect_populations_out is not None:
                 member_effect_populations_out.extend(call_member_effect_populations)
-            if call_member_effect_populations:
-                from lawvm.core.promotion_chain_carriers.state_snapshot import (
-                    ImmutableIRStateSnapshot as _ConsumerBeforeSnapshot,
+            # Exactly one selected population is required before any checked
+            # handoff, seal, consumer, or fold side effect is entered.
+            if len(call_member_effect_populations) != 1:
+                _raise_fixed_date_plan_route_admission(
+                    "FI_FIXED_DATE_PLAN_ROUTE_POPULATION_CARDINALITY",
+                    "call_member_effect_populations",
+                    "compile exactly one selected member-effect population",
+                    len(call_member_effect_populations),
                 )
-                from lawvm.finland.structural_replace_transition import (
-                    FinlandStructuralReplaceTransitionContext,
-                    seal_finland_structural_replace_transition_population,
-                )
-                from lawvm.finland.structural_replace_transition_check import (
-                    check_finland_structural_replace_transition_population,
-                )
-                from lawvm.finland.structural_replace_transition_consumer import (
-                    consume_finland_structural_replace_transition_outcomes,
-                )
-                from lawvm.finland.structural_replace_transition_consumer_check import (
-                    check_finland_structural_replace_consumer_account,
+            from lawvm.core.promotion_chain_carriers.state_snapshot import (
+                ImmutableIRStateSnapshot as _ConsumerBeforeSnapshot,
+            )
+            from lawvm.finland.structural_replace_transition import (
+                FinlandStructuralReplaceTransitionContext,
+                seal_finland_structural_replace_transition_population,
+            )
+            from lawvm.finland.structural_replace_transition_check import (
+                check_finland_structural_replace_transition_population,
+            )
+            from lawvm.finland.structural_replace_transition_consumer import (
+                consume_finland_structural_replace_transition_outcomes,
+            )
+            from lawvm.finland.structural_replace_transition_consumer_check import (
+                check_finland_structural_replace_consumer_account,
+            )
+
+            population = call_member_effect_populations[0]
+            qualification = source_model.effective_date_qualification()
+            checked_handoff = _construct_checked_compiled_exact_section_replace(
+                population=population,
+            )
+            checked_plan = _build_checked_fixed_date_plan(
+                checked_handoff=checked_handoff,
+                source_model=source_model,
+                source_witness_projection=acquired.source_witness_projection,
+                qualification=qualification,
+                temporal_authority=temporal_authority,
+            )
+            _check_fixed_date_plan_route_entry(
+                checked_plan=checked_plan,
+                checked_handoff=checked_handoff,
+                population=population,
+                source_model=source_model,
+                source_witness_projection=acquired.source_witness_projection,
+                qualification=qualification,
+                temporal_authority=temporal_authority,
+                current_amendment_id=amendment_id,
+                current_affected_work_id=engine_statute_id(ctx.id),
+            )
+            before_root = _ConsumerBeforeSnapshot(
+                exclusively_owned_root=state.ir
+            ).snapshot_root
+            transition_context = FinlandStructuralReplaceTransitionContext(
+                before_state_root=before_root,
+                initial_state_revision=state.revision,
+            )
+            e2_capture = None
+            if e2_shadow_histories_out is not None:
+                from lawvm.finland.e2_shadow_history import (
+                    begin_finland_e2_capture_buffer,
                 )
 
-                # One population per matching source-formula route (witness: 2).
-                if len(call_member_effect_populations) != 1:
-                    raise ValueError(
-                        "FI_STRUCTURAL_REPLACE_CONSUMER_POPULATION_CARDINALITY: "
-                        "selected-family consumer expects exactly one member-effect "
-                        f"population, got {len(call_member_effect_populations)}"
-                    )
-                population = call_member_effect_populations[0]
-                _retain_checked_compiled_exact_section_replace(
-                    population=population,
-                    result_builder=result_builder,
-                )
-                before_root = _ConsumerBeforeSnapshot(
-                    exclusively_owned_root=state.ir
-                ).snapshot_root
-                transition_context = FinlandStructuralReplaceTransitionContext(
-                    before_state_root=before_root,
-                    initial_state_revision=state.revision,
-                )
-                e2_capture = None
-                if e2_shadow_histories_out is not None:
-                    from lawvm.finland.e2_shadow_history import (
-                        begin_finland_e2_capture_buffer,
-                    )
-
-                    e2_capture = begin_finland_e2_capture_buffer(
-                        member_effect_population=population,
-                        base_ir=state.ir,
-                        transition_context=transition_context,
-                        temporal=None,
-                    )
-                seal_result = seal_finland_structural_replace_transition_population(
+                e2_capture = begin_finland_e2_capture_buffer(
                     member_effect_population=population,
-                    immediate_state=state.ir,
-                    state_revision=state.revision,
+                    base_ir=state.ir,
                     transition_context=transition_context,
-                    admission_mode="observe",
-                    e2_capture=e2_capture,
-                    replace_attempt_populations_out=replace_attempt_populations_out,
+                    temporal=None,
                 )
-                sealed_population = seal_result.population
-                fold_state = seal_result.fold_state
-                live_witness_population = seal_result.live_witnesses
-                check_finland_structural_replace_transition_population(
+            seal_result = seal_finland_structural_replace_transition_population(
+                member_effect_population=population,
+                immediate_state=state.ir,
+                state_revision=state.revision,
+                transition_context=transition_context,
+                admission_mode="observe",
+                e2_capture=e2_capture,
+                replace_attempt_populations_out=replace_attempt_populations_out,
+            )
+            sealed_population = seal_result.population
+            fold_state = seal_result.fold_state
+            live_witness_population = seal_result.live_witnesses
+            check_finland_structural_replace_transition_population(
+                sealed_population
+            )
+            _check_fixed_date_plan_route_realization(
+                checked_plan=checked_plan,
+                checked_handoff=checked_handoff,
+                population=population,
+                sealed_population=sealed_population,
+            )
+            if structural_replace_transition_populations_out is not None:
+                structural_replace_transition_populations_out.append(
                     sealed_population
                 )
-                if structural_replace_transition_populations_out is not None:
-                    structural_replace_transition_populations_out.append(
-                        sealed_population
-                    )
-                if e2_shadow_histories_out is not None:
-                    from lawvm.finland.e2_shadow_history import (
-                        seal_finland_e2_shadow_history as _seal_e2_shadow,
-                    )
-                    from lawvm.finland.e2_index_projector import (
-                        content_resolver_from_shadow as _e2_resolver,
-                        project_e2_index as _project_e2,
-                    )
-
-                    if e2_capture is None:
-                        raise RuntimeError(
-                            "FI_E2_CAPTURE_BUFFER_MISSING: shadow sink requires "
-                            "a capture buffer opened before seal"
-                        )
-                    shadow_history = _seal_e2_shadow(
-                        e2_capture,
-                        sealed_population_root=sealed_population.population_root,
-                    )
-                    # Production-path projector liveness (observation only).
-                    # Result is discarded; serving B is unchanged.
-                    _ = _project_e2(
-                        shadow_history,
-                        _e2_resolver(shadow_history),
-                    )
-                    e2_shadow_histories_out.append(shadow_history)
-                structural_replace_consumer_account = (
-                    consume_finland_structural_replace_transition_outcomes(
-                        sealed_population=sealed_population,
-                        attempt_population=seal_result.attempt_population,
-                        fold_state=fold_state,
-                        expected_before_state_root=before_root,
-                        member_effect_population=population,
-                        live_witnesses=live_witness_population,
-                        transition_context=transition_context,
-                    )
+            if e2_shadow_histories_out is not None:
+                from lawvm.finland.e2_shadow_history import (
+                    seal_finland_e2_shadow_history as _seal_e2_shadow,
                 )
-                check_finland_structural_replace_consumer_account(
-                    structural_replace_consumer_account,
+                from lawvm.finland.e2_index_projector import (
+                    content_resolver_from_shadow as _e2_resolver,
+                    project_e2_index as _project_e2,
+                )
+
+                if e2_capture is None:
+                    raise RuntimeError(
+                        "FI_E2_CAPTURE_BUFFER_MISSING: shadow sink requires "
+                        "a capture buffer opened before seal"
+                    )
+                shadow_history = _seal_e2_shadow(
+                    e2_capture,
+                    sealed_population_root=sealed_population.population_root,
+                )
+                # Production-path projector liveness (observation only).
+                # Result is discarded; serving B is unchanged.
+                _ = _project_e2(
+                    shadow_history,
+                    _e2_resolver(shadow_history),
+                )
+                e2_shadow_histories_out.append(shadow_history)
+            structural_replace_consumer_account = (
+                consume_finland_structural_replace_transition_outcomes(
+                    sealed_population=sealed_population,
+                    attempt_population=seal_result.attempt_population,
+                    fold_state=fold_state,
+                    expected_before_state_root=before_root,
+                    member_effect_population=population,
+                    live_witnesses=live_witness_population,
                     transition_context=transition_context,
                 )
-                if structural_replace_consumer_accounts_out is not None:
-                    structural_replace_consumer_accounts_out.append(
-                        structural_replace_consumer_account
-                    )
-                if fold_state is not None and (
-                    structural_replace_consumer_account.folded_after_state_root
-                    != before_root
-                ):
-                    state = state.with_ir(fold_state)
-                elif fold_state is not None:
-                    # Benign no-write fold: keep serving revision unchanged.
-                    # Selected-family ResolvedOp mint is already omitted.
-                    pass
+            )
+            check_finland_structural_replace_consumer_account(
+                structural_replace_consumer_account,
+                transition_context=transition_context,
+            )
+            if structural_replace_consumer_accounts_out is not None:
+                structural_replace_consumer_accounts_out.append(
+                    structural_replace_consumer_account
+                )
+            if fold_state is not None and (
+                structural_replace_consumer_account.folded_after_state_root
+                != before_root
+            ):
+                state = state.with_ir(fold_state)
+            elif fold_state is not None:
+                # Benign no-write fold: keep serving revision unchanged.
+                # Selected-family ResolvedOp mint is already omitted.
+                pass
         resolved = compile_result.output
         if structural_replace_consumer_account is not None:
             from lawvm.finland.structural_replace_transition_consumer import (

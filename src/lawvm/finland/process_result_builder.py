@@ -7,7 +7,7 @@ projected as registered findings.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, final
 
@@ -79,6 +79,17 @@ if TYPE_CHECKING:
         FinlandStructuralReplaceConsumerAccount,
     )
     from lawvm.finland.e2_shadow_history import FinlandE2ShadowHistory
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateClosedInput,
+        PlanContradicted,
+        PlanUnavailable,
+        Produced,
+    )
+    from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
+        FinlandActualEnactedFixedDatePlanDisagreementCode,
+        FinlandActualEnactedFixedDatePlanVerificationDisagreement,
+        FinlandCheckedActualEnactedFixedDatePlan,
+    )
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -125,10 +136,10 @@ _APPLY_FALLBACK_FINDING_KINDS: tuple[str, ...] = (
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FinlandCheckedCompiledExactSectionReplace:
-    """Private checked compilation result retained for the next planner seam.
+    """Private checked W2A compilation result passed to local plan construction.
 
     This process-local carrier is not part of ``PhaseResult`` or a caller-owned
-    sink.  It has no execution, state, history, timeline, or serving authority.
+    sink. It has no execution, state, history, timeline, or serving authority.
     """
 
     account: FinlandCompiledExactSectionReplaceAccount
@@ -175,7 +186,7 @@ class FinlandCheckedCompiledExactSectionReplace:
 
 @final
 class FinlandCompiledExactSectionReplaceHandoffDisagreement(ValueError):
-    """Loud refusal to retain a checked compilation disagreement."""
+    """Loud refusal to admit a checked compilation disagreement."""
 
     disagreement: FinlandCompiledExactSectionReplaceVerificationDisagreement
 
@@ -198,34 +209,146 @@ class FinlandCompiledExactSectionReplaceHandoffDisagreement(ValueError):
 
 @final
 class FinlandCompiledExactSectionReplaceUnknownVerificationResult(TypeError):
-    """Loud refusal of a checker result outside the closed result union."""
+    """Loud refusal of a W2A checker result outside its closed result union."""
+
+
+class FinlandFixedDatePlanRouteBlockReason(Enum):
+    """Finite typed reasons for refusing the selected fixed-date route."""
+
+    PLAN_UNAVAILABLE = "plan_unavailable"
+    PLAN_CONTRADICTED = "plan_contradicted"
+    WRONG_CONTEXT = "wrong_context"
+    MEMBERSHIP_MISMATCH = "membership_mismatch"
+    ORDER_MISMATCH = "order_mismatch"
+    INSTANT_MISMATCH = "instant_mismatch"
+    NON_POSITIVE_MEMBERS = "non_positive_members"
+    UPSTREAM_RESIDUALS = "upstream_residuals"
+    TRANSITION_RESIDUALS = "transition_residuals"
 
 
 @final
-class FinlandCompiledExactSectionReplaceHandoffAbsent(RuntimeError):
-    """The checked compilation handoff was consumed before retention."""
+class FinlandFixedDatePlanRouteDisagreement(ValueError):
+    """A plan verifier disagreement blocks route entry before the seal."""
+
+    disagreement: "FinlandActualEnactedFixedDatePlanVerificationDisagreement"
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace
+    closed_input: "FinlandActualEnactedFixedDateClosedInput"
+    product: "Produced | PlanUnavailable | PlanContradicted"
+    code: "FinlandActualEnactedFixedDatePlanDisagreementCode"
+    path: str
+    detail: str
+
+    def __init__(
+        self,
+        *,
+        disagreement: "FinlandActualEnactedFixedDatePlanVerificationDisagreement",
+        checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+        closed_input: "FinlandActualEnactedFixedDateClosedInput",
+        product: "Produced | PlanUnavailable | PlanContradicted",
+    ) -> None:
+        self.disagreement = disagreement
+        self.checked_handoff = checked_handoff
+        self.closed_input = closed_input
+        self.product = product
+        self.code = disagreement.code
+        self.path = disagreement.path
+        self.detail = disagreement.detail
+        super().__init__(
+            "FI_FIXED_DATE_PLAN_ROUTE_DISAGREEMENT: "
+            f"{disagreement.code.value}:{disagreement.path}:{disagreement.detail}"
+        )
 
 
 @final
-class FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed(RuntimeError):
-    """The checked compilation handoff was consumed more than once."""
+class FinlandFixedDatePlanRouteBlocked(RuntimeError):
+    """A checked plan/live-population relation blocks route entry or realization."""
+
+    diagnostic_code = "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace
+    checked_plan: "FinlandCheckedActualEnactedFixedDatePlan"
+    reason: FinlandFixedDatePlanRouteBlockReason
+    field_path: str
+    detail: str
+    sealed_population: "FinlandStructuralReplaceTransitionPopulation | None"
+
+    def __init__(
+        self,
+        *,
+        checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+        checked_plan: "FinlandCheckedActualEnactedFixedDatePlan",
+        reason: FinlandFixedDatePlanRouteBlockReason,
+        field_path: str,
+        detail: str,
+        sealed_population: "FinlandStructuralReplaceTransitionPopulation | None" = None,
+    ) -> None:
+        if type(reason) is not FinlandFixedDatePlanRouteBlockReason:
+            raise TypeError("fixed-date route block reason must be exactly typed")
+        for value, name in ((field_path, "field_path"), (detail, "detail")):
+            if type(value) is not str or not value or value != value.strip():
+                raise TypeError(f"{name} must be non-empty stripped text")
+        if (
+            reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+        ) != (sealed_population is not None):
+            raise TypeError(
+                "a sealed population is carried only for transition residuals"
+            )
+        if sealed_population is not None:
+            from lawvm.finland.structural_replace_transition import (
+                FinlandStructuralReplaceTransitionPopulation,
+            )
+
+            if type(sealed_population) is not FinlandStructuralReplaceTransitionPopulation:
+                raise TypeError(
+                    "sealed population must be exactly typed for transition residuals"
+                )
+        self.checked_handoff = checked_handoff
+        self.checked_plan = checked_plan
+        self.reason = reason
+        self.field_path = field_path
+        self.detail = detail
+        self.sealed_population = sealed_population
+        super().__init__(
+            f"{self.diagnostic_code}:{reason.value}:{field_path}:{detail}"
+        )
 
 
 @final
-class FinlandCompiledExactSectionReplaceHandoffAlreadyRetained(RuntimeError):
-    """The checked compilation handoff was retained more than once."""
+class FinlandFixedDatePlanRouteAdmissionError(ValueError):
+    """A selected fixed-date route input fails exact boundary admission."""
 
+    diagnostic_code: str
+    field_path: str
+    repair: str
+    actual_cardinality: int | None
 
-@final
-class FinlandCompiledExactSectionReplaceHandoffSlotReassignment(AttributeError):
-    """Ordinary direct assignment attempted to bypass the handoff boundary."""
-
-
-@final
-class _CheckedCompiledExactSectionReplaceHandoffState(Enum):
-    EMPTY = "empty"
-    RETAINED = "retained"
-    CONSUMED = "consumed"
+    def __init__(
+        self,
+        diagnostic_code: str,
+        field_path: str,
+        repair: str,
+        actual_cardinality: int | None = None,
+    ) -> None:
+        for value, name in (
+            (diagnostic_code, "diagnostic_code"),
+            (field_path, "field_path"),
+            (repair, "repair"),
+        ):
+            if type(value) is not str or not value or value != value.strip():
+                raise TypeError(f"{name} must be non-empty stripped text")
+        if actual_cardinality is not None and type(actual_cardinality) is not int:
+            raise TypeError("actual_cardinality must be an exact integer or None")
+        self.diagnostic_code = diagnostic_code
+        self.field_path = field_path
+        self.repair = repair
+        self.actual_cardinality = actual_cardinality
+        cardinality = (
+            ""
+            if actual_cardinality is None
+            else f":actual_cardinality={actual_cardinality}"
+        )
+        super().__init__(
+            f"{diagnostic_code}:{field_path}:{repair}{cardinality}"
+        )
 
 
 @dataclass(slots=True)
@@ -413,101 +536,6 @@ class ProcessResultBuilder:
     sinks: ProcessCompatSinks
     mutation_cursor: int = 0
     target_statute: str = ""
-    _checked_compiled_exact_section_replace: (
-        FinlandCheckedCompiledExactSectionReplace
-    ) = field(init=False, repr=False)
-    _checked_compiled_exact_section_replace_state: (
-        _CheckedCompiledExactSectionReplaceHandoffState
-    ) = field(
-        init=False,
-        repr=False,
-    )
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "_checked_compiled_exact_section_replace_state",
-            _CheckedCompiledExactSectionReplaceHandoffState.EMPTY,
-        )
-
-    def __setattr__(self, name: str, value: object) -> None:
-        if name in {
-            "_checked_compiled_exact_section_replace",
-            "_checked_compiled_exact_section_replace_state",
-        }:
-            raise FinlandCompiledExactSectionReplaceHandoffSlotReassignment(
-                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_SLOT_REASSIGNMENT: "
-                "use the single retention and consumption operations"
-            )
-        object.__setattr__(self, name, value)
-
-    def __delattr__(self, name: str) -> None:
-        if name in {
-            "_checked_compiled_exact_section_replace",
-            "_checked_compiled_exact_section_replace_state",
-        }:
-            raise FinlandCompiledExactSectionReplaceHandoffSlotReassignment(
-                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_SLOT_REASSIGNMENT: "
-                "use the single retention and consumption operations"
-            )
-        object.__delattr__(self, name)
-
-    def retain_checked_compiled_exact_section_replace(
-        self,
-        checked_result: FinlandCheckedCompiledExactSectionReplace,
-    ) -> None:
-        """Retain exactly one checked result for the call-local planner seam."""
-
-        if type(checked_result) is not FinlandCheckedCompiledExactSectionReplace:
-            raise TypeError("compiled Replace handoff must be exactly typed")
-        if (
-            self._checked_compiled_exact_section_replace_state
-            is not _CheckedCompiledExactSectionReplaceHandoffState.EMPTY
-        ):
-            raise FinlandCompiledExactSectionReplaceHandoffAlreadyRetained(
-                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_ALREADY_RETAINED: "
-                "the call-local handoff may be retained only once"
-            )
-        object.__setattr__(
-            self,
-            "_checked_compiled_exact_section_replace",
-            checked_result,
-        )
-        object.__setattr__(
-            self,
-            "_checked_compiled_exact_section_replace_state",
-            _CheckedCompiledExactSectionReplaceHandoffState.RETAINED,
-        )
-
-    def _consume_checked_compiled_exact_section_replace(
-        self,
-    ) -> FinlandCheckedCompiledExactSectionReplace:
-        """Require, erase, and return the exact call-local planner handoff."""
-
-        state = self._checked_compiled_exact_section_replace_state
-        if state is _CheckedCompiledExactSectionReplaceHandoffState.EMPTY:
-            raise FinlandCompiledExactSectionReplaceHandoffAbsent(
-                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_ABSENT: "
-                "the planner requires one retained checked compilation"
-            )
-        if state is _CheckedCompiledExactSectionReplaceHandoffState.CONSUMED:
-            raise FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed(
-                "FI_COMPILED_EXACT_SECTION_REPLACE_HANDOFF_ALREADY_CONSUMED: "
-                "the call-local handoff cannot be reused"
-            )
-        checked_result = object.__getattribute__(
-            self,
-            "_checked_compiled_exact_section_replace",
-        )
-        if type(checked_result) is not FinlandCheckedCompiledExactSectionReplace:
-            raise TypeError("retained compiled Replace handoff must be exactly typed")
-        object.__delattr__(self, "_checked_compiled_exact_section_replace")
-        object.__setattr__(
-            self,
-            "_checked_compiled_exact_section_replace_state",
-            _CheckedCompiledExactSectionReplaceHandoffState.CONSUMED,
-        )
-        return checked_result
 
     def build(self, output_state: Any) -> PhaseResult[Any]:
         """Build PhaseResult from local phase-owned signals and project compat sinks."""

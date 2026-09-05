@@ -22,6 +22,7 @@ import lxml.etree as etree
 import pytest
 
 import lawvm.finland.actual_enacted_fixed_date_plan as plan_owner
+import lawvm.finland.process_pipeline as process_pipeline
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import SourceAnchor
@@ -75,9 +76,23 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.johtolause.surface_model import MetaClauseScope
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
-from lawvm.finland.process_result_builder import FinlandCheckedCompiledExactSectionReplace
+from lawvm.finland.process_result_builder import (
+    FinlandCheckedCompiledExactSectionReplace,
+    FinlandFixedDatePlanRouteAdmissionError,
+    FinlandFixedDatePlanRouteBlockReason,
+    FinlandFixedDatePlanRouteBlocked,
+)
+from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
+    FinlandActualEnactedFixedDatePlanVerificationAgreement,
+    FinlandCheckedActualEnactedFixedDatePlan,
+    verify_finland_actual_enacted_fixed_date_plan,
+)
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
+from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionPopulation,
+)
 from tests.test_fi_compiled_exact_section_replace import (
+    _ProcessRouteSurface,
     _all_unavailable_population,
     _request,
     _run_process_route,
@@ -373,6 +388,1038 @@ def _require_produced(result: object) -> Produced:
     if type(result) is Produced:
         return result
     raise AssertionError(f"expected Produced, received {type(result).__name__}")
+
+
+def _checked_route_plan(
+    closed_input: FinlandActualEnactedFixedDateClosedInput,
+) -> FinlandCheckedActualEnactedFixedDatePlan:
+    product = produce_finland_actual_enacted_fixed_date_plan(closed_input)
+    agreement = verify_finland_actual_enacted_fixed_date_plan(
+        closed_input=closed_input,
+        product=product,
+    )
+    assert type(agreement) is FinlandActualEnactedFixedDatePlanVerificationAgreement
+    return FinlandCheckedActualEnactedFixedDatePlan(
+        closed_input=closed_input,
+        product=product,
+        agreement=agreement,
+    )
+
+
+def _replace_public_route_plan(
+    kwargs: dict[str, object],
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+) -> dict[str, object]:
+    changed = dict(kwargs)
+    changed["checked_plan"] = checked_plan
+    return changed
+
+
+def _assert_public_route_block(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    mutate: typing.Callable[[dict[str, object]], dict[str, object]],
+    reason: FinlandFixedDatePlanRouteBlockReason,
+    field_path: str,
+    gate_function: typing.Callable[..., object] | None = None,
+) -> FinlandFixedDatePlanRouteBlocked:
+    original_gate = process_pipeline._check_fixed_date_plan_route_entry
+    gate_calls = 0
+
+    def gate(**kwargs: object) -> None:
+        nonlocal gate_calls
+        gate_calls += 1
+        changed = mutate(dict(kwargs))
+        checked_gate = typing.cast(
+            typing.Callable[..., object],
+            gate_function if gate_function is not None else original_gate,
+        )
+        assert checked_gate(**changed) is None
+
+    monkeypatch.setattr(process_pipeline, "_check_fixed_date_plan_route_entry", gate)
+
+    from lawvm.finland import structural_replace_transition as transition_owner
+    from lawvm.finland import structural_replace_transition_consumer as consumer_owner
+    from lawvm.finland.statute import ReplayState
+
+    seal_calls: list[object] = []
+    consumer_calls: list[object] = []
+    fold_calls: list[object] = []
+    original_seal = transition_owner.seal_finland_structural_replace_transition_population
+    original_consume = consumer_owner.consume_finland_structural_replace_transition_outcomes
+    original_with_ir = ReplayState.with_ir
+
+    def seal(*args: object, **kwargs: object) -> object:
+        seal_calls.append((args, kwargs))
+        callable_seal = typing.cast(typing.Callable[..., object], original_seal)
+        return callable_seal(*args, **kwargs)
+
+    def consume(*args: object, **kwargs: object) -> object:
+        consumer_calls.append((args, kwargs))
+        callable_consume = typing.cast(typing.Callable[..., object], original_consume)
+        return callable_consume(*args, **kwargs)
+
+    def with_ir(self: object, *args: object, **kwargs: object) -> object:
+        fold_calls.append((self, args, kwargs))
+        callable_with_ir = typing.cast(typing.Callable[..., object], original_with_ir)
+        return callable_with_ir(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        transition_owner,
+        "seal_finland_structural_replace_transition_population",
+        seal,
+    )
+    monkeypatch.setattr(
+        consumer_owner,
+        "consume_finland_structural_replace_transition_outcomes",
+        consume,
+    )
+    monkeypatch.setattr(ReplayState, "with_ir", with_ir)
+
+    caught_error: FinlandFixedDatePlanRouteBlocked | None = None
+    try:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    except FinlandFixedDatePlanRouteBlocked as caught:
+        caught_error = caught
+    else:
+        raise AssertionError(
+            "the public route completed without the advertised fixed-date block"
+        )
+    assert gate_calls == 1
+    assert caught_error is not None
+    assert caught_error.reason is reason
+    assert caught_error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
+    assert caught_error.field_path == field_path
+    assert field_path in str(caught_error)
+    assert not seal_calls
+    assert not consumer_calls
+    assert not fold_calls
+    return caught_error
+
+
+def _assert_public_realization_block(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    mutate: (
+        typing.Callable[
+            [FinlandStructuralReplaceTransitionPopulation],
+            FinlandStructuralReplaceTransitionPopulation,
+        ]
+        | None
+    ) = None,
+    field_path: str = "route_realization.coverage_residual",
+    realization_function: typing.Callable[..., object] | None = None,
+) -> FinlandFixedDatePlanRouteBlocked:
+    original_realization = process_pipeline._check_fixed_date_plan_route_realization
+    realization_calls = 0
+
+    def realization(**kwargs: object) -> None:
+        nonlocal realization_calls
+        realization_calls += 1
+        changed = dict(kwargs)
+        sealed_population = typing.cast(
+            FinlandStructuralReplaceTransitionPopulation,
+            changed["sealed_population"],
+        )
+        if mutate is None:
+            changed_population = copy.copy(sealed_population)
+            object.__setattr__(changed_population, "coverage_residual", 1)
+            changed["sealed_population"] = changed_population
+        else:
+            changed["sealed_population"] = mutate(sealed_population)
+        checked_realization = typing.cast(
+            typing.Callable[..., object],
+            realization_function
+            if realization_function is not None
+            else original_realization,
+        )
+        assert checked_realization(**changed) is None
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_check_fixed_date_plan_route_realization",
+        realization,
+    )
+
+    from lawvm.finland import structural_replace_transition as transition_owner
+    from lawvm.finland import structural_replace_transition_consumer as consumer_owner
+    from lawvm.finland.statute import ReplayState
+
+    seal_calls: list[object] = []
+    consumer_calls: list[object] = []
+    fold_calls: list[object] = []
+    original_seal = transition_owner.seal_finland_structural_replace_transition_population
+    original_consume = consumer_owner.consume_finland_structural_replace_transition_outcomes
+    original_with_ir = ReplayState.with_ir
+
+    def seal(*args: object, **kwargs: object) -> object:
+        seal_calls.append((args, kwargs))
+        callable_seal = typing.cast(typing.Callable[..., object], original_seal)
+        return callable_seal(*args, **kwargs)
+
+    def consume(*args: object, **kwargs: object) -> object:
+        consumer_calls.append((args, kwargs))
+        callable_consume = typing.cast(typing.Callable[..., object], original_consume)
+        return callable_consume(*args, **kwargs)
+
+    def with_ir(self: object, *args: object, **kwargs: object) -> object:
+        fold_calls.append((self, args, kwargs))
+        callable_with_ir = typing.cast(typing.Callable[..., object], original_with_ir)
+        return callable_with_ir(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        transition_owner,
+        "seal_finland_structural_replace_transition_population",
+        seal,
+    )
+    monkeypatch.setattr(
+        consumer_owner,
+        "consume_finland_structural_replace_transition_outcomes",
+        consume,
+    )
+    monkeypatch.setattr(ReplayState, "with_ir", with_ir)
+
+    caught_error: FinlandFixedDatePlanRouteBlocked | None = None
+    try:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    except FinlandFixedDatePlanRouteBlocked as caught:
+        caught_error = caught
+    else:
+        raise AssertionError(
+            "the public route completed without the advertised realization block"
+        )
+    assert realization_calls == 1
+    assert len(seal_calls) == 1
+    assert not consumer_calls
+    assert not fold_calls
+    assert caught_error is not None
+    assert caught_error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert caught_error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
+    assert caught_error.field_path == field_path
+    assert field_path in str(caught_error)
+    assert caught_error.sealed_population is not None
+    assert type(caught_error.sealed_population) is FinlandStructuralReplaceTransitionPopulation
+    return caught_error
+
+
+def _run_public_route_with_plan(
+    monkeypatch: pytest.MonkeyPatch,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    *,
+    mutate: typing.Callable[[dict[str, object]], dict[str, object]] | None = None,
+) -> tuple[_ProcessRouteSurface, tuple[object, ...]]:
+    original_gate = process_pipeline._check_fixed_date_plan_route_entry
+    gate_calls = 0
+
+    def gate(**kwargs: object) -> None:
+        nonlocal gate_calls
+        gate_calls += 1
+        changed = _replace_public_route_plan(dict(kwargs), checked_plan)
+        if mutate is not None:
+            changed = mutate(changed)
+        checked_gate = typing.cast(typing.Callable[..., object], original_gate)
+        assert checked_gate(**changed) is None
+
+    monkeypatch.setattr(process_pipeline, "_check_fixed_date_plan_route_entry", gate)
+    surface, populations = _run_process_route(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+        member_sink_present=True,
+    )
+    assert gate_calls == 1
+    return surface, populations
+
+
+def _function_without_guard(
+    function: typing.Callable[..., object],
+    function_name: str,
+    field_path: str | tuple[str, ...],
+) -> typing.Callable[..., object]:
+    source = inspect.cleandoc(inspect.getsource(function))
+    tree = ast.parse(source)
+
+    def _field_path_matches(value: ast.AST) -> bool:
+        constants = tuple(
+            item.value
+            for item in ast.walk(value)
+            if isinstance(item, ast.Constant) and type(item.value) is str
+        )
+        if isinstance(field_path, tuple):
+            return all(fragment in constants for fragment in field_path)
+        return field_path in constants
+
+    def _is_direct_route_block(node: ast.If) -> bool:
+        """Identify one guard without treating an enclosing branch as it."""
+
+        for statement in (*node.body, *node.orelse):
+            if isinstance(statement, ast.If):
+                continue
+            for item in ast.walk(statement):
+                if not isinstance(item, ast.Call):
+                    continue
+                if not isinstance(item.func, ast.Name):
+                    continue
+                if item.func.id != "_raise_fixed_date_plan_route_block":
+                    continue
+                field_keyword = next(
+                    (
+                        keyword
+                        for keyword in item.keywords
+                        if keyword.arg == "field_path"
+                    ),
+                    None,
+                )
+                if field_keyword is not None and _field_path_matches(
+                    field_keyword.value
+                ):
+                    return True
+        return False
+
+    class _CountGuards(ast.NodeVisitor):
+        count = 0
+
+        def visit_If(self, node: ast.If) -> None:
+            if _is_direct_route_block(node):
+                self.count += 1
+            self.generic_visit(node)
+
+    count = _CountGuards()
+    count.visit(tree)
+    expected_matches = 2 if field_path == "route_entry.outer_result" else 1
+    assert count.count == expected_matches, (
+        f"expected {expected_matches} direct guards for {field_path!r}, "
+        f"found {count.count}"
+    )
+
+    class _RemoveGuard(ast.NodeTransformer):
+        seen = 0
+        removed = 0
+
+        def visit_If(self, node: ast.If) -> ast.If | None:
+            if _is_direct_route_block(node):
+                if self.seen == 0:
+                    self.removed += 1
+                    self.seen += 1
+                    return None
+                self.seen += 1
+            visited = self.generic_visit(node)
+            assert isinstance(visited, ast.If)
+            return visited
+
+    remover = _RemoveGuard()
+    transformed = remover.visit(tree)
+    assert transformed is not None
+    assert remover.removed == 1, (
+        f"guard-removal meta-test must remove exactly one guard for {field_path!r}"
+    )
+    ast.fix_missing_locations(transformed)
+    namespace = vars(process_pipeline).copy()
+    exec(compile(transformed, "<route-guard-removal>", "exec"), namespace)
+    return typing.cast(
+        typing.Callable[..., object],
+        namespace[function_name],
+    )
+
+
+def _route_gate_without_guard(field_path: str) -> typing.Callable[..., object]:
+    return _function_without_guard(
+        process_pipeline._check_fixed_date_plan_route_entry,
+        "_check_fixed_date_plan_route_entry",
+        field_path,
+    )
+
+
+def _assert_route_guard_is_live(
+    *,
+    mutate: typing.Callable[[dict[str, object]], dict[str, object]],
+    reason: FinlandFixedDatePlanRouteBlockReason,
+    field_path: str,
+) -> None:
+    baseline_patch = pytest.MonkeyPatch()
+    try:
+        _assert_public_route_block(
+            baseline_patch,
+            mutate=mutate,
+            reason=reason,
+            field_path=field_path,
+        )
+    finally:
+        baseline_patch.undo()
+
+    removed_gate = _route_gate_without_guard(field_path)
+    removed_patch = pytest.MonkeyPatch()
+    try:
+        with pytest.raises(AssertionError):
+            _assert_public_route_block(
+                removed_patch,
+                mutate=mutate,
+                reason=reason,
+                field_path=field_path,
+                gate_function=removed_gate,
+            )
+    except FinlandFixedDatePlanRouteAdmissionError:
+        # Removing either shared outer-result arm exposes the exact species
+        # admission that the route gate intentionally precedes.
+        assert field_path == "route_entry.outer_result"
+    finally:
+        removed_patch.undo()
+
+
+def test_public_route_rejects_live_w2a_subject_before_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        changed = dict(kwargs)
+        population = copy.copy(changed["population"])
+        object.__setattr__(population, "population_root", _ROOT_ZERO)
+        changed["population"] = population
+        return changed
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.live_w2a_subject.account_source_population_root",
+    )
+
+
+def test_public_route_rejects_current_source_work_before_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        changed = dict(kwargs)
+        changed["current_amendment_id"] = "2099/999"
+        return changed
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.current_source_work",
+    )
+
+
+def test_public_route_rejects_report_binding_before_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        changed = dict(kwargs)
+        checked_plan = typing.cast(
+            FinlandCheckedActualEnactedFixedDatePlan,
+            changed["checked_plan"],
+        )
+        agreement = copy.copy(checked_plan.agreement)
+        object.__setattr__(agreement, "account_root", _ROOT_ZERO)
+        tampered = copy.copy(checked_plan)
+        object.__setattr__(tampered, "agreement", agreement)
+        changed["checked_plan"] = tampered
+        return changed
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.report_binding",
+    )
+
+
+def test_public_route_rejects_malformed_verifier_agreement_before_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_verify = process_pipeline.verify_finland_actual_enacted_fixed_date_plan
+
+    def return_malformed_agreement(**kwargs: object) -> object:
+        checked_verify = typing.cast(typing.Callable[..., object], original_verify)
+        agreement = checked_verify(**kwargs)
+        assert type(agreement) is FinlandActualEnactedFixedDatePlanVerificationAgreement
+        return dataclasses.replace(agreement, checker_id="malformed-checker")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "verify_finland_actual_enacted_fixed_date_plan",
+        return_malformed_agreement,
+    )
+
+    from lawvm.finland import structural_replace_transition as transition_owner
+    from lawvm.finland import structural_replace_transition_consumer as consumer_owner
+    from lawvm.finland.statute import ReplayState
+
+    seal_calls: list[object] = []
+    consumer_calls: list[object] = []
+    fold_calls: list[object] = []
+    original_seal = transition_owner.seal_finland_structural_replace_transition_population
+    original_consume = consumer_owner.consume_finland_structural_replace_transition_outcomes
+    original_with_ir = ReplayState.with_ir
+
+    def seal(*args: object, **kwargs: object) -> object:
+        seal_calls.append((args, kwargs))
+        callable_seal = typing.cast(typing.Callable[..., object], original_seal)
+        return callable_seal(*args, **kwargs)
+
+    def consume(*args: object, **kwargs: object) -> object:
+        consumer_calls.append((args, kwargs))
+        callable_consume = typing.cast(typing.Callable[..., object], original_consume)
+        return callable_consume(*args, **kwargs)
+
+    def with_ir(self: object, *args: object, **kwargs: object) -> object:
+        fold_calls.append((self, args, kwargs))
+        callable_with_ir = typing.cast(typing.Callable[..., object], original_with_ir)
+        return callable_with_ir(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        transition_owner,
+        "seal_finland_structural_replace_transition_population",
+        seal,
+    )
+    monkeypatch.setattr(
+        consumer_owner,
+        "consume_finland_structural_replace_transition_outcomes",
+        consume,
+    )
+    monkeypatch.setattr(ReplayState, "with_ir", with_ir)
+
+    with pytest.raises(ValueError, match="checked report subject does not match its agreement"):
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    assert not seal_calls
+    assert not consumer_calls
+    assert not fold_calls
+
+
+def test_public_route_rejects_same_context_membership_mismatch(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alternate = _checked_route_plan(
+        _closed_with_first_change(primary_input, replace_action_root=_ROOT_THREE)
+    )
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+        field_path="route_entry.membership",
+    )
+
+
+@pytest.mark.parametrize("excluded", ("one", "all"))
+def test_public_route_blocks_checker_agreed_excluded_population(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    excluded: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    changed = (
+        _input_without_first_member(primary_input)
+        if excluded == "one"
+        else _input_without_all_members(primary_input)
+    )
+    alternate = _checked_route_plan(_close(changed))
+    assert type(alternate.product) is Produced
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+        field_path="route_entry.membership",
+    )
+
+
+def test_public_route_rejects_same_context_member_meaning_mismatch(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alternate = _checked_route_plan(
+        _closed_with_first_change(primary_input, affecting_work_id="2099/999")
+    )
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+        field_path="route_entry.member_meaning",
+    )
+
+
+def test_public_route_rejects_same_context_order_mismatch(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alternate = _checked_route_plan(_closed_with_reversed_source_orders(primary_input))
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+        field_path="route_entry.order.member_source_relation",
+    )
+
+
+def test_public_route_rejects_same_context_instant_mismatch(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alternate = _checked_route_plan(
+        _close(_input_with_effective_date(primary_input, dt.date(2026, 1, 27)))
+    )
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.INSTANT_MISMATCH,
+        field_path="route_entry.instant_profile",
+    )
+
+
+def test_public_route_rejects_coherent_wrong_context_plan_before_seal(
+    replication_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alternate = _checked_route_plan(_close(replication_input))
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.live_w2a_subject.checked_population_root",
+    )
+
+
+def test_public_route_rejects_coherent_wrong_context_unavailable_plan_before_outer(
+    replication_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = replication_input.date_facts.facts[0]
+    alternate = _checked_route_plan(
+        _close(
+            _replace_first_fact(
+                replication_input,
+                dataclasses.replace(first, source_witness=None),
+            )
+        )
+    )
+    assert type(alternate.product) is PlanUnavailable
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.live_w2a_subject.checked_population_root",
+    )
+
+
+def test_public_route_blocks_transition_residual_after_seal_before_consumer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_public_realization_block(monkeypatch)
+
+
+def _tamper_realized_outcome(
+    sealed_population: FinlandStructuralReplaceTransitionPopulation,
+    field_name: str,
+) -> FinlandStructuralReplaceTransitionPopulation:
+    changed_population = copy.copy(sealed_population)
+    outcomes = list(changed_population.outcomes)
+    outcome = copy.copy(outcomes[0])
+    if field_name == "member_identity":
+        replacement = _ROOT_ZERO if outcome.member_identity != _ROOT_ZERO else _ROOT_ONE
+        object.__setattr__(outcome, "member_identity", replacement)
+    elif field_name == "member_effect_root":
+        replacement = _ROOT_ZERO if outcome.member_effect_root != _ROOT_ZERO else _ROOT_ONE
+        object.__setattr__(outcome, "member_effect_root", replacement)
+    else:
+        raise AssertionError(f"unexpected realized outcome field: {field_name}")
+    outcomes[0] = outcome
+    object.__setattr__(changed_population, "outcomes", tuple(outcomes))
+    return changed_population
+
+
+@pytest.mark.parametrize("field_name", ("member_identity", "member_effect_root"))
+def test_route_guard_removal_meta_realized_sequence(field_name: str) -> None:
+    field_path = f"route_realization.outcomes[0].{field_name}"
+    field_fragments = ("route_realization.outcomes[", f"].{field_name}")
+
+    def mutate(
+        sealed: FinlandStructuralReplaceTransitionPopulation,
+    ) -> FinlandStructuralReplaceTransitionPopulation:
+        return _tamper_realized_outcome(sealed, field_name)
+
+    baseline_patch = pytest.MonkeyPatch()
+    try:
+        _assert_public_realization_block(
+            baseline_patch,
+            mutate=mutate,
+            field_path=field_path,
+        )
+    finally:
+        baseline_patch.undo()
+
+    original_realization = process_pipeline._check_fixed_date_plan_route_realization
+    removed_realization = _function_without_guard(
+        original_realization,
+        "_check_fixed_date_plan_route_realization",
+        field_fragments,
+    )
+    removed_patch = pytest.MonkeyPatch()
+    try:
+        with pytest.raises(AssertionError):
+            _assert_public_realization_block(
+                removed_patch,
+                mutate=mutate,
+                field_path=field_path,
+                realization_function=removed_realization,
+            )
+    finally:
+        removed_patch.undo()
+
+
+@pytest.mark.parametrize(
+    ("plan_input", "reason"),
+    (
+        pytest.param("unavailable", FinlandFixedDatePlanRouteBlockReason.PLAN_UNAVAILABLE),
+        pytest.param("contradicted", FinlandFixedDatePlanRouteBlockReason.PLAN_CONTRADICTED),
+    ),
+)
+def test_public_route_blocks_agreed_nonproduced_result_before_seal(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    plan_input: str,
+    reason: FinlandFixedDatePlanRouteBlockReason,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = primary_input.date_facts.facts[0]
+    if plan_input == "unavailable":
+        changed = _replace_first_fact(
+            primary_input,
+            dataclasses.replace(first, source_witness=None),
+        )
+    else:
+        changed = _replace_first_fact(
+            dataclasses.replace(
+                primary_input,
+                law_wide_effective_date=dt.date(2026, 1, 26),
+            ),
+            _fact_with_effective_date(first, dt.date(2026, 1, 27)),
+        )
+    alternate = _checked_route_plan(_close(changed))
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_public_route_block(
+        monkeypatch,
+        mutate=mutate,
+        reason=reason,
+        field_path="route_entry.outer_result",
+    )
+
+
+def test_public_route_preserves_account_storage_order_freedom(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        changed = dict(kwargs)
+        handoff = typing.cast(
+            FinlandCheckedCompiledExactSectionReplace,
+            changed["checked_handoff"],
+        )
+        account = copy.copy(handoff.account)
+        object.__setattr__(account, "member_terminals", tuple(reversed(account.member_terminals)))
+        tampered = copy.copy(handoff)
+        object.__setattr__(tampered, "account", account)
+        changed["checked_handoff"] = tampered
+        return changed
+
+    surface, populations = _run_public_route_with_plan(
+        monkeypatch,
+        _checked_route_plan(_close(primary_input)),
+        mutate=mutate,
+    )
+    assert surface.transition_populations
+    assert surface.transition_consumers
+    assert populations
+
+
+def test_public_route_preserves_source_evidence_text_freedom(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = _checked_route_plan(_close(primary_input))
+    alternate = _checked_route_plan(
+        _close(_input_with_exclusion_value(primary_input, "route-evidence"))
+    )
+    assert type(baseline.product) is Produced
+    assert type(alternate.product) is Produced
+    assert baseline.product.plan.plan_value_root == alternate.product.plan.plan_value_root
+    assert baseline.product.account.account_root != alternate.product.account.account_root
+    surface, populations = _run_public_route_with_plan(monkeypatch, alternate)
+    assert surface.transition_populations
+    assert surface.transition_consumers
+    assert populations
+
+
+def test_fixed_date_route_guard_liveness_meta_contract() -> None:
+    source = inspect.getsource(process_pipeline._check_fixed_date_plan_route_entry)
+    for field_path in (
+        "route_entry.live_w2a_subject.account_source_population_root",
+        "route_entry.current_source_work",
+        "route_entry.report_binding",
+        "route_entry.outer_result",
+        "route_entry.upstream_residuals",
+        "route_entry.non_positive_members",
+        "route_entry.membership",
+        "route_entry.member_meaning",
+        "route_entry.order",
+        "route_entry.instant_profile",
+    ):
+        assert source.count(field_path) >= 1
+
+
+def test_route_guard_removal_meta_live_subject() -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        handoff = typing.cast(
+            FinlandCheckedCompiledExactSectionReplace,
+            kwargs["checked_handoff"],
+        )
+        account = copy.copy(handoff.account)
+        source_population = copy.copy(account.source_population)
+        object.__setattr__(source_population, "population_root", _ROOT_ZERO)
+        object.__setattr__(account, "source_population", source_population)
+        tampered = copy.copy(handoff)
+        object.__setattr__(tampered, "account", account)
+        kwargs["checked_handoff"] = tampered
+        return kwargs
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.live_w2a_subject.account_source_population_root",
+    )
+
+
+def test_route_guard_removal_meta_current_source_work() -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        source_model = copy.copy(kwargs["source_model"])
+        object.__setattr__(source_model, "source_ref", "2099/999")
+        kwargs["source_model"] = source_model
+        return kwargs
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.current_source_work",
+    )
+
+
+def test_route_guard_removal_meta_report_binding() -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        checked_plan = typing.cast(
+            FinlandCheckedActualEnactedFixedDatePlan,
+            kwargs["checked_plan"],
+        )
+        agreement = copy.copy(checked_plan.agreement)
+        object.__setattr__(agreement, "account_root", _ROOT_ZERO)
+        tampered = copy.copy(checked_plan)
+        object.__setattr__(tampered, "agreement", agreement)
+        kwargs["checked_plan"] = tampered
+        return kwargs
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
+        field_path="route_entry.report_binding",
+    )
+
+
+def test_route_guard_removal_meta_upstream_residuals() -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        handoff = typing.cast(
+            FinlandCheckedCompiledExactSectionReplace,
+            kwargs["checked_handoff"],
+        )
+        account = copy.copy(handoff.account)
+        object.__setattr__(account, "upstream_residuals", (object(),))
+        tampered = copy.copy(handoff)
+        object.__setattr__(tampered, "account", account)
+        kwargs["checked_handoff"] = tampered
+        return kwargs
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.UPSTREAM_RESIDUALS,
+        field_path="route_entry.upstream_residuals",
+    )
+
+
+def test_route_guard_removal_meta_non_positive_members() -> None:
+    from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberDisposition
+    from lawvm.finland.compiled_exact_section_replace import NonPositiveMember
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        handoff = typing.cast(
+            FinlandCheckedCompiledExactSectionReplace,
+            kwargs["checked_handoff"],
+        )
+        account = copy.copy(handoff.account)
+        terminal = account.member_terminals[0]
+        assert type(terminal) is CompiledExactSectionReplace
+        replacement = NonPositiveMember(
+            source_relation=terminal.source_relation,
+            disposition=FinlandAmendmentMemberDisposition.UNAVAILABLE,
+        )
+        object.__setattr__(account, "member_terminals", (replacement, *account.member_terminals[1:]))
+        tampered = copy.copy(handoff)
+        object.__setattr__(tampered, "account", account)
+        kwargs["checked_handoff"] = tampered
+        return kwargs
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.NON_POSITIVE_MEMBERS,
+        field_path="route_entry.non_positive_members",
+    )
+
+
+def test_route_guard_removal_meta_membership(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    alternate = _checked_route_plan(_close(_input_without_first_member(primary_input)))
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+        field_path="route_entry.membership",
+    )
+
+
+def test_route_guard_removal_meta_member_meaning(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    alternate = _checked_route_plan(
+        _closed_with_first_change(primary_input, affecting_work_id="2099/999")
+    )
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.MEMBERSHIP_MISMATCH,
+        field_path="route_entry.member_meaning",
+    )
+
+
+def test_route_guard_removal_meta_order_member_source_relation(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    alternate = _checked_route_plan(_closed_with_reversed_source_orders(primary_input))
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+        field_path="route_entry.order.member_source_relation",
+    )
+
+
+def test_route_guard_removal_meta_order_sequence() -> None:
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        checked_plan = typing.cast(
+            FinlandCheckedActualEnactedFixedDatePlan,
+            kwargs["checked_plan"],
+        )
+        product = _require_produced(checked_plan.product)
+        plan = copy.copy(product.plan)
+        object.__setattr__(plan, "members", tuple(reversed(plan.members)))
+        changed_product = copy.copy(product)
+        object.__setattr__(changed_product, "plan", plan)
+        tampered = copy.copy(checked_plan)
+        object.__setattr__(tampered, "product", changed_product)
+        kwargs["checked_plan"] = tampered
+        return kwargs
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.ORDER_MISMATCH,
+        field_path="route_entry.order",
+    )
+
+
+def test_route_guard_removal_meta_instant(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    alternate = _checked_route_plan(
+        _close(_input_with_effective_date(primary_input, dt.date(2026, 1, 27)))
+    )
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.INSTANT_MISMATCH,
+        field_path="route_entry.instant_profile",
+    )
+
+
+def test_route_guard_removal_meta_outer_result(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    first = primary_input.date_facts.facts[0]
+    changed = _replace_first_fact(
+        primary_input,
+        dataclasses.replace(first, source_witness=None),
+    )
+    alternate = _checked_route_plan(_close(changed))
+
+    def mutate(kwargs: dict[str, object]) -> dict[str, object]:
+        return _replace_public_route_plan(kwargs, alternate)
+
+    _assert_route_guard_is_live(
+        mutate=mutate,
+        reason=FinlandFixedDatePlanRouteBlockReason.PLAN_UNAVAILABLE,
+        field_path="route_entry.outer_result",
+    )
 
 
 def test_primary_closure_and_plan_are_exact_and_serving_independent(
@@ -1305,6 +2352,52 @@ def _closed_with_first_change(
     )
 
 
+def _closed_with_reversed_source_orders(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+) -> FinlandActualEnactedFixedDateClosedInput:
+    closed = _close(plan_input)
+    positive_relations = tuple(
+        relation
+        for relation in closed.relations
+        if type(relation.terminal) is IncludedFixedDateOccurrence
+    )
+    order_by_identity = {
+        FinlandActualEnactedFixedDateClosedInput.terminal_identity(relation.terminal): (
+            len(positive_relations) - index - 1
+        )
+        for index, relation in enumerate(positive_relations)
+    }
+    changed_relations = tuple(
+        dataclasses.replace(
+            relation,
+            terminal=dataclasses.replace(
+                relation.terminal,
+                source_member_order=order_by_identity[
+                    FinlandActualEnactedFixedDateClosedInput.terminal_identity(
+                        relation.terminal
+                    )
+                ],
+            ),
+        )
+        for relation in closed.relations
+    )
+    def _reorder_row(row):
+        if row.owner_kind is not FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE:
+            return row
+        assert row.owner_ref is not None
+        return dataclasses.replace(
+            row,
+            source_member_order=order_by_identity[(row.input_ref, row.owner_ref)],
+        )
+
+    changed_rows = tuple(_reorder_row(row) for row in closed.input_crosswalk)
+    return dataclasses.replace(
+        closed,
+        relations=changed_relations,
+        input_crosswalk=tuple(sorted(changed_rows, key=lambda row: row.sort_key())),
+    )
+
+
 def _terminal_for_date_cell(
     relation: FinlandActualEnactedFixedDateOccurrenceRelation,
     terminal_type: type[IncludedFixedDateOccurrence]
@@ -1544,6 +2637,21 @@ def _input_without_first_member(
     assert witness is not None and witness.record is not None
     object.__setattr__(witness.record.source_unit, "extraction_profile", "excluded_history_domain")
     return _replace_first_fact(plan_input, dataclasses.replace(first, source_witness=witness))
+
+
+def _input_without_all_members(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+) -> FinlandActualEnactedFixedDatePlanInput:
+    facts = []
+    for fact in plan_input.date_facts.facts:
+        witness = copy.deepcopy(fact.source_witness)
+        assert witness is not None and witness.record is not None
+        object.__setattr__(witness.record.source_unit, "extraction_profile", "excluded_history_domain")
+        facts.append(dataclasses.replace(fact, source_witness=witness))
+    return dataclasses.replace(
+        plan_input,
+        date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(tuple(facts)),
+    )
 
 
 def _assert_plan_and_account_change(first: Produced, second: Produced) -> None:

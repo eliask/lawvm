@@ -1519,63 +1519,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "these carriers."
         ),
     ),
-    FrontierOwnership(
-        module="lawvm.finland.actual_enacted_fixed_date_plan",
-        classification="test_only_live",
-        owner="finland/fixed-date-plan",
-        expires_on=date(2026, 10, 31),
-        stop_condition=(
-            "Stop extending the planner before an independent checker agrees "
-            "with this finite account and the selected route can consume its "
-            "schedule without a second ordering owner."
-        ),
-        banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan.py",
-        parity_or_replacement=(
-            "One decide-and-discard closure reads the exact W2A handoff and "
-            "rich source/date facts once at their proposition owners, commits "
-            "one observation and evidence root per applicable proposition, "
-            "and returns the thirteen-species minimal closed grammar. No rich "
-            "source, qualification, temporal, or W2A object survives phase A. "
-            "The structurally isolated planner consumes only closed carriers "
-            "and selects one of six constructor-enforced terminals per exact "
-            "positive. The first profile conserves crosswalk and residual "
-            "accounting with exact-empty event, migration, and contribution "
-            "arms; whole-work and base-origin remain NOT_COMPUTED. Planning "
-            "does not change the selected route or serving output. Its test-only "
-            "consumer is actual_enacted_fixed_date_plan_verification, which "
-            "checks planning and accounting conditional on trusted Phase-A "
-            "source/date assertions; it does not establish source interpretation."
-        ),
-        deletion_trigger=(
-            "Remove this frontier row when 2B-3 direct-route wiring installs "
-            "the independently checked schedule as the selected route's sole "
-            "order and effective-instant input; delete the module if that cut "
-            "cannot preserve route and serving parity."
-        ),
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.actual_enacted_fixed_date_plan_verification",
-        classification="dead",
-        owner="finland/fixed-date-plan-verification",
-        expires_on=date(2026, 10, 31),
-        stop_condition=(
-            "Stop if independent planning/account checking needs discarded "
-            "rich facts, a producer decision helper, or a second source owner."
-        ),
-        banked_artifact="tests/test_fi_actual_enacted_fixed_date_plan_verification.py",
-        parity_or_replacement=(
-            "Reconstruct the exact closed population and complete plan account "
-            "with independent predicates. Agreement is nonauthorizing and "
-            "conditional on trusted Phase-A source/date closure and opaque "
-            "evidence assertions. Correct source interpretation is not established."
-        ),
-        deletion_trigger=(
-            "Remove this dead frontier at the 2B-3 direct-route cut when the "
-            "checked schedule supplies the sole selected order and instant, "
-            "or delete after a successor preserves the conditional relation "
-            "and serving parity."
-        ),
-    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

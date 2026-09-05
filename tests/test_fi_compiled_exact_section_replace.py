@@ -1,26 +1,36 @@
 """Focused Finland compiled exact-section Replace tests."""
 
+import ast
 import copy
 import dataclasses
+import datetime
+import enum
+import hashlib
 import inspect
+import json
 import os
 import sqlite3
 import subprocess
 import sys
+from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Callable, NoReturn, cast
 
 import pytest
 
 from lawvm.core.canonical_intent import IntentKind, NodeTarget
 from lawvm.core.effect_lifecycle import EffectLifecycleEvent, EffectRef, EffectRelation
 from lawvm.core.expression_account import LanguageTag
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.promotion_chain_carriers.execution_subject import closed_ir_projection
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.stage_result import StageResult
 from lawvm.core.temporal import TemporalEvent
+from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 from lawvm.finland import amendment_member_effect as member_effect_owner
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
@@ -58,21 +68,21 @@ from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import ProcessAmendmentSinks, ProcessResultBuilder
 from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
-    FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed,
-    FinlandCompiledExactSectionReplaceHandoffAlreadyRetained,
-    FinlandCompiledExactSectionReplaceHandoffAbsent,
     FinlandCompiledExactSectionReplaceHandoffDisagreement,
-    FinlandCompiledExactSectionReplaceHandoffSlotReassignment,
     FinlandCompiledExactSectionReplaceUnknownVerificationResult,
-    ProcessAmendmentSinks,
-    ProcessResultBuilder,
-    _CheckedCompiledExactSectionReplaceHandoffState,
+    FinlandFixedDatePlanRouteAdmissionError,
+    FinlandFixedDatePlanRouteBlockReason,
+    FinlandFixedDatePlanRouteBlocked,
+    FinlandFixedDatePlanRouteDisagreement,
 )
 from lawvm.finland.source_coordinate_provenance import (
     build_finland_source_coordinate_provenance,
 )
+from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.scope import SourceDescendantScopeResult
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceRequest,
     FinlandSourceFormulaOccurrenceResult,
@@ -88,6 +98,24 @@ from lawvm.finland.structural_replace_transition import (
 )
 from lawvm.finland.structural_replace_transition_consumer import (
     FinlandStructuralReplaceConsumerAccount,
+)
+from lawvm.finland.e2_shadow_history import FinlandE2ShadowHistory
+from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
+    FinlandCheckedActualEnactedFixedDatePlan,
+    FinlandActualEnactedFixedDatePlanDisagreementCode,
+    FinlandActualEnactedFixedDatePlanVerificationAgreement,
+    FinlandActualEnactedFixedDatePlanVerificationDisagreement,
+)
+from lawvm.finland.actual_enacted_fixed_date_plan import (
+    FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE,
+    FinlandActualEnactedFixedDateClosedInput,
+    FinlandActualEnactedFixedDatePlan,
+    FinlandActualEnactedFixedDatePlanAccount,
+    FinlandActualEnactedFixedDateW2ABinding,
+    IncludedFixedDateOccurrence,
+    PlanContradicted,
+    PlanUnavailable,
+    Produced,
 )
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
@@ -114,8 +142,9 @@ from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceDisagreementCode,
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     FinlandCompiledExactSectionReplaceVerificationDisagreement,
-    verify_finland_compiled_exact_section_replace,
 )
+from lawvm.finland.effective_date_authority import FixedEntryIntoForceQualification
+from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
 from tests.test_fi_compiled_exact_section_replace_determinism import (
     _synthetic_population,
 )
@@ -144,9 +173,225 @@ def _request() -> FinlandSourceFormulaOccurrenceRequest:
     return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
 
 
+def _selected_route_cases() -> tuple[
+    tuple[str, str, FinlandSourceFormulaOccurrenceRequest], ...
+]:
+    """Return the two real selected-family route witnesses."""
+
+    return (
+        ("2026/87", "2023/127", _request()),
+        (
+            "2026/100",
+            "2024/716",
+            FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+                affecting_work_id="2026/100",
+                affected_work_id="2024/716",
+                labels=("1",),
+            ),
+        ),
+    )
+
+
+def _projection_plain(value: object) -> object:
+    """Serialize the accepted-base parity surface without importing it."""
+
+    if value is None or type(value) in (str, int, bool, float):
+        return value
+    if isinstance(value, enum.Enum):
+        return {
+            "enum": type(value).__qualname__,
+            "value": _projection_plain(value.value),
+        }
+    if isinstance(value, (datetime.date, datetime.datetime)):
+        return value.isoformat()
+    if isinstance(value, bytes):
+        return value.hex()
+    if type(value) is IRNode:
+        return closed_ir_projection(value)
+    if type(value) is SourceDescendantScopeResult:
+        return {
+            "disposition": _projection_plain(value.disposition),
+            "target_address": _projection_plain(value.target_address),
+            "source_statute": value.source_statute,
+            "source_text_hash": value.source_text_hash,
+            "cue_text": value.cue_text,
+        }
+    if dataclasses.is_dataclass(value):
+        return {
+            field.name: _projection_plain(getattr(value, field.name))
+            for field in dataclasses.fields(value)
+        }
+    if isinstance(value, Mapping):
+        rows = [
+            [_projection_plain(key), _projection_plain(item)]
+            for key, item in value.items()
+        ]
+        return sorted(rows, key=lambda row: json.dumps(row[0], sort_keys=True))
+    if isinstance(value, (list, tuple)):
+        return [_projection_plain(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        rows = [_projection_plain(item) for item in value]
+        return sorted(rows, key=lambda row: json.dumps(row, sort_keys=True))
+    raise TypeError(type(value))
+
+
+def _projection_digest(value: object) -> str:
+    encoded = json.dumps(
+        _projection_plain(value),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+_ACCEPTED_BASE_87 = {
+    "canonical_stages": "c9a89022778aba28cccc5e6576d479c52324f032c0eb01ffd70da1ed4d84046b",
+    "effect_lifecycle_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "findings": "9592ec39a53bd98398dc1cbfc35811e52b4066ed91e7395680f87ff4004c1fd4",
+    "legal_operations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "pit": "3f48b978dcd57265fb9835b7caea18b2730108333195872319dc626753cc4325",
+    "source_effects": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "state_revision_value": 1,
+    "state_root": "fb5903e67131c115ad142649101c6bc65bc3c25ae75fa04ee858a614363c937b",
+    "state_root_value": "sha256:13fb3896d4e9da95ed9b06a96b23b1312cfc72e828628bc97271567463c71335",
+    "temporal_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "transition_consumers": "72eb9e8788df4debdd62db75fc7142606115c1ffb7a3aa66b57f53015f329539",
+    "transition_populations": "e7a165eceb4ffc359b4b7b32e47aeda4a97c98eac01aab33a62c353160f54127",
+    "versions": "1655639eda23e24be4837d5cf4471450efa2ecdb330e8bbe58c1d036e247b0b4",
+}
+
+_ACCEPTED_BASE_100 = {
+    "canonical_stages": "c80c7480d3c4ed1e0fc0cbb8e9727ff207749d1b3502c6336d4fc875c55b9bee",
+    "effect_lifecycle_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "findings": "223b62e8706647ece28b4468d18ecdcf8efc01fc805483405218a970d1d23846",
+    "legal_operations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "pit": "2a32a266373777b5081cc48a9bb83ee6123e3db74c82b58703d92688b6d78c7e",
+    "source_effects": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "state_revision_value": 1,
+    "state_root": "1d2ab68d83a41bbe045773519f729547866310cc56c937f1dfe071bd684dc163",
+    "state_root_value": "sha256:a07ce53c77288bed2ff7278884ce813ebd1037b66274f155afb6a6061269e963",
+    "temporal_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "transition_consumers": "f5f8f29f3823969702f2355ae9f6b93136508141e73255001cc63975c2ae7b7e",
+    "transition_populations": "9e7a2bc60265c12842cc8d0a6e6b9a6f36533baff527d9ec9ecde680da3c37d7",
+    "versions": "a08cd930f8d1c193fe1930f436a65048d1bb505495349937500d96658989c9df",
+}
+
+_ACCEPTED_BASE_PROJECTIONS = {
+    ("2026/87", False): {
+        **_ACCEPTED_BASE_87,
+        "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    },
+    ("2026/87", True): {
+        **_ACCEPTED_BASE_87,
+        "e2_shadow_histories": "40506b761ecbea6153b5c14aff4b26f5e2a084990ed3c61e4ec6fa64f8e171ea",
+    },
+    ("2026/100", False): {
+        **_ACCEPTED_BASE_100,
+        "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    },
+    ("2026/100", True): {
+        **_ACCEPTED_BASE_100,
+        "e2_shadow_histories": "61ffcb0b2850698977c257e6fa461dfca9f7e59115a18e55eeb45a95c9deab1b",
+    },
+}
+
+_ACCEPTED_BASE_NONSELECTED_87 = {
+    "canonical_stages": "df92f44be277d55a9797c1d875350158b59bcc84bde5269902aaa42e3033430c",
+    "effect_lifecycle_events": "f0026460a17ab3d55543165d3a97188bb39ddbec0f2668c36b514d48d9836c65",
+    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "findings": "6eca8bd35f9f198c8b03f4fd559abd1e6400f41435d5d4d45e635ca3cef2b9e4",
+    "legal_operations": "fa1228dcc8eb1dc1ebc072c6b33f2f98419b095762d0db2a07fefd5b583d1d86",
+    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "pit": "3f48b978dcd57265fb9835b7caea18b2730108333195872319dc626753cc4325",
+    "source_effects": "463b47f7a8f8cd8c768339d6a0dde4660839c2549488ce6da2604ae5e88913da",
+    "state_revision": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+    "state_revision_value": 2,
+    "state_root": "fb5903e67131c115ad142649101c6bc65bc3c25ae75fa04ee858a614363c937b",
+    "state_root_value": "sha256:13fb3896d4e9da95ed9b06a96b23b1312cfc72e828628bc97271567463c71335",
+    "temporal_events": "536e48d93c9245098f9bff3f64392659b6531934fc545d9df438eacd3bc6a3f7",
+    "transition_consumers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "transition_populations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "versions": "1655639eda23e24be4837d5cf4471450efa2ecdb330e8bbe58c1d036e247b0b4",
+    "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+}
+
+_ACCEPTED_BASE_NONSELECTED_100 = {
+    "canonical_stages": "47db6eeaf83c8c4cf2faba9cd866b8cdc6cdc7a82cb9f266c459527498924a87",
+    "effect_lifecycle_events": "47636ebf6eddc685030620e341b4cd323ccdea5e4c48e4f405eb121f45cbbcf3",
+    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "findings": "9af9fb72071dcb65b3f15be2662ff1ca782292bfb1ebf16ec030cb0c78268eb3",
+    "legal_operations": "0204a3fe6cbe3a247b467ac3f7503af80bab1eb1496aeb668bcf593046274f86",
+    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "pit": "2a32a266373777b5081cc48a9bb83ee6123e3db74c82b58703d92688b6d78c7e",
+    "source_effects": "ef403d575d40be8d3d672fbc95df0239c968857d9700343fb8396f67cec103be",
+    "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "state_revision_value": 1,
+    "state_root": "1d2ab68d83a41bbe045773519f729547866310cc56c937f1dfe071bd684dc163",
+    "state_root_value": "sha256:a07ce53c77288bed2ff7278884ce813ebd1037b66274f155afb6a6061269e963",
+    "temporal_events": "2ae352d165691a384efeeaf9836caa6258f5a5204406f3ee7c83dbb75ac64e7f",
+    "transition_consumers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "transition_populations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "versions": "a08cd930f8d1c193fe1930f436a65048d1bb505495349937500d96658989c9df",
+    "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+}
+
+_ACCEPTED_BASE_NONSELECTED = {
+    ("2026/87", False): _ACCEPTED_BASE_NONSELECTED_87,
+    ("2026/87", True): _ACCEPTED_BASE_NONSELECTED_87,
+    ("2026/100", False): _ACCEPTED_BASE_NONSELECTED_100,
+    ("2026/100", True): _ACCEPTED_BASE_NONSELECTED_100,
+}
+
+
+def _accepted_base_projection(
+    *,
+    surface: "_ProcessRouteSurface",
+    parent_id: str,
+    pit_date: str,
+) -> dict[str, str | int]:
+    """Project the candidate route in the same domains frozen from base."""
+
+    values: dict[str, str | int] = {
+        field.name: _projection_digest(getattr(surface, field.name))
+        for field in dataclasses.fields(surface)
+        if field.name != "e2_shadow_histories"
+    }
+    values["e2_shadow_histories"] = _projection_digest(
+        surface.e2_shadow_histories
+    )
+    corpus = get_corpus()
+    parent_xml = corpus.read_source(parent_id)
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    base = IRStatute(
+        statute_id=context.id,
+        title=context.title,
+        body=context.base_ir,
+    )
+    compiled = compile_timelines_ex(
+        base,
+        list(surface.legal_operations),
+        temporal_events=surface.temporal_events,
+        migration_events=surface.migration_events,
+    )
+    materialized = materialize_pit_ex(compiled.timelines, pit_date, base=base)
+    values["versions"] = _projection_digest(compiled.timelines)
+    values["pit"] = _projection_digest(materialized)
+    values["state_root_value"] = surface.state_root
+    values["state_revision_value"] = surface.state_revision
+    return values
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _ProcessRouteSurface:
-    """Incumbent process outputs that the private checked rail cannot change."""
+    """Public process outputs used by route parity and liveness assertions."""
 
     canonical_stages: tuple[StageResult[list[ResolvedOp]], ...]
     legal_operations: tuple[LegalOperation, ...]
@@ -160,20 +405,7 @@ class _ProcessRouteSurface:
     source_effects: tuple[EffectRef, ...]
     effect_relations: tuple[EffectRelation, ...]
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...]
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _ProcessRouteFailureSurface:
-    """Visible prefix-state when the incumbent direct consumer refuses."""
-
-    canonical_stages: tuple[StageResult[list[ResolvedOp]], ...]
-    legal_operations: tuple[LegalOperation, ...]
-    transition_populations: tuple[FinlandStructuralReplaceTransitionPopulation, ...]
-    initial_state_root: str
-    final_state_root: str
-    state_revision: int
-    exception_type: type[Exception]
-    exception_detail: str
+    e2_shadow_histories: tuple[FinlandE2ShadowHistory, ...]
 
 
 def _run_process_route(
@@ -182,6 +414,7 @@ def _run_process_route(
     parent_id: str,
     request: FinlandSourceFormulaOccurrenceRequest | None,
     member_sink_present: bool,
+    e2_sink_present: bool = False,
     source_witness_projections_out: list[FiSourceWitnessProjection] | None = None,
 ) -> tuple[_ProcessRouteSurface, tuple[FinlandAmendmentMemberEffectPopulation, ...]]:
     if not _farchive_available():
@@ -198,6 +431,7 @@ def _run_process_route(
     )
     transition_populations: list[FinlandStructuralReplaceTransitionPopulation] = []
     transition_consumers: list[FinlandStructuralReplaceConsumerAccount] = []
+    e2_shadow_histories: list[FinlandE2ShadowHistory] | None = [] if e2_sink_present else None
     result = process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id=amendment_id,
@@ -218,6 +452,7 @@ def _run_process_route(
             structural_replace_transition_populations_out=transition_populations,
             structural_replace_consumer_accounts_out=transition_consumers,
             source_witness_projections_out=source_witness_projections_out,
+            e2_shadow_histories_out=e2_shadow_histories,
         ),
     )
     if request is not None:
@@ -239,472 +474,1039 @@ def _run_process_route(
             source_effects=result.source_effects,
             effect_relations=result.effect_relations,
             effect_lifecycle_events=result.effect_lifecycle_events,
+            e2_shadow_histories=tuple(e2_shadow_histories or ()),
         ),
         tuple(member_populations or ()),
     )
 
 
-def _run_failing_primary_route() -> _ProcessRouteFailureSurface:
+def test_predecessor_slot_and_retain_forms_are_absent_from_live_route() -> None:
+    """The route has no hidden testing sink or predecessor slot to poison."""
+
+    root = Path(__file__).resolve().parents[1]
+    pipeline_path = root / "src/lawvm/finland/process_pipeline.py"
+    builder_path = root / "src/lawvm/finland/process_result_builder.py"
+    pipeline_source = pipeline_path.read_text()
+    builder_source = builder_path.read_text()
+    obsolete_names = (
+        "_retain_checked_compiled_exact_section_replace",
+        "_consume_checked_compiled_exact_section_replace",
+        "retain_checked_compiled_exact_section_replace",
+        "_checked_compiled_exact_section_replace_state",
+        "FinlandCompiledExactSectionReplaceHandoffAbsent",
+        "FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed",
+        "FinlandCompiledExactSectionReplaceHandoffAlreadyRetained",
+        "FinlandCompiledExactSectionReplaceHandoffSlotReassignment",
+        "_CheckedCompiledExactSectionReplaceHandoffState",
+    )
+    for source in (pipeline_source, builder_source):
+        tree = ast.parse(source)
+        identifiers = {
+            node.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name)
+        }
+        attributes = {
+            node.attr
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute)
+        }
+        assert not identifiers.intersection(obsolete_names)
+        assert not attributes.intersection(obsolete_names)
+        for name in obsolete_names:
+            assert name not in source
+    builder_tree = ast.parse(builder_source)
+    builder_class = next(
+        (
+            node
+            for node in builder_tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "ProcessResultBuilder"
+        ),
+        None,
+    )
+    assert builder_class is not None
+    builder_methods = {
+        node.name
+        for node in builder_class.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    assert "__setattr__" not in builder_methods
+    assert "__delattr__" not in builder_methods
+    assert "__post_init__" not in builder_methods
+    assert not any(
+        isinstance(node, ast.Attribute)
+        and node.attr in {"__getattribute__", "__setattr__", "__delattr__"}
+        for node in ast.walk(builder_class)
+    )
+    assert not any(
+        isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id.startswith("_checked_compiled_exact_section_replace")
+        for node in builder_class.body
+    )
+    assert "FinlandCheckedCompiledExactSectionReplace" in builder_source
+    assert "FinlandCompiledExactSectionReplaceHandoffDisagreement" in builder_source
+    assert "FinlandCompiledExactSectionReplaceUnknownVerificationResult" in builder_source
+
+
+def test_predecessor_poison_cannot_be_installed_as_a_process_testing_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real selected routes cannot reach any deleted slot or retention hook."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland import process_result_builder as builder_owner
+
+    trap_calls: list[str] = []
+
+    def trap(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        trap_calls.append("deleted-entry")
+        raise AssertionError("deleted compiled Replace handoff form was reached")
+
+    # ``raising=False`` deliberately installs poison names even when the
+    # deletion has removed the production attribute.  If a future route adds a
+    # compatibility lookup, the real public route below fails at the point of
+    # use instead of letting a stale slot become a hidden sink.
+    for name in (
+        "_retain_checked_compiled_exact_section_replace",
+        "retain_checked_compiled_exact_section_replace",
+        "_consume_checked_compiled_exact_section_replace",
+    ):
+        monkeypatch.setattr(process_pipeline, name, trap, raising=False)
+        monkeypatch.setattr(builder_owner, name, trap, raising=False)
+        monkeypatch.setattr(ProcessResultBuilder, name, trap, raising=False)
+
+    def poison_property_getter(_self: object) -> NoReturn:
+        trap_calls.append("deleted-slot")
+        raise AssertionError("deleted compiled Replace slot was reached")
+
+    def poison_property_setter(_self: object, _value: object) -> NoReturn:
+        poison_property_getter(_self)
+
+    def poison_property_deleter(_self: object) -> NoReturn:
+        poison_property_getter(_self)
+
+    for name in (
+        "_checked_compiled_exact_section_replace",
+        "_checked_compiled_exact_section_replace_state",
+    ):
+        monkeypatch.setattr(
+            ProcessResultBuilder,
+            name,
+            property(
+                poison_property_getter,
+                poison_property_setter,
+                poison_property_deleter,
+            ),
+            raising=False,
+        )
+
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
-    corpus = get_corpus()
-    parent_xml = corpus.read_source("2023/127")
-    assert parent_xml is not None
-    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    state = ReplayState(ir=copy.deepcopy(context.base_ir))
-    initial_state_root = ImmutableIRStateSnapshot(
-        exclusively_owned_root=state.ir
-    ).snapshot_root
-    formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
-    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
-    legal_operations: list[LegalOperation] = []
-    transition_populations: list[FinlandStructuralReplaceTransitionPopulation] = []
-    try:
-        process_muutoslaki(
-            ProcessAmendmentRequest(
-                amendment_id="2026/87",
-                state=state,
-                ctx=context,
-                replay_mode="legal_pit",
-                parent_id="2023/127",
-                corpus=corpus,
-                source_formula_occurrence_request=_request(),
-            ),
-            ProcessAmendmentSinks(
-                source_formula_occurrence_results_out=formula_rows,
-                canonical_op_stages=canonical_stages,
-                lo_ops_out=legal_operations,
-                structural_replace_transition_populations_out=transition_populations,
-            ),
+    for amendment_id, parent_id, request in _selected_route_cases():
+        surface, populations = _run_process_route(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            request=request,
+            member_sink_present=True,
         )
-    except ValueError as error:
-        assert len(formula_rows) == 1
-        assert "consumer refuses residual sealed terminals" in str(error)
-        final_state_root = ImmutableIRStateSnapshot(
-            exclusively_owned_root=state.ir
-        ).snapshot_root
-        assert final_state_root == initial_state_root
-        assert state.revision == 0
-        return _ProcessRouteFailureSurface(
-            canonical_stages=tuple(canonical_stages),
-            legal_operations=tuple(legal_operations),
-            transition_populations=tuple(transition_populations),
-            initial_state_root=initial_state_root,
-            final_state_root=final_state_root,
-            state_revision=state.revision,
-            exception_type=type(error),
-            exception_detail=str(error),
-        )
-    raise AssertionError("incumbent residual transition consumer must refuse")
+        assert len(populations) == 1
+        assert len(surface.transition_populations) == 1
+        assert len(surface.transition_consumers) == 1
+    assert trap_calls == []
 
 
-def _run_before_and_after_checked_route(
+def _wrap_entry(
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    amendment_id: str,
-    parent_id: str,
-    request: FinlandSourceFormulaOccurrenceRequest,
-) -> tuple[_ProcessRouteSurface, _ProcessRouteSurface]:
-    import lawvm.finland.process_pipeline as process_pipeline
-
-    installer = process_pipeline._retain_checked_compiled_exact_section_replace
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_checked_compiled_exact_section_replace",
-        lambda **_kwargs: None,
-    )
-    before, _ = _run_process_route(
-        amendment_id=amendment_id,
-        parent_id=parent_id,
-        request=request,
-        member_sink_present=False,
-    )
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_checked_compiled_exact_section_replace",
-        installer,
-    )
-    after, _ = _run_process_route(
-        amendment_id=amendment_id,
-        parent_id=parent_id,
-        request=request,
-        member_sink_present=False,
-    )
-    return before, after
-
-
-def test_process_route_constructs_checks_and_carries_one_exact_result(
-    monkeypatch: pytest.MonkeyPatch,
+    module: object,
+    name: str,
+    calls: list[str],
+    label: str,
 ) -> None:
-    """Production liveness covers construction, checking, and owned carriage."""
+    target = getattr(module, name, None)
+    if target is None:
+        raise AssertionError(f"route entry is not exposed: {name}")
 
-    import lawvm.finland.process_pipeline as process_pipeline
+    def wrapped(*args: object, **kwargs: object) -> object:
+        calls.append(label)
+        return target(*args, **kwargs)
 
-    assert (
-        "checked_compiled_exact_section_replace"
-        not in inspect.signature(ProcessResultBuilder).parameters
-    )
-    constructed: list[FinlandCompiledExactSectionReplaceAccount] = []
-    checked: list[FinlandCompiledExactSectionReplaceVerificationAgreement] = []
-    retain_inputs: list[FinlandCheckedCompiledExactSectionReplace] = []
-    retaining_builders: list[ProcessResultBuilder] = []
-    original_adapter = process_pipeline.adapt_finland_amendment_member_effect_population
-    original_checker = process_pipeline.verify_finland_compiled_exact_section_replace
-    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+    monkeypatch.setattr(module, name, wrapped)
 
-    def recording_adapter(
-        *,
-        checked_population: FinlandAmendmentMemberEffectPopulation,
-    ) -> FinlandCompiledExactSectionReplaceAccount:
-        account = original_adapter(checked_population=checked_population)
-        constructed.append(account)
-        return account
 
-    def recording_checker(
-        *,
-        checked_population: FinlandAmendmentMemberEffectPopulation,
-        product: FinlandCompiledExactSectionReplaceAccount,
-    ) -> (
-        FinlandCompiledExactSectionReplaceVerificationAgreement
-        | FinlandCompiledExactSectionReplaceVerificationDisagreement
-    ):
-        result = original_checker(
-            checked_population=checked_population,
-            product=product,
+@dataclasses.dataclass(frozen=True, slots=True)
+class _RouteInvocation:
+    args: tuple[object, ...]
+    kwargs: dict[str, object]
+    result: object
+
+
+def _wrap_entry_with_records(
+    monkeypatch: pytest.MonkeyPatch,
+    module: object,
+    name: str,
+    calls: list[str],
+    label: str,
+    records: dict[str, list[_RouteInvocation]],
+) -> None:
+    target = getattr(module, name, None)
+    if target is None:
+        raise AssertionError(f"route entry is not exposed: {name}")
+
+    def wrapped(*args: object, **kwargs: object) -> object:
+        calls.append(label)
+        result = target(*args, **kwargs)
+        records.setdefault(label, []).append(
+            _RouteInvocation(args=tuple(args), kwargs=dict(kwargs), result=result)
         )
-        assert type(result) is FinlandCompiledExactSectionReplaceVerificationAgreement
-        checked.append(result)
         return result
 
-    def recording_retain(
-        self: ProcessResultBuilder,
-        checked_result: FinlandCheckedCompiledExactSectionReplace,
-    ) -> None:
-        original_retain(self, checked_result)
-        retain_inputs.append(checked_result)
-        retaining_builders.append(self)
+    monkeypatch.setattr(module, name, wrapped)
+
+
+def _wrap_owner_and_alias_with_records(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: object,
+    alias: object,
+    name: str,
+    calls: list[str],
+    label: str,
+    records: dict[str, list[_RouteInvocation]],
+) -> None:
+    target = getattr(owner, name, None)
+    if target is None:
+        raise AssertionError(f"verifier owner is not exposed: {name}")
+
+    def wrapped(*args: object, **kwargs: object) -> object:
+        calls.append(label)
+        result = target(*args, **kwargs)
+        records.setdefault(label, []).append(
+            _RouteInvocation(args=tuple(args), kwargs=dict(kwargs), result=result)
+        )
+        return result
+
+    monkeypatch.setattr(owner, name, wrapped)
+    monkeypatch.setattr(alias, name, wrapped)
+
+
+def _wrap_post_init_with_records(
+    monkeypatch: pytest.MonkeyPatch,
+    cls: type[object],
+    calls: list[str],
+    label: str,
+    records: dict[str, list[_RouteInvocation]],
+) -> None:
+    raw_target = getattr(cls, "__post_init__", None)
+    if not callable(raw_target):
+        raise AssertionError("class does not expose __post_init__")
+    target = cast(Callable[..., None], raw_target)
+
+    def wrapped(self: object) -> None:
+        calls.append(label)
+        target(self)
+        records.setdefault(label, []).append(
+            _RouteInvocation(args=(self,), kwargs={}, result=self)
+        )
+
+    monkeypatch.setattr(cls, "__post_init__", wrapped)
+
+
+def _wrap_post_init(
+    monkeypatch: pytest.MonkeyPatch,
+    cls: type[object],
+    calls: list[str],
+    label: str,
+) -> None:
+    raw_target = getattr(cls, "__post_init__", None)
+    if not callable(raw_target):
+        raise AssertionError("class does not expose __post_init__")
+    target = cast(Callable[..., None], raw_target)
+
+    def wrapped(self: object) -> None:
+        calls.append(label)
+        target(self)
+
+    monkeypatch.setattr(cls, "__post_init__", wrapped)
+
+
+def _install_preseal_side_effect_traps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, int]:
+    """Count every mutation-side entry that must stay unreachable on refusal."""
+
+    import lawvm.finland.structural_replace_transition as transition_owner
+    import lawvm.finland.structural_replace_transition_consumer as consumer_owner
+
+    counts = {"seal": 0, "consumer": 0, "fold": 0}
+
+    def forbidden_seal(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        counts["seal"] += 1
+        raise AssertionError("route seal was entered after a pre-seal refusal")
+
+    def forbidden_consumer(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        counts["consumer"] += 1
+        raise AssertionError("route consumer was entered after a pre-seal refusal")
+
+    def forbidden_fold(self: ReplayState, new_ir: IRNode) -> ReplayState:
+        del self, new_ir
+        counts["fold"] += 1
+        raise AssertionError("route fold was entered after a pre-seal refusal")
 
     monkeypatch.setattr(
+        transition_owner,
+        "seal_finland_structural_replace_transition_population",
+        forbidden_seal,
+    )
+    monkeypatch.setattr(
+        consumer_owner,
+        "consume_finland_structural_replace_transition_outcomes",
+        forbidden_consumer,
+    )
+    monkeypatch.setattr(ReplayState, "with_ir", forbidden_fold)
+    return counts
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_selected_route_invocation_census_has_one_entry_per_owned_stage(
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+) -> None:
+    """Each real selected route has one entry per owned stage."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+    import lawvm.finland.actual_enacted_fixed_date_plan_verification as plan_owner
+    import lawvm.finland.compiled_exact_section_replace_verification as w2a_owner
+    import lawvm.finland.structural_replace_transition as transition_owner
+    import lawvm.finland.structural_replace_transition_consumer as consumer_owner
+
+    calls: list[str] = []
+    records: dict[str, list[_RouteInvocation]] = {}
+    _wrap_entry_with_records(
+        monkeypatch,
         process_pipeline,
         "adapt_finland_amendment_member_effect_population",
-        recording_adapter,
+        calls,
+        "w2a-adapt",
+        records,
     )
-    monkeypatch.setattr(
+    _wrap_owner_and_alias_with_records(
+        monkeypatch,
+        w2a_owner,
         process_pipeline,
         "verify_finland_compiled_exact_section_replace",
-        recording_checker,
+        calls,
+        "w2a-verify",
+        records,
     )
-    monkeypatch.setattr(
-        ProcessResultBuilder,
-        "retain_checked_compiled_exact_section_replace",
-        recording_retain,
+    _wrap_post_init_with_records(
+        monkeypatch,
+        FinlandCheckedCompiledExactSectionReplace,
+        calls,
+        "w2a-wrapper",
+        records,
     )
-    surface, member_sink = _run_process_route(
-        amendment_id="2026/87",
-        parent_id="2023/127",
-        request=_request(),
-        member_sink_present=False,
+    _wrap_entry_with_records(
+        monkeypatch,
+        process_pipeline,
+        "close_finland_actual_enacted_fixed_date_plan_input",
+        calls,
+        "plan-close",
+        records,
+    )
+    _wrap_entry_with_records(
+        monkeypatch,
+        process_pipeline,
+        "produce_finland_actual_enacted_fixed_date_plan",
+        calls,
+        "plan-produce",
+        records,
+    )
+    _wrap_owner_and_alias_with_records(
+        monkeypatch,
+        plan_owner,
+        process_pipeline,
+        "verify_finland_actual_enacted_fixed_date_plan",
+        calls,
+        "plan-verify",
+        records,
+    )
+    _wrap_post_init_with_records(
+        monkeypatch,
+        FinlandCheckedActualEnactedFixedDatePlan,
+        calls,
+        "plan-wrapper",
+        records,
+    )
+    _wrap_entry_with_records(
+        monkeypatch,
+        process_pipeline,
+        "_check_fixed_date_plan_route_entry",
+        calls,
+        "route-entry",
+        records,
+    )
+    _wrap_entry_with_records(
+        monkeypatch,
+        transition_owner,
+        "seal_finland_structural_replace_transition_population",
+        calls,
+        "seal",
+        records,
+    )
+    _wrap_entry_with_records(
+        monkeypatch,
+        consumer_owner,
+        "consume_finland_structural_replace_transition_outcomes",
+        calls,
+        "consumer",
+        records,
     )
 
-    assert member_sink == ()
-    assert len(constructed) == len(checked) == len(retain_inputs) == 1
-    assert len(retaining_builders) == 1
-    assert "checked_compiled_exact_section_replace" not in vars(ProcessResultBuilder)
-    carried = retaining_builders[0]._consume_checked_compiled_exact_section_replace()
-    assert type(carried) is FinlandCheckedCompiledExactSectionReplace
-    assert carried is retain_inputs[0]
-    assert carried.account is constructed[0]
-    assert carried.agreement is checked[0]
-    assert carried.agreement.checked_population_root == (
-        carried.account.source_population.population_root
+    surface, populations = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+        member_sink_present=True,
     )
+    assert len(populations) == 1
     assert len(surface.transition_populations) == 1
     assert len(surface.transition_consumers) == 1
+    expected = (
+        "w2a-adapt",
+        "w2a-verify",
+        "w2a-wrapper",
+        "plan-close",
+        "plan-produce",
+        "plan-verify",
+        "plan-wrapper",
+        "route-entry",
+        "seal",
+        "consumer",
+    )
+    assert tuple(calls) == expected
+    assert {label: len(items) for label, items in records.items()} == {
+        label: 1 for label in expected
+    }
 
+    handoff = cast(
+        FinlandCheckedCompiledExactSectionReplace,
+        records["w2a-wrapper"][0].result,
+    )
+    assert type(handoff) is FinlandCheckedCompiledExactSectionReplace
+    assert type(handoff.agreement) is FinlandCompiledExactSectionReplaceVerificationAgreement
+    assert handoff.agreement.checker_id == w2a_owner.FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_ID
+    assert handoff.agreement.boundary == w2a_owner.FINLAND_COMPILED_EXACT_SECTION_REPLACE_CHECKER_BOUNDARY
+    account = handoff.account
+    population = records["route-entry"][0].kwargs["population"]
+    assert type(population) is FinlandAmendmentMemberEffectPopulation
+    route_kwargs = records["route-entry"][0].kwargs
+    w2a_verification_call = records["w2a-verify"][0]
+    assert w2a_verification_call.kwargs["checked_population"] is population
+    assert w2a_verification_call.kwargs["product"] is account
+    assert w2a_verification_call.result is handoff.agreement
+    source_model = cast(AmendmentSourceModel, route_kwargs["source_model"])
+    source_witness_projection = cast(
+        FiSourceWitnessProjection,
+        route_kwargs["source_witness_projection"],
+    )
+    assert type(source_model) is AmendmentSourceModel
+    assert source_model.source_ref == amendment_id
+    assert source_model.source_bytes is not None
+    assert source_witness_projection.source_statute == amendment_id
+    witness_record = source_witness_projection.record
+    assert witness_record is not None
+    assert witness_record.record_leaf_hash == witness_record.recompute_leaf_hash()
+    assert witness_record.source_record.logical_key == amendment_id
+    assert witness_record.source_record.work_id_hint == amendment_id
+    assert witness_record.source_unit.work_id == amendment_id
+    assert witness_record.source_unit.source_locator.source_id == amendment_id
+    assert population.request.affecting_work_id == amendment_id
+    assert population.request.affected_work_id == parent_id
+    assert handoff.agreement.checked_population_root == population.population_root
+    assert handoff.agreement.successful_population_root == account.successful_population_root
+    assert handoff.agreement.account_root == account.account_root
+    assert handoff.agreement.input_member_total == account.coverage.input_member_total
+    assert handoff.agreement.positive_terminal_total == account.coverage.positive_terminal_total
+    assert handoff.agreement.non_positive_terminal_total == account.coverage.non_positive_terminal_total
+    assert handoff.agreement.upstream_residual_terminal_total == account.coverage.upstream_residual_terminal_total
 
-def test_checked_handoff_consume_once_diagnostics_are_distinct() -> None:
-    population = _all_unavailable_population()
-    product = adapt_finland_amendment_member_effect_population(
-        checked_population=population
-    )
-    verification = verify_finland_compiled_exact_section_replace(
-        checked_population=population,
-        product=product,
-    )
-    assert type(verification) is FinlandCompiledExactSectionReplaceVerificationAgreement
-    checked = FinlandCheckedCompiledExactSectionReplace(
-        account=product,
-        agreement=verification,
-    )
-    builder = object.__new__(ProcessResultBuilder)
-    object.__setattr__(
-        builder,
-        "_checked_compiled_exact_section_replace_state",
-        _CheckedCompiledExactSectionReplaceHandoffState.EMPTY,
-    )
+    for terminal in account.member_terminals:
+        if type(terminal) is not CompiledExactSectionReplace:
+            continue
+        assert terminal.source_relation.member_effect in population.members
+        assert terminal.occurrence.source.request is population.request
+        assert terminal.occurrence.source.request.affecting_work_id == population.request.affecting_work_id
+        assert terminal.occurrence.source.request.affected_work_id == population.request.affected_work_id
 
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAbsent):
-        builder._consume_checked_compiled_exact_section_replace()
-    builder.retain_checked_compiled_exact_section_replace(checked)
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
-        builder._checked_compiled_exact_section_replace_state = (
-            _CheckedCompiledExactSectionReplaceHandoffState.EMPTY
+    closed = cast(
+        FinlandActualEnactedFixedDateClosedInput,
+        records["plan-close"][0].result,
+    )
+    product = cast(
+        Produced | PlanUnavailable | PlanContradicted,
+        records["plan-produce"][0].result,
+    )
+    agreement = cast(
+        FinlandActualEnactedFixedDatePlanVerificationAgreement,
+        records["plan-verify"][0].result,
+    )
+    checked_plan = cast(
+        FinlandCheckedActualEnactedFixedDatePlan,
+        records["plan-wrapper"][0].result,
+    )
+    assert type(closed) is FinlandActualEnactedFixedDateClosedInput
+    assert type(agreement) is FinlandActualEnactedFixedDatePlanVerificationAgreement
+    assert type(checked_plan) is FinlandCheckedActualEnactedFixedDatePlan
+    assert checked_plan.closed_input is closed
+    assert checked_plan.product is product
+    assert checked_plan.agreement is agreement
+    assert type(product) is Produced
+    produced = product
+    assert type(produced.account) is FinlandActualEnactedFixedDatePlanAccount
+    assert type(produced.plan) is FinlandActualEnactedFixedDatePlan
+    assert agreement.checker_id == plan_owner.CHECKER_ID
+    assert agreement.boundary == plan_owner.CHECKER_BOUNDARY
+    plan_verification_call = records["plan-verify"][0]
+    assert plan_verification_call.kwargs["closed_input"] is closed
+    assert plan_verification_call.kwargs["product"] is product
+    assert plan_verification_call.result is agreement
+    assert agreement.closed_input_root == closed.closed_input_root
+    assert agreement.account_root == product.account.account_root
+    assert agreement.plan_value_root == product.account.plan_value_root
+    assert agreement.plan_value_root == produced.plan.plan_value_root
+
+    closed_binding = closed.w2a_binding
+    assert type(closed_binding) is FinlandActualEnactedFixedDateW2ABinding
+    assert closed_binding.checked_population_root == population.population_root
+    assert closed_binding.checked_population_root == handoff.agreement.checked_population_root
+    assert closed_binding.successful_population_root == account.successful_population_root
+    assert closed_binding.successful_population_root == handoff.agreement.successful_population_root
+    assert closed_binding.account_root == account.account_root
+    assert closed_binding.account_root == handoff.agreement.account_root
+    assert closed_binding.input_member_total == account.coverage.input_member_total
+    assert closed_binding.input_member_total == handoff.agreement.input_member_total
+    assert closed_binding.positive_terminal_total == account.coverage.positive_terminal_total
+    assert closed_binding.positive_terminal_total == handoff.agreement.positive_terminal_total
+    assert closed_binding.non_positive_terminal_total == account.coverage.non_positive_terminal_total
+    assert closed_binding.non_positive_terminal_total == handoff.agreement.non_positive_terminal_total
+    assert closed_binding.upstream_residual_terminal_total == account.coverage.upstream_residual_terminal_total
+    assert closed_binding.upstream_residual_terminal_total == handoff.agreement.upstream_residual_terminal_total
+    assert agreement.closed_input_root == product.account.closed_input_root
+    assert agreement.account_root == product.account.account_root
+
+    planned = product.plan
+    included = tuple(
+        relation.terminal
+        for relation in closed.canonical_relations()
+        if type(relation.terminal) is IncludedFixedDateOccurrence
+    )
+    live_positive_by_source_order = {
+        terminal.source_relation.source_order: terminal
+        for terminal in account.member_terminals
+        if type(terminal) is CompiledExactSectionReplace
+    }
+    assert frozenset(live_positive_by_source_order) == frozenset(
+        range(len(population.members))
+    )
+    live_positive = tuple(
+        live_positive_by_source_order[source_order]
+        for source_order in range(len(population.members))
+    )
+    live_pairs = tuple(
+        (
+            terminal.occurrence.occurrence_id,
+            terminal.occurrence.construction.replace_action_root,
         )
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
-        del builder._checked_compiled_exact_section_replace
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
-        del builder._checked_compiled_exact_section_replace_state
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyRetained):
-        builder.retain_checked_compiled_exact_section_replace(checked)
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
-        builder._checked_compiled_exact_section_replace = checked
-    assert builder._consume_checked_compiled_exact_section_replace() is checked
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyConsumed):
-        builder._consume_checked_compiled_exact_section_replace()
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
-        builder._checked_compiled_exact_section_replace = checked
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffSlotReassignment):
-        builder._checked_compiled_exact_section_replace_state = (
-            _CheckedCompiledExactSectionReplaceHandoffState.EMPTY
-        )
-    with pytest.raises(FinlandCompiledExactSectionReplaceHandoffAlreadyRetained):
-        builder.retain_checked_compiled_exact_section_replace(checked)
+        for terminal in live_positive
+    )
+    plan_pairs = tuple(
+        (member.occurrence_id, member.replace_action_root)
+        for member in planned.members
+    )
+    included_pairs = tuple(
+        (terminal.occurrence_id, terminal.replace_action_root)
+        for terminal in included
+    )
+    assert len(plan_pairs) == len(live_pairs) == len(included_pairs)
+    assert Counter(plan_pairs) == Counter(live_pairs) == Counter(included_pairs)
+    assert tuple(member.source_member_order for member in planned.members) == tuple(
+        terminal.source_relation.source_order for terminal in live_positive
+    )
+    for member, terminal in zip(planned.members, live_positive, strict=True):
+        assert member.affecting_work_id == terminal.occurrence.source.request.affecting_work_id
+        assert member.affected_work_id == terminal.occurrence.source.request.affected_work_id
+        assert member.write_region.address == terminal.occurrence.construction.target.address
+        assert member.source_member_order == terminal.source_relation.source_order
+
+    qualification = cast(
+        FixedEntryIntoForceQualification | None,
+        route_kwargs["qualification"],
+    )
+    temporal_authority = cast(
+        AmendmentTemporalAuthority,
+        route_kwargs["temporal_authority"],
+    )
+    assert qualification is not None
+    assert type(qualification) is FixedEntryIntoForceQualification
+    assert type(temporal_authority) is AmendmentTemporalAuthority
+    assert temporal_authority.effective_date is not None
+    assert planned.profile_id == FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE.profile_id
+    assert len(planned.waves) == 1
+    assert planned.waves[0].member_refs == tuple(member.member_ref for member in planned.members)
+    assert qualification.authority is not None
+    assert temporal_authority.effective_date == qualification.authority.effective_date
+    assert planned.waves[0].effective_dates == (temporal_authority.effective_date.isoformat(),)
+    assert all(
+        member.effective_date == temporal_authority.effective_date.isoformat()
+        for member in planned.members
+    )
+    assert closed.event_population_root == product.account.event_population_root
+    assert closed.migration_population_root == product.account.migration_population_root
+    assert closed.committed_contribution_population_root == product.account.committed_contribution_population_root
+
+    sealed = surface.transition_populations[0]
+    assert sealed.coverage_total == len(planned.members)
+    assert sealed.coverage_residual == 0
+    assert sealed.coverage_applied_or_no_write == sealed.coverage_total
+    for index, (member, outcome) in enumerate(
+        zip(planned.members, sealed.outcomes, strict=True)
+    ):
+        terminal = live_positive[index]
+        assert outcome.attempt_order == index
+        assert outcome.member_identity == terminal.source_relation.member_effect.member_identity
+        assert outcome.member_effect_root == terminal.source_relation.member_effect.effect_root
+        assert member.occurrence_id == terminal.occurrence.occurrence_id
 
 
-def test_primary_route_is_output_identical_and_sink_independent(
-    monkeypatch: pytest.MonkeyPatch,
+def _route_without_e2(surface: _ProcessRouteSurface) -> _ProcessRouteSurface:
+    return dataclasses.replace(surface, e2_shadow_histories=())
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
+    ids=("2026-87", "2026-100"),
+)
+def test_selected_route_optional_e2_sink_preserves_the_public_surface(
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
 ) -> None:
-    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
-    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
+    """Observation-only E2 capture changes only its requested sidecar."""
 
-    def recording_retain(
-        self: ProcessResultBuilder,
-        checked_result: FinlandCheckedCompiledExactSectionReplace,
-    ) -> None:
-        captured.append(checked_result)
-        original_retain(self, checked_result)
-
-    monkeypatch.setattr(
-        ProcessResultBuilder,
-        "retain_checked_compiled_exact_section_replace",
-        recording_retain,
-    )
-    before, after = _run_before_and_after_checked_route(
-        monkeypatch,
-        amendment_id="2026/87",
-        parent_id="2023/127",
-        request=_request(),
-    )
-    with_sink, observed_members = _run_process_route(
-        amendment_id="2026/87",
-        parent_id="2023/127",
-        request=_request(),
-        member_sink_present=True,
-    )
-
-    assert before == after == with_sink
-    assert len(observed_members) == 1
-    assert len(captured) == 2
-    assert captured[0] == captured[1]
-    assert captured[0].agreement.positive_terminal_total == 2
-    assert captured[0].agreement.non_positive_terminal_total == 0
-
-
-def test_replication_route_is_output_identical(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    request = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
-        affecting_work_id="2026/100",
-        affected_work_id="2024/716",
-        labels=("1",),
-    )
-    before, after = _run_before_and_after_checked_route(
-        monkeypatch,
-        amendment_id="2026/100",
-        parent_id="2024/716",
-        request=request,
-    )
-    assert before == after
-
-
-def test_observer_failure_non_positive_route_is_output_identical(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import lawvm.finland.process_pipeline as process_pipeline
-
-    def fail_population_builder(**_kwargs):
-        raise RuntimeError("synthetic member-effect observer failure")
-
-    monkeypatch.setattr(
-        member_effect_owner,
-        "build_finland_amendment_member_effect_population",
-        fail_population_builder,
-    )
-    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
-    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
-
-    def recording_retain(
-        self: ProcessResultBuilder,
-        checked_result: FinlandCheckedCompiledExactSectionReplace,
-    ) -> None:
-        captured.append(checked_result)
-        original_retain(self, checked_result)
-
-    monkeypatch.setattr(
-        ProcessResultBuilder,
-        "retain_checked_compiled_exact_section_replace",
-        recording_retain,
-    )
-    installer = process_pipeline._retain_checked_compiled_exact_section_replace
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_checked_compiled_exact_section_replace",
-        lambda **_kwargs: None,
-    )
-    before = _run_failing_primary_route()
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_checked_compiled_exact_section_replace",
-        installer,
-    )
-    after = _run_failing_primary_route()
-
-    assert before == after
-    assert len(captured) == 1
-    assert captured[0].agreement.positive_terminal_total == 0
-    assert captured[0].agreement.non_positive_terminal_total == 2
-
-
-def test_mixed_terminal_route_is_output_identical(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import lawvm.finland.process_pipeline as process_pipeline
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    original_binding = AmendmentSourceModel.payload_realization_binding
-
-    def fail_second_binding(self, *args, **kwargs):
-        if args[1] == "4":
-            raise RuntimeError("synthetic second-member binding failure")
-        return original_binding(self, *args, **kwargs)
-
-    monkeypatch.setattr(
-        AmendmentSourceModel,
-        "payload_realization_binding",
-        fail_second_binding,
-    )
-    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
-    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
-
-    def recording_retain(
-        self: ProcessResultBuilder,
-        checked_result: FinlandCheckedCompiledExactSectionReplace,
-    ) -> None:
-        captured.append(checked_result)
-        original_retain(self, checked_result)
-
-    monkeypatch.setattr(
-        ProcessResultBuilder,
-        "retain_checked_compiled_exact_section_replace",
-        recording_retain,
-    )
-    installer = process_pipeline._retain_checked_compiled_exact_section_replace
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_checked_compiled_exact_section_replace",
-        lambda **_kwargs: None,
-    )
-    before = _run_failing_primary_route()
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_checked_compiled_exact_section_replace",
-        installer,
-    )
-    after = _run_failing_primary_route()
-
-    assert before == after
-    assert len(captured) == 1
-    assert captured[0].agreement.positive_terminal_total == 1
-    assert captured[0].agreement.non_positive_terminal_total == 1
-
-
-def test_near_miss_route_does_not_construct_or_carry_result(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import lawvm.finland.process_pipeline as process_pipeline
-
-    calls: list[FinlandAmendmentMemberEffectPopulation] = []
-    original_installer = process_pipeline._retain_checked_compiled_exact_section_replace
-
-    def recording_installer(
-        *,
-        population: FinlandAmendmentMemberEffectPopulation,
-        result_builder: ProcessResultBuilder,
-    ) -> None:
-        calls.append(population)
-        original_installer(population=population, result_builder=result_builder)
-
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_checked_compiled_exact_section_replace",
-        recording_installer,
-    )
-    first, _ = _run_process_route(
-        amendment_id="2026/100",
-        parent_id="2024/716",
-        request=_request(),
+    disabled, _ = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
         member_sink_present=False,
+        e2_sink_present=False,
     )
-    second, _ = _run_process_route(
-        amendment_id="2026/100",
-        parent_id="2024/716",
-        request=_request(),
-        member_sink_present=True,
-    )
-
-    assert first == second
-    assert calls == []
-
-
-def test_unrelated_process_activity_cannot_change_checked_result(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: list[FinlandCheckedCompiledExactSectionReplace] = []
-    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
-
-    def recording_retain(
-        self: ProcessResultBuilder,
-        checked_result: FinlandCheckedCompiledExactSectionReplace,
-    ) -> None:
-        captured.append(checked_result)
-        original_retain(self, checked_result)
-
-    monkeypatch.setattr(
-        ProcessResultBuilder,
-        "retain_checked_compiled_exact_section_replace",
-        recording_retain,
-    )
-    _run_process_route(
-        amendment_id="2026/87",
-        parent_id="2023/127",
-        request=_request(),
+    enabled, _ = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
         member_sink_present=False,
+        e2_sink_present=True,
     )
-    _run_process_route(
-        amendment_id="2026/87",
-        parent_id="2023/127",
+    assert _route_without_e2(enabled) == _route_without_e2(disabled)
+    assert len(enabled.e2_shadow_histories) == 1
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request", "pit_date"),
+    (
+        ("2026/87", "2023/127", _request(), "2026-01-26"),
+        (
+            "2026/100",
+            "2024/716",
+            FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+                affecting_work_id="2026/100",
+                affected_work_id="2024/716",
+                labels=("1",),
+            ),
+            "2026-02-01",
+        ),
+    ),
+    ids=("2026-87", "2026-100"),
+)
+@pytest.mark.parametrize("e2_sink_present", (False, True), ids=("e2-off", "e2-on"))
+def test_selected_route_matches_accepted_base_projection(
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+    pit_date: str,
+    e2_sink_present: bool,
+) -> None:
+    """Candidate public route matches frozen accepted-base projections."""
+
+    surface, populations = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+        member_sink_present=e2_sink_present,
+        e2_sink_present=e2_sink_present,
+    )
+    assert len(populations) == (1 if e2_sink_present else 0)
+    actual = _accepted_base_projection(
+        surface=surface,
+        parent_id=parent_id,
+        pit_date=pit_date,
+    )
+    expected = _ACCEPTED_BASE_PROJECTIONS[(amendment_id, e2_sink_present)]
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "pit_date"),
+    (
+        ("2026/87", "2023/127", "2026-01-26"),
+        ("2026/100", "2024/716", "2026-02-01"),
+    ),
+    ids=("2026-87", "2026-100"),
+)
+@pytest.mark.parametrize("e2_sink_present", (False, True), ids=("e2-off", "e2-on"))
+def test_non_selected_route_matches_accepted_base_projection(
+    amendment_id: str,
+    parent_id: str,
+    pit_date: str,
+    e2_sink_present: bool,
+) -> None:
+    """The ordinary non-selected route preserves its accepted-base surface."""
+
+    surface, populations = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
         request=None,
-        member_sink_present=False,
+        member_sink_present=e2_sink_present,
+        e2_sink_present=e2_sink_present,
     )
-    _run_process_route(
-        amendment_id="2026/87",
-        parent_id="2023/127",
-        request=_request(),
-        member_sink_present=False,
+    assert populations == ()
+    actual = _accepted_base_projection(
+        surface=surface,
+        parent_id=parent_id,
+        pit_date=pit_date,
+    )
+    assert actual == _ACCEPTED_BASE_NONSELECTED[(amendment_id, e2_sink_present)]
+
+
+@pytest.mark.parametrize(
+    ("actual_cardinality", "expected_path"),
+    (
+        (0, "call_member_effect_populations"),
+        (2, "call_member_effect_populations"),
+    ),
+)
+def test_selected_population_cardinality_is_an_admission_error_before_seal(
+    monkeypatch: pytest.MonkeyPatch,
+    actual_cardinality: int,
+    expected_path: str,
+) -> None:
+    """The selected route never turns an absent or duplicate population into a no-op."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_compile = cast(Callable[..., object], process_pipeline.compile_amendment_ops)
+    captured_population: list[FinlandAmendmentMemberEffectPopulation] = []
+
+    def corrupt_population_cardinality(*args: object, **kwargs: object) -> object:
+        result = original_compile(*args, **kwargs)
+        output = kwargs.get("member_effect_populations_out")
+        if not isinstance(output, list):
+            raise AssertionError("selected compile must receive a population output list")
+        output = cast(list[FinlandAmendmentMemberEffectPopulation], output)
+        if output:
+            captured_population.append(output[0])
+        if actual_cardinality == 0:
+            output.clear()
+        elif actual_cardinality == 2:
+            if not output:
+                raise AssertionError("fixture compile did not produce selected population")
+            output.append(output[0])
+        else:
+            raise AssertionError("test only covers zero and duplicate populations")
+        return result
+
+    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", corrupt_population_cardinality)
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+
+    with pytest.raises(FinlandFixedDatePlanRouteAdmissionError) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    error = raised.value
+    assert error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_POPULATION_CARDINALITY"
+    assert error.field_path == expected_path
+    assert error.actual_cardinality == actual_cardinality
+    assert error.repair == "compile exactly one selected member-effect population"
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+
+
+@pytest.mark.parametrize(
+    "missing_stage",
+    ("handoff", "closed_input", "product", "checked_plan", "plan_verification"),
+    ids=("handoff", "closed-input", "product", "checked-plan", "unknown-verification"),
+)
+def test_missing_fixed_date_route_stage_is_an_exact_admission_error(
+    monkeypatch: pytest.MonkeyPatch,
+    missing_stage: str,
+) -> None:
+    """A missing local route result cannot reach seal, consumer, or fold."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    expected = {
+        "handoff": (
+            "FI_FIXED_DATE_PLAN_ROUTE_HANDOFF_SPECIES",
+            "checked_handoff",
+            "supply the exact checked W2A handoff before closing the plan",
+        ),
+        "closed_input": (
+            "FI_FIXED_DATE_PLAN_ROUTE_CLOSED_INPUT_SPECIES",
+            "closed_input",
+            "return the exact FinlandActualEnactedFixedDateClosedInput",
+        ),
+        "product": (
+            "FI_FIXED_DATE_PLAN_ROUTE_PRODUCT_SPECIES",
+            "product",
+            "return Produced, PlanUnavailable, or PlanContradicted before verification",
+        ),
+        "checked_plan": (
+            "FI_FIXED_DATE_PLAN_ROUTE_CHECKED_PLAN_SPECIES",
+            "checked_plan",
+            "supply FinlandCheckedActualEnactedFixedDatePlan",
+        ),
+        "plan_verification": (
+            "FI_FIXED_DATE_PLAN_UNKNOWN_VERIFICATION_RESULT",
+            "plan_verification",
+            "return the exact typed plan Agreement or Disagreement",
+        ),
+    }[missing_stage]
+    if missing_stage == "handoff":
+        monkeypatch.setattr(
+            process_pipeline,
+            "_construct_checked_compiled_exact_section_replace",
+            lambda **_kwargs: None,
+        )
+    elif missing_stage == "closed_input":
+        monkeypatch.setattr(
+            process_pipeline,
+            "close_finland_actual_enacted_fixed_date_plan_input",
+            lambda _plan_input: None,
+        )
+    elif missing_stage == "product":
+        monkeypatch.setattr(
+            process_pipeline,
+            "produce_finland_actual_enacted_fixed_date_plan",
+            lambda _closed_input: None,
+        )
+    elif missing_stage == "checked_plan":
+        monkeypatch.setattr(
+            process_pipeline,
+            "_build_checked_fixed_date_plan",
+            lambda **_kwargs: None,
+        )
+    else:
+        monkeypatch.setattr(
+            process_pipeline,
+            "verify_finland_actual_enacted_fixed_date_plan",
+            lambda **_kwargs: None,
+        )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+
+    with pytest.raises(FinlandFixedDatePlanRouteAdmissionError) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    error = raised.value
+    assert (error.diagnostic_code, error.field_path, error.repair) == expected
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+
+
+def test_original_plan_closure_admission_error_remains_typed_and_preseal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The planner's typed closure refusal is not translated or swallowed."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland import actual_enacted_fixed_date_plan as plan_owner
+
+    expected = plan_owner.FinlandActualEnactedFixedDateClosureAdmissionError(
+        "synthetic closure admission remains owned by the planner"
     )
 
-    assert len(captured) == 2
-    assert captured[0] == captured[1]
+    def reject_closure(_plan_input: object) -> object:
+        raise expected
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "close_finland_actual_enacted_fixed_date_plan_input",
+        reject_closure,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    with pytest.raises(type(expected)) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    assert raised.value is expected
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+
+
+@pytest.mark.parametrize(
+    ("non_produced_kind", "expected_reason", "expected_detail"),
+    (
+        (
+            "unavailable",
+            FinlandFixedDatePlanRouteBlockReason.PLAN_UNAVAILABLE,
+            "checked fixed-date plan is unavailable",
+        ),
+        (
+            "contradicted",
+            FinlandFixedDatePlanRouteBlockReason.PLAN_CONTRADICTED,
+            "checked fixed-date plan is contradicted",
+        ),
+    ),
+    ids=("agreed-unavailable", "agreed-contradicted"),
+)
+def test_agreed_non_produced_plan_blocks_before_any_transition_side_effect(
+    monkeypatch: pytest.MonkeyPatch,
+    non_produced_kind: str,
+    expected_reason: FinlandFixedDatePlanRouteBlockReason,
+    expected_detail: str,
+) -> None:
+    """Agreement over an unavailable/contradicted product is still non-entry."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_build = cast(
+        Callable[..., object],
+        process_pipeline._build_checked_fixed_date_plan,
+    )
+
+    def build_non_produced(**kwargs: object) -> object:
+        if non_produced_kind == "unavailable":
+            checked = cast(
+                FinlandCheckedActualEnactedFixedDatePlan,
+                original_build(**{**kwargs, "qualification": None}),
+            )
+            product = checked.product
+            if type(product) is not PlanUnavailable:
+                raise AssertionError("missing qualification must produce unavailable plan")
+            return checked
+        qualification = cast(
+            FixedEntryIntoForceQualification | None,
+            kwargs.get("qualification"),
+        )
+        if qualification is None or qualification.authority is None:
+            raise AssertionError("selected fixture must carry a fixed qualification")
+        authority = qualification.authority
+        changed_date = authority.effective_date + datetime.timedelta(days=1)
+        changed_authority = dataclasses.replace(
+            authority,
+            effective_date=changed_date,
+            activation_rule=dataclasses.replace(
+                authority.activation_rule,
+                effective_date=changed_date.isoformat(),
+            ),
+        )
+        changed_qualification = dataclasses.replace(
+            qualification,
+            authority=changed_authority,
+            clause_snippet=changed_authority.clause_text,
+        )
+        checked = cast(
+            FinlandCheckedActualEnactedFixedDatePlan,
+            original_build(
+                **{**kwargs, "qualification": changed_qualification}
+            ),
+        )
+        product = checked.product
+        if type(product) is not PlanContradicted:
+            raise AssertionError("selected fixture must have a plan account")
+        return checked
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_build_checked_fixed_date_plan",
+        build_non_produced,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    error = raised.value
+    assert error.reason is expected_reason
+    assert error.field_path == "route_entry.outer_result"
+    assert error.detail == expected_detail
+    assert error.sealed_population is None
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+
+
+def test_plan_verifier_disagreement_blocks_before_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plan verifier disagreement remains typed and cannot fall through to transition."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    disagreement = FinlandActualEnactedFixedDatePlanVerificationDisagreement(
+        code=FinlandActualEnactedFixedDatePlanDisagreementCode.ROOTS,
+        path="product.account.account_root",
+        detail="synthetic plan account root disagreement",
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "verify_finland_actual_enacted_fixed_date_plan",
+        lambda **_kwargs: disagreement,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+
+    with pytest.raises(FinlandFixedDatePlanRouteDisagreement) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    error = raised.value
+    assert error.disagreement is disagreement
+    assert error.code is disagreement.code
+    assert error.path == disagreement.path
+    assert error.detail == disagreement.detail
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
 
 
 @pytest.mark.parametrize(
@@ -714,51 +1516,40 @@ def test_unrelated_process_activity_cannot_change_checked_result(
             FinlandCompiledExactSectionReplaceVerificationDisagreement(
                 code=FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
                 path="product.account_root",
-                detail="synthetic disagreement",
+                detail="synthetic W2A disagreement",
             ),
             FinlandCompiledExactSectionReplaceHandoffDisagreement,
         ),
         (None, FinlandCompiledExactSectionReplaceUnknownVerificationResult),
     ),
+    ids=("disagreement", "unknown"),
 )
-def test_non_agreement_is_loud_non_retaining_and_pre_execution(
+def test_w2a_non_agreement_is_loud_and_pre_execution(
     monkeypatch: pytest.MonkeyPatch,
-    checker_result,
+    checker_result: object,
     expected_exception: type[Exception],
 ) -> None:
+    """W2A disagreement/unknown results cannot construct a plan or seal."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
     import lawvm.finland.process_pipeline as process_pipeline
-    import lawvm.finland.structural_replace_transition as transition
 
-    retained: list[FinlandCheckedCompiledExactSectionReplace] = []
-    sealed: list[FinlandAmendmentMemberEffectPopulation] = []
-    original_retain = ProcessResultBuilder.retain_checked_compiled_exact_section_replace
-
-    def recording_retain(
-        self: ProcessResultBuilder,
-        checked_result: FinlandCheckedCompiledExactSectionReplace,
-    ) -> None:
-        retained.append(checked_result)
-        original_retain(self, checked_result)
-
-    def forbidden_seal(*_args, **_kwargs):
-        sealed.append(_kwargs["member_effect_population"])
-        raise AssertionError("transition seal must remain unreachable")
+    plan_verifier_calls: list[str] = []
 
     monkeypatch.setattr(
         process_pipeline,
         "verify_finland_compiled_exact_section_replace",
         lambda **_kwargs: checker_result,
     )
-    monkeypatch.setattr(
-        ProcessResultBuilder,
-        "retain_checked_compiled_exact_section_replace",
-        recording_retain,
+    _wrap_entry(
+        monkeypatch,
+        process_pipeline,
+        "verify_finland_actual_enacted_fixed_date_plan",
+        plan_verifier_calls,
+        "plan-verify",
     )
-    monkeypatch.setattr(
-        transition,
-        "seal_finland_structural_replace_transition_population",
-        forbidden_seal,
-    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
 
     with pytest.raises(expected_exception):
         _run_process_route(
@@ -767,8 +1558,216 @@ def test_non_agreement_is_loud_non_retaining_and_pre_execution(
             request=_request(),
             member_sink_present=True,
         )
-    assert retained == []
-    assert sealed == []
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    assert plan_verifier_calls == []
+
+
+def test_real_route_retains_an_excess_lookup_as_a_preseal_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An upstream excess lookup row blocks the route with its account intact."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+
+    original_lookup = cast(
+        Callable[..., FinlandMemberPayloadLookupAccount],
+        member_effect_owner.build_finland_member_payload_lookup_account,
+    )
+
+    def lookup_with_excess(*args: object, **kwargs: object) -> FinlandMemberPayloadLookupAccount:
+        account = original_lookup(*args, **kwargs)
+        if not account.attempts:
+            raise AssertionError("selected fixture must have lookup attempts")
+        excess = _excess_attempt(account.attempts[0], order=len(account.attempts))
+        return FinlandMemberPayloadLookupAccount(
+            expected_count=account.expected_count,
+            supplied_count=account.supplied_count + 1,
+            missing_count=account.missing_count,
+            attempts=(*account.attempts, excess),
+        )
+
+    monkeypatch.setattr(
+        member_effect_owner,
+        "build_finland_member_payload_lookup_account",
+        lookup_with_excess,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    error = raised.value
+    account = error.checked_handoff.account
+    assert len(account.upstream_residuals) == 1
+    residual = account.upstream_residuals[0]
+    assert residual.residual_kind is ConservedUpstreamResidualKind.EXCESS_LOOKUP_ATTEMPT
+    assert residual.excess_lookup_attempt is not None
+    assert residual.excess_lookup_attempt.terminal is FinlandMemberPayloadLookupTerminal.EXCESS
+    assert account.coverage.upstream_residual_input_total == 1
+    assert account.coverage.upstream_residual_terminal_total == 1
+    assert account.coverage.output_terminal_total == account.coverage.input_member_total + 1
+
+    product = error.checked_plan.product
+    assert type(product) is Produced
+    assert error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
+    assert error.reason is FinlandFixedDatePlanRouteBlockReason.UPSTREAM_RESIDUALS
+    assert error.field_path == "route_entry.upstream_residuals"
+    assert error.detail == "W2A upstream residual terminals remain in the conserved account"
+    assert error.sealed_population is None
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+
+
+def test_near_miss_selected_request_has_no_w2a_or_plan_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source-formula near miss remains on the ordinary route."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    calls: list[str] = []
+    _wrap_entry(
+        monkeypatch,
+        process_pipeline,
+        "adapt_finland_amendment_member_effect_population",
+        calls,
+        "w2a-adapt",
+    )
+    _wrap_entry(
+        monkeypatch,
+        process_pipeline,
+        "verify_finland_actual_enacted_fixed_date_plan",
+        calls,
+        "plan-verify",
+    )
+    no_request_surface, no_request_populations = _run_process_route(
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=None,
+        member_sink_present=True,
+    )
+    surface, populations = _run_process_route(
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request(),
+        member_sink_present=True,
+    )
+    assert populations == ()
+    assert no_request_populations == ()
+    assert surface == no_request_surface
+    assert surface.transition_populations == ()
+    assert surface.transition_consumers == ()
+    assert calls == []
+
+
+def test_mixed_non_positive_population_blocks_without_installing_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Complete mixed accounts block the selected route before seal/fold."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    original_binding = cast(
+        Callable[..., object],
+        AmendmentSourceModel.payload_realization_binding,
+    )
+
+    def fail_second_binding(self: AmendmentSourceModel, *args: object, **kwargs: object) -> object:
+        if len(args) > 1 and args[1] == "4":
+            raise RuntimeError("synthetic second-member binding failure")
+        return original_binding(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "payload_realization_binding",
+        fail_second_binding,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    error = raised.value
+    assert error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
+    assert error.reason is FinlandFixedDatePlanRouteBlockReason.NON_POSITIVE_MEMBERS
+    assert error.field_path == "route_entry.non_positive_members"
+    assert error.detail == "W2A contains conserved non-positive member terminals"
+    assert error.sealed_population is None
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+    # The public helper's sink is not returned on a raised route, so account
+    # conservation is checked through the checked-plan carrier retained on the
+    # typed refusal itself.
+    account = error.checked_handoff.account
+    assert account.coverage.input_member_total == 2
+    assert account.coverage.positive_terminal_total == 1
+    assert account.coverage.non_positive_terminal_total == 1
+    assert account.coverage.output_terminal_total == 2
+    assert len(account.member_terminals) == 2
+    assert populations == []
+
+
+def test_all_non_positive_population_keeps_every_terminal_and_blocks_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An all-unavailable population is conserved and cannot install state."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    original_binding = cast(
+        Callable[..., object],
+        AmendmentSourceModel.payload_realization_binding,
+    )
+
+    def fail_every_binding(
+        self: AmendmentSourceModel,
+        *args: object,
+        **kwargs: object,
+    ) -> object:
+        if len(args) > 1 and args[1] in {"3", "4"}:
+            raise RuntimeError("synthetic all-member binding failure")
+        return original_binding(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "payload_realization_binding",
+        fail_every_binding,
+    )
+    side_effects = _install_preseal_side_effect_traps(monkeypatch)
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
+        _run_process_route(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            request=_request(),
+            member_sink_present=True,
+        )
+    error = raised.value
+    assert error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
+    assert error.reason is FinlandFixedDatePlanRouteBlockReason.NON_POSITIVE_MEMBERS
+    assert error.field_path == "route_entry.non_positive_members"
+    assert error.detail == "W2A contains conserved non-positive member terminals"
+    assert error.sealed_population is None
+    account = error.checked_handoff.account
+    assert account.coverage.input_member_total == 2
+    assert account.coverage.positive_terminal_total == 0
+    assert account.coverage.non_positive_terminal_total == 2
+    assert account.coverage.output_terminal_total == 2
+    assert len(account.member_terminals) == 2
+    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
 
 
 def _real_components():
