@@ -680,8 +680,136 @@ def test_closed_input_constructor_rejects_an_inconsistent_relation_population(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
     closed = _close(primary_input)
-    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="unique identities"):
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="bijection"):
         dataclasses.replace(closed, relations=(closed.relations[0], closed.relations[0]))
+
+
+def test_producer_rejects_postconstruction_duplicate_relation_corruption(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    object.__setattr__(closed, "relations", (closed.relations[0], closed.relations[0], *closed.relations[1:]))
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="bijection"):
+        produce_finland_actual_enacted_fixed_date_plan(closed)
+
+
+def test_phase_a_relation_permutation_retains_all_objects_and_canonicalizes_outputs(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    permuted = FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+        w2a_binding=closed.w2a_binding,
+        law_wide_effective_date=closed.law_wide_effective_date,
+        fact_population_root=closed.fact_population_root,
+        population_observations=closed.population_observations,
+        relations=tuple(reversed(closed.relations)),
+        input_crosswalk=closed.input_crosswalk,
+        residuals=closed.residuals,
+    )
+    assert sorted(map(id, permuted.relations)) == sorted(map(id, closed.relations))
+    baseline_result = _require_produced(produce_finland_actual_enacted_fixed_date_plan(closed))
+    permuted_result = _require_produced(produce_finland_actual_enacted_fixed_date_plan(permuted))
+    assert (permuted.closed_input_root, _result_roots(permuted_result)) == (
+        closed.closed_input_root,
+        _result_roots(baseline_result),
+    )
+    assert permuted_result.account.relations == baseline_result.account.relations
+    assert tuple(type(item.terminal) for item in permuted_result.account.relations) == tuple(
+        type(item.terminal) for item in baseline_result.account.relations
+    )
+
+
+def test_phase_a_closure_conserves_duplicate_relations_before_identity_selection(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    relation = closed.relations[0]
+    changed_observations = tuple(
+        dataclasses.replace(observation, evidence_commitment_root=_ROOT_ONE)
+        if observation is relation.observations[0]
+        else observation
+        for observation in relation.observations
+    )
+    duplicate = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=relation.terminal,
+        observations=changed_observations,
+    )
+    assert duplicate.relation_root != relation.relation_root
+    for relations in ((relation, duplicate, *closed.relations[1:]), (duplicate, relation, *closed.relations[1:])):
+        with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="bijection"):
+            FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+                w2a_binding=closed.w2a_binding,
+                law_wide_effective_date=closed.law_wide_effective_date,
+                fact_population_root=closed.fact_population_root,
+                population_observations=closed.population_observations,
+                relations=relations,
+                input_crosswalk=closed.input_crosswalk,
+                residuals=closed.residuals,
+            )
+
+
+def test_phase_a_closure_rejects_missing_or_extra_relation_crosswalk_pairs(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(primary_input)
+    relation = closed.relations[0]
+    unmatched_terminal = dataclasses.replace(relation.terminal, occurrence_id=_ROOT_THREE)
+    unmatched_relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=unmatched_terminal,
+        observations=relation.observations,
+    )
+    altered_crosswalk = (*closed.input_crosswalk, dataclasses.replace(closed.input_crosswalk[0], source_member_order=2))
+    missing_crosswalk = closed.input_crosswalk[1:]
+    none_owner_crosswalk = (
+        dataclasses.replace(closed.input_crosswalk[0], owner_ref=None),
+        *closed.input_crosswalk[1:],
+    )
+    scenarios = (
+        (closed.relations[1:], closed.input_crosswalk),
+        ((*closed.relations[1:], unmatched_relation), closed.input_crosswalk),
+        (closed.relations, altered_crosswalk),
+        (closed.relations, missing_crosswalk),
+        (closed.relations, none_owner_crosswalk),
+    )
+    for relations, input_crosswalk in scenarios:
+        with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="bijection"):
+            FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+                w2a_binding=closed.w2a_binding,
+                law_wide_effective_date=closed.law_wide_effective_date,
+                fact_population_root=closed.fact_population_root,
+                population_observations=closed.population_observations,
+                relations=relations,
+                input_crosswalk=input_crosswalk,
+                residuals=closed.residuals,
+            )
+
+
+@pytest.mark.parametrize("duplicate_root", (None, _ROOT_ONE), ids=("same-root", "different-root"))
+def test_empty_phase_a_closure_rejects_duplicate_population_propositions_in_both_orders(
+    duplicate_root: str | None,
+) -> None:
+    closed = _close(_plan_input(_checked(_all_unavailable_population())))
+    selected = next(
+        observation
+        for observation in closed.population_observations
+        if observation.proposition is FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE
+    )
+    duplicate = dataclasses.replace(
+        selected,
+        evidence_commitment_root=selected.evidence_commitment_root if duplicate_root is None else duplicate_root,
+    )
+    others = tuple(observation for observation in closed.population_observations if observation is not selected)
+    for observations in ((selected, duplicate, *others), (duplicate, selected, *others)):
+        with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="population observations"):
+            FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+                w2a_binding=closed.w2a_binding,
+                law_wide_effective_date=closed.law_wide_effective_date,
+                fact_population_root=closed.fact_population_root,
+                population_observations=observations,
+                relations=closed.relations,
+                input_crosswalk=closed.input_crosswalk,
+                residuals=closed.residuals,
+            )
 
 
 def test_included_terminal_cannot_duplicate_population_owned_facts(
@@ -1552,10 +1680,48 @@ def _assert_phase_b_structure(source: str) -> None:
             f"phase-B callable {getattr(node, 'name', '<lambda>')} references rich phase-A owners: "
             f"{sorted(names & phase_a_rich_owner_names)}"
         )
+    for root in body:
+        for node in ast.walk(root):
+            if isinstance(node, ast.Call) and (
+                (isinstance(node.func, ast.Name) and node.func.id in {"globals", "locals", "vars", "getattr", "__dict__"})
+                or (isinstance(node.func, ast.Attribute) and node.func.attr in {"globals", "locals", "vars", "getattr"})
+            ):
+                raise AssertionError("phase-B dynamic namespace lookup")
+            if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+                raise AssertionError("phase-B dynamic namespace lookup: __dict__")
     assert [node.name for node in body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))] == [
         "produce_finland_actual_enacted_fixed_date_plan"
     ], "phase-B has an unregistered free function"
     assert sentinel_line > 0
+
+
+@pytest.mark.parametrize("placement", ("module", "producer", "nested"))
+@pytest.mark.parametrize(
+    "expression",
+    (
+        'globals()["_decide_policy"](value)',
+        'locals()["_decide_policy"](value)',
+        'vars()["_decide_policy"](value)',
+        'getattr(value, "plan")()',
+        'builtins.getattr(value, "plan")()',
+        'value.__dict__["plan"]()',
+        '__dict__()',
+    ),
+)
+def test_phase_b_wall_rejects_dynamic_namespace_lookup(expression: str, placement: str) -> None:
+    expression_lines = {
+        "module": f"{expression}\n",
+        "producer": f"    {expression}\n",
+        "nested": f"    def nested(value: FinlandActualEnactedFixedDateClosedInput) -> None:\n        {expression}\n",
+    }
+    fixture = f"""
+# _FIXED_DATE_PHASE_B_SENTINEL
+{expression_lines["module"] if placement == "module" else ""}class FinlandActualEnactedFixedDateClosedInput:
+    def plan(self) -> None: ...
+def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFixedDateClosedInput) -> None:
+{expression_lines["producer"] if placement == "producer" else expression_lines["nested"] if placement == "nested" else "    value.plan()\n"}"""
+    with pytest.raises(AssertionError, match="dynamic namespace"):
+        _assert_phase_b_structure(fixture)
 
 
 def test_phase_b_wall_discovers_every_callable_and_checks_closed_hints() -> None:

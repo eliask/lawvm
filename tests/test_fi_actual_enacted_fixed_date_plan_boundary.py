@@ -55,6 +55,7 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from lawvm.substrate.roots import leaf_hash
+from scripts.inventory_object_setattr import scan_object_setattr_source
 from tests.test_fi_actual_enacted_fixed_date_plan import (
     _CLOSED_GRAMMAR,
     _checked,
@@ -463,6 +464,20 @@ def _external_call_has_rich_guard_result(call: ast.Call) -> bool:
     )
 
 
+def _return_has_rich_guard_result(value: ast.expr) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_phase_a_exact"
+        and (
+            len(node.args) < 3
+            or not isinstance(node.args[2], ast.Name)
+            or node.args[2].id not in _PHASE_A_NON_RICH_EXACT_TYPES
+        )
+        for node in ast.walk(value)
+    )
+
+
 def _phase_a_read_totality_audit(source: str) -> _PhaseAReadTotalityAudit:
     tree, nodes, start, stop = _phase_a_region(source)
     parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
@@ -489,6 +504,8 @@ def _phase_a_read_totality_audit(source: str) -> _PhaseAReadTotalityAudit:
     attribute_loads = 0
     non_module_safe_attribute_loads = 0
     for node in nodes:
+        if isinstance(node, ast.Return) and node.value is not None and _return_has_rich_guard_result(node.value):
+            violations.append(f"rich-return:{node.lineno}")
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
             attribute_loads += 1
             function = _containing_function(node, parents)
@@ -600,6 +617,15 @@ def test_phase_a_read_grammar_is_total() -> None:
     assert audit.attribute_loads > 0
     assert audit.non_module_safe_attribute_loads == 0
     assert audit.sites
+
+
+def test_closed_derived_assignments_are_py100_categorical() -> None:
+    hits = scan_object_setattr_source(
+        Path(plan_owner.__file__).read_text(),
+        rel_path="src/lawvm/finland/actual_enacted_fixed_date_plan.py",
+    )
+    assert hits
+    assert all(hit.kind == "allowed_categorical" for hit in hits)
 
 
 _OUTPUT_DATACLASS_SPECIES = frozenset(
@@ -760,6 +786,8 @@ _PHASE_A_READ_ATTACK_FIXTURES = (
     ("rich_method", "def attack(owner):\n    return owner.method()"),
     ("external_helper", "def attack(owner):\n    return outside_phase_a(owner)"),
     ("rich_scalar_sink", "def attack(owner, failures):\n    return tuple(_phase_a_exact(owner, None, RichOwner, 'owner', failures))"),
+    ("rich_return", "def attack(owner, failures):\n    return _phase_a_exact(owner, None, RichOwner, 'owner', failures)"),
+    ("rich_return_chain", "def helper(owner, failures):\n    return _phase_a_exact(owner, None, RichOwner, 'owner', failures)\ndef attack(owner, failures):\n    return helper(owner, failures)"),
     ("rich_copy_constructor", "@dataclass(frozen=True)\nclass RichCopy:\n    owner: RichOwner\n    @classmethod\n    def from_owner(cls, owner, failures):\n        return cls(owner=_phase_a_exact(owner, None, RichOwner, 'owner', failures))"),
     ("malformed_accessor", "def attack(owner, failures):\n    return _phase_a_exact(owner.field, 'field', str, 'owner.field', failures)"),
 )
@@ -771,6 +799,17 @@ def test_phase_a_read_grammar_attack_fixture_is_rejected(attack_name: str, body:
     fixture = f"# _FIXED_DATE_PHASE_A_SENTINEL\n{body}\n# _FIXED_DATE_PHASE_B_SENTINEL\n"
     with pytest.raises(AssertionError, match="phase-A read grammar violations|outside the phase-A read grammar"):
         _phase_a_read_totality_audit(fixture)
+
+
+def test_phase_a_read_grammar_allows_scalar_exact_return() -> None:
+    fixture = """
+# _FIXED_DATE_PHASE_A_SENTINEL
+def attack(owner, failures):
+    return _phase_a_exact(owner, None, str, 'owner', failures)
+# _FIXED_DATE_PHASE_B_SENTINEL
+"""
+    audit = _phase_a_read_totality_audit(fixture)
+    assert audit.sites
 
 
 def test_phase_a_exact_is_the_one_audited_accessor() -> None:

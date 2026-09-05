@@ -2185,7 +2185,6 @@ class FinlandActualEnactedFixedDateClosedInput:
         input_crosswalk: tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...],
         residuals: tuple[FinlandActualEnactedFixedDateClosureResidual, ...],
     ) -> FinlandActualEnactedFixedDateClosedInput:
-        relations_by_identity = {cls.terminal_identity(item.terminal): item for item in relations}
         return cls(
             w2a_binding=w2a_binding,
             law_wide_effective_date=law_wide_effective_date,
@@ -2196,14 +2195,7 @@ class FinlandActualEnactedFixedDateClosedInput:
                     key=lambda item: (item.proposition.value, item.reason_code.value),
                 )
             ),
-            relations=tuple(
-                relations_by_identity[(row.input_ref, row.owner_ref or "")]
-                for row in sorted(
-                    input_crosswalk,
-                    key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key,
-                )
-                if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
-            ),
+            relations=relations,
             input_crosswalk=tuple(sorted(input_crosswalk, key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key)),
             residuals=tuple(
                 sorted(
@@ -2240,30 +2232,6 @@ class FinlandActualEnactedFixedDateClosedInput:
             raise FinlandActualEnactedFixedDatePlanInvariantError("closed date must be exact ISO text")
 
     def __post_init__(self) -> None:
-        for name, value in (
-            ("closure_producer_id", _CLOSURE_PRODUCER_ID),
-            ("whole_work_programme", FinlandPlanComputationStatus.NOT_COMPUTED),
-            ("base_origin", FinlandPlanComputationStatus.NOT_COMPUTED),
-            (
-                "event_population_root",
-                leaf_hash(_EMPTY_EVENT_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_events.v2", "count": 0}),
-            ),
-            (
-                "migration_population_root",
-                leaf_hash(
-                    _EMPTY_MIGRATION_DOMAIN,
-                    {"schema": "lawvm.fi.actual_enacted_fixed_date_migrations.v2", "count": 0},
-                ),
-            ),
-            (
-                "committed_contribution_population_root",
-                leaf_hash(
-                    _EMPTY_CONTRIBUTION_DOMAIN,
-                    {"schema": "lawvm.fi.actual_enacted_fixed_date_contributions.v2", "count": 0},
-                ),
-            ),
-        ):
-            object.__setattr__(self, name, value)
         if type(self.w2a_binding) is not FinlandActualEnactedFixedDateW2ABinding:
             raise TypeError("closed input W2A binding must be exactly typed")
         self.require_root(self.fact_population_root)
@@ -2280,28 +2248,21 @@ class FinlandActualEnactedFixedDateClosedInput:
             or any(type(item) is not FinlandActualEnactedFixedDateClosureResidual for item in self.residuals)
         ):
             raise TypeError("closed populations must be exact tuples")
-        population_keys = [item.proposition.value for item in self.population_observations]
-        if population_keys != sorted(population_keys) or {item.proposition for item in self.population_observations} != _POPULATION_PROPOSITIONS:
+        if [item.proposition.value for item in self.population_observations] != sorted(item.value for item in _POPULATION_PROPOSITIONS):
             raise FinlandActualEnactedFixedDatePlanInvariantError("population observations are not the exact proposition set")
-        roots_by_proposition = {item.proposition: item.evidence_commitment_root for item in self.population_observations}
+        if [item.sort_key() for item in self.input_crosswalk] != sorted(item.sort_key() for item in self.input_crosswalk):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("closed crosswalk must be canonical")
+        self.canonical_relations()
         object.__setattr__(
             self,
             "profile_root",
-            roots_by_proposition[FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE],
+            next(item.evidence_commitment_root for item in self.population_observations if item.proposition is FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE),
         )
         object.__setattr__(
             self,
             "policy_root",
-            roots_by_proposition[FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY],
+            next(item.evidence_commitment_root for item in self.population_observations if item.proposition is FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY),
         )
-        if [item.sort_key() for item in self.input_crosswalk] != sorted(item.sort_key() for item in self.input_crosswalk):
-            raise FinlandActualEnactedFixedDatePlanInvariantError("closed crosswalk must be canonical")
-        identities = [self.terminal_identity(item.terminal) for item in self.relations]
-        if len(identities) != len(set(identities)):
-            raise FinlandActualEnactedFixedDatePlanInvariantError("closed relations must have unique identities")
-        positive_rows = {(row.input_ref, row.owner_ref) for row in self.input_crosswalk if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE}
-        if positive_rows != set(identities):
-            raise FinlandActualEnactedFixedDatePlanInvariantError("closed relations and positive crosswalk disagree")
         owner_totals = {kind: sum(row.owner_kind is kind for row in self.input_crosswalk) for kind in FinlandPlanInputOwnerKind}
         expected_crosswalk = self.w2a_binding.input_member_total + self.w2a_binding.upstream_residual_terminal_total
         if (
@@ -2326,6 +2287,12 @@ class FinlandActualEnactedFixedDateClosedInput:
             raise FinlandActualEnactedFixedDatePlanInvariantError("unreadable W2A slot receipts and residuals disagree")
         for relation in self.relations:
             self.validate_relation_terminal(relation)
+        object.__setattr__(self, "closure_producer_id", _CLOSURE_PRODUCER_ID)
+        object.__setattr__(self, "whole_work_programme", FinlandPlanComputationStatus.NOT_COMPUTED)
+        object.__setattr__(self, "base_origin", FinlandPlanComputationStatus.NOT_COMPUTED)
+        object.__setattr__(self, "event_population_root", leaf_hash(_EMPTY_EVENT_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_events.v2", "count": 0}))
+        object.__setattr__(self, "migration_population_root", leaf_hash(_EMPTY_MIGRATION_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_migrations.v2", "count": 0}))
+        object.__setattr__(self, "committed_contribution_population_root", leaf_hash(_EMPTY_CONTRIBUTION_DOMAIN, {"schema": "lawvm.fi.actual_enacted_fixed_date_contributions.v2", "count": 0}))
         object.__setattr__(
             self,
             "closed_input_root",
@@ -2337,8 +2304,6 @@ class FinlandActualEnactedFixedDateClosedInput:
         relation: FinlandActualEnactedFixedDateOccurrenceRelation,
     ) -> None:
         observations = (*self.population_observations, *relation.observations)
-        if len(observations) != len({item.proposition for item in observations}):
-            raise FinlandActualEnactedFixedDatePlanInvariantError("population and relation observations overlap")
         reasons_by_proposition = {item.proposition: item.reason_code for item in observations}
         self.validate_not_evaluated(relation, reasons_by_proposition)
         expected_type = FinlandActualEnactedFixedDateOccurrenceRelation.terminal_type_for_reasons(tuple(item.reason_code for item in observations))
@@ -2394,7 +2359,7 @@ class FinlandActualEnactedFixedDateClosedInput:
             "law_wide_effective_date": self.law_wide_effective_date,
             "fact_population_root": self.fact_population_root,
             "population_observations": [item.projection() for item in self.population_observations],
-            "relations": [{**item.projection(), "relation_root": item.relation_root} for item in self.relations],
+            "relations": [{**item.projection(), "relation_root": item.relation_root} for item in self.canonical_relations()],
             "input_crosswalk": [item.projection() for item in self.input_crosswalk],
             "residuals": [item.projection() for item in self.residuals],
             "event_population_root": self.event_population_root,
@@ -2408,8 +2373,26 @@ class FinlandActualEnactedFixedDateClosedInput:
         if leaf_hash(_CLOSED_INPUT_DOMAIN, self.projection()) != self.closed_input_root or any(leaf_hash(_RELATION_DOMAIN, relation.projection()) != relation.relation_root for relation in self.relations):
             raise FinlandActualEnactedFixedDatePlanInvariantError("closed input commitment changed after closure")
 
+    def canonical_relations(self) -> tuple[FinlandActualEnactedFixedDateOccurrenceRelation, ...]:
+        identities = [self.terminal_identity(item.terminal) for item in self.relations]
+        positive_rows = tuple(
+            (row.input_ref, row.owner_ref)
+            for row in self.input_crosswalk
+            if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+        )
+        if len(identities) != len(set(identities)) or len(positive_rows) != len(identities) or set(positive_rows) != set(identities):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("closed relations or positive crosswalk are not a bijection")
+        relations_by_identity: dict[tuple[str, str | None], FinlandActualEnactedFixedDateOccurrenceRelation] = {
+            self.terminal_identity(item.terminal): item for item in self.relations
+        }
+        return tuple(
+            relations_by_identity[(row.input_ref, row.owner_ref)]
+            for row in self.input_crosswalk
+            if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
+        )
+
     def build_plan(self) -> FinlandActualEnactedFixedDatePlan:
-        included = tuple(relation.terminal for relation in self.relations if type(relation.terminal) is IncludedFixedDateOccurrence)
+        included = tuple(relation.terminal for relation in self.canonical_relations() if type(relation.terminal) is IncludedFixedDateOccurrence)
         if included and self.law_wide_effective_date is None:
             raise FinlandActualEnactedFixedDatePlanInvariantError("included membership lacks the law-wide date")
         members = tuple(
@@ -2505,13 +2488,14 @@ class FinlandActualEnactedFixedDateClosedInput:
         plan: FinlandActualEnactedFixedDatePlan,
         reason: FinlandActualEnactedFixedDatePlanResultReason,
     ) -> FinlandActualEnactedFixedDatePlanAccount:
+        relations = self.canonical_relations()
         coverage, relation_root, plan_root = (
             self.coverage(plan),
             leaf_hash(
                 _RELATION_DOMAIN + ".population.v1",
                 {
                     "schema": "lawvm.fi.actual_enacted_fixed_date_relation_population.v1",
-                    "relation_roots": [item.relation_root for item in self.relations],
+                    "relation_roots": [item.relation_root for item in relations],
                     "residuals": [item.projection() for item in self.residuals],
                 },
             ),
@@ -2525,7 +2509,7 @@ class FinlandActualEnactedFixedDateClosedInput:
             "relation_account_root": relation_root,
             "plan_value_root": plan_root,
             "coverage": coverage.projection(),
-            "relation_roots": [item.relation_root for item in self.relations],
+            "relation_roots": [item.relation_root for item in relations],
             "input_crosswalk": [item.projection() for item in self.input_crosswalk],
             "residuals": [item.projection() for item in self.residuals],
             "event_population_root": self.event_population_root,
@@ -2541,7 +2525,7 @@ class FinlandActualEnactedFixedDateClosedInput:
             relation_account_root=relation_root,
             plan_value_root=plan_root,
             coverage=coverage,
-            relations=self.relations,
+            relations=relations,
             input_crosswalk=self.input_crosswalk,
             residuals=self.residuals,
             event_population_root=self.event_population_root,
