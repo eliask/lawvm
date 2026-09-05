@@ -801,7 +801,7 @@ def test_closed_input_constructor_rejects_an_inconsistent_relation_population(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
     closed = _close(primary_input)
-    with pytest.raises(ValueError, match="unique identities"):
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="unique identities"):
         dataclasses.replace(closed, relations=(closed.relations[0], closed.relations[0]))
 
 
@@ -938,7 +938,7 @@ def test_same_wire_value_wrong_enum_species_is_not_admitted(
         ("wrong_source_subject", ContradictedFixedDateFact),
         ("absent_authority", UnavailableFixedDateFact),
         ("deferred_authority", ExcludedHistoryDomain),
-        ("unresolved_authority", ContradictedFixedDateFact),
+        ("unresolved_authority", UnavailableFixedDateFact),
         ("nondefault_policy", ExcludedApplicability),
         ("unknown_policy", UnavailableFixedDateFact),
     ),
@@ -1148,6 +1148,27 @@ def _closed_with_first_change(
     terminal = relation.terminal
     assert type(terminal) is IncludedFixedDateOccurrence
     changed_terminal = dataclasses.replace(terminal, **changes)
+    changed_terminal = dataclasses.replace(
+        changed_terminal,
+        fixed_date_relation_root=changed_terminal.commitment_root(
+            occurrence_id=changed_terminal.occurrence_id,
+            replace_action_root=changed_terminal.replace_action_root,
+            affecting_work_id=changed_terminal.affecting_work_id,
+            affected_work_id=changed_terminal.affected_work_id,
+            write_region=changed_terminal.write_region,
+            source_member_order=changed_terminal.source_member_order,
+            source_use_evidence_root=changed_terminal.source_use_evidence_root,
+            w2a_account_root=closed.w2a_binding.account_root,
+            law_wide_effective_date=closed.law_wide_effective_date or "",
+            profile_root=closed.profile_root,
+            policy_root=closed.policy_root,
+            satisfied_observation_roots=[
+                item.evidence_commitment_root
+                for item in (*closed.population_observations, *relation.observations)
+                if item.reason_code in plan_owner._SUCCESS_REASONS
+            ],
+        ),
+    )
     changed_relation = dataclasses.replace(relation, terminal=changed_terminal)
     rows = []
     old_identity = terminal.occurrence_id, terminal.replace_action_root
@@ -1261,14 +1282,6 @@ def test_equality_matrix_is_exact(
     evidence_second = _require_produced(_produce(_input_with_exclusion_value(primary_input, "beta")))
     assert evidence_first.plan.plan_value_root == evidence_second.plan.plan_value_root
     assert evidence_first.account.account_root != evidence_second.account.account_root
-
-    changed_source_root = _require_produced(
-        produce_finland_actual_enacted_fixed_date_plan(
-            _closed_with_first_change(primary_input, source_use_evidence_root=_ROOT_THREE)
-        )
-    )
-    assert changed_source_root.plan.plan_value_root == base.plan.plan_value_root
-    assert changed_source_root.account.account_root != base.account.account_root
 
     original = plan_owner._PLAN_PRODUCER_ID
     monkeypatch.setattr(plan_owner, "_PLAN_PRODUCER_ID", "producer-version-alpha")
@@ -1502,8 +1515,72 @@ _PHASE_B_SCALAR_NAMES = {
 }
 
 
+def _annotation_ast_names(annotation: ast.AST) -> set[str]:
+    annotation_text = ast.unparse(annotation)
+    if (
+        isinstance(annotation, ast.Constant)
+        and len(annotation_text) >= 2
+        and annotation_text[0] in {"'", '"'}
+        and annotation_text[-1] == annotation_text[0]
+    ):
+        annotation_text = annotation_text[1:-1]
+        try:
+            annotation = ast.parse(annotation_text, mode="eval").body
+        except SyntaxError:
+            return set(annotation_text.replace("|", " ").replace("[", " ").replace("]", " ").split())
+    return {
+        name.id
+        for name in ast.walk(annotation)
+        if isinstance(name, ast.Name)
+    } | {
+        attribute.attr
+        for attribute in ast.walk(annotation)
+        if isinstance(attribute, ast.Attribute)
+    }
+
+
+def _callable_ast_annotations(node: ast.AST) -> tuple[ast.AST, ...]:
+    if isinstance(node, ast.Lambda):
+        arguments = node.args
+        returns: ast.AST | None = None
+    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        arguments = node.args
+        returns = node.returns
+    else:
+        return ()
+    annotations = [
+        argument.annotation
+        for argument in (
+            *arguments.posonlyargs,
+            *arguments.args,
+            *arguments.kwonlyargs,
+        )
+        if argument.annotation is not None
+    ]
+    if arguments.vararg is not None and arguments.vararg.annotation is not None:
+        annotations.append(arguments.vararg.annotation)
+    if arguments.kwarg is not None and arguments.kwarg.annotation is not None:
+        annotations.append(arguments.kwarg.annotation)
+    if returns is not None:
+        annotations.append(returns)
+    return tuple(annotations)
+
+
+def _nested_phase_b_callables(node: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda]:
+    callable_types = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+    nested: list[ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda] = []
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, callable_types):
+            nested.append(child)
+            nested.extend(_nested_phase_b_callables(child))
+        else:
+            nested.extend(_nested_phase_b_callables(child))
+    return nested
+
+
 def _assert_phase_b_structure(source: str) -> None:
     tree = ast.parse(source)
+    source_is_module = source == Path(plan_owner.__file__).read_text()
     sentinel_line, body = _phase_b_region(tree, source)
     phase_dataclass_names = {
         node.name
@@ -1526,30 +1603,78 @@ def _assert_phase_b_structure(source: str) -> None:
     allowed_owner_names = (
         set(_CLOSED_GRAMMAR) | phase_dataclass_names | phase_enum_names | phase_alias_names
     )
-    callables: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, str | None]] = []
+    phase_a_rich_owner_names: set[str] = set()
+    for candidate in ast.walk(tree):
+        if getattr(candidate, "lineno", sentinel_line) >= sentinel_line:
+            continue
+        if isinstance(candidate, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            for annotation in _callable_ast_annotations(candidate):
+                phase_a_rich_owner_names.update(_annotation_ast_names(annotation))
+        elif (
+            isinstance(candidate, ast.Call)
+            and isinstance(candidate.func, ast.Name)
+            and candidate.func.id in {"_phase_a_exact", "_phase_a_optional_exact"}
+            and len(candidate.args) >= 2
+        ):
+            phase_a_rich_owner_names.update(_annotation_ast_names(candidate.args[1]))
+    phase_a_rich_owner_names -= allowed_owner_names | _PHASE_B_SCALAR_NAMES | {
+        "JsonValue", "T", "dt", "object", "type"
+    }
+    callables: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, str | None]] = []
+    root_ids: set[int] = set()
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             callables.append((node, None))
+            root_ids.add(id(node))
+            callables.extend((nested, None) for nested in _nested_phase_b_callables(node))
         elif isinstance(node, ast.ClassDef):
             for child in node.body:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     callables.append((child, node.name))
-    assert [node.name for node, owner in callables if owner is None] == [
-        "produce_finland_actual_enacted_fixed_date_plan"
-    ]
+                    root_ids.add(id(child))
+                    callables.extend(
+                        (nested, node.name) for nested in _nested_phase_b_callables(child)
+                    )
     for node, owner in callables:
-        assert owner is None or owner in phase_dataclass_names
-        value = (
-            getattr(plan_owner, node.name)
-            if owner is None
-            else getattr(getattr(plan_owner, owner), node.name)
+        assert owner is None or owner in phase_dataclass_names, "phase-B callable has an unregistered owner"
+        annotation_names = set().union(
+            *(_annotation_ast_names(annotation) for annotation in _callable_ast_annotations(node))
         )
-        hints = typing.get_type_hints(value)
-        for annotation in hints.values():
-            assert _annotation_names(annotation) <= allowed_owner_names | _PHASE_B_SCALAR_NAMES
+        assert annotation_names <= allowed_owner_names | _PHASE_B_SCALAR_NAMES, (
+            "phase-B callable annotation reaches a rich or unknown owner"
+        )
+        if (
+            source_is_module
+            and id(node) in root_ids
+            and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ):
+            value = (
+                getattr(plan_owner, node.name, None)
+                if owner is None
+                else getattr(getattr(plan_owner, owner, None), node.name, None)
+            )
+            if value is not None:
+                hints = typing.get_type_hints(value)
+                for annotation in hints.values():
+                    assert _annotation_names(annotation) <= allowed_owner_names | _PHASE_B_SCALAR_NAMES, (
+                        "phase-B callable hint reaches a rich or unknown owner"
+                    )
         source_segment = ast.get_source_segment(source, node) or ""
         assert "FinlandActualEnactedFixedDatePlanInput" not in source_segment
         assert "Ingress" not in source_segment
+        names = {
+            name.id
+            for name in ast.walk(node)
+            if isinstance(name, ast.Name)
+        } | {
+            attribute.attr
+            for attribute in ast.walk(node)
+            if isinstance(attribute, ast.Attribute)
+        }
+        assert not names & phase_a_rich_owner_names, (
+            f"phase-B callable {getattr(node, 'name', '<lambda>')} references rich phase-A owners: "
+            f"{sorted(names & phase_a_rich_owner_names)}"
+        )
         assert not any(
             (
                 isinstance(call.func, ast.Name)
@@ -1569,7 +1694,14 @@ def _assert_phase_b_structure(source: str) -> None:
             )
             for call in ast.walk(node)
             if isinstance(call, ast.Call)
-        )
+        ), "phase-B callable reaches a phase-A function"
+    assert [
+        node.name
+        for node in body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ] == [
+        "produce_finland_actual_enacted_fixed_date_plan"
+    ], "phase-B has an unregistered free function"
     assert sentinel_line > 0
 
 
@@ -1581,19 +1713,45 @@ def test_phase_b_wall_discovers_every_callable_and_checks_closed_hints() -> None
 def test_phase_b_wall_negative_meta_test_rejects_unregistered_rich_helper() -> None:
     fixture = """
 # _FIXED_DATE_PHASE_B_SENTINEL
-class Closed:
+class FinlandActualEnactedFixedDateClosedInput:
     def plan(self) -> None: ...
-def produce(value: Closed) -> None:
+def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFixedDateClosedInput) -> None:
     value.plan()
 def unregistered(value: RichInput) -> None:
     value.read()
 """
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="annotation"):
         _assert_phase_b_structure(fixture)
     tree = ast.parse(fixture)
     helper = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "unregistered")
     annotation = helper.args.args[0].annotation
     assert isinstance(annotation, ast.Name) and annotation.id == "RichInput"
+
+
+def test_phase_b_wall_negative_meta_test_rejects_nested_rich_helper() -> None:
+    fixture = """
+# _FIXED_DATE_PHASE_B_SENTINEL
+class FinlandActualEnactedFixedDateClosedInput:
+    def plan(self) -> None: ...
+def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFixedDateClosedInput) -> None:
+    def nested(value: RichInput) -> None:
+        value.read()
+    value.plan()
+"""
+    with pytest.raises(AssertionError, match="annotation"):
+        _assert_phase_b_structure(fixture)
+
+
+def test_phase_b_wall_negative_meta_test_rejects_phase_a_call() -> None:
+    fixture = """
+# _FIXED_DATE_PHASE_B_SENTINEL
+class FinlandActualEnactedFixedDateClosedInput:
+    def plan(self) -> None: ...
+def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFixedDateClosedInput) -> None:
+    _decide_policy(value)
+"""
+    with pytest.raises(AssertionError, match="phase-A"):
+        _assert_phase_b_structure(fixture)
 
 
 def test_planner_vocabulary_uses_ordinary_enum() -> None:

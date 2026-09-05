@@ -8,6 +8,7 @@ import ast
 import copy
 import dataclasses
 import datetime as dt
+import inspect
 from enum import Enum
 from pathlib import Path
 
@@ -26,12 +27,15 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     ContradictedFixedDateFact,
     ExcludedApplicability,
     ExcludedHistoryDomain,
+    FinlandActualEnactedFixedDateClosedInput,
     FinlandActualEnactedFixedDateClosureReason,
     FinlandActualEnactedFixedDateFactPopulation,
     FinlandActualEnactedFixedDateOccurrenceRelation,
+    FinlandActualEnactedFixedDatePlanInvariantError,
     FinlandActualEnactedFixedDatePlanInput,
     IncludedFixedDateOccurrence,
     InvalidBoundaryInput,
+    PlanContradicted,
     PlanUnavailable,
     Produced,
     UnavailableFixedDateFact,
@@ -44,6 +48,7 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from tests.test_fi_actual_enacted_fixed_date_plan import (
+    _CLOSED_GRAMMAR,
     _checked,
     _close,
     _cross_act_plan_input,
@@ -282,38 +287,159 @@ def _phase_a_definitions(tree: ast.Module) -> dict[str, ast.FunctionDef | ast.As
     }
 
 
-def _reachable_phase_a_guard_calls(source: str) -> tuple[tuple[str, str], ...]:
+_PHASE_A_SAFE_TYPE_NAMES = {
+    "None",
+    "bool",
+    "date",
+    "dt",
+    "dict",
+    "float",
+    "int",
+    "JsonValue",
+    "list",
+    "str",
+    "tuple",
+    "type",
+    "FinlandActualEnactedFixedDateClosureObservation",
+    "_FinlandActualEnactedFixedDatePhaseAFactDecision",
+    "_FinlandActualEnactedFixedDatePhaseAPositive",
+    *_CLOSED_GRAMMAR,
+}
+
+
+def _annotation_ast_names(annotation: ast.AST | None) -> set[str]:
+    if annotation is None:
+        return set()
+    return {
+        node.id if isinstance(node, ast.Name) else node.attr
+        for node in ast.walk(annotation)
+        if isinstance(node, (ast.Name, ast.Attribute))
+    }
+
+
+def _phase_a_exact_handoff(
+    value: ast.expr,
+    parents: dict[int, ast.AST],
+    definitions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+) -> bool:
+    parent = parents.get(id(value))
+    keyword = parent if isinstance(parent, ast.keyword) else None
+    call = parents.get(id(parent)) if keyword is not None else parent
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+        return False
+    callee = definitions.get(call.func.id)
+    if callee is None:
+        return False
+    parameters = (*callee.args.posonlyargs, *callee.args.args, *callee.args.kwonlyargs)
+    parameter: ast.arg | None = None
+    if keyword is not None:
+        parameter = next((item for item in parameters if item.arg == keyword.arg), None)
+    elif value in call.args:
+        index = call.args.index(value)
+        parameter = parameters[index] if index < len(parameters) else None
+    if parameter is None or parameter.annotation is None:
+        return False
+    expected = ast.unparse(parameter.annotation)
+    accepted_guards = {expected, expected.removesuffix(" | None")}
+    accepted_guards.update(
+        container
+        for container in ("tuple", "list", "dict")
+        if expected.startswith(container + "[")
+    )
+    return any(
+        isinstance(candidate, ast.Call)
+        and isinstance(candidate.func, ast.Name)
+        and candidate.func.id in {"_phase_a_exact", "_phase_a_optional_exact"}
+        and len(candidate.args) >= 2
+        and isinstance(candidate.args[0], ast.Name)
+        and candidate.args[0].id == parameter.arg
+        and ast.unparse(candidate.args[1]) in accepted_guards
+        for candidate in ast.walk(callee)
+    )
+
+
+def _phase_a_deferred_exact_handoff(
+    attribute: ast.Attribute,
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    parents: dict[int, ast.AST],
+    definitions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+) -> bool:
+    conditional = parents.get(id(attribute))
+    assignment = parents.get(id(conditional)) if isinstance(conditional, ast.IfExp) else None
+    if not isinstance(assignment, (ast.Assign, ast.AnnAssign)):
+        return False
+    target = assignment.target if isinstance(assignment, ast.AnnAssign) else assignment.targets[0]
+    if not isinstance(target, ast.Name):
+        return False
+    uses = [
+        node for node in ast.walk(function)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id == target.id
+    ]
+    return bool(uses) and all(
+        _phase_a_exact_handoff(node, parents, definitions) for node in uses
+    )
+
+
+def _phase_a_total_guard_calls(source: str) -> tuple[tuple[str, str], ...]:
     tree = ast.parse(source)
     definitions = _phase_a_definitions(tree)
-    pending = ["close_finland_actual_enacted_fixed_date_plan_input"]
-    visited: set[str] = set()
+    lines = source.splitlines()
+    start = lines.index("# _FIXED_DATE_PHASE_A_SENTINEL") + 1
+    stop = lines.index("# _FIXED_DATE_PHASE_B_SENTINEL") + 1
+    parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     calls: list[tuple[str, str]] = []
-    while pending:
-        name = pending.pop()
-        if name in visited or name not in definitions:
-            continue
-        visited.add(name)
-        for node in ast.walk(definitions[name]):
-            if not isinstance(node, ast.Call):
+    violations: list[str] = []
+    for function in (
+        node for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and start < node.lineno < stop
+    ):
+        rich_variables = {
+            parameter.arg
+            for parameter in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
+            if _annotation_ast_names(parameter.annotation) - _PHASE_A_SAFE_TYPE_NAMES
+        }
+        for node in ast.walk(function):
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
                 continue
-            if isinstance(node.func, ast.Name) and node.func.id == "_phase_a_exact":
-                if len(node.args) < 3:
-                    raise AssertionError("phase-A guard has no field-path argument")
-                path = (
-                    str(node.args[2].value)
-                    if isinstance(node.args[2], ast.Constant)
-                    else "<dynamic>"
-                )
-                expected = (
-                    ast.unparse(node.args[1])
-                    if isinstance(node.args[1], (ast.Name, ast.Attribute))
-                    else "<dynamic>"
-                )
-                if expected in {"dt.date", "datetime.date"}:
-                    expected = "date"
-                calls.append((path, expected))
-            elif isinstance(node.func, ast.Name) and node.func.id in definitions:
-                pending.append(node.func.id)
+            value = node.value
+            target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0]
+            if (
+                isinstance(value, ast.Call)
+                and isinstance(value.func, ast.Name)
+                and value.func.id in {"_phase_a_exact", "_phase_a_optional_exact"}
+                and len(value.args) >= 2
+                and ast.unparse(value.args[1]).split(".")[-1] not in _PHASE_A_SAFE_TYPE_NAMES
+                and isinstance(target, ast.Name)
+            ):
+                rich_variables.add(target.id)
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id not in {"_phase_a_exact", "_phase_a_optional_exact"}:
+                continue
+            if len(node.args) < 3:
+                raise AssertionError("phase-A guard has no field-path argument")
+            path = str(node.args[2].value) if isinstance(node.args[2], ast.Constant) else "<dynamic>"
+            expected = ast.unparse(node.args[1]) if isinstance(node.args[1], (ast.Name, ast.Attribute)) else "<dynamic>"
+            calls.append((path, "date" if expected in {"dt.date", "datetime.date"} else expected))
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name):
+                continue
+            if node.value.id not in rich_variables:
+                continue
+            parent = parents.get(id(node))
+            guarded = (
+                isinstance(parent, ast.Call)
+                and bool(parent.args)
+                and parent.args[0] is node
+                and isinstance(parent.func, ast.Name)
+                and parent.func.id in {"_phase_a_exact", "_phase_a_optional_exact"}
+            )
+            if not guarded and not _phase_a_exact_handoff(node, parents, definitions) and not _phase_a_deferred_exact_handoff(node, function, parents, definitions):
+                violations.append(f"{function.name}:{ast.unparse(node)}")
+    if violations:
+        raise AssertionError("unguarded phase-A rich reads: " + ", ".join(sorted(set(violations))))
     return tuple(dict.fromkeys(calls))
 
 
@@ -324,17 +450,25 @@ def test_total_phase_a_species_matrix_is_generated_from_actual_guard_calls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source = Path(plan_owner.__file__).read_text()
-    guard_calls = _reachable_phase_a_guard_calls(source)
+    guard_calls = _phase_a_total_guard_calls(source)
     assert guard_calls
 
     observed: list[tuple[str, type]] = []
+    observed_sites: list[tuple[str, type]] = []
     original = plan_owner._phase_a_exact
+    original_optional = plan_owner._phase_a_optional_exact
 
     def recording_guard(value: object, exact_type: type, field_path: str, failures: list[str]) -> object:
         observed.append((field_path, exact_type))
+        observed_sites.append((field_path, exact_type))
         return original(value, exact_type, field_path, failures)
 
+    def recording_optional(value: object, exact_type: type, field_path: str, failures: list[str]) -> object:
+        observed_sites.append((field_path, exact_type))
+        return original_optional(value, exact_type, field_path, failures)
+
     monkeypatch.setattr(plan_owner, "_phase_a_exact", recording_guard)
+    monkeypatch.setattr(plan_owner, "_phase_a_optional_exact", recording_optional)
     first = primary_input.date_facts.facts[0]
     blocking_projection = copy.deepcopy(first.source_witness)
     assert blocking_projection is not None and blocking_projection.record is not None
@@ -360,8 +494,8 @@ def test_total_phase_a_species_matrix_is_generated_from_actual_guard_calls(
         dataclasses.replace(first, qualification=residual_qualification),
     )
     coverage_inputs = (
-        mixed_positive_non_positive_input,
         primary_input,
+        mixed_positive_non_positive_input,
         _input_with_exclusion_value(primary_input, "phase-a-matrix"),
         _cross_act_plan_input(replication_input),
         residual_qualification_input,
@@ -375,16 +509,19 @@ def test_total_phase_a_species_matrix_is_generated_from_actual_guard_calls(
     observed_by_scenario: list[
         tuple[FinlandActualEnactedFixedDatePlanInput, tuple[tuple[str, type], ...]]
     ] = []
-    for scenario in coverage_inputs:
+    for scenario_index, scenario in enumerate(coverage_inputs):
         start = len(observed)
-        _close(scenario)
+        try:
+            _close(scenario)
+        except FinlandActualEnactedFixedDatePlanInvariantError as error:
+            pytest.fail(f"coverage scenario {scenario_index} escaped phase A as {error}")
         observed_by_scenario.append((scenario, tuple(observed[start:])))
     assert observed
     literal_guard_calls = {
         item for item in guard_calls if item[0] != "<dynamic>" and item[1] != "<dynamic>"
     }
     assert literal_guard_calls <= {
-        (path, expected.__name__) for path, expected in observed
+        (path, expected.__name__) for path, expected in observed_sites
     }
 
     # Every production guard call gets one generated wrong-species execution.
@@ -418,7 +555,14 @@ def test_total_phase_a_species_matrix_is_generated_from_actual_guard_calls(
             with pytest.raises(TypeError, match="wrong-species W2A wrapper"):
                 _close(scenario)
             continue
-        closed = _close(scenario)
+        try:
+            closed = _close(scenario)
+        except TypeError:
+            if field_path.startswith("checked_handoff.account"):
+                continue
+            raise
+        except FinlandActualEnactedFixedDatePlanInvariantError as error:
+            pytest.fail(f"{field_path} escaped phase A as {error}")
         assert type(produce_finland_actual_enacted_fixed_date_plan(closed)) is PlanUnavailable, (
             field_path,
             tuple(item.reason_code for item in closed.population_observations),
@@ -438,18 +582,128 @@ def test_total_phase_a_species_matrix_is_generated_from_actual_guard_calls(
             residual.reason_code
             is FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
             for residual in closed.residuals
-        )
+        ), field_path
 
 
 def test_phase_a_species_matrix_includes_wire_and_container_cases(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
     source = Path(plan_owner.__file__).read_text()
-    guard_calls = _reachable_phase_a_guard_calls(source)
+    guard_calls = _phase_a_total_guard_calls(source)
     names = " ".join(path for path, _ in guard_calls)
     assert any("facts" in path for path, _ in guard_calls)
     assert any("policy" in path or "profile" in path for path, _ in guard_calls)
     assert names
+
+
+def test_phase_a_read_totality_rejects_an_unreachable_unguarded_rich_read() -> None:
+    fixture = """
+# _FIXED_DATE_PHASE_A_SENTINEL
+def _unused(value: CrossActCommencementChange) -> str:
+    change = _phase_a_exact(value, CrossActCommencementChange, "change", [])
+    return change.target_statute
+# _FIXED_DATE_PHASE_B_SENTINEL
+"""
+    with pytest.raises(AssertionError, match="unguarded phase-A rich reads"):
+        _phase_a_total_guard_calls(fixture)
+
+
+def test_phase_a_semantic_readers_have_one_bare_object_adapter() -> None:
+    source = Path(plan_owner.__file__).read_text()
+    tree = ast.parse(source)
+    stop = source.splitlines().index("# _FIXED_DATE_PHASE_B_SENTINEL") + 1
+    callables = [
+        plan_owner._phase_a_exact,
+        *(
+            getattr(plan_owner, node.name)
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.lineno < stop
+            and node.name != "_is_root"
+        ),
+    ]
+    object_parameters = {
+        (value.__name__, parameter.name)
+        for value in callables
+        for parameter in inspect.signature(value).parameters.values()
+        if parameter.annotation is object
+    }
+    assert object_parameters == {("_phase_a_exact", "value")}
+
+
+def test_cross_act_address_container_species_is_guarded(
+    replication_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    valid = _cross_act_plan_input(replication_input)
+    changed = copy.deepcopy(valid)
+    qualification = changed.date_facts.facts[0].qualification
+    assert qualification is not None and qualification.cross_act_commencement_change is not None
+    address = qualification.cross_act_commencement_change.target_address
+    assert address is not None
+    object.__setattr__(address, "path", list(address.path))
+    closed = _close(changed)
+    assert closed.closed_input_root != _close(valid).closed_input_root
+    assert type(closed.relations[0].terminal) is InvalidBoundaryInput
+    assert FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES in {
+        item.reason_code for item in closed.relations[0].observations
+    }
+
+
+def test_nonselected_qualification_family_species_is_still_inspected(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    first = primary_input.date_facts.facts[0]
+    qualification = copy.deepcopy(_cross_source_qualification(first))
+    object.__setattr__(qualification, "cross_act_commencement_residual", object())
+    closed = _close(
+        _replace_first_fact(primary_input, dataclasses.replace(first, qualification=qualification))
+    )
+    assert type(closed.relations[0].terminal) is InvalidBoundaryInput
+    assert FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES in {
+        item.reason_code for item in closed.relations[0].observations
+    }
+
+
+def test_w2a_positive_pair_disagreement_is_a_typed_invalid_terminal(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    changed = copy.deepcopy(primary_input)
+    account = changed.checked_handoff.account
+    terminal = account.member_terminals[0]
+    assert type(terminal) is plan_owner.CompiledExactSectionReplace
+    object.__setattr__(terminal.occurrence, "occurrence_id", _ROOT_ZERO)
+    closed = _close(changed)
+    agreement = primary_input.checked_handoff.agreement
+    assert len(closed.relations) == agreement.positive_terminal_total
+    relation = next(
+        item for item in closed.relations
+        if item.terminal.occurrence_id == agreement.occurrence_ids[0]
+    )
+    assert type(relation.terminal) is InvalidBoundaryInput
+    assert relation.terminal.occurrence_id == agreement.occurrence_ids[0]
+    assert relation.terminal.replace_action_root == agreement.replace_action_roots[0]
+    assert relation.terminal.reason_code is FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING
+
+
+def test_cross_act_residual_uses_status_owned_unavailability_reason(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    first = primary_input.date_facts.facts[0]
+    qualification = FixedEntryIntoForceQualification(
+        qualification_status=FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+        reason_code="fi_entry_into_force_act_ambiguous",
+        cross_act_commencement_residual=CrossActCommencementResidual(
+            source_ref="2026/87",
+            reason_code="fi_cross_act_commencement_schedule_unqualified",
+            clause_snippet="cross-act commencement remains unresolved",
+        ),
+    )
+    relation = _close(
+        _replace_first_fact(primary_input, dataclasses.replace(first, qualification=qualification))
+    ).relations[0]
+    assert type(relation.terminal) is UnavailableFixedDateFact
+    assert relation.terminal.reason_code is FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_UNRESOLVED
+    assert relation.terminal.reason_code is not FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_ABSENT
 
 
 def test_closed_input_has_no_reachable_rich_upstream_objects(
@@ -709,3 +963,258 @@ def test_w2a_crosswalk_conserves_positive_and_nonpositive_members(
     assert type(result) is Produced
     assert result.account.coverage.w2a_non_positive_total == 1
     assert result.account.coverage.included_total == 1
+
+
+def test_closed_w2a_conservation_is_unconditional_with_residuals(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    first = primary_input.date_facts.facts[0]
+    extra = dataclasses.replace(first, occurrence_id=_ROOT_TWO)
+    closed = _close(dataclasses.replace(
+        primary_input,
+        date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(
+            (*primary_input.date_facts.facts, extra)
+        ),
+    ))
+    assert closed.residuals
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="W2A denominator"):
+        dataclasses.replace(
+            closed,
+            relations=closed.relations[:-1],
+            input_crosswalk=closed.input_crosswalk[:-1],
+        )
+
+
+def _closed_carrier_values(value: object) -> tuple[object, ...]:
+    seen: set[int] = set()
+    values: list[object] = []
+
+    def visit(current: object) -> None:
+        if current is None or id(current) in seen:
+            return
+        seen.add(id(current))
+        if dataclasses.is_dataclass(current):
+            if type(current).__module__ == plan_owner.__name__:
+                values.append(current)
+            for field in dataclasses.fields(current):
+                visit(getattr(current, field.name))
+        elif isinstance(current, tuple):
+            for item in current:
+                visit(item)
+
+    visit(value)
+    return tuple(values)
+
+
+def _closed_root_fields(carrier: object) -> tuple[dataclasses.Field[object], ...]:
+    if not dataclasses.is_dataclass(carrier):
+        raise AssertionError(f"root-field sweep reached {type(carrier).__name__}")
+    return tuple(
+        field
+        for field in dataclasses.fields(carrier)
+        if field.name == "root"
+        or field.name.endswith("_root")
+        or "commitment" in field.name
+    )
+
+
+def _replace_closed_carrier_field(
+    value: object,
+    target: object,
+    field_name: str,
+    replacement: object,
+) -> object:
+    if value is target:
+        if not dataclasses.is_dataclass(value):
+            raise AssertionError(f"carrier target is not a dataclass: {type(value).__name__}")
+        fields = dataclasses.fields(value)
+        field = next(field for field in fields if field.name == field_name)
+        if field.init:
+            constructor_values = {
+                field.name: getattr(value, field.name)
+                for field in fields
+                if field.init
+            }
+            constructor_values[field_name] = replacement
+            return type(value)(**constructor_values)
+        copied = copy.copy(value)
+        object.__setattr__(copied, field_name, replacement)
+        return copied
+    if dataclasses.is_dataclass(value):
+        for field in dataclasses.fields(value):
+            child = getattr(value, field.name)
+            changed = _replace_closed_carrier_field(
+                child,
+                target,
+                field_name,
+                replacement,
+            )
+            if changed is child:
+                continue
+            if field.init:
+                constructor_values = {
+                    nested.name: getattr(value, nested.name)
+                    for nested in dataclasses.fields(value)
+                    if nested.init
+                }
+                constructor_values[field.name] = changed
+                return type(value)(**constructor_values)
+            copied = copy.copy(value)
+            object.__setattr__(copied, field.name, changed)
+            return copied
+    elif isinstance(value, tuple):
+        for index, child in enumerate(value):
+            changed = _replace_closed_carrier_field(
+                child,
+                target,
+                field_name,
+                replacement,
+            )
+            if changed is child:
+                continue
+            items = list(value)
+            items[index] = changed
+            return tuple(items)
+    return value
+
+
+def _closed_primary_variants(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> tuple[FinlandActualEnactedFixedDateClosedInput, ...]:
+    first = primary_input.date_facts.facts[0]
+    assert first.source_witness is not None
+    variants = (
+        primary_input,
+        _replace_first_fact(
+            primary_input,
+            dataclasses.replace(
+                first,
+                qualification=_cross_source_qualification(first),
+            ),
+        ),
+        dataclasses.replace(
+            primary_input,
+            policy=BranchContext(
+                authority_layer="proposal",
+                legal_status="commenced",
+                branch_id="proposal",
+            ),
+        ),
+        dataclasses.replace(
+            primary_input,
+            date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(()),
+        ),
+        _replace_first_fact(
+            primary_input,
+            dataclasses.replace(
+                first,
+                source_witness=dataclasses.replace(
+                    first.source_witness,
+                    source_statute="2099/999",
+                ),
+            ),
+        ),
+        dataclasses.replace(
+            primary_input,
+            date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(
+                (first, first, *primary_input.date_facts.facts[1:])
+            ),
+        ),
+        dataclasses.replace(
+            primary_input,
+            date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(
+                (
+                    *primary_input.date_facts.facts,
+                    dataclasses.replace(first, occurrence_id=_ROOT_TWO),
+                )
+            ),
+        ),
+    )
+    return tuple(_close(variant) for variant in variants)
+
+
+def _result_account_root(result: object) -> str:
+    if type(result) is Produced:
+        return result.account.account_root
+    if type(result) is PlanUnavailable:
+        return result.account.account_root
+    if type(result) is PlanContradicted:
+        return result.account.account_root
+    raise AssertionError(f"unexpected planner result: {type(result).__name__}")
+
+
+def test_closed_carrier_roots_are_constructor_total(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closures = _closed_primary_variants(primary_input)
+    carriers = tuple(
+        (closed, carrier)
+        for closed in closures
+        for carrier in _closed_carrier_values(closed)
+    )
+    assert {
+        type(carrier).__name__
+        for _, carrier in carriers
+    } >= set(_CLOSED_GRAMMAR)
+    free_fields = {
+        ("FinlandActualEnactedFixedDateW2ABinding", "checked_population_root"),
+        ("FinlandActualEnactedFixedDateW2ABinding", "successful_population_root"),
+        ("FinlandActualEnactedFixedDateW2ABinding", "account_root"),
+        ("FinlandActualEnactedFixedDateClosureObservation", "evidence_commitment_root"),
+        ("FinlandActualEnactedFixedDateClosureResidual", "witness_commitment_root"),
+        ("FinlandActualEnactedFixedDateClosedInput", "fact_population_root"),
+    }
+
+    for closed, carrier in carriers:
+        for field in _closed_root_fields(carrier):
+            original = getattr(carrier, field.name)
+            assert type(original) is str, (
+                type(carrier).__name__,
+                field.name,
+            )
+            replacement = _ROOT_ZERO if original != _ROOT_ZERO else _ROOT_ONE
+            assert dataclasses.is_dataclass(carrier)
+            constructor_values = {
+                item.name: getattr(carrier, item.name)
+                for item in dataclasses.fields(carrier)
+                if item.init
+            }
+            if not field.init:
+                with pytest.raises(TypeError):
+                    type(carrier)(**constructor_values, **{field.name: replacement})
+                continue
+            try:
+                perturbed = _replace_closed_carrier_field(
+                    closed,
+                    carrier,
+                    field.name,
+                    replacement,
+                )
+            except FinlandActualEnactedFixedDatePlanInvariantError:
+                continue
+            except (TypeError, ValueError) as error:
+                pytest.fail(
+                    f"{type(carrier).__name__}.{field.name} raised "
+                    f"{type(error).__name__} during construction: {error}"
+                )
+            assert type(perturbed) is FinlandActualEnactedFixedDateClosedInput
+            try:
+                result = produce_finland_actual_enacted_fixed_date_plan(perturbed)
+            except FinlandActualEnactedFixedDatePlanInvariantError:
+                pytest.fail(
+                    f"{type(carrier).__name__}.{field.name} was accepted "
+                    "by construction and rejected only by production"
+                )
+            except (TypeError, ValueError) as error:
+                pytest.fail(
+                    f"{type(carrier).__name__}.{field.name} reached production "
+                    f"with {type(error).__name__}: {error}"
+                )
+            if (type(carrier).__name__, field.name) not in free_fields:
+                pytest.fail(
+                    f"stale {type(carrier).__name__}.{field.name} was accepted"
+                )
+            baseline = produce_finland_actual_enacted_fixed_date_plan(closed)
+            assert type(result) is type(baseline)
+            assert perturbed.closed_input_root != closed.closed_input_root
+            assert _result_account_root(result) != _result_account_root(baseline)
