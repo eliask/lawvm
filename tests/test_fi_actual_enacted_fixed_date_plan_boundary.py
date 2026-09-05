@@ -318,6 +318,20 @@ _PHASE_A_EXTERNAL_SCALAR_SINKS = frozenset(
 _PHASE_A_SCALAR_EXACT_TYPES = frozenset(
     {"bool", "bytes", "date", "dict", "float", "frozenset", "int", "list", "set", "str", "tuple"}
 )
+_PHASE_A_ENUM_EXACT_TYPES = frozenset(
+    {
+        "Availability",
+        "CommencementTemporalQualifier",
+        "FacetKind",
+        "FinlandAmendmentMemberDisposition",
+        "FixedEntryIntoForceQualificationStatus",
+        "LogicalKind",
+        "MetaClauseScope",
+        "MetaClauseTemporalShape",
+        "SourceRole",
+    }
+)
+_PHASE_A_NON_RICH_EXACT_TYPES = _PHASE_A_SCALAR_EXACT_TYPES | _PHASE_A_ENUM_EXACT_TYPES | frozenset(_CLOSED_GRAMMAR)
 
 
 def _phase_a_region(source: str) -> tuple[ast.Module, tuple[ast.AST, ...], int, int]:
@@ -444,7 +458,7 @@ def _external_call_has_rich_guard_result(call: ast.Call) -> bool:
     return any(
         len(guard.args) < 3
         or not isinstance(guard.args[2], ast.Name)
-        or guard.args[2].id not in _PHASE_A_SCALAR_EXACT_TYPES
+        or guard.args[2].id not in _PHASE_A_NON_RICH_EXACT_TYPES
         for guard in guard_calls
     )
 
@@ -459,11 +473,16 @@ def _phase_a_read_totality_audit(source: str) -> _PhaseAReadTotalityAudit:
         if isinstance(node, ast.Import)
         for alias in node.names
     }
-    region_definitions = {
+    region_functions = {
         node.name
         for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and start < node.lineno < stop
+    }
+    region_classes = {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and start < node.lineno < stop
     }
     sites: list[_PhaseAExactSite] = []
     violations: list[str] = []
@@ -487,12 +506,12 @@ def _phase_a_read_totality_audit(source: str) -> _PhaseAReadTotalityAudit:
                 violations.append(f"dynamic-reader:{node.lineno}:{node.func.id}")
             elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id == "dataclasses" and node.func.attr == "asdict":
                 violations.append(f"dynamic-reader:{node.lineno}:dataclasses.asdict")
-            elif isinstance(node.func, ast.Name) and node.func.id == "cls":
+            elif isinstance(node.func, ast.Name) and node.func.id in region_functions:
                 pass
-            elif isinstance(node.func, ast.Name) and node.func.id not in region_definitions | _PHASE_A_EXTERNAL_SCALAR_SINKS:
+            elif isinstance(node.func, ast.Name) and node.func.id in region_classes | _PHASE_A_EXTERNAL_SCALAR_SINKS | {"cls"} and _external_call_has_rich_guard_result(node):
+                violations.append(f"rich-guard-to-constructor-or-scalar-sink:{node.lineno}:{node.func.id}")
+            elif isinstance(node.func, ast.Name) and node.func.id not in region_classes | _PHASE_A_EXTERNAL_SCALAR_SINKS | {"cls"}:
                 violations.append(f"external-call:{node.lineno}:{node.func.id}")
-            elif isinstance(node.func, ast.Name) and node.func.id in _PHASE_A_EXTERNAL_SCALAR_SINKS and _external_call_has_rich_guard_result(node):
-                violations.append(f"rich-guard-to-scalar-sink:{node.lineno}:{node.func.id}")
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
             targets = (node.target,) if isinstance(node, ast.AnnAssign) else tuple(node.targets)
             if any(isinstance(target, (ast.Tuple, ast.List)) for target in targets) and not _is_allowed_destructuring_value(node.value):
@@ -557,6 +576,12 @@ def _phase_a_coverage_inputs(
         dataclasses.replace(primary_input, law_wide_effective_date=None),
         _replace_first_fact(primary_input, dataclasses.replace(first, source_witness=None, qualification=None)),
         _plan_input(_checked(_synthetic_population(labels=("7", "8"), with_excess=True))),
+        dataclasses.replace(
+            primary_input,
+            date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(
+                (*primary_input.date_facts.facts, object())  # ty: ignore[invalid-argument-type]
+            ),
+        ),
     )
 
 
@@ -575,6 +600,77 @@ def test_phase_a_read_grammar_is_total() -> None:
     assert audit.attribute_loads > 0
     assert audit.non_module_safe_attribute_loads == 0
     assert audit.sites
+
+
+_OUTPUT_DATACLASS_SPECIES = frozenset(
+    {
+        "FinlandActualEnactedFixedDatePlanMember",
+        "FinlandActualEnactedFixedDateWave",
+        "FinlandActualEnactedFixedDatePlanCoverage",
+        "FinlandActualEnactedFixedDatePlan",
+        "FinlandActualEnactedFixedDatePlanAccount",
+        "Produced",
+        "PlanUnavailable",
+        "PlanContradicted",
+    }
+)
+_PLANNER_EXCEPTION_SPECIES = frozenset(
+    {
+        "FinlandActualEnactedFixedDatePlanInvariantError",
+        "FinlandActualEnactedFixedDateClosureAdmissionError",
+        "FinlandActualEnactedFixedDateWriteRegionError",
+    }
+)
+_PLANNER_ENUM_SPECIES = frozenset(
+    {
+        "FinlandActualEnactedFixedDateClosureProposition",
+        "FinlandActualEnactedFixedDateClosureReason",
+        "FinlandPlanInputOwnerKind",
+        "FinlandPlanComputationStatus",
+        "FinlandActualEnactedFixedDatePlanResultReason",
+    }
+)
+_RICH_INPUT_CARRIER_SPECIES = frozenset(
+    {
+        "FinlandActualEnactedFixedDatePlanProfile",
+        "FinlandActualEnactedFixedDateFactInput",
+        "FinlandActualEnactedFixedDateFactPopulation",
+        "FinlandActualEnactedFixedDatePlanInput",
+        "_FinlandActualEnactedFixedDatePhaseAPositive",
+        "_FinlandActualEnactedFixedDatePhaseAFactDecision",
+        "_PhaseAObservationState",
+        "_PhaseAW2ABindingValues",
+        "_PhaseACrosswalkState",
+        "_PhaseAW2AClosedState",
+    }
+)
+
+
+def _assert_module_class_census(source: str) -> None:
+    categories = (
+        frozenset(_CLOSED_GRAMMAR),
+        _OUTPUT_DATACLASS_SPECIES,
+        _PLANNER_EXCEPTION_SPECIES,
+        _PLANNER_ENUM_SPECIES,
+        _RICH_INPUT_CARRIER_SPECIES,
+    )
+    class_names = [node.name for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ClassDef)]
+    assert len(class_names) == len(set(class_names)), "planner class names must be unique"
+    assert sum(map(len, categories)) == len(set().union(*categories)), "planner class categories must be disjoint"
+    assert set(class_names) == set().union(*categories), "planner ClassDef census has an unclassified species"
+
+
+def test_every_planner_class_has_one_exact_structural_category() -> None:
+    _assert_module_class_census(Path(plan_owner.__file__).read_text())
+
+
+def test_module_class_census_rejects_a_new_phase_a_dataclass() -> None:
+    source = Path(plan_owner.__file__).read_text().replace(
+        "# _FIXED_DATE_PHASE_B_SENTINEL",
+        "@dataclass(frozen=True)\nclass UnclassifiedRichCopy:\n    owner: object\n\n# _FIXED_DATE_PHASE_B_SENTINEL",
+    )
+    with pytest.raises(AssertionError, match="unclassified species"):
+        _assert_module_class_census(source)
 
 
 def test_total_phase_a_species_matrix_is_generated_from_read_sites(
@@ -664,6 +760,7 @@ _PHASE_A_READ_ATTACK_FIXTURES = (
     ("rich_method", "def attack(owner):\n    return owner.method()"),
     ("external_helper", "def attack(owner):\n    return outside_phase_a(owner)"),
     ("rich_scalar_sink", "def attack(owner, failures):\n    return tuple(_phase_a_exact(owner, None, RichOwner, 'owner', failures))"),
+    ("rich_copy_constructor", "@dataclass(frozen=True)\nclass RichCopy:\n    owner: RichOwner\n    @classmethod\n    def from_owner(cls, owner, failures):\n        return cls(owner=_phase_a_exact(owner, None, RichOwner, 'owner', failures))"),
     ("malformed_accessor", "def attack(owner, failures):\n    return _phase_a_exact(owner.field, 'field', str, 'owner.field', failures)"),
 )
 
@@ -753,6 +850,35 @@ def test_w2a_positive_pair_disagreement_is_a_typed_invalid_terminal(
     }
 
 
+def test_w2a_account_pair_disagreement_changes_every_account_commitment(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed_inputs: list[FinlandActualEnactedFixedDateClosedInput] = []
+    results: list[PlanUnavailable] = []
+    for occurrence_id in (_ROOT_ZERO, _ROOT_ONE):
+        changed = copy.deepcopy(primary_input)
+        terminal = changed.checked_handoff.account.member_terminals[0]
+        assert type(terminal) is CompiledExactSectionReplace
+        object.__setattr__(terminal.occurrence, "occurrence_id", occurrence_id)
+        closed = _close(changed)
+        result = produce_finland_actual_enacted_fixed_date_plan(closed)
+        assert type(result) is PlanUnavailable
+        closed_inputs.append(closed)
+        results.append(result)
+    observations = [
+        next(
+            observation
+            for observation in closed.population_observations
+            if observation.proposition is FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING
+        )
+        for closed in closed_inputs
+    ]
+    assert all(type(closed.relations[0].terminal) is InvalidBoundaryInput for closed in closed_inputs)
+    assert len({observation.evidence_commitment_root for observation in observations}) == 2
+    assert len({closed.closed_input_root for closed in closed_inputs}) == 2
+    assert len({result.account.account_root for result in results}) == 2
+
+
 def test_cross_act_residual_uses_status_owned_unavailability_reason(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> None:
@@ -836,6 +962,52 @@ def test_fact_population_root_is_minimal_and_order_insensitive(
     object.__setattr__(changed_clause.qualification.authority, "clause_text", "minimal root witness")
     changed = _replace_first_fact(primary_input, changed_clause)
     assert changed.date_facts.claimed_population_root != population.claimed_population_root
+
+
+def test_wrong_species_fact_multiset_roots_are_order_independent(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    first, second = primary_input.date_facts.facts
+    wrong = object()
+    placements = (
+        (wrong, first, second),
+        (first, wrong, second),
+        (first, second, wrong),
+    )
+    populations = tuple(
+        FinlandActualEnactedFixedDateFactPopulation.from_facts(
+            facts  # ty: ignore[invalid-argument-type]
+        )
+        for facts in placements
+    )
+    closed_inputs = tuple(
+        _close(dataclasses.replace(primary_input, date_facts=population))
+        for population in populations
+    )
+    results = tuple(produce_finland_actual_enacted_fixed_date_plan(closed) for closed in closed_inputs)
+    assert all(type(result) is PlanUnavailable for result in results)
+    assert len({population.claimed_population_root for population in populations}) == 1
+    assert len({closed.fact_population_root for closed in closed_inputs}) == 1
+    assert len({closed.closed_input_root for closed in closed_inputs}) == 1
+    assert len({result.account.account_root for result in results}) == 1
+    doubled = FinlandActualEnactedFixedDateFactPopulation.from_facts(
+        (first, second, wrong, object())  # ty: ignore[invalid-argument-type]
+    )
+    assert doubled.claimed_population_root != populations[0].claimed_population_root
+
+
+def test_empty_fact_relation_observations_have_proposition_owned_roots(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(
+        dataclasses.replace(
+            primary_input,
+            date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(()),
+        )
+    )
+    roots = tuple(observation.evidence_commitment_root for observation in closed.relations[0].observations)
+    assert len(roots) == 9
+    assert len(set(roots)) == 9
 
 
 def test_fact_population_duplicate_and_extra_receipts_are_total(
@@ -1241,6 +1413,39 @@ def test_each_not_evaluated_reason_requires_its_prerequisite(
         for item in relation.observations
     )
     changed_relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(terminal=relation.terminal, observations=changed_observations)
+    with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="blocking prerequisite"):
+        dataclasses.replace(closed, relations=(changed_relation, *closed.relations[1:]))
+
+
+def test_missing_fact_rejects_downstream_success_observations(
+    primary_input: FinlandActualEnactedFixedDatePlanInput,
+) -> None:
+    closed = _close(
+        dataclasses.replace(
+            primary_input,
+            date_facts=FinlandActualEnactedFixedDateFactPopulation.from_facts(primary_input.date_facts.facts[1:]),
+        )
+    )
+    relation = closed.relations[0]
+    success_by_proposition = {
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE,
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_ADMITTED,
+        FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED,
+        FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE,
+        FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT,
+        FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT: FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE,
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT: FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES,
+        FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES,
+    }
+    changed_relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=relation.terminal,
+        observations=tuple(
+            dataclasses.replace(observation, reason_code=success_by_proposition[observation.proposition])
+            if observation.proposition in success_by_proposition
+            else observation
+            for observation in relation.observations
+        ),
+    )
     with pytest.raises(FinlandActualEnactedFixedDatePlanInvariantError, match="blocking prerequisite"):
         dataclasses.replace(closed, relations=(changed_relation, *closed.relations[1:]))
 

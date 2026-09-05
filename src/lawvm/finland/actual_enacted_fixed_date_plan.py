@@ -621,12 +621,8 @@ def _authority_subject_date(
     }, tuple(sorted(set(failures)))
 
 
-def _minimal_fact_projection(fact_value: FinlandActualEnactedFixedDateFactInput, *, fact_index: int) -> dict[str, JsonValue]:
-    return _phase_a_fact_decision(fact_value, fact_index=fact_index)["projection"]
-
-
-def _declared_fact_population_root(facts: tuple[FinlandActualEnactedFixedDateFactInput, ...]) -> str:
-    projections = [_minimal_fact_projection(fact, fact_index=index) for index, fact in enumerate(facts)]
+def _declared_fact_population_root(facts: tuple[object, ...]) -> str:
+    projections = [_phase_a_fact_decision(fact)["projection"] for fact in facts]
     return leaf_hash(_FACT_POPULATION_DOMAIN, {'schema': 'lawvm.fi.actual_enacted_fixed_date_boundary_facts.v3', 'facts': sorted(projections, key=canonical_json_bytes)})
 
 
@@ -1333,7 +1329,7 @@ def _decide_w2a_checked_binding(
     denominators_current = binding_values["input_member_total"] == binding_values["positive_terminal_total"] + binding_values["non_positive_terminal_total"] and len(selected_pairs) == binding_values["positive_terminal_total"] and non_positive_rows == binding_values["non_positive_terminal_total"] and upstream_rows == binding_values["upstream_residual_terminal_total"]
     pairs_current = sorted(agreement_pairs) == sorted(account_pairs)
     current = binding_values["account_roots"] == binding_values["agreement_roots"] and binding_values["account_counts"] == binding_values["agreement_counts"] and denominators_current and pairs_current
-    observation = _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING, reason=FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT if current else FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING, domain=_W2A_BINDING_EVIDENCE_DOMAIN, schema=_W2A_BINDING_EVIDENCE_SCHEMA, values={'account_roots': binding_values['account_roots'], 'agreement_roots': binding_values['agreement_roots'], 'account_counts': binding_values['account_counts'], 'agreement_counts': binding_values['agreement_counts'], 'agreement_positive_pairs': [list(pair) for pair in sorted(agreement_pairs)], 'crosswalk': sorted(row_projections, key=canonical_json_bytes)}, failures=failures)
+    observation = _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING, reason=FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT if current else FinlandActualEnactedFixedDateClosureReason.STALE_W2A_BINDING, domain=_W2A_BINDING_EVIDENCE_DOMAIN, schema=_W2A_BINDING_EVIDENCE_SCHEMA, values={'account_roots': binding_values['account_roots'], 'agreement_roots': binding_values['agreement_roots'], 'account_counts': binding_values['account_counts'], 'agreement_counts': binding_values['agreement_counts'], 'account_positive_pairs': [list(pair) for pair in sorted(account_pairs)], 'agreement_positive_pairs': [list(pair) for pair in sorted(agreement_pairs)], 'crosswalk': sorted(row_projections, key=canonical_json_bytes)}, failures=failures)
     return {
         "binding": binding,
         "observation": observation,
@@ -1580,25 +1576,23 @@ def _decide_law_wide_date(
 
 
 def _phase_a_fact_decision(
-    fact_value: FinlandActualEnactedFixedDateFactInput,
-    *,
-    fact_index: int,
+    fact_value: object,
 ) -> _FinlandActualEnactedFixedDatePhaseAFactDecision:
     fact_failures: list[str] = []
     source_input_failures: list[str] = []
     qualification_input_failures: list[str] = []
-    fact = _phase_a_exact(fact_value, None, FinlandActualEnactedFixedDateFactInput, f"date_facts.facts[{fact_index}]", fact_failures)
+    fact = _phase_a_exact(fact_value, None, FinlandActualEnactedFixedDateFactInput, "date_facts.facts.member", fact_failures)
     occurrence_id, action_root = (
-        _phase_a_exact(fact, 'occurrence_id', str, f'date_facts.facts[{fact_index}].occurrence_id', fact_failures) if fact is not None else None,
-        _phase_a_exact(fact, 'replace_action_root', str, f'date_facts.facts[{fact_index}].replace_action_root', fact_failures) if fact is not None else None,
+        _phase_a_exact(fact, 'occurrence_id', str, 'date_facts.facts.member.occurrence_id', fact_failures) if fact is not None else None,
+        _phase_a_exact(fact, 'replace_action_root', str, 'date_facts.facts.member.replace_action_root', fact_failures) if fact is not None else None,
     )
     source_value = (
-        _phase_a_exact(fact, 'source_witness', FiSourceWitnessProjection, f'date_facts.facts[{fact_index}].source_witness', source_input_failures, allow_none=True)
+        _phase_a_exact(fact, 'source_witness', FiSourceWitnessProjection, 'date_facts.facts.member.source_witness', source_input_failures, allow_none=True)
         if fact is not None
         else None
     )
     qualification_value = (
-        _phase_a_exact(fact, 'qualification', FixedEntryIntoForceQualification, f'date_facts.facts[{fact_index}].qualification', qualification_input_failures, allow_none=True)
+        _phase_a_exact(fact, 'qualification', FixedEntryIntoForceQualification, 'date_facts.facts.member.qualification', qualification_input_failures, allow_none=True)
         if fact is not None
         else None
     )
@@ -1615,7 +1609,7 @@ def _phase_a_fact_decision(
     source_domain = (
         _decide_source_domain(source_value)
         if availability_reason is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE
-        else _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION, reason=FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_NOT_EVALUATED, domain=_SOURCE_DOMAIN_EVIDENCE_DOMAIN, schema=_SOURCE_DOMAIN_EVIDENCE_SCHEMA, values={'source_availability_reason': _phase_a_exact(availability_reason, 'value', str, 'date_fact.source_availability_reason.value', fact_failures)}, failures=fact_failures)
+        else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION, availability_reason)
     )
     qualification_result = _decide_qualification(qualification_value)
     qualification = qualification_result[0]
@@ -1631,7 +1625,8 @@ def _phase_a_fact_decision(
         fixed_authority = None
     source_fact_root = _phase_a_commit(_SOURCE_FACT_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.source_fact.v1', {'availability_observation_root': availability['evidence_commitment_root'], 'source_use_root': source_use_root, 'source_domain_observation_root': source_domain['evidence_commitment_root'], 'subject_candidates': source_candidates, 'failed_field_paths': list(source_failures)})
     if fact_failures:
-        source_fact_root = _phase_a_commit(_SOURCE_FACT_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.source_fact.v1', {'failed_field_paths': sorted(set(fact_failures)), 'source_fact_commitment_root': source_fact_root})
+        wrong_reason = FinlandActualEnactedFixedDateClosureReason.WRONG_BOUNDARY_SPECIES
+        source_fact_root = _phase_a_commit(_SOURCE_FACT_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.source_fact.v1', {'reason_code': _phase_a_exact(wrong_reason, 'value', str, 'wrong_boundary_reason.value', fact_failures), 'failed_field_paths': sorted(set(fact_failures)), 'source_fact_commitment_root': source_fact_root})
     return {
         "occurrence_id": occurrence_id,
         "replace_action_root": action_root,
@@ -1673,8 +1668,17 @@ def _not_evaluated_observation(
     proposition: FinlandActualEnactedFixedDateClosureProposition,
     blocking_reason: FinlandActualEnactedFixedDateClosureReason,
 ) -> _PhaseAObservationState:
-    failures: list[str] = []
-    return _phase_a_observation(proposition=proposition, reason=_NOT_EVALUATED_REASON_BY_PROPOSITION[proposition], domain='fi.actual_enacted_fixed_date.phase_a.not_evaluated.v1', schema='lawvm.fi.actual_enacted_fixed_date.phase_a.not_evaluated.v1', values={'blocking_reason': _phase_a_exact(blocking_reason, 'value', str, 'blocking_reason', failures)}, failures=failures)
+    coordinates = {
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: (_SOURCE_AVAILABILITY_EVIDENCE_DOMAIN, _SOURCE_AVAILABILITY_EVIDENCE_SCHEMA),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: (_SOURCE_DOMAIN_EVIDENCE_DOMAIN, _SOURCE_DOMAIN_EVIDENCE_SCHEMA),
+        FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: (_OCCURRENCE_PROFILE_EVIDENCE_DOMAIN, _OCCURRENCE_PROFILE_EVIDENCE_SCHEMA),
+        FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: (_QUALIFICATION_EVIDENCE_DOMAIN, _QUALIFICATION_EVIDENCE_SCHEMA),
+        FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: (_FIXED_AUTHORITY_EVIDENCE_DOMAIN, _FIXED_AUTHORITY_EVIDENCE_SCHEMA),
+        FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT: (_SUBJECT_EVIDENCE_DOMAIN, _SUBJECT_EVIDENCE_SCHEMA),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT: (_SOURCE_ROOT_EVIDENCE_DOMAIN, _SOURCE_ROOT_EVIDENCE_SCHEMA),
+        FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: (_LAW_DATE_EVIDENCE_DOMAIN, _LAW_DATE_EVIDENCE_SCHEMA),
+    }[proposition]
+    return _phase_a_observation(proposition=proposition, reason=_NOT_EVALUATED_REASON_BY_PROPOSITION[proposition], domain=coordinates[0], schema=coordinates[1], values={'proposition': str(proposition), 'blocking_reason': str(blocking_reason)}, failures=[])
 
 
 def _decide_relation(
@@ -1689,6 +1693,7 @@ def _decide_relation(
     matching_indexes = tuple(index for index, fact in enumerate(facts) if fact["occurrence_id"] == occurrence_id and fact["replace_action_root"] == replace_action_root)
     matching_projections = tuple(facts[index]["projection"] for index in matching_indexes)
     fact_join = _decide_fact_join(occurrence_id=occurrence_id, replace_action_root=replace_action_root, matching_projections=matching_projections)
+    w2a_reason = global_observations[0]["reason_code"]
     source_use_root: str | None = None
     affecting_work_id, affected_work_id, write_region, source_member_order, w2a_source_root = (
         positive["affecting_work_id"] if positive is not None else None,
@@ -1699,8 +1704,8 @@ def _decide_relation(
     )
     occurrence_profile = (
         positive["occurrence_profile_observation"]
-        if positive is not None
-        else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION, global_observations[0]['reason_code'])
+        if positive is not None and (w2a_reason is FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT or source_member_order is not None)
+        else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION, w2a_reason)
     )
     if len(matching_indexes) == 1:
         fact = facts[matching_indexes[0]]
@@ -1713,12 +1718,17 @@ def _decide_relation(
         )
         fixed_authority = (
             fact_states[FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE]
-            if FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE in fact_states
+            if qualification["reason_code"] is FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE
+            and FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE in fact_states
             else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE, qualification['reason_code'])
         )
         subject, source_root = (
-            _decide_subject_agreement(affecting_work_id=affecting_work_id, subject_candidates=fact['subject_candidates'], failures=fact['subject_failures']),
-            _decide_source_root_agreement(w2a_source_root=w2a_source_root, source_root=source_use_root),
+            _decide_subject_agreement(affecting_work_id=affecting_work_id, subject_candidates=fact['subject_candidates'], failures=fact['subject_failures'])
+            if w2a_reason is FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT and availability["reason_code"] is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE and fixed_authority["reason_code"] is FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT
+            else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT, w2a_reason if w2a_reason is not FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT else availability["reason_code"] if availability["reason_code"] is not FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE else fixed_authority["reason_code"]),
+            _decide_source_root_agreement(w2a_source_root=w2a_source_root, source_root=source_use_root)
+            if w2a_reason is FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT and availability["reason_code"] is FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE
+            else _not_evaluated_observation(FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT, w2a_reason if w2a_reason is not FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT else availability["reason_code"]),
         )
         law_date = (
             _decide_law_wide_date(law_wide_date_value, fact["authority_effective_date"])
@@ -1785,7 +1795,7 @@ def close_finland_actual_enacted_fixed_date_plan_input(
             fact_values = exact_facts
         claimed_root_value = _phase_a_exact(population, 'claimed_population_root', str, 'date_facts.claimed_population_root', population_failures) or ""
     law_date = _phase_a_exact(plan_input, 'law_wide_effective_date', date, 'law_wide_effective_date', population_failures, allow_none=True)
-    fact_decisions = tuple(_phase_a_fact_decision(value, fact_index=index) for index, value in enumerate(fact_values))
+    fact_decisions = tuple(_phase_a_fact_decision(value) for value in fact_values)
     fact_projections = tuple(item["projection"] for item in fact_decisions)
     fact_population_root = leaf_hash(_FACT_POPULATION_DOMAIN, {'schema': 'lawvm.fi.actual_enacted_fixed_date_boundary_facts.v3', 'facts': sorted(fact_projections, key=canonical_json_bytes)})
     fact_claim_observation = _decide_fact_population_claim(claimed_root_value=claimed_root_value, computed_root=fact_population_root, failures=population_failures)
@@ -2175,7 +2185,7 @@ class FinlandActualEnactedFixedDateClosedInput:
         input_crosswalk: tuple[FinlandActualEnactedFixedDateInputCrosswalkRow, ...],
         residuals: tuple[FinlandActualEnactedFixedDateClosureResidual, ...],
     ) -> FinlandActualEnactedFixedDateClosedInput:
-        source_orders = {(row.input_ref, row.owner_ref): (row.source_member_order if row.source_member_order is not None else 10**9) for row in input_crosswalk if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE}
+        relations_by_identity = {cls.terminal_identity(item.terminal): item for item in relations}
         return cls(
             w2a_binding=w2a_binding,
             law_wide_effective_date=law_wide_effective_date,
@@ -2187,15 +2197,14 @@ class FinlandActualEnactedFixedDateClosedInput:
                 )
             ),
             relations=tuple(
-                sorted(
-                    relations,
-                    key=lambda item: (
-                        source_orders.get(cls.terminal_identity(item.terminal), 10**9),
-                        *cls.terminal_identity(item.terminal),
-                    ),
+                relations_by_identity[(row.input_ref, row.owner_ref or "")]
+                for row in sorted(
+                    input_crosswalk,
+                    key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key,
                 )
+                if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE
             ),
-            input_crosswalk=tuple(sorted(input_crosswalk, key=lambda row: row.sort_key())),
+            input_crosswalk=tuple(sorted(input_crosswalk, key=FinlandActualEnactedFixedDateInputCrosswalkRow.sort_key)),
             residuals=tuple(
                 sorted(
                     residuals,
@@ -2372,8 +2381,8 @@ class FinlandActualEnactedFixedDateClosedInput:
             ),
             (FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT, not authority_coherent),
         )
-        if any(reasons[proposition] is _NOT_EVALUATED_REASON_BY_PROPOSITION[proposition] and not prerequisite_blocked for proposition, prerequisite_blocked in checks):
-            raise FinlandActualEnactedFixedDatePlanInvariantError("not-evaluated observation lacks its blocking prerequisite")
+        if any((reasons[proposition] is _NOT_EVALUATED_REASON_BY_PROPOSITION[proposition]) != prerequisite_blocked for proposition, prerequisite_blocked in checks):
+            raise FinlandActualEnactedFixedDatePlanInvariantError("not-evaluated observation and blocking prerequisite disagree")
 
     def projection(self) -> dict:
         return {

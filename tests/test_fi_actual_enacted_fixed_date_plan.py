@@ -1422,10 +1422,51 @@ def _nested_phase_b_callables(node: ast.AST) -> list[ast.FunctionDef | ast.Async
     return nested
 
 
+def _phase_b_key_lambda_is_projection(node: ast.Lambda, parents: dict[int, ast.AST]) -> bool:
+    parameters = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+    if len(parameters) != 1 or node.args.vararg is not None or node.args.kwarg is not None:
+        return False
+    parent = parents.get(id(node))
+    if not isinstance(parent, ast.keyword) or parent.arg != "key" or parent.value is not node:
+        return False
+
+    def is_parameter_attribute(value: ast.AST) -> bool:
+        if not isinstance(value, ast.Attribute):
+            return False
+        base = value.value
+        while isinstance(base, ast.Attribute):
+            base = base.value
+        return isinstance(base, ast.Name) and base.id == parameters[0].arg
+
+    return is_parameter_attribute(node.body) or (
+        isinstance(node.body, ast.Tuple)
+        and bool(node.body.elts)
+        and all(is_parameter_attribute(item) for item in node.body.elts)
+    )
+
+
 def _assert_phase_b_structure(source: str) -> None:
     tree = ast.parse(source)
+    parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     source_is_module = source == Path(plan_owner.__file__).read_text()
     sentinel_line, body = _phase_b_region(tree, source)
+    phase_a_starts = [
+        index + 1 for index, line in enumerate(source.splitlines()) if line.strip() == "# _FIXED_DATE_PHASE_A_SENTINEL"
+    ]
+    phase_a_start = phase_a_starts[0] if len(phase_a_starts) == 1 else 0
+    phase_a_callable_names = {
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and phase_a_start < node.lineno < sentinel_line
+    }
+    phase_b_loaded_names = {
+        node.id
+        for root in body
+        for node in ast.walk(root)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+    }
+    assert not phase_b_loaded_names & phase_a_callable_names, "phase-B loads a phase-A callable"
     phase_dataclass_names = {
         node.name
         for node in body
@@ -1472,6 +1513,17 @@ def _assert_phase_b_structure(source: str) -> None:
                     callables.extend((nested, node.name) for nested in _nested_phase_b_callables(child))
     for node, owner in callables:
         assert owner is None or owner in phase_dataclass_names, "phase-B callable has an unregistered owner"
+        if isinstance(node, ast.Lambda):
+            assert _phase_b_key_lambda_is_projection(node, parents), "phase-B lambda is not a key attribute projection"
+        else:
+            parameters = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+            if owner is not None and id(node) in root_ids:
+                parameters = parameters[1:]
+            assert node.returns is not None and all(parameter.annotation is not None for parameter in parameters), (
+                "phase-B callable annotations are incomplete"
+            )
+            assert node.args.vararg is None or node.args.vararg.annotation is not None
+            assert node.args.kwarg is None or node.args.kwarg.annotation is not None
         annotation_names = set().union(
             *(_annotation_ast_names(annotation) for annotation in _callable_ast_annotations(node))
         )
@@ -1500,26 +1552,6 @@ def _assert_phase_b_structure(source: str) -> None:
             f"phase-B callable {getattr(node, 'name', '<lambda>')} references rich phase-A owners: "
             f"{sorted(names & phase_a_rich_owner_names)}"
         )
-        assert not any(
-            (
-                isinstance(call.func, ast.Name)
-                and (
-                    call.func.id.startswith("_phase_a")
-                    or call.func.id.startswith("_decide_")
-                    or call.func.id == "close_finland_actual_enacted_fixed_date_plan_input"
-                )
-            )
-            or (
-                isinstance(call.func, ast.Attribute)
-                and (
-                    call.func.attr.startswith("_phase_a")
-                    or call.func.attr.startswith("_decide_")
-                    or call.func.attr == "close_finland_actual_enacted_fixed_date_plan_input"
-                )
-            )
-            for call in ast.walk(node)
-            if isinstance(call, ast.Call)
-        ), "phase-B callable reaches a phase-A function"
     assert [node.name for node in body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))] == [
         "produce_finland_actual_enacted_fixed_date_plan"
     ], "phase-B has an unregistered free function"
@@ -1565,6 +1597,8 @@ def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFi
 
 def test_phase_b_wall_negative_meta_test_rejects_phase_a_call() -> None:
     fixture = """
+# _FIXED_DATE_PHASE_A_SENTINEL
+def _decide_policy(value: object) -> None: ...
 # _FIXED_DATE_PHASE_B_SENTINEL
 class FinlandActualEnactedFixedDateClosedInput:
     def plan(self) -> None: ...
@@ -1572,6 +1606,35 @@ def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFi
     _decide_policy(value)
 """
     with pytest.raises(AssertionError, match="phase-A"):
+        _assert_phase_b_structure(fixture)
+
+
+def test_phase_b_wall_rejects_a_phase_a_callable_alias() -> None:
+    fixture = """
+# _FIXED_DATE_PHASE_A_SENTINEL
+def _decide_policy(value: object) -> None: ...
+# _FIXED_DATE_PHASE_B_SENTINEL
+class FinlandActualEnactedFixedDateClosedInput:
+    def plan(self) -> None: ...
+def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFixedDateClosedInput) -> None:
+    helper = _decide_policy
+    helper(value)
+"""
+    with pytest.raises(AssertionError, match="phase-A"):
+        _assert_phase_b_structure(fixture)
+
+
+def test_phase_b_wall_rejects_an_unannotated_nested_callable() -> None:
+    fixture = """
+# _FIXED_DATE_PHASE_B_SENTINEL
+class FinlandActualEnactedFixedDateClosedInput:
+    def plan(self) -> None: ...
+def produce_finland_actual_enacted_fixed_date_plan(value: FinlandActualEnactedFixedDateClosedInput) -> None:
+    def nested(value):
+        value.read()
+    value.plan()
+"""
+    with pytest.raises(AssertionError, match="incomplete"):
         _assert_phase_b_structure(fixture)
 
 
