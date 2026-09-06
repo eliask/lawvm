@@ -6,14 +6,18 @@ producer binder, admission evaluator, transition builder, or executor.
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, cast
+from typing import ClassVar, TypeGuard
 
 from lawvm.core.mutation_boundary import build_mutation_boundary_report
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
-from lawvm.finland.actual_enacted_fixed_date_plan import Produced
+from lawvm.finland.actual_enacted_fixed_date_plan import (
+    PlanContradicted,
+    PlanUnavailable,
+    Produced,
+)
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     FinlandCheckedActualEnactedFixedDatePlan,
 )
@@ -66,6 +70,7 @@ from lawvm.finland.structural_replace_transition import (
     FinlandStructuralReplaceTransitionLiveWitness,
     FinlandStructuralReplaceTransitionOutcome,
     FinlandStructuralReplaceTransitionPopulation,
+    FinlandStructuralReplaceTransitionResult,
     RequiredReplaceEffectUnresolved,
     TransitionApplied,
     TransitionBenignNoWrite,
@@ -77,6 +82,7 @@ from lawvm.finland.structural_replace_transition import (
     structural_replace_boundary_root,
     structural_replace_receipt_root,
 )
+from lawvm.core.write_receipt import receipt_address_string
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
@@ -89,6 +95,7 @@ _UNRESOLVED_DOMAIN = "fi.required_replace_effect_unresolved.v1"
 _SUBJECT_DOMAIN = "fi.planned_exact_section_replace_subject.v1"
 _AGREEMENT_DOMAIN = "fi.structural_replace_transition_check.v1"
 _CHECKED_POPULATION_DOMAIN = "fi.checked_structural_replace_transition_population.v1"
+_WITNESS_HELPER = "finland.structural_replace_transition.replace_at_witnessed"
 
 _UNAVAILABLE_REASONS = frozenset(
     {
@@ -108,6 +115,7 @@ _CONTRADICTED_REASONS = frozenset(
         "binding_prestate_contradicted",
         "selected_target_absent",
         "selected_target_contradicted",
+        "write_evidence_contradicted",
         "write_audit_or_boundary_contradicted",
         "idempotence_account_contradicted",
         "benign_proof_rejected",
@@ -115,6 +123,22 @@ _CONTRADICTED_REASONS = frozenset(
         "applied_seal_contradicted",
     }
 )
+
+
+def _is_produced(
+    value: Produced | PlanUnavailable | PlanContradicted,
+) -> TypeGuard[Produced]:
+    """Narrow only after exact Produced-species admission."""
+
+    return type(value) is Produced
+
+
+def _is_positive_transition_result(
+    value: FinlandStructuralReplaceTransitionResult,
+) -> TypeGuard[TransitionApplied | TransitionBenignNoWrite]:
+    """Narrow only after exact positive-species admission."""
+
+    return type(value) in {TransitionApplied, TransitionBenignNoWrite}
 
 
 def _require_hash(value: object, field_name: str) -> str:
@@ -664,6 +688,8 @@ def check_finland_structural_replace_outcome_against_attempt(
 
 def _expected_result_type(
     computation: FinlandStructuralReplaceTransitionComputation,
+    *,
+    actual_write_contradicted: bool,
 ) -> type:
     attempt = computation.attempt
     binding = attempt.binding
@@ -710,6 +736,8 @@ def _expected_result_type(
         ):
             raise ValueError("non-admitted attempt does not join admission account")
         return expected_outer
+    if actual_write_contradicted:
+        return TransitionContradicted
     reasons = computation.result.reason_codes
     if len(reasons) != 1:
         raise ValueError("negative computation must retain one primary reason")
@@ -721,9 +749,107 @@ def _expected_result_type(
     raise ValueError("negative computation reason is outside the closed relation")
 
 
+def _native_path_from_checked_binding(
+    computation: FinlandStructuralReplaceTransitionComputation,
+) -> tuple[tuple[str, str], ...] | None:
+    selected = computation.attempt.binding.selected_candidate
+    if selected is None or selected.resolved_path is None:
+        return None
+    native: list[tuple[str, str]] = []
+    for step in selected.snapshot_local_coordinate:
+        label = step.label.value
+        if label is None:
+            label = ""
+        native.append((step.kind, label))
+    return tuple(native)
+
+
+def _actual_write_contradictions(
+    computation: FinlandStructuralReplaceTransitionComputation,
+) -> tuple[str, ...]:
+    """Reconstruct contradictions from every retained actual-write body."""
+
+    evidence = computation.failure_evidence
+    if type(evidence) is not FinlandStructuralReplaceFailureEvidence:
+        raise ValueError("negative computation lacks failure evidence")
+    receipt = evidence.receipt
+    audit = evidence.audit
+    boundary = evidence.boundary
+    if receipt is None and audit is None and boundary is None:
+        return ()
+    contradictions: list[str] = []
+    if receipt is None or audit is None:
+        contradictions.append("actual write receipt/audit body pair")
+        return tuple(contradictions)
+    native_path = _native_path_from_checked_binding(computation)
+    if native_path is None:
+        contradictions.append("actual write without one checked native target")
+        return tuple(contradictions)
+    if receipt.op_id != computation.attempt.member_identity:
+        contradictions.append("receipt operation identity")
+    if audit.op_id != receipt.op_id:
+        contradictions.append("receipt/audit operation identity")
+    if receipt.helper != _WITNESS_HELPER:
+        contradictions.append("receipt helper")
+    if receipt.action != "replace":
+        contradictions.append("receipt action")
+    if receipt.bound_target_path != native_path:
+        contradictions.append("receipt bound target")
+    expected_landed = (
+        audit.observed_changed_paths[0]
+        if audit.observed_changed_paths
+        else native_path
+    )
+    if receipt.landed_primary_path != expected_landed:
+        contradictions.append("receipt landed target")
+    if any(
+        (
+            receipt.created_paths,
+            receipt.removed_paths,
+            receipt.consumed_paths,
+            receipt.renumbered_paths,
+            receipt.placeholder_created_paths,
+            receipt.placeholder_consumed_paths,
+        )
+    ):
+        contradictions.append("receipt non-Replace footprint category")
+    if receipt.replaced_paths != audit.observed_changed_paths:
+        contradictions.append("receipt Replace footprint")
+    if audit.receipt_declared_paths != receipt.declared_footprint:
+        contradictions.append("audit declared footprint")
+    if any(path[: len(native_path)] != native_path for path in audit.observed_changed_paths):
+        contradictions.append("audit changed path outside bound target")
+    if (
+        audit.audit_status != "clean"
+        or audit.undeclared_paths
+        or audit.unobserved_declared_paths
+        or audit.matched_rule_ids
+    ):
+        contradictions.append("audit status or unexplained footprint")
+    if receipt.named_rule_ids or receipt.source_anchor is not None:
+        contradictions.append("receipt foreign rule or source claim")
+    if receipt.divergence_kind is not None:
+        contradictions.append("receipt unexpected divergence classification")
+    expected_hash_keys = tuple(
+        sorted(receipt_address_string(path) for path in receipt.declared_footprint)
+    )
+    if tuple(sorted(receipt.pre_hashes)) != expected_hash_keys:
+        contradictions.append("receipt pre-hash coverage")
+    if tuple(sorted(receipt.post_hashes)) != expected_hash_keys:
+        contradictions.append("receipt post-hash coverage")
+    if boundary is not None:
+        if boundary.allowed_prefixes != (native_path,):
+            contradictions.append("boundary allowed target")
+        if boundary.changed_paths != audit.observed_changed_paths:
+            contradictions.append("boundary/audit changed paths")
+        if boundary.unexplained_changed_paths:
+            contradictions.append("boundary unexplained paths")
+    return tuple(contradictions)
+
+
 def _check_failure_evidence(
     computation: FinlandStructuralReplaceTransitionComputation,
-) -> None:
+) -> bool:
     evidence = computation.failure_evidence
     if type(evidence) is not FinlandStructuralReplaceFailureEvidence:
         raise ValueError("negative computation lacks failure evidence")
@@ -773,6 +899,7 @@ def _check_failure_evidence(
     if evidence.boundary is not None:
         if structural_replace_boundary_root(evidence.boundary) != outcome.boundary_root:
             raise ValueError("failed boundary body does not join outcome")
+    contradictions = list(_actual_write_contradictions(computation))
     if (
         evidence.before_snapshot is not None
         and evidence.candidate_snapshot is not None
@@ -787,18 +914,20 @@ def _check_failure_evidence(
             evidence.receipt,
         )
         if expected_audit != evidence.audit:
-            raise ValueError("failed audit is not the candidate write audit")
+            contradictions.append("candidate write audit")
         if evidence.boundary is not None:
             native_path = evidence.receipt.bound_target_path
             if native_path is None:
-                raise ValueError("failed write receipt lacks bound target")
-            expected_boundary = build_mutation_boundary_report(
-                before,
-                candidate,
-                (native_path,),
-            )
-            if expected_boundary != evidence.boundary:
-                raise ValueError("failed boundary is not the candidate tree report")
+                contradictions.append("candidate write receipt bound target")
+            else:
+                expected_boundary = build_mutation_boundary_report(
+                    before,
+                    candidate,
+                    (native_path,),
+                )
+                if expected_boundary != evidence.boundary:
+                    contradictions.append("candidate tree boundary")
+    return bool(contradictions)
 
 
 def _check_computation_or_raise(
@@ -860,7 +989,13 @@ def _check_computation_or_raise(
         prestate_snapshot=computation.before_snapshot,
         planning_envelope=attempt.binding.planning_envelope,
     )
-    expected_type = _expected_result_type(computation)
+    actual_write_contradicted = False
+    if not _is_positive_transition_result(computation.result):
+        actual_write_contradicted = _check_failure_evidence(computation)
+    expected_type = _expected_result_type(
+        computation,
+        actual_write_contradicted=actual_write_contradicted,
+    )
     if type(computation.result) is not expected_type:
         raise ValueError("outer result violates transition precedence")
     if computation.result.result_root != _recompute_result_root(computation):
@@ -877,11 +1012,8 @@ def _check_computation_or_raise(
             raise ValueError("required-effect residual does not join attempt")
         if unresolved.binding_root != attempt.binding.binding_root:
             raise ValueError("required-effect residual does not join binding")
-    if type(computation.result) in {TransitionApplied, TransitionBenignNoWrite}:
-        positive_result = cast(
-            TransitionApplied | TransitionBenignNoWrite,
-            computation.result,
-        )
+    if _is_positive_transition_result(computation.result):
+        positive_result = computation.result
         witness = computation.live_witness
         if witness is None or computation.before_snapshot is None:
             raise ValueError("positive computation lacks live bodies")
@@ -903,8 +1035,6 @@ def _check_computation_or_raise(
                 account,
                 subject=computation.subject,
             )
-    else:
-        _check_failure_evidence(computation)
     if computation.computation_root != _recompute_computation_root(computation):
         raise ValueError("computation root does not recompute")
 
@@ -931,12 +1061,15 @@ def check_finland_structural_replace_transition_computation(
             path="computation",
             detail=str(error)[:400] or type(error).__name__,
         )
+    product = checked_plan.product
+    if not _is_produced(product):
+        raise TypeError("checked plan changed species during transition check")
     return FinlandStructuralReplaceTransitionAgreement(
         computation_root=computation.computation_root,
         subject_root=computation.subject.subject_root,
         member_effect_root=member.effect_root,
-        plan_value_root=cast(Produced, checked_plan.product).plan.plan_value_root,
-        plan_account_root=cast(Produced, checked_plan.product).account.account_root,
+        plan_value_root=product.plan.plan_value_root,
+        plan_account_root=product.account.account_root,
         checked_handoff_account_root=checked_handoff.account.account_root,
     )
 

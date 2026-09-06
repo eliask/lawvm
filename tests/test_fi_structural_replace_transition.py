@@ -24,6 +24,7 @@ from lawvm.finland.exact_node_replace_seal_adapter import (
 )
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBindingTerminal,
+    FinlandExactPrestateEligibilityTerminal,
     FinlandSnapshotLocalCoordinateStep,
     FinlandExactPrestateSectionLabel,
     bind_finland_exact_prestate,
@@ -32,6 +33,8 @@ from lawvm.finland.exact_prestate_binding import (
 from lawvm.finland.exact_prestate_binding_check import (
     check_finland_exact_prestate_binding,
     recompute_finland_exact_prestate_binding_root,
+    recompute_finland_exact_prestate_operation_identity,
+    recompute_finland_exact_prestate_transaction_identity,
 )
 from lawvm.finland.exact_replace_idempotence_check import (
     check_finland_exact_replace_idempotence_account,
@@ -39,6 +42,7 @@ from lawvm.finland.exact_replace_idempotence_check import (
     recompute_finland_exact_replace_idempotence_root,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.phase_local_admission import FinlandPhaseLocalAdmissionDecision
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import (
@@ -51,17 +55,19 @@ from lawvm.finland.source_formula_carriage import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceRollbackDisposition,
     FinlandStructuralReplaceTransitionContext,
     FinlandStructuralReplaceTransitionSealResult,
+    TransitionUnavailable,
     TransitionApplied,
     TransitionBenignNoWrite,
     TransitionContradicted,
     TransitionRejected,
-    TransitionUnavailable,
     TransitionWithheld,
     seal_finland_structural_replace_transition_population,
 )
 from lawvm.finland.structural_replace_transition_check import (
+    FinlandStructuralReplaceTransitionAgreement,
     FinlandStructuralReplaceTransitionDisagreement,
     check_finland_structural_replace_transition_computation,
     check_finland_structural_replace_transition_population,
@@ -70,6 +76,10 @@ from lawvm.finland.structural_replace_transition_check import (
 from lawvm.finland.structural_replace_transition_consumer import (
     FinlandStructuralReplaceConsumerAccount,
     FinlandStructuralReplaceConsumerBlocked,
+)
+from lawvm.finland.structural_replace_transition_consumer_check import (
+    FinlandStructuralReplaceConsumerAgreement,
+    FinlandStructuralReplaceConsumerDisagreement,
 )
 
 
@@ -286,6 +296,262 @@ def _reseal(
     )
 
 
+def _reroot_first_computation_to_foreign_plan(
+    sealed: FinlandStructuralReplaceTransitionSealResult,
+    *,
+    foreign_closed_input_root: str,
+    foreign_plan_value_root: str,
+    foreign_plan_account_root: str,
+) -> FinlandStructuralReplaceTransitionSealResult:
+    first = sealed.population.computations[0]
+    subject = replace(
+        first.subject,
+        closed_input_root=foreign_closed_input_root,
+        plan_value_root=foreign_plan_value_root,
+        plan_account_root=foreign_plan_account_root,
+    )
+    binding = first.attempt.binding
+    envelope = binding.planning_envelope
+    assert envelope is not None
+    operation_identity = recompute_finland_exact_prestate_operation_identity(
+        subject
+    )
+    changed_envelope = replace(
+        envelope,
+        subject=subject,
+        operation_identity=operation_identity,
+    )
+    changed_candidates = tuple(
+        replace(
+            candidate,
+            planning_envelope_root=changed_envelope.envelope_root,
+        )
+        for candidate in binding.candidate_population
+    )
+    selected = binding.selected_candidate
+    assert selected is not None
+    selected_index = tuple(
+        candidate.candidate_root for candidate in binding.candidate_population
+    ).index(selected.candidate_root)
+    transaction_identity = recompute_finland_exact_prestate_transaction_identity(
+        subject=subject,
+        state_revision=binding.state_revision,
+        prestate_snapshot_root=binding.prestate_snapshot_root,
+        attempt_order=binding.attempt_order,
+    )
+    changed_binding = replace(
+        binding,
+        subject=subject,
+        planning_envelope=changed_envelope,
+        candidate_population=changed_candidates,
+        selected_candidate=changed_candidates[selected_index],
+        operation_identity=operation_identity,
+        transaction_identity=transaction_identity,
+    )
+    admission = first.attempt.admission_attempt
+    assert admission is not None
+    decision = FinlandPhaseLocalAdmissionDecision(
+        subject=subject,
+        terminal=admission.terminal,
+        rule_id=admission.rule_id,
+        reason_code=admission.reason_code,
+        required_proofs=admission.required_proofs,
+        mode=admission.mode,
+    )
+    changed_admission = replace(
+        admission,
+        subject=subject,
+        binding_root=changed_binding.binding_root,
+        operation_identity=operation_identity,
+        transaction_identity=transaction_identity,
+        decision_root=decision.decision_root,
+    )
+    changed_attempt = replace(
+        first.attempt,
+        subject=subject,
+        binding=changed_binding,
+        admission_attempt=changed_admission,
+    )
+    witness = first.live_witness
+    assert witness is not None
+    changed_witness = replace(
+        witness,
+        subject=subject,
+        attempt=changed_attempt,
+        operation_identity=operation_identity,
+        transaction_identity=transaction_identity,
+        selected_candidate_root=changed_candidates[selected_index].candidate_root,
+    )
+    changed_outcome = replace(
+        first.result.outcome,
+        subject=subject,
+        attempt_root=changed_attempt.attempt_root,
+        admission_decision_root=changed_attempt.admission_decision_root,
+        operation_identity=operation_identity,
+        transaction_identity=transaction_identity,
+    )
+    changed_result = replace(first.result, outcome=changed_outcome)
+    changed_computation = replace(
+        first,
+        subject=subject,
+        result=changed_result,
+        attempt=changed_attempt,
+        live_witness=changed_witness,
+    )
+    changed_agreement = replace(
+        sealed.checked_population.agreements[0],
+        computation_root=changed_computation.computation_root,
+        subject_root=subject.subject_root,
+    )
+    changed_attempt_population = replace(
+        sealed.attempt_population,
+        attempts=(changed_attempt, *sealed.attempt_population.attempts[1:]),
+    )
+    changed_population = replace(
+        sealed.population,
+        attempt_population_root=changed_attempt_population.population_root,
+        computations=(changed_computation, *sealed.population.computations[1:]),
+    )
+    changed_checked_population = replace(
+        sealed.checked_population,
+        population=changed_population,
+        agreements=(
+            changed_agreement,
+            *sealed.checked_population.agreements[1:],
+        ),
+    )
+    changed_live_witnesses = replace(
+        sealed.live_witnesses,
+        witnesses=(changed_witness, *sealed.live_witnesses.witnesses[1:]),
+    )
+    return replace(
+        sealed,
+        population=changed_population,
+        checked_population=changed_checked_population,
+        attempt_population=changed_attempt_population,
+        live_witnesses=changed_live_witnesses,
+    )
+
+
+@dataclass(slots=True)
+class _ConsumerJoinProbe:
+    transition_check: object
+    consumer_check: object
+    installation_calls: int
+    public_error: ValueError | None
+
+
+def _run_consistently_rerooted_consumer_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    disable_subject_join: bool,
+) -> _ConsumerJoinProbe:
+    replication = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    foreign_plan = replication.seal_kwargs["transition_context"].checked_plan
+    foreign_product = foreign_plan.product
+    foreign_roots = (
+        foreign_plan.closed_input.closed_input_root,
+        foreign_product.plan.plan_value_root,
+        foreign_product.account.account_root,
+    )
+    monkeypatch.undo()
+
+    import lawvm.finland.structural_replace_transition as transition
+    import lawvm.finland.structural_replace_transition_consumer_check as consumer_check
+
+    original_seal = transition.seal_finland_structural_replace_transition_population
+    original_consumer_check = (
+        consumer_check.check_finland_structural_replace_consumer_result
+    )
+    original_with_ir = ReplayState.with_ir
+    probe_box: dict[str, object] = {}
+    installation_calls = 0
+
+    def forged_seal(**kwargs: Any) -> FinlandStructuralReplaceTransitionSealResult:
+        sealed = original_seal(**kwargs)
+        forged = _reroot_first_computation_to_foreign_plan(
+            sealed,
+            foreign_closed_input_root=foreign_roots[0],
+            foreign_plan_value_root=foreign_roots[1],
+            foreign_plan_account_root=foreign_roots[2],
+        )
+        probe_box["transition_check"] = (
+            check_finland_structural_replace_transition_computation(
+                computation=forged.population.computations[0],
+                member=kwargs["member_effect_population"].members[0],
+                checked_plan=kwargs["transition_context"].checked_plan,
+                checked_handoff=kwargs["checked_handoff"],
+            )
+        )
+        return forged
+
+    def captured_consumer_check(**kwargs: Any) -> object:
+        checked = original_consumer_check(**kwargs)
+        probe_box["consumer_check"] = checked
+        return checked
+
+    def counted_with_ir(self: ReplayState, ir: IRNode) -> ReplayState:
+        nonlocal installation_calls
+        installation_calls += 1
+        return original_with_ir(self, ir)
+
+    monkeypatch.setattr(
+        transition,
+        "seal_finland_structural_replace_transition_population",
+        forged_seal,
+    )
+    monkeypatch.setattr(
+        consumer_check,
+        "check_finland_structural_replace_consumer_result",
+        captured_consumer_check,
+    )
+    monkeypatch.setattr(ReplayState, "with_ir", counted_with_ir)
+    if disable_subject_join:
+        monkeypatch.setattr(
+            consumer_check,
+            "_check_subject_against_upstream",
+            lambda **_kwargs: None,
+        )
+
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    initial = ReplayState(ir=copy.deepcopy(context.base_ir))
+    public_error: ValueError | None = None
+    try:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=initial,
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request_87(),
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+        )
+    except ValueError as error:
+        public_error = error
+    if "transition_check" not in probe_box:
+        raise AssertionError(
+            "consistently rerooted probe did not reach transition seal: "
+            f"{public_error}"
+        )
+    return _ConsumerJoinProbe(
+        transition_check=probe_box["transition_check"],
+        consumer_check=probe_box["consumer_check"],
+        installation_calls=installation_calls,
+        public_error=public_error,
+    )
+
+
 @pytest.mark.parametrize(
     ("amendment_id", "parent_id", "source_request", "expected_attempts"),
     (
@@ -453,6 +719,204 @@ def test_six_nominal_species_are_reached_at_the_plan_bound_lower_boundary(
         *contradicted.population.computations,
     ):
         assert computation.result.unresolved is not None
+
+
+@pytest.mark.parametrize(
+    ("relation", "expected_detail"),
+    (
+        ("foreign_receipt_identity", "receipt operation identity"),
+        ("wrong_helper", "receipt helper"),
+        ("wrong_action", "receipt action"),
+        ("wrong_path", "receipt bound target"),
+        ("receipt_audit_mismatch", "receipt/audit operation identity"),
+    ),
+)
+def test_no_candidate_after_write_contradictions_retain_evidence_and_rollback(
+    monkeypatch: pytest.MonkeyPatch,
+    relation: str,
+    expected_detail: str,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition as transition
+
+    original_write = cast(Callable[..., Any], transition.replace_at_witnessed)
+    foreign_identity = "sha256:" + ("31" * 32)
+
+    def poisoned_write(*args: object, **kwargs: object) -> object:
+        write = original_write(*args, **kwargs)
+        receipt = write.receipt
+        audit = write.audit
+        if relation == "foreign_receipt_identity":
+            receipt = replace(receipt, op_id=foreign_identity)
+        elif relation == "wrong_helper":
+            receipt = replace(receipt, helper="foreign.replace_helper")
+        elif relation == "wrong_action":
+            receipt = replace(receipt, action="remove")
+        elif relation == "wrong_path":
+            receipt = replace(
+                receipt,
+                bound_target_path=(("section", "999"),),
+            )
+        else:
+            audit = replace(audit, op_id=foreign_identity)
+        return replace(
+            write,
+            tree="returned-tree-unavailable",
+            receipt=receipt,
+            audit=audit,
+        )
+
+    monkeypatch.setattr(transition, "replace_at_witnessed", poisoned_write)
+    initial = capture.seal_kwargs["immediate_state"]
+    initial_root = _root(initial)
+    sealed = _reseal(capture, state=initial)
+    first = sealed.population.computations[0]
+    assert type(first.result) is TransitionContradicted
+    assert first.result.reason_codes == ("write_evidence_contradicted",)
+    assert first.result.outcome.before_state_root == initial_root
+    assert first.result.outcome.after_state_root == initial_root
+    assert first.result.outcome.candidate_after_state_root is None
+    assert first.live_witness is None
+    evidence = first.failure_evidence
+    assert evidence is not None
+    assert evidence.failure_stage == "write_evidence_contradicted"
+    assert evidence.before_snapshot == first.before_snapshot
+    assert evidence.returned_snapshot == first.before_snapshot
+    assert evidence.candidate_snapshot is None
+    assert evidence.receipt is not None
+    assert evidence.audit is not None
+    assert evidence.boundary is None
+    assert evidence.rollback_root == initial_root
+    assert (
+        evidence.rollback_disposition
+        is FinlandStructuralReplaceRollbackDisposition.ROLLED_BACK_NO_COMMITTED_OUTPUTS
+    )
+    assert (
+        evidence.committed_receipt_count,
+        evidence.committed_consequence_count,
+        evidence.successor_count,
+    ) == (0, 0, 0)
+    assert expected_detail in evidence.detail
+    assert sealed.fold_state is not None
+    assert _root(sealed.fold_state) == initial_root
+    assert not sealed.live_witnesses.witnesses
+
+
+def test_malformed_witnessed_write_result_fails_loud_without_state_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition as transition
+
+    monkeypatch.setattr(
+        transition,
+        "replace_at_witnessed",
+        lambda *_args, **_kwargs: object(),
+    )
+    initial = capture.seal_kwargs["immediate_state"]
+    before = _root(initial)
+    with pytest.raises(
+        TypeError,
+        match="FI_STRUCTURAL_REPLACE_WITNESSED_WRITE_RESULT_MALFORMED",
+    ):
+        _reseal(capture, state=initial)
+    assert _root(initial) == before
+
+
+def test_no_candidate_write_evidence_producer_precedence_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition as transition
+
+    original_write = cast(Callable[..., Any], transition.replace_at_witnessed)
+
+    def poisoned_write(*args: object, **kwargs: object) -> object:
+        write = original_write(*args, **kwargs)
+        return replace(
+            write,
+            tree="returned-tree-unavailable",
+            receipt=replace(write.receipt, helper="foreign.replace_helper"),
+        )
+
+    monkeypatch.setattr(transition, "replace_at_witnessed", poisoned_write)
+    monkeypatch.setattr(
+        transition,
+        "_detached_write_evidence_contradiction",
+        lambda **_kwargs: None,
+    )
+    with pytest.raises(
+        ValueError,
+        match="FI_STRUCTURAL_REPLACE_TRANSITION_DISAGREEMENT",
+    ):
+        _reseal(capture, state=capture.seal_kwargs["immediate_state"])
+
+
+def test_no_candidate_write_evidence_checker_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition as transition
+    import lawvm.finland.structural_replace_transition_check as checker
+
+    original_write = cast(Callable[..., Any], transition.replace_at_witnessed)
+
+    def poisoned_write(*args: object, **kwargs: object) -> object:
+        write = original_write(*args, **kwargs)
+        return replace(
+            write,
+            tree="returned-tree-unavailable",
+            receipt=replace(write.receipt, helper="foreign.replace_helper"),
+        )
+
+    monkeypatch.setattr(transition, "replace_at_witnessed", poisoned_write)
+    sealed = _reseal(capture, state=capture.seal_kwargs["immediate_state"])
+    contradicted = sealed.population.computations[0]
+    unresolved = contradicted.result.unresolved
+    evidence = contradicted.failure_evidence
+    assert unresolved is not None
+    assert evidence is not None
+    forged_unresolved = replace(
+        unresolved,
+        reason_codes=("after_state_snapshot_unavailable",),
+    )
+    forged_evidence = replace(
+        evidence,
+        failure_stage="after_state_snapshot_unavailable",
+    )
+    forged_result = TransitionUnavailable(
+        outcome=contradicted.result.outcome,
+        unresolved=forged_unresolved,
+        reason_codes=("after_state_snapshot_unavailable",),
+    )
+    forged_computation = replace(
+        contradicted,
+        result=forged_result,
+        failure_evidence=forged_evidence,
+    )
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    checked = check_finland_structural_replace_transition_computation(
+        computation=forged_computation,
+        member=member,
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(checked) is FinlandStructuralReplaceTransitionDisagreement
+    assert checked.code == "transition_relation_disagreement"
+    assert checked.path == "computation"
+
+    monkeypatch.setattr(
+        checker,
+        "_actual_write_contradictions",
+        lambda _computation: (),
+    )
+    unchecked = check_finland_structural_replace_transition_computation(
+        computation=forged_computation,
+        member=member,
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(unchecked) is FinlandStructuralReplaceTransitionAgreement
 
 
 @pytest.mark.parametrize("mode", ("observe", "block"))
@@ -745,6 +1209,39 @@ def test_wrong_occurrence_attachment_cannot_cross_the_public_receiving_path(
     assert _root(initial.ir) == before
 
 
+def test_consumer_checker_joins_consistently_rerooted_subject_to_supplied_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe = _run_consistently_rerooted_consumer_probe(
+        monkeypatch,
+        disable_subject_join=False,
+    )
+    assert type(probe.transition_check) is FinlandStructuralReplaceTransitionDisagreement
+    assert probe.transition_check.code == "transition_relation_disagreement"
+    assert probe.transition_check.path == "computation"
+    assert type(probe.consumer_check) is FinlandStructuralReplaceConsumerDisagreement
+    assert probe.consumer_check.code == "consumer_relation_disagreement"
+    assert probe.consumer_check.path == "consumer_result"
+    assert probe.public_error is not None
+    assert "FI_STRUCTURAL_REPLACE_CONSUMER_DISAGREEMENT" in str(
+        probe.public_error
+    )
+    assert probe.installation_calls == 0
+
+
+def test_consumer_subject_plan_join_guard_is_live_before_installation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe = _run_consistently_rerooted_consumer_probe(
+        monkeypatch,
+        disable_subject_join=True,
+    )
+    assert type(probe.transition_check) is FinlandStructuralReplaceTransitionDisagreement
+    assert type(probe.consumer_check) is FinlandStructuralReplaceConsumerAgreement
+    assert probe.public_error is None
+    assert probe.installation_calls == 1
+
+
 def test_complete_denominator_keeps_distinct_equal_occurrences_and_checker_detects_drop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -999,3 +1496,123 @@ def test_subject_and_transition_roots_are_deterministic(
         second.seal_result.population.population_root,
         second.consumer_result.account_root,
     )
+
+
+def test_nested_same_label_section_is_retained_as_a_second_eligible_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    computation = capture.seal_result.population.computations[0]
+    subject = computation.subject
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    assert subject.target.address.path == (("section", "1"),)
+    section = subject.payload_snapshot.to_ir_node()
+    nested = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="9",
+        text="",
+        children=(copy.deepcopy(section),),
+    )
+    prestate = IRNode(
+        kind=IRNodeKind.BODY,
+        label=None,
+        text="",
+        children=(copy.deepcopy(section), nested),
+    )
+    binding = bind_finland_exact_prestate(
+        subject=subject,
+        member=member,
+        affected_work_id=subject.plan_member.affected_work_id,
+        immediate_state=prestate,
+        state_revision=0,
+        attempt_order=0,
+    )
+    eligible = tuple(
+        candidate
+        for candidate in binding.candidate_population
+        if candidate.eligibility_terminal
+        is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+    assert binding.selected_candidate is None
+    assert len(eligible) == 2
+    assert tuple(candidate.resolved_path for candidate in eligible) == (
+        (("section", "1"),),
+        (("chapter", "9"), ("section", "1")),
+    )
+    check_finland_exact_prestate_binding(
+        binding,
+        prestate_snapshot=ImmutableIRStateSnapshot(
+            exclusively_owned_root=prestate
+        ),
+        planning_envelope=binding.planning_envelope,
+    )
+
+
+def test_rollback_enum_conversion_preserves_explicit_value_root_codec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    empty = IRNode(kind=IRNodeKind.BODY, label=None, text="", children=())
+    sealed = _reseal(capture, state=empty)
+    evidence = sealed.population.computations[0].failure_evidence
+    assert evidence is not None
+    assert evidence.rollback_disposition.value == (
+        "rolled_back_no_committed_outputs"
+    )
+    assert str(evidence.rollback_disposition) != evidence.rollback_disposition.value
+    assert evidence.evidence_root == (
+        "sha256:272453b647a30a3824d29da03056b25fcb9d51efe8a1e5613698099b309e656a"
+    )
+
+
+def test_w2c_production_files_exclude_cast_strenum_and_reflection() -> None:
+    production_files = (
+        "e2_shadow_history.py",
+        "exact_node_replace_seal_adapter.py",
+        "exact_prestate_binding.py",
+        "exact_prestate_binding_check.py",
+        "exact_replace_idempotence.py",
+        "exact_replace_idempotence_check.py",
+        "phase_local_admission.py",
+        "phase_local_admission_check.py",
+        "process_pipeline.py",
+        "process_result_builder.py",
+        "structural_replace_transition.py",
+        "structural_replace_transition_check.py",
+        "structural_replace_transition_consumer.py",
+        "structural_replace_transition_consumer_check.py",
+    )
+    reflection_calls = {
+        "getattr",
+        "hasattr",
+        "setattr",
+        "delattr",
+        "vars",
+        "globals",
+        "locals",
+    }
+    reflection_attributes = {
+        "__dict__",
+        "__dataclass_fields__",
+        "__match_args__",
+    }
+    for filename in production_files:
+        path = Path("src/lawvm/finland") / filename
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                imported = {alias.name for alias in node.names}
+                assert "cast" not in imported, path
+                assert "StrEnum" not in imported, path
+            if isinstance(node, ast.Name):
+                assert node.id not in {"cast", "StrEnum"}, path
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                assert node.func.id not in reflection_calls, path
+            if isinstance(node, ast.Attribute):
+                assert node.attr not in reflection_attributes, path

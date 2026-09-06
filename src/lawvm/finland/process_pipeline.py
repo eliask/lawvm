@@ -11,7 +11,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import TYPE_CHECKING, NoReturn, TypeVar, cast
+from typing import TYPE_CHECKING, NoReturn, TypeVar
 
 if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
@@ -3237,15 +3237,14 @@ def process_muutoslaki_resolved(
             final_private_fold_snapshot=final_private_fold_snapshot,
             result=consumer_result,
         )
-        if type(consumer_check) is not FinlandStructuralReplaceConsumerAgreement:
-            disagreement = cast(
-                FinlandStructuralReplaceConsumerDisagreement,
-                consumer_check,
-            )
+        if type(consumer_check) is FinlandStructuralReplaceConsumerDisagreement:
+            disagreement = consumer_check
             raise ValueError(
                 "FI_STRUCTURAL_REPLACE_CONSUMER_DISAGREEMENT: "
                 f"{disagreement.path}: {disagreement.detail}"
             )
+        if type(consumer_check) is not FinlandStructuralReplaceConsumerAgreement:
+            raise TypeError("consumer checker returned an unknown result species")
         if e2_shadow_histories_out is not None:
             from lawvm.finland.e2_shadow_history import (
                 seal_finland_e2_shadow_history as _seal_e2_shadow,

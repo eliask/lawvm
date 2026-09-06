@@ -1,18 +1,27 @@
 """Independent checker for checked-transition disposition consumption."""
 
 from dataclasses import dataclass, field
-from typing import ClassVar, cast
+from typing import ClassVar
 
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.tree_ops import resolve_required
-from lawvm.finland.actual_enacted_fixed_date_plan import Produced
+from lawvm.finland.actual_enacted_fixed_date_plan import (
+    FinlandActualEnactedFixedDatePlanMember,
+    Produced,
+)
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     FinlandCheckedActualEnactedFixedDatePlan,
 )
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberEffectPopulation,
+)
+from lawvm.finland.compiled_exact_section_replace import (
+    CompiledExactSectionReplace,
+)
+from lawvm.finland.exact_prestate_binding import (
+    FinlandPlannedExactSectionReplaceSubject,
 )
 from lawvm.finland.exact_replace_idempotence_check import (
     check_finland_exact_replace_idempotence_account,
@@ -321,6 +330,41 @@ def _check_disposition(
             raise ValueError("negative disposition lacks unresolved influence")
 
 
+def _check_subject_against_upstream(
+    *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
+    planned: FinlandActualEnactedFixedDatePlanMember,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+) -> None:
+    """Reconstruct the expected subject from the supplied upstream bodies."""
+
+    if subject.plan_member != planned:
+        raise ValueError("consumer computation order differs from checked plan")
+    matching_occurrences = tuple(
+        terminal.occurrence
+        for terminal in checked_handoff.account.member_terminals
+        if type(terminal) is CompiledExactSectionReplace
+        and terminal.occurrence.occurrence_id == subject.plan_member.occurrence_id
+        and terminal.occurrence.construction.replace_action_root
+        == subject.plan_member.replace_action_root
+    )
+    if len(matching_occurrences) != 1:
+        raise ValueError(
+            "consumer subject occurrence/action does not join checked handoff"
+        )
+    expected = FinlandPlannedExactSectionReplaceSubject.from_checked_inputs(
+        checked_plan=checked_plan,
+        checked_handoff=checked_handoff,
+        plan_member=subject.plan_member,
+        compiled_occurrence=matching_occurrences[0],
+    )
+    if subject != expected:
+        raise ValueError(
+            "consumer subject does not join supplied checked plan and handoff"
+        )
+
+
 def _check_consumer_or_raise(
     *,
     checked_population: FinlandCheckedStructuralReplaceTransitionPopulation,
@@ -379,8 +423,12 @@ def _check_consumer_or_raise(
             strict=True,
         )
     ):
-        if computation.subject.plan_member != planned:
-            raise ValueError("consumer computation order differs from checked plan")
+        _check_subject_against_upstream(
+            subject=computation.subject,
+            planned=planned,
+            checked_plan=checked_plan,
+            checked_handoff=checked_handoff,
+        )
         if computation.attempt != attempt or attempt.attempt_order != order:
             raise ValueError("consumer attempt order does not join computation")
         if (
@@ -475,8 +523,8 @@ def _check_consumer_or_raise(
             raise ValueError("blocked consumer does not conserve unresolved effects")
         if blocked.blocked_root != _recompute_blocked_root(blocked):
             raise ValueError("blocked consumer root does not recompute")
-    else:
-        account = cast(FinlandStructuralReplaceConsumerAccount, result)
+    elif type(result) is FinlandStructuralReplaceConsumerAccount:
+        account = result
         if final_private_fold_snapshot is None:
             raise ValueError("installable consumer lacks final private fold snapshot")
         if account.folded_state != final_private_fold_snapshot:
@@ -490,6 +538,8 @@ def _check_consumer_or_raise(
             raise ValueError("consumer covered paths do not match successor inputs")
         if account.account_root != _recompute_account_root(account):
             raise ValueError("consumer account root does not recompute")
+    else:
+        raise TypeError("consumer result is outside the closed result union")
 
 
 def check_finland_structural_replace_consumer_result(

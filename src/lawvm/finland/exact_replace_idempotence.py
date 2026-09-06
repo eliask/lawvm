@@ -7,7 +7,7 @@ the Finland direct-family transaction and carries no execution authority.
 """
 
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum
 from typing import ClassVar
 
 from lawvm.core.canonical_intent import IntentKind
@@ -22,19 +22,19 @@ _ZERO_HASH = "sha256:" + ("00" * 32)
 FINLAND_EXACT_REPLACE_IDEMPOTENCE_RULE_ID = "fi.exact_replace_idempotence.payload_equals_selected_prestate.v1"
 
 
-class FinlandExactReplaceTargetKind(StrEnum):
+class FinlandExactReplaceTargetKind(Enum):
     """Typed target family admitted by the exact Replace proposition."""
 
     NODE_TARGET = "node_target"
 
 
-class FinlandExactReplaceEqualityRule(StrEnum):
+class FinlandExactReplaceEqualityRule(Enum):
     """Operation-defined equality relation for a benign Replace no-write."""
 
     PAYLOAD_EQUALS_SELECTED_PRESTATE = "payload_equals_selected_prestate"
 
 
-class FinlandExactReplaceIdempotenceTerminal(StrEnum):
+class FinlandExactReplaceIdempotenceTerminal(Enum):
     """Whether the exact Replace idempotence proposition was proved."""
 
     PROVED = "proved"

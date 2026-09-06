@@ -14,7 +14,7 @@ route facts only and are never the prestate subject.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
@@ -84,7 +84,7 @@ FINLAND_EXACT_PRESTATE_BINDING_RULE_ID = (
     "fi.exact_prestate_binding.complete_denominator_select_reject.v2"
 )
 
-class FinlandExactPrestateBindingTerminal(StrEnum):
+class FinlandExactPrestateBindingTerminal(Enum):
     """Exclusive binding-stage terminal for one Replace attempt.
 
     The canonical values distinguish no eligible row from a multiplicity
@@ -96,26 +96,26 @@ class FinlandExactPrestateBindingTerminal(StrEnum):
     BINDING_WITHHELD_AMBIGUOUS = "binding_withheld_ambiguous"
     BINDING_UNAVAILABLE = "binding_unavailable"
 
-class FinlandExactPrestateTargetKindDisposition(StrEnum):
+class FinlandExactPrestateTargetKindDisposition(Enum):
     """Target-kind fact for one denominator row."""
 
     SECTION = "section"
 
 
-class FinlandExactPrestateScopeDisposition(StrEnum):
+class FinlandExactPrestateScopeDisposition(Enum):
     """Planning-envelope fact for one denominator row."""
 
     IN_ENVELOPE = "in_envelope"
 
 
-class FinlandExactPrestateTargetPredicateDisposition(StrEnum):
+class FinlandExactPrestateTargetPredicateDisposition(Enum):
     """Exact source-target predicate fact for one denominator row."""
 
     EXACT_MATCH = "exact_match"
     REJECTED = "rejected"
 
 
-class FinlandExactPrestateEligibilityTerminal(StrEnum):
+class FinlandExactPrestateEligibilityTerminal(Enum):
     """Closed row-level eligibility vocabulary.
 
     The current body profile emits ``ELIGIBLE`` for every exact-match row,
@@ -130,25 +130,25 @@ class FinlandExactPrestateEligibilityTerminal(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
-class FinlandExactPrestateEnvelopeUniverse(StrEnum):
+class FinlandExactPrestateEnvelopeUniverse(Enum):
     """Closed first-profile universe for the exact binding envelope."""
 
     COMPLETE_BODY_SECTION_OCCURRENCES = "complete_body_section_occurrences"
 
 
-class FinlandExactPrestateTargetKindProfile(StrEnum):
+class FinlandExactPrestateTargetKindProfile(Enum):
     """Target-kind profile owned by the closed first envelope."""
 
     SECTION_ONLY = "section_only"
 
 
-class FinlandExactPrestateScopeProfile(StrEnum):
+class FinlandExactPrestateScopeProfile(Enum):
     """Scope profile owned by the closed first envelope."""
 
     COMPLETE_IMMEDIATE_BODY = "complete_immediate_body"
 
 
-class FinlandExactPrestateOccupancyProfile(StrEnum):
+class FinlandExactPrestateOccupancyProfile(Enum):
     """Occupancy profile for the first whole-section Replace family."""
 
     SAME_SLOT_SUBSTANTIVE = "same_slot_substantive"

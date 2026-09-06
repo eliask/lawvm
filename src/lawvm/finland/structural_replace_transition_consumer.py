@@ -5,7 +5,7 @@ does not install history, mint authority, or reinterpret source material.
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -560,17 +560,17 @@ def consume_finland_structural_replace_transition_outcomes(
         folded_snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=fold_state)
     except (IRStateSnapshotError, TypeError, ValueError) as error:
         raise ValueError(f"consumer fold snapshot failed: {error}") from error
-    positive_dispositions = tuple(
-        item
-        for item in dispositions
-        if type(item) in {ReplaceSuccessorInput, ReplaceBenignHeadPreserved}
-    )
-    if len(positive_dispositions) != len(dispositions):
-        raise RuntimeError("blocked dispositions reached installable account")
-    checked_positive_dispositions = cast(
-        tuple[ReplaceSuccessorInput | ReplaceBenignHeadPreserved, ...],
-        positive_dispositions,
-    )
+    positive_dispositions: list[
+        ReplaceSuccessorInput | ReplaceBenignHeadPreserved
+    ] = []
+    for item in dispositions:
+        if type(item) is ReplaceSuccessorInput:
+            positive_dispositions.append(item)
+        elif type(item) is ReplaceBenignHeadPreserved:
+            positive_dispositions.append(item)
+        else:
+            raise RuntimeError("blocked dispositions reached installable account")
+    checked_positive_dispositions = tuple(positive_dispositions)
     covered = tuple(
         item.resolved_target_path
         for item in checked_positive_dispositions

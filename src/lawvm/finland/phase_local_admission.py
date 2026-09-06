@@ -12,7 +12,7 @@ Reuses Core ``apply_seam`` phase-local admission vocabulary
 
 
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum
 from typing import ClassVar
 
 from lawvm.core.apply_seam import PhaseLocalAdmissionMode
@@ -50,7 +50,7 @@ _NON_POSITIVE_EXACT_BINDING_TERMINALS = frozenset(
     }
 )
 
-class FinlandReplaceAttemptTerminal(StrEnum):
+class FinlandReplaceAttemptTerminal(Enum):
     """Exclusive total terminal for one Replace prestate/admission attempt."""
 
     APPLIED_CANDIDATE_SELECTED = "applied_candidate_selected"
@@ -134,7 +134,7 @@ class FinlandPhaseLocalAdmissionDecision:
         return self.terminal is FinlandAdmissionAttemptTerminal.ADMITTED
 
 
-class FinlandAdmissionAttemptTerminal(StrEnum):
+class FinlandAdmissionAttemptTerminal(Enum):
     """Recorded result of one stack-local admission evaluation."""
 
     ADMITTED = "admitted"

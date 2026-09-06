@@ -7,8 +7,8 @@ cutover, public schema freeze, or Core promotion.  B remains serving.
 """
 
 from dataclasses import dataclass, field
-from enum import StrEnum
-from typing import ClassVar, cast
+from enum import Enum
+from typing import ClassVar, TypeGuard
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -56,7 +56,7 @@ FINLAND_E2_SHADOW_CAPTURE_RULE_ID = (
 )
 
 
-class FinlandE2IndexDisposition(StrEnum):
+class FinlandE2IndexDisposition(Enum):
     """Index consequence kind for one sealed transition attempt."""
 
     EMIT_VERSION = "emit_version"
@@ -64,7 +64,7 @@ class FinlandE2IndexDisposition(StrEnum):
     NON_INDEXED = "non_indexed"
 
 
-class FinlandE2AttemptDisposition(StrEnum):
+class FinlandE2AttemptDisposition(Enum):
     """Terminal disposition retained for attempt conservation."""
 
     APPLIED = "applied"
@@ -85,6 +85,14 @@ def _path_json(path: tuple[tuple[str, str], ...] | None) -> list[list[str]] | No
     if path is None:
         return None
     return [list(step) for step in path]
+
+
+def _is_positive_transition_result(
+    value: FinlandStructuralReplaceTransitionResult,
+) -> TypeGuard[TransitionApplied | TransitionBenignNoWrite]:
+    """Narrow only after exact positive-species admission."""
+
+    return type(value) in {TransitionApplied, TransitionBenignNoWrite}
 
 
 def _detach_node_content(node: IRNode) -> tuple[str, IRNode]:
@@ -132,9 +140,7 @@ class FinlandE2ContentEntry:
                 {
                     "content_ref": self.content_ref,
                     "state_profile": self.state_profile,
-                    "kind": self.content.kind.value
-                    if hasattr(self.content.kind, "value")
-                    else str(self.content.kind),
+                    "kind": self.content.kind.value,
                     "label": self.content.label,
                 },
             ),
@@ -636,10 +642,12 @@ def record_finland_e2_transition_capture(
         buffer.next_expected_state_revision = next_revision
         return
 
+    if not _is_positive_transition_result(result):
+        raise TypeError("foldable E2 transition has an unknown result species")
     before_node, after_node = check_finland_exact_replace_live_witness(
         subject=outcome.subject,
         member=member,
-        result=cast(TransitionApplied | TransitionBenignNoWrite, result),
+        result=result,
         before_tree=before_tree,
         after_tree=after_tree,
         live_witness=live_witness,
