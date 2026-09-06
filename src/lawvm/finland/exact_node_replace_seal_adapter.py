@@ -1,11 +1,11 @@
 """Project FI sealed exact whole-section REPLACE facts into the core checker.
 
-Packet 3 / REPLACE-ASSURANCE-4 production sealing requires
-``check_exact_node_replace_transition`` acceptance before an APPLIED outcome
-is retained.  This adapter owns the FI→language-neutral translation only.
+Production sealing requires ``check_exact_node_replace_transition`` acceptance
+before an applied outcome is retained. This adapter owns the Finland to Core
+translation and checks the outer structural frame of the selected subtree.
 
 The closed REPLACE payload root must be the **source-owned** attrs-inclusive
-``member.payload_value_root`` assembled before mutation — never the produced
+compiled payload value assembled before mutation — never the produced
 after-state subject root.  The checker then independently proves the after-
 state subject equals that upstream payload commitment.
 
@@ -13,6 +13,8 @@ Acceptance never grants mutation, replay, portable permit, or serving
 authority.  The core checker package must not import this module (or any
 executor / tree_ops mutation path).
 """
+
+from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Final
@@ -37,6 +39,10 @@ from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.tree_ops import resolve
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
+from lawvm.finland.exact_prestate_binding import (
+    FinlandPlannedExactSectionReplaceSubject,
+    FinlandSnapshotLocalCoordinateStep,
+)
 from lawvm.substrate.roots import leaf_hash
 
 _OPERATION_DOMAIN: Final[str] = "lawvm.exact_node_replace_check.operation.v1"
@@ -60,6 +66,64 @@ def attrs_inclusive_payload_value_root(payload: IRNode) -> str:
             "tree": payload.to_jsonable_dict(),
         },
     )
+
+
+def check_finland_exact_replace_structural_frame(
+    *,
+    before_tree: IRNode,
+    after_tree: IRNode,
+    subject_path: AddressPath,
+    subject_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+) -> None:
+    """Check own ancestor fields, outer slot, and the complete complement.
+
+    Coordinates are local traversal evidence, never identity. Descendants of
+    the selected node are payload-owned; this relation establishes no legal
+    topology or provision continuity. Aggregate ancestor hashes may change.
+    """
+
+    if not subject_path or len(subject_coordinate) != len(subject_path):
+        raise ValueError("structural frame requires an exact selected path")
+    before_parent = before_tree
+    after_parent = after_tree
+    for (kind, label), coordinate in zip(
+        subject_path,
+        subject_coordinate,
+        strict=True,
+    ):
+        if (
+            type(coordinate) is not FinlandSnapshotLocalCoordinateStep
+            or coordinate.kind != kind
+            or (coordinate.label.value or "") != label
+        ):
+            raise ValueError("structural frame coordinate does not join native path")
+        if (
+            before_parent.kind != after_parent.kind
+            or before_parent.label != after_parent.label
+            or before_parent.text != after_parent.text
+            or before_parent.attrs != after_parent.attrs
+        ):
+            raise ValueError("structural frame changed an ancestor's own fields")
+        if len(before_parent.children) != len(after_parent.children):
+            raise ValueError("structural frame changed the outer child population")
+        matching_slots = tuple(
+            index
+            for index, node in enumerate(before_parent.children)
+            if node.kind.value == kind and (node.label or "") == label
+        )
+        if coordinate.sibling_ordinal > len(matching_slots):
+            raise ValueError("structural frame coordinate selects no existing slot")
+        selected_slot = matching_slots[coordinate.sibling_ordinal - 1]
+        for index, (before_child, after_child) in enumerate(
+            zip(before_parent.children, after_parent.children, strict=True)
+        ):
+            if index == selected_slot:
+                if before_child.kind != after_child.kind or before_child.label != after_child.label:
+                    raise ValueError("structural frame moved or relabeled the target slot")
+            elif before_child.to_jsonable_dict() != after_child.to_jsonable_dict():
+                raise ValueError("structural frame changed an unrelated subtree")
+        before_parent = before_parent.children[selected_slot]
+        after_parent = after_parent.children[selected_slot]
 
 
 def _path_json(path: AddressPath) -> list[list[str]]:
@@ -196,8 +260,10 @@ class ExactNodeReplaceSealRejected(Exception):
 
 def project_finland_exact_node_replace_transition(
     *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     operation_id: str,
     subject_path: tuple[tuple[str, str], ...],
+    subject_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
     payload_value_root: str,
     replace_action_root: str,
     before_state_root: str,
@@ -218,6 +284,12 @@ def project_finland_exact_node_replace_transition(
     helper string the sealing call site passed to the witnessed primitive.
     """
 
+    if type(subject) is not FinlandPlannedExactSectionReplaceSubject:
+        raise TypeError("planned exact Replace subject must be exactly typed")
+    if payload_value_root != subject.payload_value_root:
+        raise ValueError("payload root does not join planned subject")
+    if replace_action_root != subject.construction.replace_action_root:
+        raise ValueError("Replace action does not join planned subject")
     if type(operation_id) is not str or not operation_id or operation_id != operation_id.strip():
         raise ValueError("operation_id must be non-empty canonical text")
     if type(witness_helper) is not str or not witness_helper:
@@ -243,6 +315,12 @@ def project_finland_exact_node_replace_transition(
     )
 
     normalized_subject = _require_address_path(subject_path, field_name="subject_path")
+    check_finland_exact_replace_structural_frame(
+        before_tree=before_tree,
+        after_tree=after_tree,
+        subject_path=normalized_subject,
+        subject_coordinate=subject_coordinate,
+    )
 
     # The detached transition must be built from the SAME witnessed primitive
     # call that produced the landed or unchanged state.  Join the actual
@@ -437,8 +515,10 @@ def project_finland_exact_node_replace_transition(
 
 def require_checked_exact_node_replace_for_applied_seal(
     *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     operation_id: str,
     subject_path: tuple[tuple[str, str], ...],
+    subject_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
     payload_value_root: str,
     replace_action_root: str,
     before_state_root: str,
@@ -458,8 +538,10 @@ def require_checked_exact_node_replace_for_applied_seal(
     """
 
     transition = project_finland_exact_node_replace_transition(
+        subject=subject,
         operation_id=operation_id,
         subject_path=subject_path,
+        subject_coordinate=subject_coordinate,
         payload_value_root=payload_value_root,
         replace_action_root=replace_action_root,
         before_state_root=before_state_root,
@@ -481,8 +563,10 @@ def require_checked_exact_node_replace_for_applied_seal(
 
 def require_checked_exact_node_replace_for_no_write_seal(
     *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     operation_id: str,
     subject_path: tuple[tuple[str, str], ...],
+    subject_coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
     payload_value_root: str,
     replace_action_root: str,
     before_state_root: str,
@@ -506,8 +590,10 @@ def require_checked_exact_node_replace_for_no_write_seal(
     """
 
     transition = project_finland_exact_node_replace_transition(
+        subject=subject,
         operation_id=operation_id,
         subject_path=subject_path,
+        subject_coordinate=subject_coordinate,
         payload_value_root=payload_value_root,
         replace_action_root=replace_action_root,
         before_state_root=before_state_root,

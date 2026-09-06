@@ -39,7 +39,8 @@ from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_replace_transition import (
-    FinlandStructuralReplaceTransitionTerminal,
+    TransitionApplied,
+    TransitionBenignNoWrite,
 )
 
 
@@ -267,7 +268,7 @@ def _install_e2_forbidden_owner_sentinels(
 def test_e2_forbidden_owner_sentinels_raise_when_invoked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Packet §5.2 liveness: installed sentinels fail closed if consulted."""
+    """Forbidden-owner liveness: installed sentinels fail if consulted."""
 
     sentinels = _install_e2_forbidden_owner_sentinels(monkeypatch)
     assert len(sentinels) == len(_FORBIDDEN_OWNER_PATCHES)
@@ -351,12 +352,12 @@ def test_e2_primary_capture_projects_and_disposes_incumbent_loss() -> None:
     assert len(shadow.waves) == 1
     assert len(shadow.waves[0].attempt_records) == 2
     assert all(
-        outcome.terminal
+        type(computation.result)
         in {
-            FinlandStructuralReplaceTransitionTerminal.APPLIED,
-            FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
+            TransitionApplied,
+            TransitionBenignNoWrite,
         }
-        for outcome in bundle["sealed"].outcomes
+        for computation in bundle["sealed"].computations
     )
 
     # Without temporal enrichment: typed missing_history_field.

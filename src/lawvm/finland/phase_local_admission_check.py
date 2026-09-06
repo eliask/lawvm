@@ -33,8 +33,8 @@ from lawvm.substrate.roots import leaf_hash
 
 _ATTEMPT_DOMAIN = "fi.replace_attempt_account.v3"
 _POPULATION_DOMAIN = "fi.replace_attempt_population.v3"
-_ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v2"
-_ADMISSION_ATTEMPT_DOMAIN = "fi.replace_admission_attempt_account.v2"
+_ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v3"
+_ADMISSION_ATTEMPT_DOMAIN = "fi.replace_admission_attempt_account.v3"
 
 _NON_POSITIVE_EXACT_BINDING_TERMINALS = frozenset(
     {
@@ -59,7 +59,9 @@ def recompute_finland_phase_local_admission_decision_root(
     return leaf_hash(
         _ADMISSION_DOMAIN,
         {
-            "admitted": decision.admitted,
+            "subject_root": decision.subject.subject_root,
+            "transition_instant": decision.subject.transition_instant,
+            "terminal": decision.terminal.value,
             "rule_id": decision.rule_id,
             "reason_code": decision.reason_code,
             "required_proofs": list(decision.required_proofs),
@@ -76,6 +78,8 @@ def recompute_finland_replace_attempt_root(
     return leaf_hash(
         _ATTEMPT_DOMAIN,
         {
+            "subject_root": attempt.subject.subject_root,
+            "transition_instant": attempt.subject.transition_instant,
             "attempt_order": attempt.attempt_order,
             "label": attempt.label,
             "member_identity": attempt.member_identity,
@@ -129,6 +133,12 @@ def check_finland_phase_local_admission_decision(
         raise ValueError("rejected admission lacks required_proofs")
     if decision.admitted and decision.reason_code != "phase_local_admission_proofs_verified":
         raise ValueError("admitted decision has unexpected reason_code")
+    if (
+        not decision.admitted
+        and decision.reason_code
+        != f"phase_local_admission_{decision.terminal.value}"
+    ):
+        raise ValueError("non-admitted decision has unexpected reason_code")
     recomputed = recompute_finland_phase_local_admission_decision_root(decision)
     if recomputed != decision.decision_root:
         raise ValueError("admission decision_root does not recompute")
@@ -152,6 +162,7 @@ def check_finland_admission_attempt_account(
     if type(owning_attempt) is not FinlandReplaceAttemptAccount:
         raise TypeError("owning_attempt must be exactly FinlandReplaceAttemptAccount")
     admission_joins = (
+        ("subject", account.subject, owning_attempt.subject),
         ("member_identity", account.member_identity, owning_attempt.member_identity),
         ("member_effect_root", account.member_effect_root, owning_attempt.member_effect_root),
         ("binding_root", account.binding_root, owning_attempt.binding.binding_root),
@@ -170,12 +181,13 @@ def check_finland_admission_attempt_account(
     expected_reason = (
         "phase_local_admission_proofs_verified"
         if account.terminal is FinlandAdmissionAttemptTerminal.ADMITTED
-        else "phase_local_admission_proofs_missing"
+        else f"phase_local_admission_{account.terminal.value}"
     )
     if account.reason_code != expected_reason:
         raise ValueError("admission attempt terminal has an unexpected reason")
     decision = FinlandPhaseLocalAdmissionDecision(
-        admitted=account.terminal is FinlandAdmissionAttemptTerminal.ADMITTED,
+        subject=account.subject,
+        terminal=account.terminal,
         rule_id=account.rule_id,
         reason_code=account.reason_code,
         required_proofs=account.required_proofs,
@@ -186,6 +198,8 @@ def check_finland_admission_attempt_account(
     expected_evidence = leaf_hash(
         _ADMISSION_ATTEMPT_DOMAIN,
         {
+            "subject_root": account.subject.subject_root,
+            "transition_instant": account.subject.transition_instant,
             "terminal": account.terminal.value,
             "rule_id": account.rule_id,
             "mode": account.mode,
@@ -224,7 +238,10 @@ def check_finland_replace_attempt_account(
     if attempt.candidate_after_state_root is not None:
         _require_hash(attempt.candidate_after_state_root, "candidate_after_state_root")
     if attempt.idempotence_account is not None:
-        check_finland_exact_replace_idempotence_account(attempt.idempotence_account)
+        check_finland_exact_replace_idempotence_account(
+            attempt.idempotence_account,
+            subject=attempt.subject,
+        )
         if attempt.idempotence_account.member_identity != attempt.member_identity:
             raise ValueError("idempotence account does not join attempt member")
         if attempt.idempotence_account.member_effect_root != attempt.member_effect_root:
@@ -298,17 +315,36 @@ def check_finland_replace_attempt_account(
             attempt.binding.terminal not in _NON_POSITIVE_EXACT_BINDING_TERMINALS
         ):
             raise ValueError("binding_rejected terminal/binding mismatch")
-    elif attempt.terminal is FinlandReplaceAttemptTerminal.ADMISSION_REJECTED:
+    elif attempt.terminal in {
+        FinlandReplaceAttemptTerminal.ADMISSION_REJECTED,
+        FinlandReplaceAttemptTerminal.ADMISSION_WITHHELD,
+        FinlandReplaceAttemptTerminal.ADMISSION_UNAVAILABLE,
+        FinlandReplaceAttemptTerminal.ADMISSION_CONTRADICTED,
+    }:
         if attempt.admission_decision_root is None:
-            raise ValueError("admission_rejected requires admission evidence")
-        if attempt.admission_reason_code != "phase_local_admission_proofs_missing":
-            raise ValueError("admission_rejected has unexpected admission reason")
+            raise ValueError("non-admitted attempt requires admission evidence")
+        expected_reason = {
+            FinlandReplaceAttemptTerminal.ADMISSION_REJECTED: (
+                "phase_local_admission_rejected"
+            ),
+            FinlandReplaceAttemptTerminal.ADMISSION_WITHHELD: (
+                "phase_local_admission_withheld"
+            ),
+            FinlandReplaceAttemptTerminal.ADMISSION_UNAVAILABLE: (
+                "phase_local_admission_unavailable"
+            ),
+            FinlandReplaceAttemptTerminal.ADMISSION_CONTRADICTED: (
+                "phase_local_admission_contradicted"
+            ),
+        }[attempt.terminal]
+        if attempt.admission_reason_code != expected_reason:
+            raise ValueError("non-admitted attempt has unexpected admission reason")
         if not attempt.admission_required_proofs:
-            raise ValueError("admission_rejected lacks required proofs")
+            raise ValueError("non-admitted attempt lacks required proofs")
         if not unchanged:
-            raise ValueError("admission_rejected must prove unchanged state")
+            raise ValueError("non-admitted attempt must prove unchanged state")
         if attempt.candidate_after_state_root is not None:
-            raise ValueError("admission_rejected carries candidate after evidence")
+            raise ValueError("non-admitted attempt carries candidate after evidence")
     elif attempt.terminal is FinlandReplaceAttemptTerminal.FAILED_BEFORE:
         if not unchanged:
             raise ValueError("failed_before must prove unchanged state")

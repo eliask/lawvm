@@ -10,10 +10,6 @@ stored on the binding account.
 
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffect
 
 from lawvm.core.ir import IRNode
 from lawvm.core.occupancy import OccupancyClass, OccupancyPolicy
@@ -30,10 +26,9 @@ from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBindingTerminal,
     FinlandExactPrestateEligibilityTerminal,
     FinlandExactPrestateEnvelopeUniverse,
-    FinlandExactPrestateEnvelopeOrigin,
     FinlandExactPrestateOccupancyProfile,
-    FinlandExactPrestatePlanMembershipStatus,
     FinlandExactPrestatePlanningEnvelope,
+    FinlandPlannedExactSectionReplaceSubject,
     FinlandExactPrestateScopeDisposition,
     FinlandExactPrestateScopeProfile,
     FinlandExactPrestateTargetKindDisposition,
@@ -56,27 +51,36 @@ _NON_ADDRESS_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
 
 
 def recompute_finland_exact_prestate_operation_identity(
-    member: "FinlandAmendmentMemberEffect",
+    subject: FinlandPlannedExactSectionReplaceSubject,
 ) -> str:
-    """Recompute operation identity from source-owned exact-prestate facts."""
+    """Recompute operation identity from the planned exact subject."""
 
-    replace_action_root = member.replace_action_root
-    if replace_action_root is None:
-        replace_action_root = _ZERO_HASH
     return leaf_hash(
-        "fi.exact_prestate_operation_identity.v1",
+        "fi.exact_prestate_operation_identity.v2",
         {
-            "member_identity": member.member_identity,
-            "member_effect_root": member.effect_root,
-            "replace_action_root": replace_action_root,
-            "label": member.label,
+            "subject_root": subject.subject_root,
+            "plan_member_ref": subject.plan_member.member_ref,
+            "occurrence_id": subject.compiled_occurrence.occurrence_id,
+            "replace_action_root": subject.construction.replace_action_root,
+            "target": {
+                "root": subject.target.address.root,
+                "path": [list(step) for step in subject.target.address.path],
+                "ordinals": [
+                    list(pair) for pair in subject.target.address.ordinals
+                ],
+                "special": (
+                    subject.target.address.special.value
+                    if subject.target.address.special is not None
+                    else None
+                ),
+            },
         },
     )
 
 
 def recompute_finland_exact_prestate_transaction_identity(
     *,
-    member_effect_root: str,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     state_revision: int,
     prestate_snapshot_root: str,
     attempt_order: int,
@@ -84,9 +88,10 @@ def recompute_finland_exact_prestate_transaction_identity(
     """Recompute transaction identity from typed binding coordinates."""
 
     return leaf_hash(
-        "fi.exact_prestate_transaction_identity.v1",
+        "fi.exact_prestate_transaction_identity.v2",
         {
-            "member_effect_root": member_effect_root,
+            "subject_root": subject.subject_root,
+            "transition_instant": subject.transition_instant,
             "state_revision": state_revision,
             "prestate_snapshot_root": prestate_snapshot_root,
             "attempt_order": attempt_order,
@@ -130,6 +135,7 @@ def _envelope_root(envelope: FinlandExactPrestatePlanningEnvelope) -> str:
         _ENVELOPE_DOMAIN,
         {
             "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
+            "subject_root": envelope.subject.subject_root,
             "affected_work_id": envelope.affected_work_id,
             "member_identity": envelope.member_identity,
             "member_effect_root": envelope.member_effect_root,
@@ -141,8 +147,6 @@ def _envelope_root(envelope: FinlandExactPrestatePlanningEnvelope) -> str:
             "target_kind_profile": envelope.target_kind_profile.value,
             "scope_profile": envelope.scope_profile.value,
             "occupancy_profile": envelope.occupancy_profile.value,
-            "origin": envelope.origin.value,
-            "plan_membership_status": envelope.plan_membership_status.value,
             "target_label": envelope.target_label,
             "nonclaims": FINLAND_EXACT_PRESTATE_CLOSED_PROFILE_NONCLAIMS,
         },
@@ -246,10 +250,13 @@ def recompute_finland_exact_prestate_binding_root(
         _BINDING_DOMAIN,
         {
             "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
+            "subject_root": binding.subject.subject_root,
+            "transition_instant": binding.subject.transition_instant,
             "label": binding.label,
             "member_identity": binding.member_identity,
             "member_effect_root": binding.member_effect_root,
             "affected_work_id": binding.affected_work_id,
+            "attempt_order": binding.attempt_order,
             "state_revision": binding.state_revision,
             "prestate_snapshot_root": binding.prestate_snapshot_root,
             "prestate_node_count": binding.prestate_node_count,
@@ -494,6 +501,8 @@ def _check_envelope(
     _require_hash(envelope.envelope_root, "planning_envelope.envelope_root")
     if envelope.envelope_root != _envelope_root(envelope):
         raise ValueError("planning envelope root does not close envelope fields")
+    if envelope.subject != binding.subject:
+        raise ValueError("planning envelope subject does not join binding")
     if envelope.affected_work_id != binding.affected_work_id:
         raise ValueError("planning envelope affected work does not join binding")
     if envelope.member_identity != binding.member_identity:
@@ -518,10 +527,6 @@ def _check_envelope(
         raise ValueError("unsupported exact-prestate scope profile")
     if envelope.occupancy_profile is not FinlandExactPrestateOccupancyProfile.SAME_SLOT_SUBSTANTIVE:
         raise ValueError("unsupported exact-prestate occupancy profile")
-    if envelope.origin is not FinlandExactPrestateEnvelopeOrigin.DIRECT_SOURCE_ORDER_TRANSITION:
-        raise ValueError("unsupported exact-prestate envelope origin")
-    if envelope.plan_membership_status is not FinlandExactPrestatePlanMembershipStatus.NOT_COMPUTED:
-        raise ValueError("unsupported exact-prestate plan-membership status")
 
 
 def _check_detached_rows(binding: FinlandExactPrestateBinding) -> None:
@@ -659,6 +664,18 @@ def check_finland_exact_prestate_binding(
     _require_hash(binding.occupancy_root, "occupancy_root")
     _require_hash(binding.operation_identity, "operation_identity")
     _require_hash(binding.transaction_identity, "transaction_identity")
+    if (
+        binding.operation_identity
+        != recompute_finland_exact_prestate_operation_identity(binding.subject)
+    ):
+        raise ValueError("operation identity does not join planned subject")
+    if binding.transaction_identity != recompute_finland_exact_prestate_transaction_identity(
+        subject=binding.subject,
+        state_revision=binding.state_revision,
+        prestate_snapshot_root=binding.prestate_snapshot_root,
+        attempt_order=binding.attempt_order,
+    ):
+        raise ValueError("transaction identity does not join subject and prestate")
     _check_envelope(binding=binding, envelope=supplied_envelope)
     _check_detached_rows(binding)
 

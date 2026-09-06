@@ -8,7 +8,7 @@ cutover, public schema freeze, or Core promotion.  B remains serving.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, cast
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -30,14 +30,16 @@ from lawvm.finland.structural_replace_transition import (
     FinlandStructuralReplaceTransitionContext,
     FinlandStructuralReplaceTransitionLiveWitness,
     FinlandStructuralReplaceTransitionOutcome,
-    FinlandStructuralReplaceTransitionTerminal,
+    FinlandStructuralReplaceTransitionResult,
+    TransitionApplied,
+    TransitionBenignNoWrite,
+    TransitionUnavailable,
 )
 from lawvm.finland.phase_local_admission import (
     FinlandReplaceAttemptAccount,
 )
 from lawvm.finland.structural_replace_transition_check import (
     check_finland_structural_replace_outcome_against_attempt,
-    check_finland_structural_replace_transition_step,
 )
 from lawvm.substrate.roots import leaf_hash
 
@@ -484,13 +486,13 @@ class FinlandE2CaptureBuffer:
 
 
 def _attempt_disposition_for(
-    terminal: FinlandStructuralReplaceTransitionTerminal,
+    result: FinlandStructuralReplaceTransitionResult,
 ) -> FinlandE2AttemptDisposition:
-    if terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
+    if type(result) is TransitionApplied:
         return FinlandE2AttemptDisposition.APPLIED
-    if terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
+    if type(result) is TransitionBenignNoWrite:
         return FinlandE2AttemptDisposition.NO_WRITE
-    if terminal is FinlandStructuralReplaceTransitionTerminal.UNAVAILABLE:
+    if type(result) is TransitionUnavailable:
         return FinlandE2AttemptDisposition.UNAVAILABLE
     return FinlandE2AttemptDisposition.REJECTED
 
@@ -518,6 +520,7 @@ def record_finland_e2_transition_capture(
     buffer: FinlandE2CaptureBuffer,
     *,
     member: FinlandAmendmentMemberEffect,
+    result: FinlandStructuralReplaceTransitionResult,
     outcome: FinlandStructuralReplaceTransitionOutcome,
     attempt: FinlandReplaceAttemptAccount,
     before_tree: IRNode | None,
@@ -554,12 +557,19 @@ def record_finland_e2_transition_capture(
         raise ValueError("E2 member does not join the checked member-effect population")
     if outcome.attempt_order != len(buffer.attempt_records):
         raise ValueError("E2 transition sequence order is not contiguous")
-    next_before_root, next_revision = check_finland_structural_replace_transition_step(
-        context=buffer.transition_context,
-        expected_before_state_root=buffer.next_expected_before_state_root,
-        expected_state_revision=buffer.next_expected_state_revision,
-        outcome=outcome,
-        attempt=attempt,
+    if result.outcome != outcome:
+        raise ValueError("E2 result does not join transition outcome")
+    if outcome.before_state_root != buffer.next_expected_before_state_root:
+        raise ValueError("E2 outcome prestate does not join checked sequence")
+    if outcome.state_revision != buffer.next_expected_state_revision:
+        raise ValueError("E2 outcome revision does not join checked sequence")
+    next_before_root = (
+        outcome.after_state_root
+        if type(result) is TransitionApplied
+        else outcome.before_state_root
+    )
+    next_revision = buffer.next_expected_state_revision + (
+        1 if type(result) is TransitionApplied else 0
     )
     check_finland_structural_replace_outcome_against_attempt(
         member=member,
@@ -569,7 +579,7 @@ def record_finland_e2_transition_capture(
         live_witness=live_witness,
     )
 
-    attempt_disp = _attempt_disposition_for(outcome.terminal)
+    attempt_disp = _attempt_disposition_for(result)
     attempt_record = FinlandE2AttemptRecord(
         attempt_order=outcome.attempt_order,
         label=outcome.label,
@@ -588,13 +598,10 @@ def record_finland_e2_transition_capture(
         },
     )
 
-    if outcome.terminal not in {
-        FinlandStructuralReplaceTransitionTerminal.APPLIED,
-        FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
-    }:
+    if type(result) not in {TransitionApplied, TransitionBenignNoWrite}:
         non_indexed = FinlandE2NonIndexedConsequence(
             consequence_identity=consequence_identity,
-            reason_code=f"terminal_{outcome.terminal.value}",
+            reason_code=f"terminal_{type(result).__name__}",
             owning_plane="evidence",
             detail=outcome.detail[:400],
         )
@@ -630,8 +637,9 @@ def record_finland_e2_transition_capture(
         return
 
     before_node, after_node = check_finland_exact_replace_live_witness(
+        subject=outcome.subject,
         member=member,
-        outcome=outcome,
+        result=cast(TransitionApplied | TransitionBenignNoWrite, result),
         before_tree=before_tree,
         after_tree=after_tree,
         live_witness=live_witness,
@@ -656,7 +664,7 @@ def record_finland_e2_transition_capture(
         state_profile="after_section",
     )
 
-    if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
+    if type(result) is TransitionBenignNoWrite:
         buffer.non_indexed.append(
             FinlandE2NonIndexedConsequence(
                 consequence_identity=consequence_identity,

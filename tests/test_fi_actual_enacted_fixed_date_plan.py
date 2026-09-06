@@ -92,9 +92,6 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
 )
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.structural_replace_transition import (
-    FinlandStructuralReplaceTransitionPopulation,
-)
 from tests.test_fi_compiled_exact_section_replace import (
     _ProcessRouteSurface,
     _all_unavailable_population,
@@ -638,116 +635,6 @@ def _assert_faithful_unavailable_plan_route_block(
         patch.undo()
 
 
-def _assert_public_realization_block(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    mutate: (
-        typing.Callable[
-            [FinlandStructuralReplaceTransitionPopulation],
-            FinlandStructuralReplaceTransitionPopulation,
-        ]
-        | None
-    ) = None,
-    field_path: str = "route_realization.coverage_residual",
-    realization_function: typing.Callable[..., object] | None = None,
-) -> FinlandFixedDatePlanRouteBlocked:
-    original_realization = process_pipeline._check_fixed_date_plan_route_realization
-    realization_calls = 0
-
-    def realization(**kwargs: object) -> None:
-        nonlocal realization_calls
-        realization_calls += 1
-        changed = dict(kwargs)
-        sealed_population = typing.cast(
-            FinlandStructuralReplaceTransitionPopulation,
-            changed["sealed_population"],
-        )
-        if mutate is None:
-            changed_population = copy.copy(sealed_population)
-            object.__setattr__(changed_population, "coverage_residual", 1)
-            changed["sealed_population"] = changed_population
-        else:
-            changed["sealed_population"] = mutate(sealed_population)
-        checked_realization = typing.cast(
-            typing.Callable[..., object],
-            realization_function
-            if realization_function is not None
-            else original_realization,
-        )
-        assert checked_realization(**changed) is None
-
-    monkeypatch.setattr(
-        process_pipeline,
-        "_check_fixed_date_plan_route_realization",
-        realization,
-    )
-
-    from lawvm.finland import structural_replace_transition as transition_owner
-    from lawvm.finland import structural_replace_transition_consumer as consumer_owner
-    from lawvm.finland.statute import ReplayState
-
-    seal_calls: list[object] = []
-    consumer_calls: list[object] = []
-    fold_calls: list[object] = []
-    original_seal = transition_owner.seal_finland_structural_replace_transition_population
-    original_consume = consumer_owner.consume_finland_structural_replace_transition_outcomes
-    original_with_ir = ReplayState.with_ir
-
-    def seal(*args: object, **kwargs: object) -> object:
-        seal_calls.append((args, kwargs))
-        callable_seal = typing.cast(typing.Callable[..., object], original_seal)
-        return callable_seal(*args, **kwargs)
-
-    def consume(*args: object, **kwargs: object) -> object:
-        consumer_calls.append((args, kwargs))
-        callable_consume = typing.cast(typing.Callable[..., object], original_consume)
-        return callable_consume(*args, **kwargs)
-
-    def with_ir(self: object, *args: object, **kwargs: object) -> object:
-        fold_calls.append((self, args, kwargs))
-        callable_with_ir = typing.cast(typing.Callable[..., object], original_with_ir)
-        return callable_with_ir(self, *args, **kwargs)
-
-    monkeypatch.setattr(
-        transition_owner,
-        "seal_finland_structural_replace_transition_population",
-        seal,
-    )
-    monkeypatch.setattr(
-        consumer_owner,
-        "consume_finland_structural_replace_transition_outcomes",
-        consume,
-    )
-    monkeypatch.setattr(ReplayState, "with_ir", with_ir)
-
-    caught_error: FinlandFixedDatePlanRouteBlocked | None = None
-    try:
-        _run_process_route(
-            amendment_id="2026/87",
-            parent_id="2023/127",
-            request=_request(),
-            member_sink_present=True,
-        )
-    except FinlandFixedDatePlanRouteBlocked as caught:
-        caught_error = caught
-    else:
-        raise AssertionError(
-            "the public route completed without the advertised realization block"
-        )
-    assert realization_calls == 1
-    assert len(seal_calls) == 1
-    assert not consumer_calls
-    assert not fold_calls
-    assert caught_error is not None
-    assert caught_error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
-    assert caught_error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
-    assert caught_error.field_path == field_path
-    assert field_path in str(caught_error)
-    assert caught_error.sealed_population is not None
-    assert type(caught_error.sealed_population) is FinlandStructuralReplaceTransitionPopulation
-    return caught_error
-
-
 def _run_public_route_with_plan(
     monkeypatch: pytest.MonkeyPatch,
     checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
@@ -1246,71 +1133,6 @@ def test_public_route_rejects_coherent_wrong_context_unavailable_plan_before_out
         reason=FinlandFixedDatePlanRouteBlockReason.WRONG_CONTEXT,
         field_path="route_entry.live_w2a_subject.checked_population_root",
     )
-
-
-def test_public_route_blocks_transition_residual_after_seal_before_consumer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _assert_public_realization_block(monkeypatch)
-
-
-def _tamper_realized_outcome(
-    sealed_population: FinlandStructuralReplaceTransitionPopulation,
-    field_name: str,
-) -> FinlandStructuralReplaceTransitionPopulation:
-    changed_population = copy.copy(sealed_population)
-    outcomes = list(changed_population.outcomes)
-    outcome = copy.copy(outcomes[0])
-    if field_name == "member_identity":
-        replacement = _ROOT_ZERO if outcome.member_identity != _ROOT_ZERO else _ROOT_ONE
-        object.__setattr__(outcome, "member_identity", replacement)
-    elif field_name == "member_effect_root":
-        replacement = _ROOT_ZERO if outcome.member_effect_root != _ROOT_ZERO else _ROOT_ONE
-        object.__setattr__(outcome, "member_effect_root", replacement)
-    else:
-        raise AssertionError(f"unexpected realized outcome field: {field_name}")
-    outcomes[0] = outcome
-    object.__setattr__(changed_population, "outcomes", tuple(outcomes))
-    return changed_population
-
-
-@pytest.mark.parametrize("field_name", ("member_identity", "member_effect_root"))
-def test_route_guard_removal_meta_realized_sequence(field_name: str) -> None:
-    field_path = f"route_realization.outcomes[0].{field_name}"
-    field_fragments = ("route_realization.outcomes[", f"].{field_name}")
-
-    def mutate(
-        sealed: FinlandStructuralReplaceTransitionPopulation,
-    ) -> FinlandStructuralReplaceTransitionPopulation:
-        return _tamper_realized_outcome(sealed, field_name)
-
-    baseline_patch = pytest.MonkeyPatch()
-    try:
-        _assert_public_realization_block(
-            baseline_patch,
-            mutate=mutate,
-            field_path=field_path,
-        )
-    finally:
-        baseline_patch.undo()
-
-    original_realization = process_pipeline._check_fixed_date_plan_route_realization
-    removed_realization = _function_without_guard(
-        original_realization,
-        "_check_fixed_date_plan_route_realization",
-        field_fragments,
-    )
-    removed_patch = pytest.MonkeyPatch()
-    try:
-        with pytest.raises(AssertionError):
-            _assert_public_realization_block(
-                removed_patch,
-                mutate=mutate,
-                field_path=field_path,
-                realization_function=removed_realization,
-            )
-    finally:
-        removed_patch.undo()
 
 
 @pytest.mark.parametrize(

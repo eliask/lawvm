@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.structural_replace_transition_consumer import (
         FinlandStructuralReplaceConsumerAccount,
+        FinlandStructuralReplaceConsumerBlocked,
     )
     from lawvm.finland.e2_shadow_history import FinlandE2ShadowHistory
     from lawvm.finland.actual_enacted_fixed_date_plan import (
@@ -270,6 +271,7 @@ class FinlandFixedDatePlanRouteBlocked(RuntimeError):
     field_path: str
     detail: str
     sealed_population: "FinlandStructuralReplaceTransitionPopulation | None"
+    consumer_blocked: "FinlandStructuralReplaceConsumerBlocked | None"
 
     def __init__(
         self,
@@ -280,17 +282,18 @@ class FinlandFixedDatePlanRouteBlocked(RuntimeError):
         field_path: str,
         detail: str,
         sealed_population: "FinlandStructuralReplaceTransitionPopulation | None" = None,
+        consumer_blocked: "FinlandStructuralReplaceConsumerBlocked | None" = None,
     ) -> None:
         if type(reason) is not FinlandFixedDatePlanRouteBlockReason:
             raise TypeError("fixed-date route block reason must be exactly typed")
         for value, name in ((field_path, "field_path"), (detail, "detail")):
             if type(value) is not str or not value or value != value.strip():
                 raise TypeError(f"{name} must be non-empty stripped text")
-        if (
-            reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
-        ) != (sealed_population is not None):
+        if (reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS) != (
+            sealed_population is not None and consumer_blocked is not None
+        ):
             raise TypeError(
-                "a sealed population is carried only for transition residuals"
+                "transition residuals require sealed and blocked consumer accounts"
             )
         if sealed_population is not None:
             from lawvm.finland.structural_replace_transition import (
@@ -301,12 +304,20 @@ class FinlandFixedDatePlanRouteBlocked(RuntimeError):
                 raise TypeError(
                     "sealed population must be exactly typed for transition residuals"
                 )
+        if consumer_blocked is not None:
+            from lawvm.finland.structural_replace_transition_consumer import (
+                FinlandStructuralReplaceConsumerBlocked,
+            )
+
+            if type(consumer_blocked) is not FinlandStructuralReplaceConsumerBlocked:
+                raise TypeError("consumer_blocked must be exactly typed")
         self.checked_handoff = checked_handoff
         self.checked_plan = checked_plan
         self.reason = reason
         self.field_path = field_path
         self.detail = detail
         self.sealed_population = sealed_population
+        self.consumer_blocked = consumer_blocked
         super().__init__(
             f"{self.diagnostic_code}:{reason.value}:{field_path}:{detail}"
         )

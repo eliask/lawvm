@@ -261,8 +261,8 @@ _ACCEPTED_BASE_87 = {
     "state_root": "fb5903e67131c115ad142649101c6bc65bc3c25ae75fa04ee858a614363c937b",
     "state_root_value": "sha256:13fb3896d4e9da95ed9b06a96b23b1312cfc72e828628bc97271567463c71335",
     "temporal_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "transition_consumers": "72eb9e8788df4debdd62db75fc7142606115c1ffb7a3aa66b57f53015f329539",
-    "transition_populations": "e7a165eceb4ffc359b4b7b32e47aeda4a97c98eac01aab33a62c353160f54127",
+    "transition_consumers": "66468695e3872baa033801215f3dcc045e6e12ae9f8fff859e156ac88c88a8c1",
+    "transition_populations": "98820ebb52740a08deb3b1f1ad5cbd269152e0f86752554827578c29e4751ac1",
     "versions": "1655639eda23e24be4837d5cf4471450efa2ecdb330e8bbe58c1d036e247b0b4",
 }
 
@@ -280,8 +280,8 @@ _ACCEPTED_BASE_100 = {
     "state_root": "1d2ab68d83a41bbe045773519f729547866310cc56c937f1dfe071bd684dc163",
     "state_root_value": "sha256:a07ce53c77288bed2ff7278884ce813ebd1037b66274f155afb6a6061269e963",
     "temporal_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "transition_consumers": "f5f8f29f3823969702f2355ae9f6b93136508141e73255001cc63975c2ae7b7e",
-    "transition_populations": "9e7a2bc60265c12842cc8d0a6e6b9a6f36533baff527d9ec9ecde680da3c37d7",
+    "transition_consumers": "40b465dcc9df990cee312b19b62fd23502fb8e848e1b4056ef041d19bf8416ca",
+    "transition_populations": "b50df5a942745bf9cd16974ce94c843d5b2a0891695b11626645ddb0dc19d251",
     "versions": "a08cd930f8d1c193fe1930f436a65048d1bb505495349937500d96658989c9df",
 }
 
@@ -292,7 +292,7 @@ _ACCEPTED_BASE_PROJECTIONS = {
     },
     ("2026/87", True): {
         **_ACCEPTED_BASE_87,
-        "e2_shadow_histories": "40506b761ecbea6153b5c14aff4b26f5e2a084990ed3c61e4ec6fa64f8e171ea",
+        "e2_shadow_histories": "22e2e0a1342f463a6dbe79d87ffbd0b92ede2156bb418fd7e992580e91616f90",
     },
     ("2026/100", False): {
         **_ACCEPTED_BASE_100,
@@ -300,7 +300,7 @@ _ACCEPTED_BASE_PROJECTIONS = {
     },
     ("2026/100", True): {
         **_ACCEPTED_BASE_100,
-        "e2_shadow_histories": "61ffcb0b2850698977c257e6fa461dfca9f7e59115a18e55eeb45a95c9deab1b",
+        "e2_shadow_histories": "3f932e757ad9c3897bca0551065059e5bca17d0f99f73c9991e1ae83720f3cf7",
     },
 }
 
@@ -1160,10 +1160,11 @@ def test_selected_route_invocation_census_has_one_entry_per_owned_stage(
     assert sealed.coverage_total == len(planned.members)
     assert sealed.coverage_residual == 0
     assert sealed.coverage_applied_or_no_write == sealed.coverage_total
-    for index, (member, outcome) in enumerate(
-        zip(planned.members, sealed.outcomes, strict=True)
+    for index, (member, computation) in enumerate(
+        zip(planned.members, sealed.computations, strict=True)
     ):
         terminal = live_positive[index]
+        outcome = computation.result.outcome
         assert outcome.attempt_order == index
         assert outcome.member_identity == terminal.source_relation.member_effect.member_identity
         assert outcome.member_effect_root == terminal.source_relation.member_effect.effect_root

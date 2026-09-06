@@ -11,10 +11,11 @@ permit.  ``ReplayState`` / cache / session / object identity are operational
 route facts only and are never the prestate subject.
 """
 
+from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
 from lawvm.core.ir import IRNode, LegalAddress
@@ -27,14 +28,37 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
     FinlandAmendmentMemberEffect,
+    _payload_value_root,
+)
+from lawvm.finland.actual_enacted_fixed_date_plan import (
+    FinlandActualEnactedFixedDateClosedInput,
+    FinlandActualEnactedFixedDatePlan,
+    FinlandActualEnactedFixedDatePlanMember,
+)
+from lawvm.finland.compiled_exact_section_replace import (
+    CompiledExactSectionReplace,
+    FinlandCompiledExactSectionReplaceConstruction,
+    FinlandCompiledExactSectionReplaceOccurrence,
+)
+from lawvm.finland.johtolause.source_expression_population import (
+    source_expression_member_root,
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
+
+if TYPE_CHECKING:
+    from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
+        FinlandCheckedActualEnactedFixedDatePlan,
+    )
+    from lawvm.finland.process_result_builder import (
+        FinlandCheckedCompiledExactSectionReplace,
+    )
 
 _BINDING_DOMAIN = "fi.exact_prestate_binding.v3"
 _CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v3"
 _OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v3"
 _ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v3"
+_SUBJECT_DOMAIN = "fi.planned_exact_section_replace_subject.v1"
 _ZERO_HASH = "sha256:" + ("00" * 32)
 
 # Structural publisher wrappers remain in snapshot-local coordinates but are
@@ -130,18 +154,6 @@ class FinlandExactPrestateOccupancyProfile(StrEnum):
     SAME_SLOT_SUBSTANTIVE = "same_slot_substantive"
 
 
-class FinlandExactPrestateEnvelopeOrigin(StrEnum):
-    """Origin of the bounded first-profile envelope."""
-
-    DIRECT_SOURCE_ORDER_TRANSITION = "direct_source_order_transition"
-
-
-class FinlandExactPrestatePlanMembershipStatus(StrEnum):
-    """Whether an effective-time plan owner has checked membership."""
-
-    NOT_COMPUTED = "not_computed"
-
-
 @dataclass(frozen=True, slots=True)
 class FinlandExactPrestateSectionLabel:
     """Explicit denominator label, including an unlabeled occurrence."""
@@ -167,15 +179,268 @@ def _section_label(value: str | None) -> FinlandExactPrestateSectionLabel:
     return FinlandExactPrestateSectionLabel(value=value)
 
 
+def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
+    if type(address) is not LegalAddress:
+        raise TypeError("subject address must be exactly LegalAddress")
+    return {
+        "root": address.root,
+        "path": [list(step) for step in address.path],
+        "ordinals": [list(pair) for pair in address.ordinals],
+        "special": address.special.value if address.special is not None else None,
+    }
+
+
+def _subject_plan_member_projection(
+    member: FinlandActualEnactedFixedDatePlanMember,
+) -> dict[str, JsonValue]:
+    return {
+        "member_ref": member.member_ref,
+        "occurrence_id": member.occurrence_id,
+        "replace_action_root": member.replace_action_root,
+        "affecting_work_id": member.affecting_work_id,
+        "affected_work_id": member.affected_work_id,
+        "write_region": {"address": _address_projection(member.write_region.address)},
+        "source_member_order": member.source_member_order,
+        "effective_date": member.effective_date,
+    }
+
+
+def _subject_occurrence_projection(
+    occurrence: FinlandCompiledExactSectionReplaceOccurrence,
+) -> dict[str, JsonValue]:
+    construction = occurrence.construction
+    source = occurrence.source
+    physical_occurrence = source.formula_account.occurrence
+    if physical_occurrence is None:
+        raise ValueError("planned occurrence requires its physical source occurrence")
+    return {
+        "occurrence_id": occurrence.occurrence_id,
+        "source_order": source.member.source_order,
+        "source_member_root": source_expression_member_root(source.member),
+        "coordinate_quote_hash": source.coordinate.quote_hash,
+        "formula_physical_occurrence_id": physical_occurrence.physical_occurrence_id,
+        "source_witness_record_leaf_hash": source.formula_account.source_witness_record_leaf_hash,
+        "affecting_work_id": source.request.affecting_work_id,
+        "affected_work_id": construction.affected_work_id,
+        "target": _address_projection(construction.target.address),
+        "payload_value_root": construction.payload_value_root,
+        "replace_action_root": construction.replace_action_root,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandPlannedExactSectionReplaceSubject:
+    """One checked-plan member joined to its exact compiled Replace occurrence.
+
+    The subject is the local ownership boundary for the mutable compiled
+    payload.  It stores an immutable attrs-inclusive snapshot and only the
+    checked nominal source carriers needed for independent joins; later
+    execution must consume the snapshot and checked construction, never a
+    caller-owned payload alias.
+    """
+
+    plan_member: FinlandActualEnactedFixedDatePlanMember
+    compiled_occurrence: FinlandCompiledExactSectionReplaceOccurrence
+    closed_input_root: str
+    plan_value_root: str
+    plan_account_root: str
+    transition_instant: str
+    payload_snapshot: ImmutableIRStateSnapshot
+    subject_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    @classmethod
+    def from_checked_inputs(
+        cls,
+        *,
+        checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+        checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+        plan_member: FinlandActualEnactedFixedDatePlanMember,
+        compiled_occurrence: FinlandCompiledExactSectionReplaceOccurrence,
+    ) -> "FinlandPlannedExactSectionReplaceSubject":
+        """Build from the exact locally checked plan and W2A handoff bodies."""
+
+        from lawvm.finland.actual_enacted_fixed_date_plan import Produced
+        from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
+            FinlandCheckedActualEnactedFixedDatePlan,
+        )
+        from lawvm.finland.process_result_builder import (
+            FinlandCheckedCompiledExactSectionReplace,
+        )
+
+        if type(checked_plan) is not FinlandCheckedActualEnactedFixedDatePlan:
+            raise TypeError(
+                "checked_plan must be exactly FinlandCheckedActualEnactedFixedDatePlan"
+            )
+        if type(checked_handoff) is not FinlandCheckedCompiledExactSectionReplace:
+            raise TypeError(
+                "checked_handoff must be exactly FinlandCheckedCompiledExactSectionReplace"
+            )
+        product = checked_plan.product
+        if type(product) is not Produced:
+            raise ValueError("planned subject requires a Produced checked plan")
+        plan = product.plan
+        if type(plan) is not FinlandActualEnactedFixedDatePlan:
+            raise TypeError("checked plan product must carry the exact plan species")
+        matching_members = tuple(
+            member
+            for member in plan.members
+            if member.occurrence_id == plan_member.occurrence_id
+            and member.replace_action_root == plan_member.replace_action_root
+        )
+        if matching_members != (plan_member,):
+            raise ValueError(
+                "planned subject member is not one exact occurrence/action plan member"
+            )
+        if len(plan.waves) != 1:
+            raise ValueError("planned subject requires the sole checked plan wave")
+        wave = plan.waves[0]
+        if wave.member_refs != tuple(member.member_ref for member in plan.members):
+            raise ValueError("planned subject wave does not cover checked members in order")
+        if wave.effective_dates != (plan_member.effective_date,):
+            raise ValueError("planned subject instant does not join the sole wave")
+        if (
+            checked_plan.closed_input.law_wide_effective_date
+            != plan_member.effective_date
+        ):
+            raise ValueError("planned subject instant does not join closed law-wide date")
+        matching_terminals = tuple(
+            terminal
+            for terminal in checked_handoff.account.member_terminals
+            if type(terminal) is CompiledExactSectionReplace
+            and terminal.occurrence.occurrence_id == plan_member.occurrence_id
+            and terminal.occurrence.construction.replace_action_root
+            == plan_member.replace_action_root
+        )
+        if len(matching_terminals) != 1:
+            raise ValueError(
+                "planned subject requires one exact compiled occurrence/action terminal"
+            )
+        if matching_terminals[0].occurrence is not compiled_occurrence:
+            raise ValueError(
+                "planned subject occurrence is not the checked handoff occurrence"
+            )
+        return cls(
+            plan_member=plan_member,
+            compiled_occurrence=compiled_occurrence,
+            closed_input_root=checked_plan.closed_input.closed_input_root,
+            plan_value_root=plan.plan_value_root,
+            plan_account_root=product.account.account_root,
+            transition_instant=plan_member.effective_date,
+            payload_snapshot=ImmutableIRStateSnapshot(
+                exclusively_owned_root=compiled_occurrence.construction.payload
+            ),
+        )
+
+    @property
+    def occurrence(self) -> FinlandCompiledExactSectionReplaceOccurrence:
+        """Canonical compiled occurrence, exposed under the short boundary name."""
+
+        return self.compiled_occurrence
+
+    @property
+    def construction(self) -> FinlandCompiledExactSectionReplaceConstruction:
+        """The exact checked construction carried by ``compiled_occurrence``."""
+
+        return self.compiled_occurrence.construction
+
+    @property
+    def payload_value_root(self) -> str:
+        return self.construction.payload_value_root
+
+    @property
+    def target(self) -> NodeTarget:
+        return self.construction.target
+
+    def projection(self) -> dict[str, JsonValue]:
+        """Detached commitment projection for roots and independent checks."""
+
+        return {
+            "subject_root": self.subject_root,
+            "closed_input_root": self.closed_input_root,
+            "plan_value_root": self.plan_value_root,
+            "plan_account_root": self.plan_account_root,
+            "transition_instant": self.transition_instant,
+            "plan_member": _subject_plan_member_projection(self.plan_member),
+            "compiled_occurrence": _subject_occurrence_projection(
+                self.compiled_occurrence
+            ),
+            "payload_snapshot_root": self.payload_snapshot.snapshot_root,
+            "payload_value_root": self.payload_value_root,
+        }
+
+    def __post_init__(self) -> None:
+        if type(self.plan_member) is not FinlandActualEnactedFixedDatePlanMember:
+            raise TypeError("subject plan_member must be exactly typed")
+        if type(self.compiled_occurrence) is not FinlandCompiledExactSectionReplaceOccurrence:
+            raise TypeError("subject compiled_occurrence must be exactly typed")
+        if type(self.payload_snapshot) is not ImmutableIRStateSnapshot:
+            raise TypeError("subject payload_snapshot must be exactly ImmutableIRStateSnapshot")
+        for field_name, value in (
+            ("closed_input_root", self.closed_input_root),
+            ("plan_value_root", self.plan_value_root),
+            ("plan_account_root", self.plan_account_root),
+        ):
+            _require_hash(value, f"subject {field_name}")
+        FinlandActualEnactedFixedDateClosedInput.require_date(self.transition_instant)
+        member = self.plan_member
+        occurrence = self.compiled_occurrence
+        construction = occurrence.construction
+        source = occurrence.source
+        if member.occurrence_id != occurrence.occurrence_id:
+            raise ValueError("subject plan member and compiled occurrence do not join")
+        if member.replace_action_root != construction.replace_action_root:
+            raise ValueError("subject member and construction action do not join")
+        if member.affecting_work_id != source.request.affecting_work_id:
+            raise ValueError("subject affecting work does not join compiled occurrence")
+        if member.affected_work_id != construction.affected_work_id:
+            raise ValueError("subject affected work does not join construction")
+        if member.source_member_order != source.member.source_order:
+            raise ValueError("subject source order does not join compiled occurrence")
+        if member.write_region.address != construction.target.address:
+            raise ValueError("subject write region does not join compiled target")
+        if member.effective_date != self.transition_instant:
+            raise ValueError("subject transition instant does not join plan member")
+        if self.payload_snapshot.snapshot_root != self.payload_snapshot.recompute_root():
+            raise ValueError("subject payload snapshot root is not reproducible")
+        payload = self.payload_snapshot.to_ir_node()
+        if payload.to_jsonable_dict() != construction.payload.to_jsonable_dict():
+            raise ValueError("subject payload snapshot does not equal compiled payload")
+        if _payload_value_root(payload) != construction.payload_value_root:
+            raise ValueError("subject payload snapshot does not join compiled payload root")
+        object.__setattr__(
+            self,
+            "subject_root",
+            leaf_hash(
+                _SUBJECT_DOMAIN,
+                {
+                    "closed_input_root": self.closed_input_root,
+                    "plan_value_root": self.plan_value_root,
+                    "plan_account_root": self.plan_account_root,
+                    "transition_instant": self.transition_instant,
+                    "plan_member": _subject_plan_member_projection(member),
+                    "compiled_occurrence": _subject_occurrence_projection(occurrence),
+                    "payload_snapshot_root": self.payload_snapshot.snapshot_root,
+                    "payload_value_root": construction.payload_value_root,
+                    "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
+                },
+            ),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class FinlandExactPrestatePlanningEnvelope:
     """Typed direct-family closed-body envelope for one prestate attempt.
 
-    This is not the effective-time plan owner: its origin/status explicitly
-    record the direct source-order transition seam and uncomputed plan
-    membership until the later plan cutover.
+    The exact checked-plan subject owns the selected action and payload.  The
+    envelope contributes only the complete immediate-prestate denominator and
+    its occupancy profile; it is never a planless execution input.
     """
 
+    subject: FinlandPlannedExactSectionReplaceSubject
     affected_work_id: str
     member_identity: str
     member_effect_root: str
@@ -187,12 +452,12 @@ class FinlandExactPrestatePlanningEnvelope:
     target_kind_profile: FinlandExactPrestateTargetKindProfile
     scope_profile: FinlandExactPrestateScopeProfile
     occupancy_profile: FinlandExactPrestateOccupancyProfile
-    origin: FinlandExactPrestateEnvelopeOrigin
-    plan_membership_status: FinlandExactPrestatePlanMembershipStatus
     target_label: str
     envelope_root: str = field(init=False)
 
     def __post_init__(self) -> None:
+        if type(self.subject) is not FinlandPlannedExactSectionReplaceSubject:
+            raise TypeError("envelope subject must be exactly FinlandPlannedExactSectionReplaceSubject")
         if type(self.affected_work_id) is not str or not self.affected_work_id:
             raise ValueError("envelope affected_work_id must be non-empty text")
         _require_hash(self.member_identity, "envelope member_identity")
@@ -216,17 +481,19 @@ class FinlandExactPrestatePlanningEnvelope:
                 self.occupancy_profile,
                 FinlandExactPrestateOccupancyProfile,
             ),
-            ("origin", self.origin, FinlandExactPrestateEnvelopeOrigin),
-            (
-                "plan_membership_status",
-                self.plan_membership_status,
-                FinlandExactPrestatePlanMembershipStatus,
-            ),
         ):
             if type(value) is not enum_type:
                 raise TypeError(f"envelope {name} must be exactly typed")
         if type(self.target_label) is not str or not self.target_label:
             raise ValueError("envelope target label must be non-empty text")
+        if self.affected_work_id != self.subject.plan_member.affected_work_id:
+            raise ValueError("envelope affected work does not join subject")
+        if self.operation_identity != _operation_identity(subject=self.subject):
+            raise ValueError("envelope operation does not join subject construction")
+        if self.declared_target_path != tuple(self.subject.target.address.path):
+            raise ValueError("envelope declared target does not join subject target")
+        if self.target_label != self.subject.target.address.path[0][1]:
+            raise ValueError("envelope target label does not join subject target")
         object.__setattr__(
             self,
             "envelope_root",
@@ -234,6 +501,7 @@ class FinlandExactPrestatePlanningEnvelope:
                 _ENVELOPE_DOMAIN,
                 {
                     "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
+                    "subject_root": self.subject.subject_root,
                     "affected_work_id": self.affected_work_id,
                     "member_identity": self.member_identity,
                     "member_effect_root": self.member_effect_root,
@@ -245,8 +513,6 @@ class FinlandExactPrestatePlanningEnvelope:
                     "target_kind_profile": self.target_kind_profile.value,
                     "scope_profile": self.scope_profile.value,
                     "occupancy_profile": self.occupancy_profile.value,
-                    "origin": self.origin.value,
-                    "plan_membership_status": self.plan_membership_status.value,
                     "target_label": self.target_label,
                     "nonclaims": FINLAND_EXACT_PRESTATE_CLOSED_PROFILE_NONCLAIMS,
                 },
@@ -727,10 +993,12 @@ class FinlandExactPrestateBinding:
     checker input and is never retained in this carrier.
     """
 
+    subject: FinlandPlannedExactSectionReplaceSubject
     label: str
     member_identity: str
     member_effect_root: str
     affected_work_id: str
+    attempt_order: int
     state_revision: int
     prestate_snapshot_root: str
     prestate_node_count: int | None
@@ -751,12 +1019,18 @@ class FinlandExactPrestateBinding:
     grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if type(self.subject) is not FinlandPlannedExactSectionReplaceSubject:
+            raise TypeError(
+                "binding subject must be exactly FinlandPlannedExactSectionReplaceSubject"
+            )
         if type(self.label) is not str or not self.label:
             raise ValueError("binding label must be non-empty text")
         _require_hash(self.member_identity, "member_identity")
         _require_hash(self.member_effect_root, "member_effect_root")
         if type(self.affected_work_id) is not str or not self.affected_work_id:
             raise ValueError("affected_work_id must be non-empty text")
+        if type(self.attempt_order) is not int or self.attempt_order < 0:
+            raise TypeError("attempt_order must be a non-negative int")
         if type(self.state_revision) is not int or self.state_revision < 0:
             raise TypeError("state_revision must be a non-negative int")
         _require_hash(self.prestate_snapshot_root, "prestate_snapshot_root")
@@ -821,6 +1095,14 @@ class FinlandExactPrestateBinding:
             raise ValueError("binding detail must be non-empty text of at most 400 characters")
         if type(self.terminal) is not FinlandExactPrestateBindingTerminal:
             raise TypeError("binding terminal must be exactly typed")
+        if self.label != self.subject.target.address.path[0][1]:
+            raise ValueError("binding label does not join the planned subject")
+        if self.affected_work_id != self.subject.plan_member.affected_work_id:
+            raise ValueError("binding affected work does not join the planned subject")
+        if self.declared_target_path != self.subject.target.address.path:
+            raise ValueError("binding target does not join the planned subject")
+        if self.attempt_order != self.subject.plan_member.source_member_order:
+            raise ValueError("binding order does not join the planned subject")
         if self.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE:
             if self.selected_candidate is None:
                 raise ValueError("binding_exactly_one requires exactly one selected candidate")
@@ -875,10 +1157,13 @@ class FinlandExactPrestateBinding:
                 _BINDING_DOMAIN,
                 {
                     "profile_id": FINLAND_EXACT_PRESTATE_PROFILE_ID,
+                    "subject_root": self.subject.subject_root,
+                    "transition_instant": self.subject.transition_instant,
                     "label": self.label,
                     "member_identity": self.member_identity,
                     "member_effect_root": self.member_effect_root,
                     "affected_work_id": self.affected_work_id,
+                    "attempt_order": self.attempt_order,
                     "state_revision": self.state_revision,
                     "prestate_snapshot_root": self.prestate_snapshot_root,
                     "prestate_node_count": self.prestate_node_count,
@@ -908,32 +1193,34 @@ class FinlandExactPrestateBinding:
         )
 
 
-def _operation_identity(*, member: FinlandAmendmentMemberEffect) -> str:
-    replace_root = member.replace_action_root
-    if replace_root is None:
-        replace_root = _ZERO_HASH
+def _operation_identity(
+    *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
+) -> str:
     return leaf_hash(
-        "fi.exact_prestate_operation_identity.v1",
+        "fi.exact_prestate_operation_identity.v2",
         {
-            "member_identity": member.member_identity,
-            "member_effect_root": member.effect_root,
-            "replace_action_root": replace_root,
-            "label": member.label,
+            "subject_root": subject.subject_root,
+            "plan_member_ref": subject.plan_member.member_ref,
+            "occurrence_id": subject.compiled_occurrence.occurrence_id,
+            "replace_action_root": subject.construction.replace_action_root,
+            "target": _address_projection(subject.target.address),
         },
     )
 
 
 def _transaction_identity(
     *,
-    member_effect_root: str,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     state_revision: int,
     prestate_snapshot_root: str,
     attempt_order: int,
 ) -> str:
     return leaf_hash(
-        "fi.exact_prestate_transaction_identity.v1",
+        "fi.exact_prestate_transaction_identity.v2",
         {
-            "member_effect_root": member_effect_root,
+            "subject_root": subject.subject_root,
+            "transition_instant": subject.transition_instant,
             "state_revision": state_revision,
             "prestate_snapshot_root": prestate_snapshot_root,
             "attempt_order": attempt_order,
@@ -943,6 +1230,7 @@ def _transaction_identity(
 
 def _residual_binding(
     *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     member: FinlandAmendmentMemberEffect,
     affected_work_id: str,
     state_revision: int,
@@ -957,10 +1245,12 @@ def _residual_binding(
     planning_envelope: FinlandExactPrestatePlanningEnvelope | None = None,
 ) -> FinlandExactPrestateBinding:
     return FinlandExactPrestateBinding(
+        subject=subject,
         label=member.label,
         member_identity=member.member_identity,
         member_effect_root=member.effect_root,
         affected_work_id=affected_work_id,
+        attempt_order=attempt_order,
         state_revision=state_revision,
         prestate_snapshot_root=prestate_snapshot_root,
         prestate_node_count=prestate_node_count,
@@ -968,9 +1258,9 @@ def _residual_binding(
         candidate_population=candidate_population,
         selected_candidate=None,
         occupancy_root=_ZERO_HASH,
-        operation_identity=_operation_identity(member=member),
+        operation_identity=_operation_identity(subject=subject),
         transaction_identity=_transaction_identity(
-            member_effect_root=member.effect_root,
+            subject=subject,
             state_revision=state_revision,
             prestate_snapshot_root=prestate_snapshot_root,
             attempt_order=attempt_order,
@@ -984,6 +1274,7 @@ def _residual_binding(
 
 def bind_finland_exact_prestate(
     *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     member: FinlandAmendmentMemberEffect,
     affected_work_id: str,
     immediate_state: IRNode | None,
@@ -1000,6 +1291,10 @@ def bind_finland_exact_prestate(
     alter the retained commitment.
     """
 
+    if type(subject) is not FinlandPlannedExactSectionReplaceSubject:
+        raise TypeError(
+            "subject must be exactly FinlandPlannedExactSectionReplaceSubject"
+        )
     if type(member) is not FinlandAmendmentMemberEffect:
         raise TypeError("member must be exactly FinlandAmendmentMemberEffect")
     if type(affected_work_id) is not str or not affected_work_id:
@@ -1013,9 +1308,22 @@ def bind_finland_exact_prestate(
 
     declared_target = _declared_section_target(member)
     declared_target_path = tuple(declared_target.path)
+    if affected_work_id != subject.plan_member.affected_work_id:
+        raise ValueError("affected work does not join planned subject")
+    if member.label != subject.target.address.path[0][1]:
+        raise ValueError("member label does not join planned subject target")
+    if declared_target != subject.target.address:
+        raise ValueError("member target does not join planned subject target")
+    if member.replace_action_root != subject.construction.replace_action_root:
+        raise ValueError("member Replace action does not join planned construction")
+    if member.payload_value_root != subject.payload_value_root:
+        raise ValueError("member payload does not join planned subject snapshot")
+    if member.member_reference != subject.compiled_occurrence.source.member:
+        raise ValueError("member source reference does not join planned occurrence")
 
     if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
         return _residual_binding(
+            subject=subject,
             member=member,
             affected_work_id=affected_work_id,
             state_revision=state_revision,
@@ -1037,6 +1345,7 @@ def bind_finland_exact_prestate(
         or member.payload is None
     ):
         return _residual_binding(
+            subject=subject,
             member=member,
             affected_work_id=affected_work_id,
             state_revision=state_revision,
@@ -1052,6 +1361,7 @@ def bind_finland_exact_prestate(
 
     if type(immediate_state) is not IRNode and prestate_snapshot is None:
         return _residual_binding(
+            subject=subject,
             member=member,
             affected_work_id=affected_work_id,
             state_revision=state_revision,
@@ -1068,6 +1378,7 @@ def bind_finland_exact_prestate(
     if prestate_snapshot is None:
         if type(immediate_state) is not IRNode:
             return _residual_binding(
+                subject=subject,
                 member=member,
                 affected_work_id=affected_work_id,
                 state_revision=state_revision,
@@ -1083,6 +1394,7 @@ def bind_finland_exact_prestate(
         snapshot, capture_detail = _capture_state_snapshot(immediate_state)
         if snapshot is None:
             return _residual_binding(
+                subject=subject,
                 member=member,
                 affected_work_id=affected_work_id,
                 state_revision=state_revision,
@@ -1102,6 +1414,7 @@ def bind_finland_exact_prestate(
             )
         if prestate_snapshot.snapshot_root != prestate_snapshot.recompute_root():
             return _residual_binding(
+                subject=subject,
                 member=member,
                 affected_work_id=affected_work_id,
                 state_revision=state_revision,
@@ -1118,6 +1431,7 @@ def bind_finland_exact_prestate(
             live_snapshot, live_detail = _capture_state_snapshot(immediate_state)
             if live_snapshot is None:
                 return _residual_binding(
+                    subject=subject,
                     member=member,
                     affected_work_id=affected_work_id,
                     state_revision=state_revision,
@@ -1135,6 +1449,7 @@ def bind_finland_exact_prestate(
                 )
             if live_snapshot.snapshot_root != prestate_snapshot.snapshot_root:
                 return _residual_binding(
+                    subject=subject,
                     member=member,
                     affected_work_id=affected_work_id,
                     state_revision=state_revision,
@@ -1158,8 +1473,9 @@ def bind_finland_exact_prestate(
     owned_tree = snapshot.to_ir_node()
     prestate_root = snapshot.snapshot_root
     prestate_node_count = snapshot.node_count
-    operation_identity = _operation_identity(member=member)
+    operation_identity = _operation_identity(subject=subject)
     planning_envelope = FinlandExactPrestatePlanningEnvelope(
+        subject=subject,
         affected_work_id=affected_work_id,
         member_identity=member.member_identity,
         member_effect_root=member.effect_root,
@@ -1171,8 +1487,6 @@ def bind_finland_exact_prestate(
         target_kind_profile=FinlandExactPrestateTargetKindProfile.SECTION_ONLY,
         scope_profile=FinlandExactPrestateScopeProfile.COMPLETE_IMMEDIATE_BODY,
         occupancy_profile=FinlandExactPrestateOccupancyProfile.SAME_SLOT_SUBSTANTIVE,
-        origin=FinlandExactPrestateEnvelopeOrigin.DIRECT_SOURCE_ORDER_TRANSITION,
-        plan_membership_status=FinlandExactPrestatePlanMembershipStatus.NOT_COMPUTED,
         target_label=member.label,
     )
 
@@ -1272,10 +1586,12 @@ def bind_finland_exact_prestate(
             resolved_path=selected_path,
         )
     result = FinlandExactPrestateBinding(
+        subject=subject,
         label=member.label,
         member_identity=member.member_identity,
         member_effect_root=member.effect_root,
         affected_work_id=affected_work_id,
+        attempt_order=attempt_order,
         state_revision=state_revision,
         prestate_snapshot_root=prestate_root,
         prestate_node_count=prestate_node_count,
@@ -1285,7 +1601,7 @@ def bind_finland_exact_prestate(
         occupancy_root=selected_occupancy_root,
         operation_identity=operation_identity,
         transaction_identity=_transaction_identity(
-            member_effect_root=member.effect_root,
+            subject=subject,
             state_revision=state_revision,
             prestate_snapshot_root=prestate_root,
             attempt_order=attempt_order,
@@ -1316,10 +1632,12 @@ def binding_projection(binding: FinlandExactPrestateBinding) -> dict[str, JsonVa
     if type(binding) is not FinlandExactPrestateBinding:
         raise TypeError("binding must be exactly FinlandExactPrestateBinding")
     return {
+        "subject": binding.subject.projection(),
         "label": binding.label,
         "member_identity": binding.member_identity,
         "member_effect_root": binding.member_effect_root,
         "affected_work_id": binding.affected_work_id,
+        "attempt_order": binding.attempt_order,
         "state_revision": binding.state_revision,
         "prestate_snapshot_root": binding.prestate_snapshot_root,
         "prestate_node_count": binding.prestate_node_count,
@@ -1374,8 +1692,7 @@ def binding_projection(binding: FinlandExactPrestateBinding) -> dict[str, JsonVa
                 "target_kind_profile": binding.planning_envelope.target_kind_profile.value,
                 "scope_profile": binding.planning_envelope.scope_profile.value,
                 "occupancy_profile": binding.planning_envelope.occupancy_profile.value,
-                "origin": binding.planning_envelope.origin.value,
-                "plan_membership_status": binding.planning_envelope.plan_membership_status.value,
+                "subject_root": binding.planning_envelope.subject.subject_root,
                 "target_label": binding.planning_envelope.target_label,
                 "nonclaims": FINLAND_EXACT_PRESTATE_CLOSED_PROFILE_NONCLAIMS,
                 "envelope_root": binding.planning_envelope.envelope_root,

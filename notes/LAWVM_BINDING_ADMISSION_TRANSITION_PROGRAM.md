@@ -54,6 +54,12 @@ disposition. Rejected, withheld, unavailable, and contradicted outcomes
 produce typed attempt dispositions and zero successor state occurrences. A
 non-positive result may not disappear merely because it cannot advance state.
 
+Zero successor occurrences is a cardinality disposition, not proof of
+non-effect. A failed required effect retains its exact subject, instant,
+unresolved influence, and blocking account through rollback and history
+ingress; only a separately checked discharge relation can remove current
+blocking influence.
+
 ## 1. Permanent distinctions
 
 ```text
@@ -276,10 +282,12 @@ and `ObservedWriteAudit` from the same actual write. A second executor, a
 reconstructed write from an admission account, or a comparison of separately
 executed candidate states is forbidden.
 
-Operation-defined idempotence may yield a `TransitionBenignNoWrite` only when the
-same witnessed primitive proves unchanged state and emits the required
-no-write receipt/audit. Pre-execution equality or a dry-run result is not that
-proof.
+Operation-defined idempotence may yield a `TransitionBenignNoWrite` only when an
+independently checked, source-owned family proposition matches the exact
+planned occurrence and selected prestate, and the same witnessed primitive
+proves unchanged state with the required no-write receipt/audit. Equal roots,
+rollback, pre-execution equality alone, or a dry-run result do not prove that
+the required effect is benign.
 
 ### 5.3 Mutation boundary
 
@@ -307,17 +315,25 @@ transition owner computes them atomically with the other required components.
 
 ### 6.1 First structural Replace profile
 
-The initial Finland whole-section Replace qualification requires:
+The initial Finland whole-section Replace qualification preserves outer
+structural placement and replaces the complete selected subtree with the
+compiled payload; its required and unestablished consequences are:
 
 ```text
-structural consequence       required
-topology consequence         TopologyPreserved
+structural consequence       required: same outer placement, exact payload subtree
+topology establishment       NOT_COMPUTED in the structural-only profile
 identity consequence         explicitly not represented
 legal-negative consequence   not applicable
 ```
 
-This profile proves only an address-scoped structural replacement. It does not
-silently claim provision continuity. “Negative consequence not applicable”
+This profile proves exact outer structural placement, equality of the
+complete replaced subtree to the compiled payload, and preservation of the
+structural complement. It permits payload-owned descendant topology changes
+and establishes neither complete legal-topology equality nor provision
+continuity. The topology owner distinguishes SubtreeTopologyReplaced from
+TopologyPreserved; an established topology consequence requires that
+owner's checked state components and is outside this structural-only
+qualification. “Negative consequence not applicable”
 means that this Replace transition creates no new negative-state occurrence;
 it does not mean that the closed prestate or successor may omit the active
 negative-state component required by its legal-state value profile.
@@ -452,45 +468,57 @@ limited.
 
 ## 9. Current Finland direct-family nucleus
 
-At review base, the Finland exact whole-section Replace route is a meaningful
+The Finland exact whole-section Replace route is a plan-bound
 `DIRECT_FAMILY` nucleus:
 
 ```text
-FinlandAmendmentMemberEffectPopulation
-  -> FinlandExactPrestateBinding
-  -> FinlandReplaceAttemptPopulation
-  -> FinlandStructuralReplaceTransitionPopulation
-  -> FinlandStructuralReplaceConsumerAccount
+FinlandCheckedCompiledExactSectionReplace (checked W2A handoff)
+  + FinlandCheckedActualEnactedFixedDatePlan (checked plan, in the context)
+  -> one FinlandPlannedExactSectionReplaceSubject per checked plan member
+     (paired occurrence/action, compiled construction, qualified instant)
+  -> FinlandExactPrestateBinding over the complete immediate-body envelope
+  -> fresh stack-local admission immediately before the sole witnessed write
+  -> one nominal FinlandStructuralReplaceTransitionComputation
+     (six outer species; complete failure/rollback evidence)
+  -> independent computation check before the next private prestate
+  -> independent sequence check
+  -> one disposition per checked outcome (consumer)
+  -> independent consumer-result check
+  -> positive fold installation, or a typed blocked result
 ```
 
-It already supplies immutable prestate capture, typed terminals, a witnessed
-Core tree write, receipts, observed-write audit, mutation-boundary reporting,
-an outcome/account checker, and a direct source-order consumer for the
-selected family.
+The checked plan is the semantic iterator: the seal walks the plan members in
+checked order and joins each to exactly one compiled occurrence in the checked
+handoff. The member population remains correspondence and evidence; it no
+longer supplies executable actions. The binder enumerates every section
+occurrence of the immediate body, preserves duplicates with snapshot-local
+coordinates, and emits one terminal per candidate. Admission is evaluated in
+the write stack frame from the freshly checked binding and the exact subject;
+no retained decision authorizes a write. `replace_at_witnessed` is the only
+executor. Each computation is independently checked (subject/plan/handoff
+join, denominator and binding, immutable pre/post evidence, idempotence,
+receipt/audit/boundary, structural frame, rollback, roots) before its private
+successor becomes the next attempt's prestate. The outer terminal is the
+six-way algebra of §0 with precedence Contradicted > Unavailable > Withheld >
+Rejected > positive; a benign no-write requires the complete family-owned
+idempotence proof of §5.2, never equal roots. Every negative computation
+carries unresolved required-effect influence and explicit rollback evidence.
 
 It remains transitional for exact reasons:
 
-1. `exact_prestate_binding.py` first filters to label-matching sections. On
-   no match or ambiguity it emits an empty candidate population rather than a
-   complete population containing all envelope occupants and total exclusion
-   rows. Duplicate occurrence coordinates are therefore not closed.
-2. `phase_local_admission.py` creates a retained admission decision, calls
-   plain `replace_at` in `_dry_run_after_state`, stores the predicted
-   `after_state_root`, and may execute the dry run again to advance sequential
-   attempt state.
-3. `structural_replace_transition.py` later consumes that retained admission
-   and calls `replace_at_witnessed`, so the action has two semantic executors
-   and the positive gate is not created/consumed inside the real transaction.
-4. The transition outcome is called sealed before the common nominal
-   computation/check boundary, and the checker primarily validates detached
-   producer fields and roots. It does not independently enumerate from the
-   immutable prestate or reconstruct the full receipt-to-diff proposition.
-5. The first family has no atomic identity or negative-state consequence. No
-   broader action-family or general-kernel claim follows.
+1. The structural proposition is exact outer placement, exact compiled payload
+   subtree, and unchanged structural complement (§6.1). Legal-topology
+   establishment stays `NOT_COMPUTED`; no identity or negative-state
+   consequence is represented.
+2. The consumer emits history-ingress dispositions with detached landed
+   content, but the maintained history consumer, version/head/index writes,
+   the plan-excluded and upstream zero-output history denominator, and the
+   end-to-end plan/history/PIT joins remain the 2D owner's.
+3. The route is still request-driven; the ordinary maintained path remains
+   compatibility `ResolvedOp` execution and `lo_ops` transport.
 
-The existing route remains serving for its stated selected family until the
-in-place replacement is qualified. These gaps are witnessed predecessor debt,
-not permission to bypass the route.
+These are witnessed successor obligations, not permission to bypass the
+route or to reintroduce a planless executor.
 
 ## 10. Finland-first convergence sequence
 
@@ -498,29 +526,32 @@ The first implementation remains Finland-local and uses the existing real
 witnesses `2026/87 -> 2023/127` §§3–4 and
 `2026/100 -> 2024/716` §1, with nearby negative cases.
 
-Converge in place:
+Converge in place (steps 1–7 are landed by the plan-bound transition cut;
+8 belongs to the 2D history cutover; 9 remains a later profile):
 
 1. Census every binder, admission, transition, checker, consumer, and
-   compatibility reconstruction at the then-current head.
-2. Extend the binder in shadow to enumerate every section occurrence inside
-   the closed envelope, preserve duplicates with snapshot-local coordinates,
-   and emit one terminal per candidate.
-3. Cut the real selected-family binder to that complete population and delete
+   compatibility reconstruction at the then-current head. (landed)
+2. Enumerate every section occurrence inside the closed envelope, preserve
+   duplicates with snapshot-local coordinates, and emit one terminal per
+   candidate. (landed)
+3. Cut the real selected-family binder to that complete population; delete
    label-filtered target reconstruction and empty-on-ambiguity accounting.
-4. Move admission creation inside the private transition immediately before
-   `replace_at_witnessed`.
+   (landed)
+4. Create admission inside the private transition immediately before
+   `replace_at_witnessed`, from the exact planned subject. (landed)
 5. Delete `_dry_run_after_state`, predicted after-state ownership, retained
    positive admission from the attempt carrier, repeated dry-run execution,
-   and tests whose only subject is that predecessor.
+   and tests whose only subject is that predecessor. (landed)
 6. Return a nominal Finland Replace transition computation and complete
-   account. Keep any retained producer “seal” solely as a one-way
-   compatibility projection until consumer zero.
-7. Strengthen the checker through a detached immutable prestate and complete
-   candidate/diff/consequence reconstruction. Poison shared helpers to prove
-   isolation.
-8. Admit only the checked transition wrapper to the selected history
+   account with the six-way outer terminal; no producer "seal" survives as
+   a completion gate. (landed)
+7. Check each computation independently from the immutable prestate and the
+   actual computation bodies before the next attempt, then check the
+   complete sequence and the consumer result; poison shared helpers to prove
+   isolation. (landed)
+8. Admit only the checked transition dispositions to the maintained history
    consumer, prove complete parity, and delete selected-family `ResolvedOp`
-   or source-order reconstruction at that seam.
+   or source-order reconstruction at that seam. (2D)
 9. Stop before claiming same-slot identity continuity. Qualify it as the next
    distinct consequence profile with its own real and negative witnesses.
 

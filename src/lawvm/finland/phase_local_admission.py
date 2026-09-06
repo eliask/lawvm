@@ -25,6 +25,7 @@ from lawvm.finland.amendment_member_effect import (
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBinding,
     FinlandExactPrestateBindingTerminal,
+    FinlandPlannedExactSectionReplaceSubject,
 )
 from lawvm.finland.exact_replace_idempotence import (
     FinlandExactReplaceIdempotenceAccount,
@@ -34,8 +35,8 @@ from lawvm.substrate.roots import leaf_hash
 
 _ATTEMPT_DOMAIN = "fi.replace_attempt_account.v3"
 _POPULATION_DOMAIN = "fi.replace_attempt_population.v3"
-_ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v2"
-_ADMISSION_ATTEMPT_DOMAIN = "fi.replace_admission_attempt_account.v2"
+_ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v3"
+_ADMISSION_ATTEMPT_DOMAIN = "fi.replace_admission_attempt_account.v3"
 _ZERO_HASH = "sha256:" + ("00" * 32)
 
 FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID = (
@@ -56,6 +57,9 @@ class FinlandReplaceAttemptTerminal(StrEnum):
     NO_WRITE = "no_write"
     BINDING_REJECTED = "binding_rejected"
     ADMISSION_REJECTED = "admission_rejected"
+    ADMISSION_WITHHELD = "admission_withheld"
+    ADMISSION_UNAVAILABLE = "admission_unavailable"
+    ADMISSION_CONTRADICTED = "admission_contradicted"
     FAILED_BEFORE = "failed_before"
     FAILED_AFTER_DURING_AUDIT = "failed_after_during_audit"
     UNAVAILABLE = "unavailable"
@@ -73,11 +77,12 @@ def _require_hash(value: object, field_name: str) -> str:
 class FinlandPhaseLocalAdmissionDecision:
     """Ephemeral process-local admission decision for one bound attempt.
 
-    Mirrors Core ``PhaseLocalAdmissionDecision`` fields (admitted, rule_id,
-    reason_code, required_proofs) without serializing a portable permit.
+    Preserves Core phase-local reason/proof discipline while retaining the
+    closed Finland-local negative species; it is not a portable permit.
     """
 
-    admitted: bool
+    subject: FinlandPlannedExactSectionReplaceSubject
+    terminal: "FinlandAdmissionAttemptTerminal"
     rule_id: str
     reason_code: str
     required_proofs: tuple[str, ...]
@@ -89,8 +94,10 @@ class FinlandPhaseLocalAdmissionDecision:
     grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if type(self.admitted) is not bool:
-            raise TypeError("admitted must be exactly bool")
+        if type(self.subject) is not FinlandPlannedExactSectionReplaceSubject:
+            raise TypeError("admission decision subject must be exactly typed")
+        if type(self.terminal) is not FinlandAdmissionAttemptTerminal:
+            raise TypeError("admission terminal must be exactly typed")
         if type(self.rule_id) is not str or not self.rule_id.strip():
             raise ValueError("phase-local admission decision requires a rule_id")
         if type(self.reason_code) is not str or not self.reason_code.strip():
@@ -99,7 +106,7 @@ class FinlandPhaseLocalAdmissionDecision:
             raise TypeError("required_proofs must be exactly tuple")
         if any(type(proof) is not str or not proof.strip() for proof in self.required_proofs):
             raise ValueError("phase-local admission required proofs must be non-empty")
-        if not self.admitted and not self.required_proofs:
+        if self.terminal is not FinlandAdmissionAttemptTerminal.ADMITTED and not self.required_proofs:
             raise ValueError(
                 "rejected phase-local admission requires missing required_proofs"
             )
@@ -111,7 +118,9 @@ class FinlandPhaseLocalAdmissionDecision:
             leaf_hash(
                 _ADMISSION_DOMAIN,
                 {
-                    "admitted": self.admitted,
+                    "subject_root": self.subject.subject_root,
+                    "transition_instant": self.subject.transition_instant,
+                    "terminal": self.terminal.value,
                     "rule_id": self.rule_id,
                     "reason_code": self.reason_code,
                     "required_proofs": list(self.required_proofs),
@@ -120,18 +129,26 @@ class FinlandPhaseLocalAdmissionDecision:
             ),
         )
 
+    @property
+    def admitted(self) -> bool:
+        return self.terminal is FinlandAdmissionAttemptTerminal.ADMITTED
+
 
 class FinlandAdmissionAttemptTerminal(StrEnum):
     """Recorded result of one stack-local admission evaluation."""
 
     ADMITTED = "admitted"
     REJECTED = "rejected"
+    WITHHELD = "withheld"
+    UNAVAILABLE = "unavailable"
+    CONTRADICTED = "contradicted"
 
 
 @dataclass(frozen=True, slots=True)
 class FinlandAdmissionAttemptAccount:
     """Detached, nonauthorizing account of one evaluated admission subject."""
 
+    subject: FinlandPlannedExactSectionReplaceSubject
     terminal: FinlandAdmissionAttemptTerminal
     rule_id: str
     mode: PhaseLocalAdmissionMode
@@ -151,6 +168,8 @@ class FinlandAdmissionAttemptAccount:
     grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if type(self.subject) is not FinlandPlannedExactSectionReplaceSubject:
+            raise TypeError("admission attempt subject must be exactly typed")
         if type(self.terminal) is not FinlandAdmissionAttemptTerminal:
             raise TypeError("admission attempt terminal must be exactly typed")
         if type(self.rule_id) is not str or not self.rule_id.strip():
@@ -176,7 +195,9 @@ class FinlandAdmissionAttemptAccount:
         expected_decision = leaf_hash(
             _ADMISSION_DOMAIN,
             {
-                "admitted": self.terminal is FinlandAdmissionAttemptTerminal.ADMITTED,
+                "subject_root": self.subject.subject_root,
+                "transition_instant": self.subject.transition_instant,
+                "terminal": self.terminal.value,
                 "rule_id": self.rule_id,
                 "reason_code": self.reason_code,
                 "required_proofs": list(self.required_proofs),
@@ -191,6 +212,8 @@ class FinlandAdmissionAttemptAccount:
             leaf_hash(
                 _ADMISSION_ATTEMPT_DOMAIN,
                 {
+                    "subject_root": self.subject.subject_root,
+                    "transition_instant": self.subject.transition_instant,
                     "terminal": self.terminal.value,
                     "rule_id": self.rule_id,
                     "mode": self.mode,
@@ -218,6 +241,7 @@ class FinlandReplaceAttemptAccount:
     never from a dry run or a second semantic executor.
     """
 
+    subject: FinlandPlannedExactSectionReplaceSubject
     attempt_order: int
     label: str
     member_identity: str
@@ -237,6 +261,8 @@ class FinlandReplaceAttemptAccount:
     grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if type(self.subject) is not FinlandPlannedExactSectionReplaceSubject:
+            raise TypeError("attempt subject must be exactly typed")
         if type(self.attempt_order) is not int or self.attempt_order < 0:
             raise TypeError("attempt_order must be a non-negative int")
         if type(self.label) is not str or not self.label:
@@ -245,6 +271,8 @@ class FinlandReplaceAttemptAccount:
         _require_hash(self.member_effect_root, "member_effect_root")
         if type(self.binding) is not FinlandExactPrestateBinding:
             raise TypeError("binding must be exactly FinlandExactPrestateBinding")
+        if self.binding.subject != self.subject:
+            raise ValueError("attempt subject does not join binding")
         if self.binding.label != self.label:
             raise ValueError("attempt label must join binding label")
         if self.binding.member_identity != self.member_identity:
@@ -262,6 +290,8 @@ class FinlandReplaceAttemptAccount:
         ) is not FinlandAdmissionAttemptAccount:
             raise TypeError("admission_attempt must be exactly typed")
         if self.admission_attempt is not None:
+            if self.admission_attempt.subject != self.subject:
+                raise ValueError("admission attempt subject does not join attempt")
             if self.admission_attempt.member_identity != self.member_identity:
                 raise ValueError("admission attempt does not join member identity")
             if self.admission_attempt.member_effect_root != self.member_effect_root:
@@ -355,17 +385,40 @@ class FinlandReplaceAttemptAccount:
                 raise ValueError("binding_rejected must prove unchanged state")
             if self.candidate_after_state_root is not None:
                 raise ValueError("binding_rejected cannot carry candidate after evidence")
-        elif self.terminal is FinlandReplaceAttemptTerminal.ADMISSION_REJECTED:
+        elif self.terminal in {
+            FinlandReplaceAttemptTerminal.ADMISSION_REJECTED,
+            FinlandReplaceAttemptTerminal.ADMISSION_WITHHELD,
+            FinlandReplaceAttemptTerminal.ADMISSION_UNAVAILABLE,
+            FinlandReplaceAttemptTerminal.ADMISSION_CONTRADICTED,
+        }:
+            expected_admission_terminal = {
+                FinlandReplaceAttemptTerminal.ADMISSION_REJECTED: (
+                    FinlandAdmissionAttemptTerminal.REJECTED
+                ),
+                FinlandReplaceAttemptTerminal.ADMISSION_WITHHELD: (
+                    FinlandAdmissionAttemptTerminal.WITHHELD
+                ),
+                FinlandReplaceAttemptTerminal.ADMISSION_UNAVAILABLE: (
+                    FinlandAdmissionAttemptTerminal.UNAVAILABLE
+                ),
+                FinlandReplaceAttemptTerminal.ADMISSION_CONTRADICTED: (
+                    FinlandAdmissionAttemptTerminal.CONTRADICTED
+                ),
+            }[self.terminal]
             if (
                 self.admission_attempt is None
                 or self.admission_attempt.terminal
-                is not FinlandAdmissionAttemptTerminal.REJECTED
+                is not expected_admission_terminal
             ):
-                raise ValueError("admission_rejected requires a rejected admission attempt")
+                raise ValueError(
+                    "non-admitted attempt does not join its admission terminal"
+                )
             if self.before_state_root != self.after_state_root:
-                raise ValueError("admission_rejected must prove unchanged state")
+                raise ValueError("non-admitted attempt must prove unchanged state")
             if self.candidate_after_state_root is not None:
-                raise ValueError("admission_rejected cannot carry candidate after evidence")
+                raise ValueError(
+                    "non-admitted attempt cannot carry candidate after evidence"
+                )
         elif self.terminal is FinlandReplaceAttemptTerminal.FAILED_BEFORE:
             if self.admission_attempt is not None:
                 raise ValueError("failed_before cannot carry admission evidence")
@@ -413,6 +466,8 @@ class FinlandReplaceAttemptAccount:
             leaf_hash(
                 _ATTEMPT_DOMAIN,
                 {
+                    "subject_root": self.subject.subject_root,
+                    "transition_instant": self.subject.transition_instant,
                     "attempt_order": self.attempt_order,
                     "label": self.label,
                     "member_identity": self.member_identity,
@@ -546,21 +601,48 @@ class FinlandReplaceAttemptPopulation:
 
 def _admit_bound_attempt(
     *,
+    subject: FinlandPlannedExactSectionReplaceSubject,
     member: FinlandAmendmentMemberEffect,
     binding: FinlandExactPrestateBinding,
     mode: PhaseLocalAdmissionMode,
 ) -> FinlandPhaseLocalAdmissionDecision:
     """Phase-local validator for one exact-prestate-bound Replace attempt."""
 
-    required: list[str] = []
+    contradicted: list[str] = []
+    unavailable: list[str] = []
+    withheld: list[str] = []
+    rejected: list[str] = []
+    if type(subject) is not FinlandPlannedExactSectionReplaceSubject:
+        raise TypeError("admission subject must be exactly typed")
+    if binding.subject != subject:
+        contradicted.append("planned_subject_binding_join")
+    if subject.plan_member.replace_action_root != subject.construction.replace_action_root:
+        contradicted.append("planned_action_join")
+    if subject.payload_value_root != subject.construction.payload_value_root:
+        contradicted.append("planned_payload_snapshot_join")
     if (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+    ):
+        withheld.append("exact_prestate_candidate_selected")
+    elif (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
+    ):
+        unavailable.append("exact_prestate_candidate_selected")
+    elif (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+    ):
+        rejected.append("exact_prestate_candidate_selected")
+    elif (
         binding.terminal
         is not FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
         or binding.selected_candidate is None
     ):
-        required.append("exact_prestate_candidate_selected")
+        contradicted.append("exact_prestate_candidate_selected")
     if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
-        required.append("accepted_member_effect")
+        rejected.append("accepted_member_effect")
     intent = member.replace_intent
     if (
         type(intent) is not Replace
@@ -570,35 +652,51 @@ def _admit_bound_attempt(
         or member.payload_value_root is None
         or member.replace_action_root is None
     ):
-        required.append("closed_replace_body")
+        unavailable.append("closed_replace_body")
     if binding.member_effect_root != member.effect_root:
-        required.append("member_effect_root_join")
+        contradicted.append("member_effect_root_join")
     if binding.member_identity != member.member_identity:
-        required.append("member_identity_join")
+        contradicted.append("member_identity_join")
     if binding.selected_candidate is not None:
         if binding.selected_candidate.occupancy_class is not OccupancyClass.SUBSTANTIVE:
-            required.append("substantive_occupancy")
+            rejected.append("substantive_occupancy")
         selected_path = binding.selected_candidate.resolved_path
         if selected_path is None:
-            required.append("declared_target_path")
+            unavailable.append("declared_target_path")
         else:
             leaf = selected_path[-1]
             declared_leaf = binding.declared_target_path[-1]
             if leaf != declared_leaf or leaf != ("section", binding.label):
-                required.append("declared_target_path")
+                contradicted.append("declared_target_path")
     if binding.prestate_snapshot_root == _ZERO_HASH:
-        required.append("exact_prestate_commitment")
+        unavailable.append("exact_prestate_commitment")
 
-    if required:
+    terminal: FinlandAdmissionAttemptTerminal | None = None
+    required: list[str] = []
+    if contradicted:
+        terminal = FinlandAdmissionAttemptTerminal.CONTRADICTED
+        required = contradicted + unavailable + withheld + rejected
+    elif unavailable:
+        terminal = FinlandAdmissionAttemptTerminal.UNAVAILABLE
+        required = unavailable + withheld + rejected
+    elif withheld:
+        terminal = FinlandAdmissionAttemptTerminal.WITHHELD
+        required = withheld + rejected
+    elif rejected:
+        terminal = FinlandAdmissionAttemptTerminal.REJECTED
+        required = rejected
+    if terminal is not None:
         return FinlandPhaseLocalAdmissionDecision(
-            admitted=False,
+            subject=subject,
+            terminal=terminal,
             rule_id=FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID,
-            reason_code="phase_local_admission_proofs_missing",
+            reason_code=f"phase_local_admission_{terminal.value}",
             required_proofs=tuple(dict.fromkeys(required)),
             mode=mode,
         )
     return FinlandPhaseLocalAdmissionDecision(
-        admitted=True,
+        subject=subject,
+        terminal=FinlandAdmissionAttemptTerminal.ADMITTED,
         rule_id=FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID,
         reason_code="phase_local_admission_proofs_verified",
         required_proofs=(
@@ -610,6 +708,9 @@ def _admit_bound_attempt(
             "substantive_occupancy",
             "declared_target_path",
             "exact_prestate_commitment",
+            "planned_subject_binding_join",
+            "planned_action_join",
+            "planned_payload_snapshot_join",
         ),
         mode=mode,
     )

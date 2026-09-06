@@ -1,68 +1,87 @@
-"""Tests for Finland structural Replace transition outcomes."""
+"""Plan-bound Finland structural Replace transition evidence."""
 
+from __future__ import annotations
 
 import ast
 import copy
 import os
 import sqlite3
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any, Callable, cast
 
-import lxml.etree as etree
 import pytest
 
-from lawvm.core.expression_account import LanguageTag
 from lawvm.core.ir import IRNode
-from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.apply_seam import PhaseLocalAdmissionMode
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+)
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.finland.amendment_member_effect import (
-    FinlandAmendmentMemberEffectPopulation,
-    FinlandMemberEffectCompileInputs,
-    build_finland_amendment_member_effect_population,
-    build_finland_member_payload_lookup_account,
-)
-from lawvm.finland.amendment_member_effect_check import (
-    check_finland_amendment_member_effect_population,
-)
 from lawvm.finland.corpus import get_corpus
-from lawvm.finland.helpers import _fi_label_postprocessor
-from lawvm.finland.phase_local_admission import (
-    FinlandAdmissionAttemptTerminal,
-    FinlandReplaceAttemptTerminal,
+from lawvm.finland.exact_node_replace_seal_adapter import (
+    check_finland_exact_replace_structural_frame,
 )
+from lawvm.finland.exact_prestate_binding import (
+    FinlandExactPrestateBindingTerminal,
+    FinlandSnapshotLocalCoordinateStep,
+    FinlandExactPrestateSectionLabel,
+    bind_finland_exact_prestate,
+    snapshot_native_mutation_path,
+)
+from lawvm.finland.exact_prestate_binding_check import (
+    check_finland_exact_prestate_binding,
+    recompute_finland_exact_prestate_binding_root,
+)
+from lawvm.finland.exact_replace_idempotence_check import (
+    check_finland_exact_replace_idempotence_account,
+    check_finland_exact_replace_live_witness,
+    recompute_finland_exact_replace_idempotence_root,
+)
+from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks
-from lawvm.finland.source_coordinate_provenance import (
-    build_finland_source_coordinate_provenance,
+from lawvm.finland.process_result_builder import (
+    FinlandFixedDatePlanRouteBlocked,
+    FinlandFixedDatePlanRouteBlockReason,
+    ProcessAmendmentSinks,
 )
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceRequest,
-    FinlandSourceFormulaOccurrenceResult,
-)
-from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.source_revision_physical_occurrence import (
-    FinlandPhysicalOccurrenceDisposition,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_replace_transition import (
     FinlandStructuralReplaceTransitionContext,
-    FinlandStructuralReplaceTransitionTerminal,
-    build_finland_structural_replace_transition,
-    build_finland_structural_replace_transition_population,
-    observe_finland_structural_replace_transition_population,
+    FinlandStructuralReplaceTransitionSealResult,
+    TransitionApplied,
+    TransitionBenignNoWrite,
+    TransitionContradicted,
+    TransitionRejected,
+    TransitionUnavailable,
+    TransitionWithheld,
+    seal_finland_structural_replace_transition_population,
 )
 from lawvm.finland.structural_replace_transition_check import (
-    check_finland_structural_replace_transition_outcome,
+    FinlandStructuralReplaceTransitionDisagreement,
+    check_finland_structural_replace_transition_computation,
     check_finland_structural_replace_transition_population,
+    check_finland_structural_replace_transition_sequence,
 )
-from lawvm.substrate.roots import leaf_hash
+from lawvm.finland.structural_replace_transition_consumer import (
+    FinlandStructuralReplaceConsumerAccount,
+    FinlandStructuralReplaceConsumerBlocked,
+)
+
 
 def _farchive_available() -> bool:
     configured = os.environ.get("LAWVM_FARCHIVE_DB")
     candidate = (
         Path(configured)
         if configured
-        else Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ""), "data/finlex.farchive")
+        else Path(
+            os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ""),
+            "data/finlex.farchive",
+        )
         if os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
         else Path("data/finlex.farchive")
     )
@@ -76,1787 +95,907 @@ def _farchive_available() -> bool:
     return True
 
 
-def _request() -> FinlandSourceFormulaOccurrenceRequest:
+def _request_87() -> FinlandSourceFormulaOccurrenceRequest:
     return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
 
 
-def _transition_context(base_ir: IRNode | None, revision: int = 0) -> FinlandStructuralReplaceTransitionContext:
-    root = (
-        "sha256:" + ("00" * 32)
-        if base_ir is None
-        else ImmutableIRStateSnapshot(exclusively_owned_root=base_ir).snapshot_root
-    )
-    return FinlandStructuralReplaceTransitionContext(
-        before_state_root=root,
-        initial_state_revision=revision,
+def _request_100() -> FinlandSourceFormulaOccurrenceRequest:
+    return FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id="2026/100",
+        affected_work_id="2024/716",
+        labels=("1",),
     )
 
 
-def _verified_closed_population() -> tuple[
-    FinlandAmendmentMemberEffectPopulation,
-    IRNode,
-]:
-    if not _farchive_available():
-        pytest.skip("data/finlex.farchive not present; skipping real FI path")
-    from lawvm.finland.johtolause import parse_clause
-    from lawvm.finland.metadata import get_johtolause_from_tree
-    from lawvm.finland.process_acquisition import FiSourceWitnessProjection
-    from lawvm.finland.metadata import get_johtolause_source_selection
-
-    corpus = get_corpus()
-    parent_xml = corpus.read_source("2023/127")
-    amendment_xml = corpus.read_source("2026/87")
-    assert parent_xml is not None
-    assert amendment_xml is not None
-    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    rows: list[FinlandSourceFormulaOccurrenceResult] = []
-    projections: list[FiSourceWitnessProjection] = []
-    process_muutoslaki(
-        ProcessAmendmentRequest(
-            amendment_id="2026/87",
-            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
-            ctx=context,
-            replay_mode="legal_pit",
-            parent_id="2023/127",
-            corpus=corpus,
-            source_formula_occurrence_request=_request(),
-        ),
-        ProcessAmendmentSinks(
-            source_formula_occurrence_results_out=rows,
-            source_witness_projections_out=projections,
-        ),
+@dataclass(slots=True)
+class _RouteCapture:
+    initial_state: ReplayState
+    result: object
+    seal_kwargs: dict[str, Any]
+    seal_result: FinlandStructuralReplaceTransitionSealResult
+    consumer_kwargs: dict[str, Any]
+    consumer_result: (
+        FinlandStructuralReplaceConsumerAccount
+        | FinlandStructuralReplaceConsumerBlocked
     )
-    assert len(rows) == 1
-    account = rows[0].account
-    assert account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
-    assert projections and projections[0].record is not None
-    tree = etree.fromstring(amendment_xml)
-    parsed = parse_clause(
-        get_johtolause_from_tree(tree),
-        statute_id="2026/87",
-        source_expression_request=_request().source_expression_request,
-    )
-    assert parsed.source_expression_population is not None
-    assert parsed.parser_evidence is not None
-    coordinate = build_finland_source_coordinate_provenance(
-        raw_bytes=amendment_xml,
-        statute_id="2026/87",
-        source_witness=projections[0].record,
-        selection=get_johtolause_source_selection(amendment_xml),
-        parser_evidence=parsed.parser_evidence,
-        source_expression_population=parsed.source_expression_population,
-    )
-    source_model = AmendmentSourceModel.from_tree(
-        tree,
-        source_ref="2026/87",
-        source_bytes=amendment_xml,
-        payload_tree=tree,
-        payload_source_bytes=amendment_xml,
-        payload_language=LanguageTag(value="sv"),
-    )
-    population = build_finland_amendment_member_effect_population(
-        request=_request(),
-        formula_account=account,
-        source_expression_population=parsed.source_expression_population,
-        coordinate_observation=coordinate,
-        payload_lookup_account=build_finland_member_payload_lookup_account(
-            member_effect_inputs=FinlandMemberEffectCompileInputs(
-                request=_request(),
-                formula_account=account,
-                source_expression_population=parsed.source_expression_population,
-                coordinate_observation=coordinate,
-            ),
-            source_model=source_model,
-        ),
-    )
-    check_finland_amendment_member_effect_population(population)
-    assert population.coverage_owned == 2
-    return population, copy.deepcopy(context.base_ir)
+    counts: dict[str, int]
 
 
-def _transaction_attempt_population(
-    population: FinlandAmendmentMemberEffectPopulation,
-    immediate_state: IRNode | None,
+def _wrap_count(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: object,
+    name: str,
+    counts: dict[str, int],
+) -> None:
+    original = getattr(owner, name)
+
+    def counted(*args: object, **kwargs: object) -> object:
+        counts[name] = counts.get(name, 0) + 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, counted)
+
+
+def _capture_route(
+    monkeypatch: pytest.MonkeyPatch,
     *,
-    state_revision: int = 0,
-):
-    """Return post-transaction attempt evidence for one sealed population."""
-
-    attempts: list = []
-    build_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=immediate_state,
-        state_revision=state_revision,
-        transition_context=_transition_context(immediate_state, state_revision),
-        replace_attempt_populations_out=attempts,
-    )
-    assert len(attempts) == 1
-    return attempts[0]
-
-
-def test_checker_modules_do_not_import_builders() -> None:
-    check_src = Path(
-        "src/lawvm/finland/structural_replace_transition_check.py"
-    ).read_text(encoding="utf-8")
-    tree = ast.parse(check_src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            if node.module == "lawvm.finland.structural_replace_transition":
-                names = {alias.name for alias in node.names}
-                assert "build_finland_structural_replace_transition" not in names
-                assert "build_finland_structural_replace_transition_population" not in names
-                assert "observe_finland_structural_replace_transition_population" not in names
-                assert "replace_at_witnessed" not in names
-
-
-def test_deleted_scaffold_paths_remain_absent() -> None:
-    forbidden = (
-        "src/lawvm/finland/amendment_member_prestate.py",
-        "src/lawvm/finland/amendment_member_admission.py",
-        "src/lawvm/finland/amendment_member_apply.py",
-        "src/lawvm/finland/amendment_member_serving.py",
-        "src/lawvm/finland/exact_section_replace.py",
-    )
-    for path in forbidden:
-        assert not Path(path).exists(), path
-
-
-def test_builder_source_does_not_reference_deleted_rails() -> None:
-    text = Path(
-        "src/lawvm/finland/structural_replace_transition.py"
-    ).read_text(encoding="utf-8")
-    assert "amendment_member_prestate" not in text
-    assert "amendment_member_admission" not in text
-    assert "amendment_member_apply" not in text
-    assert "amendment_member_serving" not in text
-    assert "exact_section_replace" not in text
-
-
-def test_real_witness_seals_sequential_transition_outcomes() -> None:
-    population, parent_ir = _verified_closed_population()
-    live_before = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir).snapshot_root
-    outcomes = observe_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=parent_ir,
-        state_revision=0,
-        transition_context=_transition_context(parent_ir),
-        admission_mode="observe",
-    )
-    check_finland_structural_replace_transition_population(outcomes)
-    assert outcomes.coverage_total == 2
-    assert outcomes.authorizes_mutation is False
-    assert outcomes.replay_authorized is False
-    assert outcomes.grants_execution_permit is False
-    assert tuple(outcome.label for outcome in outcomes.outcomes) == ("3", "4")
-    assert all(
-        outcome.terminal
-        in {
-            FinlandStructuralReplaceTransitionTerminal.APPLIED,
-            FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
-        }
-        for outcome in outcomes.outcomes
-    )
-    first, second = outcomes.outcomes
-    assert first.receipt_root is not None
-    assert first.audit_root is not None
-    assert first.boundary_root is not None
-    assert first.admission_decision_root is not None
-    if first.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
-        assert second.before_state_root == first.after_state_root
-        assert first.before_state_root != first.after_state_root
-    else:
-        assert second.before_state_root == first.before_state_root
-    # Serving parent tree remains untouched by observation transition.
-    assert (
-        ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir).snapshot_root
-        == live_before
-        == first.before_state_root
-    )
-
-
-def test_unavailable_immediate_state_is_unavailable_terminal() -> None:
-    population, _parent_ir = _verified_closed_population()
-    outcomes = build_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=None,
-        state_revision=0,
-        transition_context=_transition_context(None),
-    )
-    check_finland_structural_replace_transition_population(outcomes)
-    assert outcomes.coverage_applied_or_no_write == 0
-    assert all(
-        outcome.terminal is FinlandStructuralReplaceTransitionTerminal.UNAVAILABLE
-        for outcome in outcomes.outcomes
-    )
-
-
-def test_checker_rejects_forged_population_root() -> None:
-    population, parent_ir = _verified_closed_population()
-    outcomes = build_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=parent_ir,
-        state_revision=0,
-        transition_context=_transition_context(parent_ir),
-    )
-    check_finland_structural_replace_transition_population(outcomes)
-    object.__setattr__(
-        outcomes,
-        "population_root",
-        leaf_hash("forged.domain.v1", {"x": 1}),
-    )
-    with pytest.raises(ValueError, match="population_root"):
-        check_finland_structural_replace_transition_population(outcomes)
-
-
-def test_process_path_observation_is_noninterfering() -> None:
+    amendment_id: str = "2026/87",
+    parent_id: str = "2023/127",
+    request: FinlandSourceFormulaOccurrenceRequest | None = None,
+    count_edges: bool = False,
+) -> _RouteCapture:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.exact_prestate_binding_check as binding_check
+    import lawvm.finland.process_pipeline as pipeline
+    import lawvm.finland.structural_replace_transition as transition
+    import lawvm.finland.structural_replace_transition_check as transition_check
+    import lawvm.finland.structural_replace_transition_consumer as consumer
+    import lawvm.finland.structural_replace_transition_consumer_check as consumer_check
+
+    request = request or _request_87()
+    counts: dict[str, int] = {}
+    if count_edges:
+        for owner, name in (
+            (pipeline, "_construct_checked_compiled_exact_section_replace"),
+            (pipeline, "_build_checked_fixed_date_plan"),
+            (pipeline, "_check_fixed_date_plan_route_entry"),
+            (transition, "bind_finland_exact_prestate"),
+            (binding_check, "check_finland_exact_prestate_binding"),
+            (transition, "_admit_bound_attempt"),
+            (transition, "replace_at_witnessed"),
+            (
+                transition_check,
+                "check_finland_structural_replace_transition_computation",
+            ),
+            (
+                transition_check,
+                "check_finland_structural_replace_transition_sequence",
+            ),
+            (consumer, "consume_finland_structural_replace_transition_outcomes"),
+            (
+                consumer_check,
+                "check_finland_structural_replace_consumer_result",
+            ),
+        ):
+            _wrap_count(monkeypatch, owner, name, counts)
+
+    seal_box: dict[str, object] = {}
+    original_seal = cast(
+        Callable[..., object],
+        transition.seal_finland_structural_replace_transition_population,
+    )
+
+    def capture_seal(**kwargs: object) -> object:
+        counts["seal_finland_structural_replace_transition_population"] = (
+            counts.get("seal_finland_structural_replace_transition_population", 0)
+            + 1
+        )
+        result = original_seal(**kwargs)
+        seal_box["kwargs"] = kwargs
+        seal_box["result"] = result
+        return result
+
+    monkeypatch.setattr(
+        transition,
+        "seal_finland_structural_replace_transition_population",
+        capture_seal,
+    )
+
+    consumer_box: dict[str, object] = {}
+    original_consume = cast(
+        Callable[..., object],
+        consumer.consume_finland_structural_replace_transition_outcomes,
+    )
+
+    def capture_consumer(**kwargs: object) -> object:
+        result = original_consume(**kwargs)
+        consumer_box["kwargs"] = kwargs
+        consumer_box["result"] = result
+        return result
+
+    monkeypatch.setattr(
+        consumer,
+        "consume_finland_structural_replace_transition_outcomes",
+        capture_consumer,
+    )
+
     corpus = get_corpus()
-    parent_xml = corpus.read_source("2023/127")
+    parent_xml = corpus.read_source(parent_id)
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    base_ir = copy.deepcopy(context.base_ir)
-
-    formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
-    operations_off: list = []
-    process_muutoslaki(
+    initial = ReplayState(ir=copy.deepcopy(context.base_ir))
+    formula_rows: list = []
+    result = process_muutoslaki(
         ProcessAmendmentRequest(
-            amendment_id="2026/87",
-            state=ReplayState(ir=copy.deepcopy(base_ir)),
+            amendment_id=amendment_id,
+            state=initial,
             ctx=context,
             replay_mode="legal_pit",
-            parent_id="2023/127",
+            parent_id=parent_id,
             corpus=corpus,
-            source_formula_occurrence_request=_request(),
+            source_formula_occurrence_request=request,
         ),
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=formula_rows,
-            lo_ops_out=operations_off,
         ),
     )
-
-    formula_rows_on: list[FinlandSourceFormulaOccurrenceResult] = []
-    operations_on: list = []
-    transitions: list = []
-    process_muutoslaki(
-        ProcessAmendmentRequest(
-            amendment_id="2026/87",
-            state=ReplayState(ir=copy.deepcopy(base_ir)),
-            ctx=context,
-            replay_mode="legal_pit",
-            parent_id="2023/127",
-            corpus=corpus,
-            source_formula_occurrence_request=_request(),
+    assert formula_rows
+    return _RouteCapture(
+        initial_state=initial,
+        result=result,
+        seal_kwargs=dict(cast(dict[str, Any], seal_box["kwargs"])),
+        seal_result=cast(
+            FinlandStructuralReplaceTransitionSealResult,
+            seal_box["result"],
         ),
-        ProcessAmendmentSinks(
-            source_formula_occurrence_results_out=formula_rows_on,
-            lo_ops_out=operations_on,
-            structural_replace_transition_populations_out=transitions,
+        consumer_kwargs=dict(cast(dict[str, Any], consumer_box["kwargs"])),
+        consumer_result=cast(
+            FinlandStructuralReplaceConsumerAccount
+            | FinlandStructuralReplaceConsumerBlocked,
+            consumer_box["result"],
         ),
+        counts=counts,
     )
-    assert len(transitions) == 1
-    population = transitions[0]
-    check_finland_structural_replace_transition_population(population)
-    assert population.authorizes_mutation is False
-    assert population.coverage_total == 2
-    assert [op.op_id for op in operations_off] == [op.op_id for op in operations_on]
-    assert len(operations_off) == len(operations_on)
-    assert formula_rows and formula_rows_on
 
 
-def test_source_formula_route_seals_even_without_transition_sink(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Selected-family consumer seals on the maintained route without an opt-in sink."""
-
-    if not _farchive_available():
-        pytest.skip("data/finlex.farchive not present; skipping real FI path")
-    import lawvm.finland.structural_replace_transition as transition_mod
-
-    calls = {"n": 0}
-    original = transition_mod.seal_finland_structural_replace_transition_population
-
-    def _counted(*args, **kwargs):
-        calls["n"] += 1
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(
-        transition_mod,
-        "seal_finland_structural_replace_transition_population",
-        _counted,
-    )
-    corpus = get_corpus()
-    parent_xml = corpus.read_source("2023/127")
-    assert parent_xml is not None
-    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    process_muutoslaki(
-        ProcessAmendmentRequest(
-            amendment_id="2026/87",
-            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
-            ctx=context,
-            replay_mode="legal_pit",
-            parent_id="2023/127",
-            corpus=corpus,
-            source_formula_occurrence_request=_request(),
-        ),
-        ProcessAmendmentSinks(
-            source_formula_occurrence_results_out=[],
-        ),
-    )
-    assert calls["n"] == 1
+def _root(tree: IRNode) -> str:
+    return ImmutableIRStateSnapshot(exclusively_owned_root=tree).snapshot_root
 
 
-def test_no_source_formula_means_no_transition_seal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    if not _farchive_available():
-        pytest.skip("data/finlex.farchive not present; skipping real FI path")
-    import lawvm.finland.structural_replace_transition as transition_mod
-
-    calls = {"n": 0}
-    original = transition_mod.seal_finland_structural_replace_transition_population
-
-    def _counted(*args, **kwargs):
-        calls["n"] += 1
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(
-        transition_mod,
-        "seal_finland_structural_replace_transition_population",
-        _counted,
-    )
-    corpus = get_corpus()
-    parent_xml = corpus.read_source("2023/127")
-    assert parent_xml is not None
-    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    process_muutoslaki(
-        ProcessAmendmentRequest(
-            amendment_id="2026/87",
-            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
-            ctx=context,
-            replay_mode="legal_pit",
-            parent_id="2023/127",
-            corpus=corpus,
-        ),
-        ProcessAmendmentSinks(),
-    )
-    assert calls["n"] == 0
-
-
-def test_transaction_sink_evidence_does_not_change_serving_input() -> None:
-    population, parent_ir = _verified_closed_population()
-    attempts: list = []
-    outcomes = observe_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=parent_ir,
-        state_revision=0,
-        transition_context=_transition_context(parent_ir),
-        replace_attempt_populations_out=attempts,
-    )
-    assert len(attempts) == 1
-    attempt_population = attempts[0]
-    assert all(
-        attempt.terminal
-        in {
-            FinlandReplaceAttemptTerminal.APPLIED_CANDIDATE_SELECTED,
-            FinlandReplaceAttemptTerminal.NO_WRITE,
-        }
-        for attempt in attempt_population.attempts
-    )
-    check_finland_structural_replace_transition_population(outcomes)
-    assert outcomes.attempt_population_root == attempt_population.population_root
-    assert outcomes.coverage_total == attempt_population.coverage_total
-    if outcomes.outcomes[0].terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
-        assert outcomes.outcomes[1].state_revision == outcomes.outcomes[0].state_revision + 1
-    else:
-        assert outcomes.outcomes[1].state_revision == outcomes.outcomes[0].state_revision
-
-
-def test_direct_transaction_checks_its_exact_prestate_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    member = population.members[0]
-    import lawvm.finland.exact_prestate_binding_check as checker_module
-
-    calls: list[tuple[str, str]] = []
-    original = checker_module.check_finland_exact_prestate_binding
-
-    def _counted(binding, **kwargs):
-        snapshot = kwargs.get("prestate_snapshot")
-        envelope = kwargs.get("planning_envelope")
-        assert snapshot is not None
-        assert envelope is not None
-        calls.append((binding.prestate_snapshot_root, snapshot.snapshot_root))
-        return original(binding, **kwargs)
-
-    monkeypatch.setattr(checker_module, "check_finland_exact_prestate_binding", _counted)
-    outcome, _next_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
-    )
-    assert outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
-    assert calls == [(outcome.before_state_root, outcome.before_state_root)]
-
-
-def test_direct_positive_transaction_calls_witnessed_replace_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    member = population.members[0]
-    import lawvm.finland.structural_replace_transition as transition_module
-
-    calls = {"count": 0}
-    original = transition_module.replace_at_witnessed
-
-    def _counted(*args, **kwargs):
-        calls["count"] += 1
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(transition_module, "replace_at_witnessed", _counted)
-    outcome, _next_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
-    )
-    assert outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
-    assert calls["count"] == 1
-
-
-def test_witnessed_write_failure_keeps_prestate_without_candidate_root(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    member = population.members[0]
-    import lawvm.finland.structural_replace_transition as transition_module
-
-    calls = {"count": 0}
-
-    def _fail_once(*_args, **_kwargs):
-        calls["count"] += 1
-        raise ValueError("forced witnessed write failure")
-
-    monkeypatch.setattr(transition_module, "replace_at_witnessed", _fail_once)
-    outcome, next_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
-    )
-    assert calls["count"] == 1
-    assert outcome.terminal is FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
-    assert outcome.after_state_root == outcome.before_state_root
-    assert outcome.candidate_after_state_root is None
-    assert next_state is parent_ir
-    check_finland_structural_replace_transition_outcome(outcome)
-
-
-def test_genuine_idempotent_replace_is_checked_benign_no_write() -> None:
-    """Replaying an already-landed exact Replace is a checked NO_WRITE.
-
-    The second transaction re-binds the landed section, the witnessed write
-    changes nothing, and the idempotence proposition holds from primitives:
-    the checked prestate subject already equals the closed payload.
-    """
-
-    population, parent_ir = _verified_closed_population()
-    member = population.members[0]
-    applied, landed_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
-    )
-    assert applied.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
-    assert landed_state is not None
-
-    replayed, next_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=landed_state,
-        state_revision=1,
-    )
-    assert replayed.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE
-    assert replayed.after_state_root == replayed.before_state_root
-    assert "payload equals selected prestate" in replayed.detail
-    assert next_state is landed_state
-    check_finland_structural_replace_transition_outcome(replayed)
-
-
-def test_claimed_no_op_with_differing_payload_is_not_benign_no_write(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Unchanged roots alone must never promote NO_WRITE.
-
-    The witnessed primitive is rebound to return a valid witnessed no-op
-    (replacing the target with itself) while the requested payload differs
-    from the prestate subject.  The idempotence proposition fails from
-    primitives, so the transaction must fail and keep the exact prestate —
-    not report a benign no-write with neither payload landed.
-    """
-
-    from lawvm.finland.e2_shadow_history import begin_finland_e2_capture_buffer
-
-    population, parent_ir = _verified_closed_population()
-    member = population.members[0]
-    e2_capture = begin_finland_e2_capture_buffer(
-        member_effect_population=population,
-        base_ir=parent_ir,
-        transition_context=_transition_context(parent_ir),
-        temporal=None,
-    )
-    import lawvm.finland.structural_replace_transition as transition_module
-
-    original = transition_module.replace_at_witnessed
-    resolve_original = transition_module.resolve_required
-    calls = {"count": 0}
-
-    def _claimed_noop(tree, path, _content, **kwargs):
-        calls["count"] += 1
-        return original(tree, path, resolve_original(tree, path), **kwargs)
-
-    monkeypatch.setattr(transition_module, "replace_at_witnessed", _claimed_noop)
-    outcome, next_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
-        e2_capture=e2_capture,
-    )
-    assert calls["count"] == 1
-    assert outcome.terminal is (
-        FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
-    )
-    assert "idempotence" in outcome.detail or "exact_node_replace_check" in outcome.detail
-    assert outcome.after_state_root == outcome.before_state_root
-    assert next_state is parent_ir
-    assert outcome.idempotence_account is not None
-    assert outcome.idempotence_account.terminal.value == "rejected"
-    assert e2_capture.attempt_records
-    assert e2_capture.attempt_records[-1].disposition.value == "rejected"
-    assert e2_capture.index_deltas
-    assert all(
-        delta.index_disposition.value == "non_indexed"
-        for delta in e2_capture.index_deltas
-    )
-    assert all(
-        consequence.reason_code != "benign_no_write"
-        for consequence in e2_capture.non_indexed
-    )
-    check_finland_structural_replace_transition_outcome(outcome)
-
-
-def _forging_witness(
-    transition_module,
-    receipt_forge=None,
-    audit_forge=None,
+def _reseal(
+    capture: _RouteCapture,
     *,
-    self_replace: bool = False,
-):
-    """Wrap the witnessed primitive, altering its returned receipt/audit."""
-
-    from dataclasses import replace as dc_replace
-
-    from lawvm.core.tree_ops import WriteOutcome
-
-    original = transition_module.replace_at_witnessed
-    resolve_original = transition_module.resolve_required
-
-    def _witness(tree, path, content, **kwargs):
-        if self_replace:
-            content = resolve_original(tree, path)
-        out = original(tree, path, content, **kwargs)
-        receipt = receipt_forge(dc_replace, out.receipt) if receipt_forge else out.receipt
-        audit = audit_forge(dc_replace, out.audit) if audit_forge else out.audit
-        return WriteOutcome(tree=out.tree, receipt=receipt, audit=audit)
-
-    return _witness
-
-
-def _replay_on_landed(
-    monkeypatch,
-    population,
-    parent_ir,
-    *,
-    receipt_forge=None,
-    audit_forge=None,
-):
-    """Apply once genuinely, then replay the landed payload with altered carriers.
-
-    The replayed member satisfies the idempotence payload clause (the landed
-    subject equals the requested payload), so a rejection can only come from
-    the carrier join under test — the pin is guard-live.
-    """
-
-    import lawvm.finland.structural_replace_transition as transition_module
-
-    member = population.members[0]
-    applied, landed = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
+    state: IRNode | None,
+    revision: int = 0,
+    mode: PhaseLocalAdmissionMode = "observe",
+) -> FinlandStructuralReplaceTransitionSealResult:
+    checked_plan = capture.seal_kwargs["transition_context"].checked_plan
+    context = FinlandStructuralReplaceTransitionContext(
+        before_state_root=("sha256:" + ("00" * 32)) if state is None else _root(state),
+        initial_state_revision=revision,
+        checked_plan=checked_plan,
     )
-    assert applied.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
-    if receipt_forge is None and audit_forge is None:
-        clean, clean_state = build_finland_structural_replace_transition(
-            member=member,
-            affected_work_id=population.request.affected_work_id,
-            immediate_state=landed,
-            state_revision=1,
+    return seal_finland_structural_replace_transition_population(
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+        member_effect_population=capture.seal_kwargs["member_effect_population"],
+        immediate_state=state,
+        state_revision=revision,
+        transition_context=context,
+        admission_mode=mode,
+    )
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request", "expected_attempts"),
+    (
+        ("2026/87", "2023/127", _request_87(), 2),
+        ("2026/100", "2024/716", _request_100(), 1),
+    ),
+)
+def test_real_checked_plan_produces_one_subject_bound_computation_per_member(
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+    expected_attempts: int,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+    )
+    sealed = capture.seal_result.population
+    assert len(sealed.computations) == expected_attempts
+    assert all(type(row.result) is TransitionApplied for row in sealed.computations)
+    assert tuple(
+        row.subject.plan_member for row in sealed.computations
+    ) == capture.seal_kwargs["transition_context"].checked_plan.product.plan.members
+    for row in sealed.computations:
+        assert row.subject == row.attempt.subject == row.result.outcome.subject
+        assert row.live_witness is not None
+        assert row.live_witness.subject == row.subject
+        assert row.subject.payload_snapshot.snapshot_root == (
+            row.subject.payload_snapshot.recompute_root()
         )
-        return clean, clean_state, landed
-    monkeypatch.setattr(
-        transition_module,
-        "replace_at_witnessed",
-        _forging_witness(
-            transition_module,
-            receipt_forge=receipt_forge,
-            audit_forge=audit_forge,
-        ),
-    )
-    outcome, next_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=landed,
-        state_revision=1,
-    )
-    return outcome, next_state, landed
-
-
-def _assert_no_write_rejected(outcome, next_state, landed) -> None:
-    assert outcome.terminal is (
-        FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
-    )
-    assert "witnessed" in outcome.detail or "idempotence" in outcome.detail
-    assert outcome.after_state_root == outcome.before_state_root
-    assert next_state is landed
-
-
-def _run_applied_forge(monkeypatch, population, parent_ir, *, receipt_forge=None, audit_forge=None):
-    import lawvm.finland.structural_replace_transition as transition_module
-
-    monkeypatch.setattr(
-        transition_module,
-        "replace_at_witnessed",
-        _forging_witness(
-            transition_module,
-            receipt_forge=receipt_forge,
-            audit_forge=audit_forge,
-        ),
-    )
-    member = population.members[0]
-    return build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
-    )
-
-
-def _assert_applied_rejected(outcome, next_state, parent_ir) -> None:
-    assert outcome.terminal is (
-        FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
-    )
-    assert outcome.after_state_root == outcome.before_state_root
-    assert next_state is parent_ir
-
-
-def test_landed_replay_without_forgery_is_checked_no_write(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Control for the guard-live pins: the untouched replay is NO_WRITE."""
-
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(monkeypatch, population, parent_ir)
-    assert outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE
-    assert next_state is landed
-
-
-def test_no_write_with_foreign_receipt_op_id_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(receipt, op_id="sha256:" + "0" * 64),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_no_write_with_foreign_audit_op_id_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        audit_forge=lambda dc, audit: dc(audit, op_id="sha256:" + "0" * 64),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_no_write_with_wrong_bound_target_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(
-            receipt, bound_target_path=(("section", "999"),)
-        ),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_no_write_with_unbound_target_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A root-path write shape (no bound target) must not seal NO_WRITE."""
-
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(receipt, bound_target_path=None),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_no_write_without_landed_primary_path_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The witnessed no-op rule lands the bound target; None is not it."""
-
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(receipt, landed_primary_path=None),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_no_write_with_hidden_consumed_path_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(
-            receipt, consumed_paths=(receipt.bound_target_path,)
-        ),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_no_write_with_mismatched_action_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(receipt, action="insert"),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_no_write_with_forged_qualified_audit_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A qualified audit is outside the fixed primitive profile entirely."""
-
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        audit_forge=lambda dc, audit: dc(
-            audit,
-            audit_status="qualified",
-            matched_rule_ids=("fi.forged.rule",),
-        ),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_applied_with_foreign_receipt_op_id_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state = _run_applied_forge(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(receipt, op_id="sha256:" + "0" * 64),
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_hidden_consumed_path_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-
-    def _forge(dc, receipt):
-        return dc(receipt, consumed_paths=((("section", "999"),),))
-
-    outcome, next_state = _run_applied_forge(
-        monkeypatch, population, parent_ir, receipt_forge=_forge
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_unobserved_landed_primary_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A landed-primary inside the subject but not the first observed diff path."""
-
-    population, parent_ir = _verified_closed_population()
-
-    def _forge(dc, receipt):
-        forged = receipt.bound_target_path + (("subsection", "999"),)
-        return dc(receipt, landed_primary_path=forged)
-
-    outcome, next_state = _run_applied_forge(
-        monkeypatch, population, parent_ir, receipt_forge=_forge
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_forged_pre_hash_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Receipt pre/post hashes must recompute from the actual trees."""
-
-    population, parent_ir = _verified_closed_population()
-
-    def _forge(dc, receipt):
-        forged = dict(receipt.pre_hashes)
-        first = next(iter(sorted(forged)))
-        forged[first] = "sha256:" + "f" * 64
-        return dc(receipt, pre_hashes=forged)
-
-    outcome, next_state = _run_applied_forge(
-        monkeypatch, population, parent_ir, receipt_forge=_forge
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_coherent_carrier_divergence_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Receipt and audit agreeing with each other is not truth.
-
-    Both carriers gain the same foreign path (receipt replaced, audit
-    observed and declared) while the actual trees never touched it; the
-    recomputed tree diff must reject the pair.
-    """
-
-    population, parent_ir = _verified_closed_population()
-    foreign = (("section", "999"),)
-
-    def _receipt_forge(dc, receipt):
-        return dc(receipt, replaced_paths=(*receipt.replaced_paths, foreign))
-
-    def _audit_forge(dc, audit):
-        return dc(
-            audit,
-            observed_changed_paths=(*audit.observed_changed_paths, foreign),
-            receipt_declared_paths=(*audit.receipt_declared_paths, foreign),
+        assert (
+            row.result.outcome.transition_instant
+            == row.subject.transition_instant
+            == row.subject.plan_member.effective_date
         )
+    check_finland_structural_replace_transition_population(sealed)
+    assert type(capture.consumer_result) is FinlandStructuralReplaceConsumerAccount
 
-    outcome, next_state = _run_applied_forge(
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "source_request", "attempts"),
+    (
+        ("2026/87", "2023/127", _request_87(), 2),
+        ("2026/100", "2024/716", _request_100(), 1),
+    ),
+)
+def test_extended_call_edge_census(
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
+    attempts: int,
+) -> None:
+    capture = _capture_route(
         monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=_receipt_forge,
-        audit_forge=_audit_forge,
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+        count_edges=True,
     )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
+    expected = {
+        "_construct_checked_compiled_exact_section_replace": 1,
+        "_build_checked_fixed_date_plan": 1,
+        "_check_fixed_date_plan_route_entry": 1,
+        "seal_finland_structural_replace_transition_population": 1,
+        "bind_finland_exact_prestate": attempts,
+        "check_finland_exact_prestate_binding": attempts * 2,
+        "_admit_bound_attempt": attempts,
+        "replace_at_witnessed": attempts,
+        "check_finland_structural_replace_transition_computation": attempts,
+        "check_finland_structural_replace_transition_sequence": 1,
+        "consume_finland_structural_replace_transition_outcomes": 1,
+        "check_finland_structural_replace_consumer_result": 1,
+    }
+    assert capture.counts == expected
 
 
-def test_applied_with_foreign_helper_does_not_advance(
+def test_six_nominal_species_are_reached_at_the_plan_bound_lower_boundary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A receipt minted through another helper is another call site's receipt."""
+    capture = _capture_route(monkeypatch)
+    applied = capture.seal_result.population.computations
+    assert {type(row.result) for row in applied} == {TransitionApplied}
 
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state = _run_applied_forge(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(
-            receipt, helper="tree_ops.replace_at_witnessed"
-        ),
+    benign = _reseal(
+        capture,
+        state=capture.seal_result.fold_state,
+        revision=len(applied),
     )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
+    assert {type(row.result) for row in benign.population.computations} == {
+        TransitionBenignNoWrite
+    }
 
-
-def test_applied_with_duplicate_category_entry_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A consumed entry equal to an already-replaced path must still reject.
-
-    The deduplicated footprint union and the recomputed diff are unchanged by
-    this forge, so only the replace-only category profile rejects it — the
-    isolating pin for that guard.
-    """
-
-    population, parent_ir = _verified_closed_population()
-
-    def _forge(dc, receipt):
-        return dc(receipt, consumed_paths=(receipt.replaced_paths[0],))
-
-    outcome, next_state = _run_applied_forge(
-        monkeypatch, population, parent_ir, receipt_forge=_forge
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_forged_post_hash_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-
-    def _forge(dc, receipt):
-        forged = dict(receipt.post_hashes)
-        first = next(iter(sorted(forged)))
-        forged[first] = "sha256:" + "e" * 64
-        return dc(receipt, post_hashes=forged)
-
-    outcome, next_state = _run_applied_forge(
-        monkeypatch, population, parent_ir, receipt_forge=_forge
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_extra_hash_address_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The hash key population must equal the recomputed diff addresses."""
-
-    population, parent_ir = _verified_closed_population()
-    from lawvm.core.write_receipt import receipt_address_string
-
-    def _forge(dc, receipt):
-        forged = dict(receipt.pre_hashes)
-        forged[receipt_address_string((("section", "999"),))] = "sha256:" + "d" * 64
-        return dc(receipt, pre_hashes=forged)
-
-    outcome, next_state = _run_applied_forge(
-        monkeypatch, population, parent_ir, receipt_forge=_forge
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_coherent_forged_qualification_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Matching forged rule ids on BOTH carriers must still reject.
-
-    The witnessed Replace primitive names no rules and emits a clean audit;
-    a coherent qualified pair is another primitive's shape.
-    """
-
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state = _run_applied_forge(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(
-            receipt, recovery_rule_ids=("fi.forged.rule",)
-        ),
-        audit_forge=lambda dc, audit: dc(
-            audit,
-            audit_status="qualified",
-            matched_rule_ids=("fi.forged.rule",),
-        ),
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_no_write_with_coherent_forged_qualification_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(
-            receipt, recovery_rule_ids=("fi.forged.rule",)
-        ),
-        audit_forge=lambda dc, audit: dc(
-            audit,
-            audit_status="qualified",
-            matched_rule_ids=("fi.forged.rule",),
-        ),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_applied_with_forged_divergence_kind_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The witnessed primitive never computes a divergence kind."""
-
-    population, parent_ir = _verified_closed_population()
-    from lawvm.core.write_receipt import DivergenceKind
-
-    kind = next(iter(DivergenceKind))
-    outcome, next_state = _run_applied_forge(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(receipt, divergence_kind=kind),
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_applied_with_fabricated_source_anchor_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The witnessed primitive never constructs a source anchor."""
-
-    population, parent_ir = _verified_closed_population()
-    from lawvm.core.provenance import SourceAnchor
-
-    anchor = SourceAnchor(
-        source_artifact_id="fi/act/9999-999",
-        byte_offset=0,
-        byte_len=8,
-        quote_hash="sha256:" + "c" * 64,
-    )
-    outcome, next_state = _run_applied_forge(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(receipt, source_anchor=anchor),
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-_NAMED_RULE_FIELDS = ("recovery_rule_ids", "migration_rule_ids", "fallback_rule_ids")
-
-
-@pytest.mark.parametrize("rule_field", _NAMED_RULE_FIELDS)
-def test_applied_with_receipt_only_named_rules_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-    rule_field: str,
-) -> None:
-    """A clean audit with receipt-only named rules must still reject.
-
-    The audit stays genuinely clean (rule ids do not enter its path
-    populations), so only the receipt named-rule guard rejects — the
-    isolating pin for that guard, per rule population.
-    """
-
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state = _run_applied_forge(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(
-            receipt, **{rule_field: ("fi.forged.rule",)}
-        ),
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-@pytest.mark.parametrize("rule_field", _NAMED_RULE_FIELDS)
-def test_no_write_with_receipt_only_named_rules_is_not_benign(
-    monkeypatch: pytest.MonkeyPatch,
-    rule_field: str,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    outcome, next_state, landed = _replay_on_landed(
-        monkeypatch,
-        population,
-        parent_ir,
-        receipt_forge=lambda dc, receipt: dc(
-            receipt, **{rule_field: ("fi.forged.rule",)}
-        ),
-    )
-    _assert_no_write_rejected(outcome, next_state, landed)
-
-
-def test_applied_with_extra_post_hash_address_does_not_advance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    from lawvm.core.write_receipt import receipt_address_string
-
-    def _forge(dc, receipt):
-        forged = dict(receipt.post_hashes)
-        forged[receipt_address_string((("section", "999"),))] = "sha256:" + "b" * 64
-        return dc(receipt, post_hashes=forged)
-
-    outcome, next_state = _run_applied_forge(
-        monkeypatch, population, parent_ir, receipt_forge=_forge
-    )
-    _assert_applied_rejected(outcome, next_state, parent_ir)
-
-
-def test_receipt_root_commits_divergence_kind_and_source_anchor() -> None:
-    """Sensitivity regression: both closure fields must move the v2 root."""
-
-    from dataclasses import replace as dc_replace
-
-    from lawvm.core.provenance import SourceAnchor
-    from lawvm.core.semantic_types import IRNodeKind as _Kind
-    from lawvm.core.tree_ops import replace_at_witnessed
-    from lawvm.core.write_receipt import DivergenceKind
-    from lawvm.finland.structural_replace_transition import (
-        structural_replace_receipt_root,
-    )
-
-    section = IRNode(kind=_Kind.SECTION, label="3", text="old", children=())
-    body = IRNode(kind=_Kind.BODY, label=None, text="", children=(section,))
-    payload = IRNode(kind=_Kind.SECTION, label="3", text="new", children=())
-    out = replace_at_witnessed(body, (("section", "3"),), payload, op_id="probe")
-    base_root = structural_replace_receipt_root(out.receipt)
-    kind_root = structural_replace_receipt_root(
-        dc_replace(out.receipt, divergence_kind=next(iter(DivergenceKind)))
-    )
-    anchor_root = structural_replace_receipt_root(
-        dc_replace(
-            out.receipt,
-            source_anchor=SourceAnchor(
-                source_artifact_id="fi/act/9999-999",
-                byte_offset=0,
-                byte_len=8,
-                quote_hash="sha256:" + "c" * 64,
-            ),
-        )
-    )
-    assert base_root != kind_root
-    assert base_root != anchor_root
-    assert kind_root != anchor_root
-
-
-def test_selected_node_attrs_root_join_blocks_wrong_resolver(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, parent_ir = _verified_closed_population()
-    member = population.members[0]
-    import lawvm.finland.structural_replace_transition as transition_module
-
-    original_resolve = transition_module.resolve_required
-    calls = {"count": 0}
-
-    def _wrong_node(tree, path):
-        selected = original_resolve(tree, path)
-        return IRNode(
-            kind=selected.kind,
-            label=selected.label,
-            text=selected.text + " forged",
-            attrs=selected.attrs,
-            children=selected.children,
-        )
-
-    def _unexpected_write(*_args, **_kwargs):
-        calls["count"] += 1
-        raise AssertionError("candidate/node join failure reached witnessed replace")
-
-    monkeypatch.setattr(transition_module, "resolve_required", _wrong_node)
-    monkeypatch.setattr(transition_module, "replace_at_witnessed", _unexpected_write)
-    outcome, _next_state = build_finland_structural_replace_transition(
-        member=member,
-        affected_work_id=population.request.affected_work_id,
-        immediate_state=parent_ir,
-        state_revision=0,
-    )
-    assert outcome.terminal is FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE
-    assert calls["count"] == 0
-
-
-def test_empty_tree_binding_rejected_maps_to_admission_absent() -> None:
-    population, _parent_ir = _verified_closed_population()
     empty = IRNode(kind=IRNodeKind.BODY, label=None, text="", children=())
-    attempts: list = []
-    outcomes = build_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=empty,
-        state_revision=0,
-        transition_context=_transition_context(empty),
-        replace_attempt_populations_out=attempts,
-    )
-    check_finland_structural_replace_transition_population(outcomes)
-    assert outcomes.coverage_applied_or_no_write == 0
-    assert all(
-        outcome.terminal
-        is FinlandStructuralReplaceTransitionTerminal.ADMISSION_ABSENT
-        for outcome in outcomes.outcomes
-    )
-    assert all(outcome.before_state_root == outcome.after_state_root for outcome in outcomes.outcomes)
+    rejected = _reseal(capture, state=empty)
+    assert type(rejected.population.computations[0].result) is TransitionRejected
 
+    before_snapshot = capture.seal_result.population.computations[0].before_snapshot
+    assert before_snapshot is not None
+    target = before_snapshot.to_ir_node()
+    candidate = capture.seal_result.population.computations[0].attempt.binding
+    selected = candidate.selected_candidate
+    assert selected is not None
+    from lawvm.core.tree_ops import resolve_required
 
-def test_nonpositive_bindings_do_not_call_witnessed_replace(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    population, _parent_ir = _verified_closed_population()
+    native = snapshot_native_mutation_path(
+        selected.snapshot_local_coordinate,
+        legal_path=selected.resolved_path,
+    )
+    assert native is not None
+    section = resolve_required(target, native.native_path)
     duplicate = IRNode(
         kind=IRNodeKind.BODY,
         label=None,
         text="",
-        children=(
-            IRNode(kind=IRNodeKind.SECTION, label=population.members[0].label, text="x", children=()),
-            IRNode(kind=IRNodeKind.SECTION, label=population.members[0].label, text="y", children=()),
-        ),
+        children=(copy.deepcopy(section), copy.deepcopy(section)),
     )
-    import lawvm.finland.structural_replace_transition as transition_module
+    withheld = _reseal(capture, state=duplicate)
+    assert type(withheld.population.computations[0].result) is TransitionWithheld
 
-    calls = {"count": 0}
+    unavailable = _reseal(capture, state=None)
+    assert type(unavailable.population.computations[0].result) is TransitionUnavailable
 
-    def _counted(*_args, **_kwargs):
-        calls["count"] += 1
-        raise AssertionError("non-positive binding reached witnessed replace")
+    import lawvm.finland.structural_replace_transition as transition
 
-    monkeypatch.setattr(transition_module, "replace_at_witnessed", _counted)
-    outcomes = build_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=duplicate,
-        state_revision=0,
-        transition_context=_transition_context(duplicate),
+    original_write = cast(Callable[..., Any], transition.replace_at_witnessed)
+
+    def poisoned_write(*args: object, **kwargs: object) -> object:
+        from lawvm.core.observed_write_audit import build_observed_write_audit
+
+        write = original_write(*args, **kwargs)
+        poisoned = replace(write.tree, text="outside-target poison")
+        return replace(
+            write,
+            tree=poisoned,
+            audit=build_observed_write_audit(
+                cast(IRNode, args[0]),
+                poisoned,
+                write.receipt,
+            ),
+        )
+
+    monkeypatch.setattr(transition, "replace_at_witnessed", poisoned_write)
+    contradicted = _reseal(
+        capture,
+        state=capture.seal_kwargs["immediate_state"],
     )
-    assert calls["count"] == 0
-    assert all(
-        outcome.terminal is FinlandStructuralReplaceTransitionTerminal.ADMISSION_ABSENT
-        for outcome in outcomes.outcomes
-    )
+    first = contradicted.population.computations[0]
+    assert type(first.result) is TransitionContradicted
+    assert first.failure_evidence is not None
+    assert first.failure_evidence.candidate_snapshot is not None
+    assert first.failure_evidence.returned_snapshot == first.before_snapshot
+    assert (
+        first.failure_evidence.committed_receipt_count,
+        first.failure_evidence.committed_consequence_count,
+        first.failure_evidence.successor_count,
+    ) == (0, 0, 0)
+    for computation in (
+        *rejected.population.computations,
+        *withheld.population.computations,
+        *unavailable.population.computations,
+        *contradicted.population.computations,
+    ):
+        assert computation.result.unresolved is not None
 
 
-def test_failed_first_member_keeps_committed_prestate_for_next_binding(
+@pytest.mark.parametrize("mode", ("observe", "block"))
+def test_genuine_idempotence_is_benign_in_ordinary_and_strict_modes(
     monkeypatch: pytest.MonkeyPatch,
+    mode: PhaseLocalAdmissionMode,
 ) -> None:
-    """A poisoned post-write seal cannot escape as the next committed state."""
-
-    from lawvm.core.exact_node_replace_check import PayloadMismatch
-    from lawvm.finland.exact_node_replace_seal_adapter import (
-        ExactNodeReplaceSealRejected,
+    capture = _capture_route(monkeypatch)
+    replayed = _reseal(
+        capture,
+        state=capture.seal_result.fold_state,
+        revision=2,
+        mode=mode,
     )
-    from lawvm.finland.e2_shadow_history import (
-        begin_finland_e2_capture_buffer,
-        seal_finland_e2_shadow_history,
-    )
-    import lawvm.finland.exact_node_replace_seal_adapter as adapter
-
-    population, parent_ir = _verified_closed_population()
-    original = adapter.require_checked_exact_node_replace_for_applied_seal
-    calls = {"count": 0}
-
-    def _poison_first(*args, **kwargs):
-        calls["count"] += 1
-        if calls["count"] == 1:
-            raise ExactNodeReplaceSealRejected(
-                result=PayloadMismatch(detail="poisoned post-write validation")
-            )
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(
-        adapter,
-        "require_checked_exact_node_replace_for_applied_seal",
-        _poison_first,
-    )
-    e2_capture = begin_finland_e2_capture_buffer(
-        member_effect_population=population,
-        base_ir=parent_ir,
-        transition_context=_transition_context(parent_ir),
-        temporal=None,
-    )
-    attempts: list = []
-    sealed = build_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=parent_ir,
-        state_revision=0,
-        transition_context=_transition_context(parent_ir),
-        e2_capture=e2_capture,
-        replace_attempt_populations_out=attempts,
-    )
-    # The downstream E2 capture independently rechecks the second live
-    # witness through the same fixed Core-seal adapter.
-    assert calls["count"] == 3
-    assert len(attempts) == 1
-    first, second = attempts[0].attempts
-    assert first.terminal is FinlandReplaceAttemptTerminal.FAILED_AFTER_DURING_AUDIT
-    assert first.after_state_root == first.before_state_root
-    assert first.candidate_after_state_root is not None
-    assert first.candidate_after_state_root != first.before_state_root
-    assert second.before_state_root == first.before_state_root
-    assert sealed.outcomes[0].after_state_root == sealed.outcomes[0].before_state_root
-    assert sealed.outcomes[0].candidate_after_state_root is not None
-    assert sealed.outcomes[0].state_revision == 0
-    assert sealed.outcomes[1].state_revision == 0
-    history = seal_finland_e2_shadow_history(
-        e2_capture,
-        sealed_population_root=sealed.population_root,
-    )
-    assert history.waves[0].after_state_root == sealed.outcomes[1].after_state_root
-    assert history.waves[0].after_state_root != first.candidate_after_state_root
-    check_finland_structural_replace_transition_population(sealed)
-
-
-def test_applied_seal_requires_core_checker_acceptance(monkeypatch) -> None:
-    """Production-path guard-liveness: non-Checked blocks APPLIED sealing."""
-
-    from lawvm.core.exact_node_replace_check import PayloadMismatch
-    import lawvm.finland.exact_node_replace_seal_adapter as adapter
-
-    population, parent_ir = _verified_closed_population()
-    monkeypatch.setattr(
-        adapter,
-        "check_exact_node_replace_transition",
-        lambda _transition: PayloadMismatch(
-            detail="forced exact-node seal rejection for guard-liveness"
-        ),
-    )
-    outcomes = build_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=parent_ir,
-        state_revision=0,
-        transition_context=_transition_context(parent_ir),
-    )
-    check_finland_structural_replace_transition_population(outcomes)
-    assert all(
-        outcome.terminal
-        is not FinlandStructuralReplaceTransitionTerminal.APPLIED
-        for outcome in outcomes.outcomes
-    )
-    failed = [
-        outcome
-        for outcome in outcomes.outcomes
-        if outcome.terminal
-        is FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
-    ]
-    assert failed, "checker reject must land as failed_after_during_audit"
-    assert any("exact_node_replace_check rejected" in outcome.detail for outcome in failed)
-    assert outcomes.authorizes_mutation is False
-    assert outcomes.replay_authorized is False
-    assert outcomes.grants_execution_permit is False
-
-
-def test_good_fixture_applied_outcomes_pass_core_checker_projection() -> None:
-    """Real witness APPLIED seals remain Available and independently Checked."""
-
-    from lawvm.finland.exact_node_replace_seal_adapter import (
-        project_finland_exact_node_replace_transition,
-    )
-    from lawvm.core.exact_node_replace_check import Checked, check_exact_node_replace_transition
-    from lawvm.core.tree_ops import replace_at_witnessed
-    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
-    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
-
-    population, parent_ir = _verified_closed_population()
-    outcomes = observe_finland_structural_replace_transition_population(
-        member_effect_population=population,
-        immediate_state=copy.deepcopy(parent_ir),
-        state_revision=0,
-        transition_context=_transition_context(parent_ir),
-        admission_mode="observe",
-    )
-    applied = [
-        outcome
-        for outcome in outcomes.outcomes
-        if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
-    ]
-    assert applied, "fixture must still seal at least one APPLIED outcome"
-    # Re-drive one applied member through the projection seam and assert Checked.
-    attempts = _transaction_attempt_population(population, copy.deepcopy(parent_ir))
-    state = copy.deepcopy(parent_ir)
-    checked_count = 0
-    for member, attempt in zip(population.members, attempts.attempts, strict=True):
-        if (
-            attempt.admission_attempt is None
-            or attempt.admission_attempt.terminal
-            is not FinlandAdmissionAttemptTerminal.ADMITTED
-        ):
-            continue
-        assert attempt.binding.selected_candidate is not None
-        assert member.payload is not None
-        assert member.payload_value_root is not None
-        assert member.replace_action_root is not None
-        selected = attempt.binding.selected_candidate.resolved_path
-        native_selected = snapshot_native_mutation_path(
-            attempt.binding.selected_candidate.snapshot_local_coordinate,
-            legal_path=selected,
-        ).native_path
-        before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=state)
-        before_tree = before_snap.to_ir_node()
-        write = replace_at_witnessed(
-            before_tree,
-            native_selected,
-            member.payload,
-            op_id=member.member_identity,
-            helper="finland.structural_replace_transition.replace_at_witnessed",
+    for computation in replayed.population.computations:
+        assert type(computation.result) is TransitionBenignNoWrite
+        assert computation.result.outcome.idempotence_account is not None
+        assert computation.result.outcome.before_state_root == (
+            computation.result.outcome.after_state_root
         )
-        after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
-        if after_snap.snapshot_root == before_snap.snapshot_root:
-            continue
-        transition = project_finland_exact_node_replace_transition(
-            witness_helper="finland.structural_replace_transition.replace_at_witnessed",
-            operation_id=member.member_identity,
-            subject_path=native_selected,
-            payload_value_root=member.payload_value_root,
-            replace_action_root=member.replace_action_root,
-            before_state_root=before_snap.snapshot_root,
-            after_state_root=after_snap.snapshot_root,
-            before_tree=before_tree,
-            after_tree=write.tree,
-            receipt=write.receipt,
-            audit=write.audit,
-            population_complete=True,
-        )
-        result = check_exact_node_replace_transition(transition)
-        assert type(result) is Checked
-        assert result.authorizes_mutation is False
-        checked_count += 1
-        state = write.tree
-    assert checked_count == len(applied)
 
 
 @pytest.mark.parametrize(
-    ("reject_name", "mutate"),
-    [
-        ("PayloadMismatch", "payload"),
-        ("SubjectMismatch", "subject"),
-        ("UndeclaredMutation", "undeclared"),
-        ("ReceiptMismatch", "receipt"),
-        ("IdentityMismatch", "identity"),
-        ("IncompletePopulation", "incomplete"),
-    ],
+    "poison",
+    ("payload", "subject", "receipt", "audit", "footprint", "missing_receipt"),
 )
-def test_checker_reject_classes_block_applied_seal_projection(
-    reject_name: str,
-    mutate: str,
+def test_equal_roots_do_not_discharge_a_poisoned_benign_relation(
+    monkeypatch: pytest.MonkeyPatch,
+    poison: str,
 ) -> None:
-    """Forged/bad projected transitions cannot satisfy the seal checker."""
-
-    from dataclasses import replace
-
-    from lawvm.core.exact_node_replace_check import (
-        IdentityAddressEffect,
-        IdentityAddressEffects,
-        check_exact_node_replace_transition,
+    capture = _capture_route(monkeypatch)
+    replayed = _reseal(
+        capture,
+        state=capture.seal_result.fold_state,
+        revision=2,
     )
-    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
-    from lawvm.core.tree_ops import replace_at_witnessed
-    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
-    from lawvm.finland.exact_node_replace_seal_adapter import (
-        project_finland_exact_node_replace_transition,
-    )
-
-    population, parent_ir = _verified_closed_population()
-    attempts = _transaction_attempt_population(population, parent_ir)
-    member = population.members[0]
-    attempt = attempts.attempts[0]
-    assert attempt.binding.selected_candidate is not None
-    assert member.payload is not None
-    assert member.payload_value_root is not None
-    assert member.replace_action_root is not None
-    selected = attempt.binding.selected_candidate.resolved_path
-    native_selected = snapshot_native_mutation_path(
-        attempt.binding.selected_candidate.snapshot_local_coordinate,
-        legal_path=selected,
-    ).native_path
-    before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
-    before_tree = before_snap.to_ir_node()
-    write = replace_at_witnessed(
-        before_tree,
-        native_selected,
-        member.payload,
-        op_id=member.member_identity,
-        helper="probe",
-    )
-    after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
-    assert after_snap.snapshot_root != before_snap.snapshot_root
-    good = project_finland_exact_node_replace_transition(
-        witness_helper="probe",
-        operation_id=member.member_identity,
-        subject_path=native_selected,
-        payload_value_root=member.payload_value_root,
-        replace_action_root=member.replace_action_root,
-        before_state_root=before_snap.snapshot_root,
-        after_state_root=after_snap.snapshot_root,
-        before_tree=before_tree,
-        after_tree=write.tree,
-        receipt=write.receipt,
-        audit=write.audit,
-        population_complete=True,
-    )
-    if mutate == "payload":
-        forged = replace(
-            good,
-            after=replace(
-                good.after,
-                subject_root=leaf_hash("pkt3.forge.v1", "wrong-payload"),
-            ),
-        )
-    elif mutate == "subject":
-        forged = replace(
-            good,
-            before=replace(good.before, subject_path=(("section", "999"),)),
-        )
-    elif mutate == "undeclared":
-        sibling = (("section", "sibling-forge"),)
-        forged = replace(
-            good,
-            footprint=replace(
-                good.footprint,
-                observed_paths=good.footprint.observed_paths + (sibling,),
-            ),
-        )
-    elif mutate == "receipt":
-        forged = replace(
-            good,
-            receipt=replace(
-                good.receipt,
-                changed_paths=(),
-                receipt_root=leaf_hash(
-                    "lawvm.exact_node_replace_check.receipt.v1",
-                    {
-                        "operation_id": good.receipt.operation_id,
-                        "changed_paths": [],
-                    },
+    first, second = replayed.population.computations
+    account = first.result.outcome.idempotence_account
+    assert account is not None
+    if poison == "missing_receipt":
+        live_witness = copy.copy(first.live_witness)
+        assert live_witness is not None
+        object.__setattr__(live_witness, "receipt", None)
+        with pytest.raises((TypeError, ValueError)):
+            check_finland_exact_replace_live_witness(
+                subject=first.subject,
+                member=capture.seal_kwargs["member_effect_population"].members[0],
+                result=cast(
+                    TransitionApplied | TransitionBenignNoWrite,
+                    first.result,
                 ),
-            ),
-        )
-    elif mutate == "identity":
-        forged = replace(
-            good,
-            identity_effects=IdentityAddressEffects(
-                declared=good.identity_effects.declared,
-                observed=(
-                    IdentityAddressEffect(
-                        path=good.operation.subject_path,
-                        identity_token="forged-identity-token",
-                    ),
-                ),
-            ),
-        )
+                before_tree=live_witness.before_snapshot.to_ir_node(),
+                after_tree=live_witness.after_snapshot.to_ir_node(),
+                live_witness=live_witness,
+            )
+        return
+    forged = copy.copy(account)
+    checked_subject = first.subject
+    if poison == "payload":
+        object.__setattr__(forged, "requested_payload_root", "sha256:" + ("11" * 32))
+    elif poison == "subject":
+        checked_subject = second.subject
+    elif poison == "receipt":
+        object.__setattr__(forged, "receipt_op_id", second.attempt.member_identity)
+    elif poison == "audit":
+        object.__setattr__(forged, "audit_status", "violation")
     else:
-        forged = replace(
-            good,
-            footprint=replace(good.footprint, population_complete=False),
+        object.__setattr__(forged, "unexplained_boundary_path_count", 1)
+    if poison != "subject":
+        object.__setattr__(
+            forged,
+            "account_root",
+            recompute_finland_exact_replace_idempotence_root(forged),
         )
-    result = check_exact_node_replace_transition(forged)
-    assert type(result).__name__ == reject_name
+    with pytest.raises(ValueError):
+        check_finland_exact_replace_idempotence_account(
+            forged,
+            subject=checked_subject,
+        )
 
 
-def test_seal_adapter_does_not_import_into_checker_package() -> None:
-    for path in (
-        Path("src/lawvm/core/exact_node_replace_check/__init__.py"),
-        Path("src/lawvm/core/exact_node_replace_check/check.py"),
-        Path("src/lawvm/core/exact_node_replace_check/carriers.py"),
-    ):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    assert "finland" not in alias.name
-                    assert "tree_ops" not in alias.name
-                    assert "exact_node_replace_seal_adapter" not in alias.name
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                assert not node.module.startswith("lawvm.finland")
-                assert "tree_ops" not in node.module
-                assert "exact_node_replace_seal_adapter" not in node.module
-
-
-def test_source_owned_payload_mismatch_rejects_self_consistent_after_state() -> None:
-    """Expected payload is upstream-owned, not derived from after-state."""
-
-    from dataclasses import replace
-
-    from lawvm.core.exact_node_replace_check import (
-        PayloadMismatch,
-        check_exact_node_replace_transition,
+@pytest.mark.parametrize("mode", ("observe", "block"))
+def test_no_candidate_is_rejected_without_write_in_both_modes(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: PhaseLocalAdmissionMode,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    empty = IRNode(kind=IRNodeKind.BODY, label=None, text="", children=())
+    result = _reseal(capture, state=empty, mode=mode)
+    assert all(
+        type(computation.result) is TransitionRejected
+        for computation in result.population.computations
     )
-    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
-    from lawvm.core.tree_ops import replace_at_witnessed
-    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
-    from lawvm.finland.exact_node_replace_seal_adapter import (
-        project_finland_exact_node_replace_transition,
-    )
+    assert not result.live_witnesses.witnesses
 
-    population, parent_ir = _verified_closed_population()
-    attempts = _transaction_attempt_population(population, parent_ir)
-    member = population.members[0]
-    attempt = attempts.attempts[0]
-    assert attempt.binding.selected_candidate is not None
-    assert member.payload is not None
-    assert member.payload_value_root is not None
-    assert member.replace_action_root is not None
-    selected = attempt.binding.selected_candidate.resolved_path
-    native_selected = snapshot_native_mutation_path(
-        attempt.binding.selected_candidate.snapshot_local_coordinate,
-        legal_path=selected,
-    ).native_path
-    before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
-    before_tree = before_snap.to_ir_node()
-    write = replace_at_witnessed(
-        before_tree,
-        native_selected,
-        member.payload,
-        op_id=member.member_identity,
-        helper="probe",
-    )
-    after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
-    good = project_finland_exact_node_replace_transition(
-        witness_helper="probe",
-        operation_id=member.member_identity,
-        subject_path=native_selected,
-        payload_value_root=member.payload_value_root,
-        replace_action_root=member.replace_action_root,
-        before_state_root=before_snap.snapshot_root,
-        after_state_root=after_snap.snapshot_root,
-        before_tree=before_tree,
-        after_tree=write.tree,
-        receipt=write.receipt,
-        audit=write.audit,
-        population_complete=True,
-    )
-    # After-state is self-consistent, but the closed operation claims a different
-    # source-owned payload root — must reject (circular after==after is forbidden).
-    foreign_payload = leaf_hash("replace-assurance-4.foreign_payload.v1", "A")
-    forged = replace(
-        good,
-        operation=replace(
-            good.operation,
-            payload_root=foreign_payload,
-            operation_root=leaf_hash(
-                "lawvm.exact_node_replace_check.operation.v1",
-                {
-                    "operation_id": good.operation.operation_id,
-                    "subject_path": [[k, v] for k, v in good.operation.subject_path],
-                    "payload_root": foreign_payload,
-                    "replace_action_root": good.operation.replace_action_root,
-                },
+
+def test_failed_first_attempt_then_successful_second_remains_publicly_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.structural_replace_transition as transition
+
+    original_write = cast(Callable[..., object], transition.replace_at_witnessed)
+    calls = 0
+
+    def fail_first(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ValueError("synthetic first private write failure")
+        return original_write(*args, **kwargs)
+
+    monkeypatch.setattr(transition, "replace_at_witnessed", fail_first)
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    initial = ReplayState(ir=copy.deepcopy(context.base_ir))
+    before = _root(initial.ir)
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=initial,
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request_87(),
             ),
-        ),
-    )
-    result = check_exact_node_replace_transition(forged)
-    assert type(result) is PayloadMismatch
+            ProcessAmendmentSinks(
+                source_formula_occurrence_results_out=[],
+            ),
+        )
+    error = raised.value
+    assert error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert type(error.consumer_blocked) is FinlandStructuralReplaceConsumerBlocked
+    assert tuple(
+        type(item).__name__ for item in error.consumer_blocked.dispositions
+    ) == ("ReplaceUnavailableAttempt", "ReplaceSuccessorInput")
+    assert _root(initial.ir) == before
+    assert error.sealed_population is not None
+    assert error.sealed_population.computations[0].failure_evidence is not None
+    assert error.sealed_population.computations[1].live_witness is not None
 
 
-def test_distinct_replace_action_roots_yield_distinct_closed_operation_subjects() -> None:
-    """Same target/payload under a different action commitment is a different closed op."""
+def test_wrong_occurrence_attachment_is_a_typed_checker_disagreement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    first, second = capture.seal_result.population.computations
+    forged = copy.copy(first)
+    object.__setattr__(forged, "subject", second.subject)
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    checked = check_finland_structural_replace_transition_computation(
+        computation=forged,
+        member=member,
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(checked) is FinlandStructuralReplaceTransitionDisagreement
+    assert checked.code == "transition_relation_disagreement"
+    assert checked.path == "computation"
+    assert "subject" in checked.detail or "source occurrence" in checked.detail
 
-    from dataclasses import replace
 
-    from lawvm.core.exact_node_replace_check import (
-        Checked,
-        InvalidInput,
-        check_exact_node_replace_transition,
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    (
+        ("transition_instant", "2026-01-27"),
+        ("before_state_root", "sha256:" + ("22" * 32)),
+        ("state_revision", 7),
+    ),
+)
+def test_wrong_instant_prestate_or_revision_is_a_checker_disagreement(
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+    value: object,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    computation = copy.copy(capture.seal_result.population.computations[0])
+    result = copy.copy(computation.result)
+    outcome = copy.copy(result.outcome)
+    object.__setattr__(outcome, field_name, value)
+    object.__setattr__(result, "outcome", outcome)
+    object.__setattr__(computation, "result", result)
+    checked = check_finland_structural_replace_transition_computation(
+        computation=computation,
+        member=capture.seal_kwargs["member_effect_population"].members[0],
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
     )
-    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
-    from lawvm.core.tree_ops import replace_at_witnessed
-    from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
-    from lawvm.finland.exact_node_replace_seal_adapter import (
-        project_finland_exact_node_replace_transition,
-    )
-    from lawvm.substrate.roots import leaf_hash
+    assert type(checked) is FinlandStructuralReplaceTransitionDisagreement
+    assert checked.path == "computation"
 
-    population, parent_ir = _verified_closed_population()
-    attempts = _transaction_attempt_population(population, parent_ir)
-    member = population.members[0]
-    attempt = attempts.attempts[0]
-    assert attempt.binding.selected_candidate is not None
-    assert member.payload is not None
-    assert member.payload_value_root is not None
-    assert member.replace_action_root is not None
-    selected = attempt.binding.selected_candidate.resolved_path
-    native_selected = snapshot_native_mutation_path(
-        attempt.binding.selected_candidate.snapshot_local_coordinate,
-        legal_path=selected,
-    ).native_path
-    before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
-    before_tree = before_snap.to_ir_node()
-    write = replace_at_witnessed(
-        before_tree,
-        native_selected,
-        member.payload,
-        op_id=member.member_identity,
-        helper="probe",
+
+def test_wrong_checked_plan_and_swapped_member_order_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = _capture_route(monkeypatch)
+    monkeypatch.undo()
+    replication = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
     )
-    after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
-    source_owned = project_finland_exact_node_replace_transition(
-        witness_helper="probe",
-        operation_id=member.member_identity,
-        subject_path=native_selected,
-        payload_value_root=member.payload_value_root,
-        replace_action_root=member.replace_action_root,
-        before_state_root=before_snap.snapshot_root,
-        after_state_root=after_snap.snapshot_root,
-        before_tree=before_tree,
-        after_tree=write.tree,
-        receipt=write.receipt,
-        audit=write.audit,
-        population_complete=True,
+    computation = primary.seal_result.population.computations[0]
+    wrong_plan = check_finland_structural_replace_transition_computation(
+        computation=computation,
+        member=primary.seal_kwargs["member_effect_population"].members[0],
+        checked_plan=replication.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=replication.seal_kwargs["checked_handoff"],
     )
-    foreign_action = leaf_hash("replace-assurance-4.foreign_action.v1", "B")
-    foreign_action_subject = project_finland_exact_node_replace_transition(
-        witness_helper="probe",
-        operation_id=member.member_identity,
-        subject_path=native_selected,
-        payload_value_root=member.payload_value_root,
-        replace_action_root=foreign_action,
-        before_state_root=before_snap.snapshot_root,
-        after_state_root=after_snap.snapshot_root,
-        before_tree=before_tree,
-        after_tree=write.tree,
-        receipt=write.receipt,
-        audit=write.audit,
-        population_complete=True,
+    assert type(wrong_plan) is FinlandStructuralReplaceTransitionDisagreement
+
+    population = copy.copy(primary.seal_result.population)
+    object.__setattr__(
+        population,
+        "computations",
+        tuple(reversed(population.computations)),
     )
-    assert type(check_exact_node_replace_transition(source_owned)) is Checked
-    assert type(check_exact_node_replace_transition(foreign_action_subject)) is Checked
+    with pytest.raises(ValueError, match="order"):
+        check_finland_structural_replace_transition_sequence(
+            population=population,
+            agreements=primary.seal_result.checked_population.agreements,
+            attempt_population=primary.seal_result.attempt_population,
+            context=primary.seal_kwargs["transition_context"],
+            checked_handoff=primary.seal_kwargs["checked_handoff"],
+            member_effect_population=primary.seal_kwargs[
+                "member_effect_population"
+            ],
+            initial_snapshot=ImmutableIRStateSnapshot(
+                exclusively_owned_root=primary.seal_kwargs["immediate_state"]
+            ),
+        )
+
+
+def test_wrong_occurrence_attachment_cannot_cross_the_public_receiving_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = _capture_route(monkeypatch)
+    wrong_subject = baseline.seal_result.population.computations[1].subject
+    monkeypatch.undo()
+    import lawvm.finland.structural_replace_transition as transition
+
+    original = cast(
+        Callable[..., tuple[object, IRNode | None]],
+        transition._build_finland_structural_replace_transition,
+    )
+
+    def attach_wrong_subject(
+        **kwargs: Any,
+    ) -> tuple[object, IRNode | None]:
+        computation, state = original(**kwargs)
+        if kwargs["attempt_order"] == 0:
+            forged = copy.copy(computation)
+            object.__setattr__(forged, "subject", wrong_subject)
+            return forged, state
+        return computation, state
+
+    monkeypatch.setattr(
+        transition,
+        "_build_finland_structural_replace_transition",
+        attach_wrong_subject,
+    )
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    initial = ReplayState(ir=copy.deepcopy(context.base_ir))
+    before = _root(initial.ir)
+    with pytest.raises(
+        ValueError,
+        match="FI_STRUCTURAL_REPLACE_TRANSITION_DISAGREEMENT",
+    ):
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=initial,
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request_87(),
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+        )
+    assert _root(initial.ir) == before
+
+
+def test_complete_denominator_keeps_distinct_equal_occurrences_and_checker_detects_drop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    computation = capture.seal_result.population.computations[0]
+    subject = computation.subject
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    payload = subject.payload_snapshot.to_ir_node()
+    duplicate = IRNode(
+        kind=IRNodeKind.BODY,
+        label=None,
+        text="",
+        children=(copy.deepcopy(payload), copy.deepcopy(payload)),
+    )
+    binding = bind_finland_exact_prestate(
+        subject=subject,
+        member=member,
+        affected_work_id=subject.plan_member.affected_work_id,
+        immediate_state=duplicate,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+    assert len(binding.candidate_population) == 2
     assert (
-        foreign_action_subject.operation.operation_root
-        != source_owned.operation.operation_root
+        binding.candidate_population[0].target_subtree_root
+        == binding.candidate_population[1].target_subtree_root
     )
-    # Changing only the action field without recomputing operation_root is InvalidInput.
-    forged = replace(
-        source_owned,
-        operation=replace(
-            source_owned.operation,
-            replace_action_root=foreign_action,
-        ),
-    )
-    assert type(check_exact_node_replace_transition(forged)) is InvalidInput
-
-
-def test_attrs_only_payload_alteration_is_visible_to_seal_adapter() -> None:
-    """Attrs-inclusive root recipe sees attr-only drift the structural hash misses."""
-
-    from lawvm.core.ir import IRNode
-    from lawvm.core.semantic_types import IRNodeKind
-    from lawvm.core.ir_helpers import structural_subtree_hash
-    from lawvm.finland.exact_node_replace_seal_adapter import (
-        attrs_inclusive_payload_value_root,
+    assert (
+        binding.candidate_population[0].snapshot_local_coordinate
+        != binding.candidate_population[1].snapshot_local_coordinate
     )
 
-    base = IRNode(kind=IRNodeKind.SECTION, label="1", text="body", attrs={"eId": "sec_1"})
-    attrs_only = IRNode(
+    forged = copy.copy(binding)
+    object.__setattr__(forged, "candidate_population", binding.candidate_population[:1])
+    object.__setattr__(
+        forged,
+        "binding_root",
+        recompute_finland_exact_prestate_binding_root(forged),
+    )
+    with pytest.raises(ValueError, match="candidate denominator"):
+        check_finland_exact_prestate_binding(
+            forged,
+            prestate_snapshot=ImmutableIRStateSnapshot(
+                exclusively_owned_root=duplicate
+            ),
+            planning_envelope=forged.planning_envelope,
+        )
+
+
+def test_empty_body_is_a_computed_zero_denominator_not_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    computation = capture.seal_result.population.computations[0]
+    subject = computation.subject
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    empty = IRNode(kind=IRNodeKind.BODY, label=None, text="", children=())
+    binding = bind_finland_exact_prestate(
+        subject=subject,
+        member=member,
+        affected_work_id=subject.plan_member.affected_work_id,
+        immediate_state=empty,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+    assert binding.candidate_population == ()
+    assert binding.planning_envelope is not None
+
+
+def test_structural_frame_allows_complete_payload_descendant_change_only() -> None:
+    before_target = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        text="body",
-        attrs={"eId": "sec_1", "note": "drift"},
+        text="before",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="a", children=()),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="b", children=()),
+        ),
     )
-    assert structural_subtree_hash(base) == structural_subtree_hash(attrs_only)
-    assert attrs_inclusive_payload_value_root(base) != attrs_inclusive_payload_value_root(
-        attrs_only
+    after_target = replace(
+        before_target,
+        text="after",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="changed", children=()),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="3", text="inserted", children=()),
+        ),
+    )
+    sibling = IRNode(kind=IRNodeKind.SECTION, label="2", text="stable", children=())
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        label=None,
+        text="body",
+        children=(before_target, sibling),
+    )
+    after = replace(before, children=(after_target, sibling))
+    coordinate = (
+        FinlandSnapshotLocalCoordinateStep(
+            kind="section",
+            label=FinlandExactPrestateSectionLabel("1"),
+            sibling_ordinal=1,
+        ),
+    )
+    check_finland_exact_replace_structural_frame(
+        before_tree=before,
+        after_tree=after,
+        subject_path=(("section", "1"),),
+        subject_coordinate=coordinate,
+    )
+    with pytest.raises(ValueError, match="own fields"):
+        check_finland_exact_replace_structural_frame(
+            before_tree=before,
+            after_tree=replace(after, text="changed body"),
+            subject_path=(("section", "1"),),
+            subject_coordinate=coordinate,
+        )
+    with pytest.raises(ValueError, match="unrelated"):
+        check_finland_exact_replace_structural_frame(
+            before_tree=before,
+            after_tree=replace(
+                after,
+                children=(after_target, replace(sibling, text="smuggled")),
+            ),
+            subject_path=(("section", "1"),),
+            subject_coordinate=coordinate,
+        )
+
+
+def test_no_topology_or_identity_authority_is_claimed() -> None:
+    source = Path(
+        "src/lawvm/finland/structural_replace_transition.py"
+    ).read_text(encoding="utf-8")
+    consumer = Path(
+        "src/lawvm/finland/structural_replace_transition_consumer.py"
+    ).read_text(encoding="utf-8")
+    assert "TopologyPreserved" not in source + consumer
+    assert "LegalTopologyRoot" not in source + consumer
+    assert "provision_identity" not in source + consumer
+
+
+def test_deleted_planless_transition_rails_remain_absent() -> None:
+    import lawvm.finland.structural_replace_transition as transition
+
+    for name in (
+        "FinlandStructuralReplaceTransitionTerminal",
+        "build_finland_structural_replace_transition",
+        "build_finland_structural_replace_transition_population",
+        "observe_finland_structural_replace_transition_population",
+    ):
+        assert not hasattr(transition, name)
+    pipeline = Path("src/lawvm/finland/process_pipeline.py").read_text(
+        encoding="utf-8"
+    )
+    assert "def _check_fixed_date_plan_route_realization" not in pipeline
+    assert "_dry_run_after_state" not in pipeline
+
+
+def test_checker_modules_do_not_call_producer_decision_helpers() -> None:
+    forbidden = {
+        "bind_finland_exact_prestate",
+        "_admit_bound_attempt",
+        "replace_at",
+        "replace_at_witnessed",
+        "_build_finland_structural_replace_transition",
+        "_build_disposition",
+    }
+    for path in (
+        Path("src/lawvm/finland/structural_replace_transition_check.py"),
+        Path("src/lawvm/finland/structural_replace_transition_consumer_check.py"),
+    ):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        called = {
+            node.func.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+        assert called.isdisjoint(forbidden)
+
+
+def test_transition_full_check_guard_is_live_before_successor_advance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition_check as checker
+
+    calls: list[int] = []
+    original = cast(
+        Callable[..., object],
+        checker.check_finland_structural_replace_transition_computation,
+    )
+
+    def counted(**kwargs: Any) -> object:
+        calls.append(kwargs["computation"].result.outcome.attempt_order)
+        return original(**kwargs)
+
+    monkeypatch.setattr(
+        checker,
+        "check_finland_structural_replace_transition_computation",
+        counted,
+    )
+    result = _reseal(
+        capture,
+        state=capture.seal_kwargs["immediate_state"],
+    )
+    assert calls == [0, 1]
+    first, second = result.population.computations
+    assert second.result.outcome.before_state_root == first.result.outcome.after_state_root
+
+
+def test_transition_sequence_guard_is_live_once_per_population(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition_check as checker
+
+    calls = 0
+    original = cast(
+        Callable[..., object],
+        checker.check_finland_structural_replace_transition_sequence,
+    )
+
+    def counted(**kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        return original(**kwargs)
+
+    monkeypatch.setattr(
+        checker,
+        "check_finland_structural_replace_transition_sequence",
+        counted,
+    )
+    _reseal(capture, state=capture.seal_kwargs["immediate_state"])
+    assert calls == 1
+
+
+def test_subject_and_transition_roots_are_deterministic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _capture_route(monkeypatch)
+    assert type(first.consumer_result) is FinlandStructuralReplaceConsumerAccount
+    roots = (
+        tuple(row.subject.subject_root for row in first.seal_result.population.computations),
+        first.seal_result.population.population_root,
+        first.consumer_result.account_root,
+    )
+    monkeypatch.undo()
+    second = _capture_route(monkeypatch)
+    assert type(second.consumer_result) is FinlandStructuralReplaceConsumerAccount
+    assert roots == (
+        tuple(row.subject.subject_root for row in second.seal_result.population.computations),
+        second.seal_result.population.population_root,
+        second.consumer_result.account_root,
     )

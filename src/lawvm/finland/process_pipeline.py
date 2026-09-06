@@ -11,7 +11,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import TYPE_CHECKING, NoReturn, TypeVar
+from typing import TYPE_CHECKING, NoReturn, TypeVar, cast
 
 if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
@@ -30,6 +30,9 @@ if TYPE_CHECKING:
     from lawvm.finland.fi_substitutions_occurrence import FiOccurrenceResult
     from lawvm.finland.structural_replace_transition import (
         FinlandStructuralReplaceTransitionPopulation,
+    )
+    from lawvm.finland.structural_replace_transition_consumer import (
+        FinlandStructuralReplaceConsumerBlocked,
     )
 
 from lawvm.core.compile_result import StrictProfile
@@ -647,10 +650,11 @@ def _raise_fixed_date_plan_route_block(
     field_path: str,
     detail: str,
     sealed_population: "FinlandStructuralReplaceTransitionPopulation | None" = None,
+    consumer_blocked: "FinlandStructuralReplaceConsumerBlocked | None" = None,
 ) -> NoReturn:
     """Raise the one typed refusal used by the fixed-date route gate."""
 
-    if sealed_population is None:
+    if sealed_population is None and consumer_blocked is None:
         raise FinlandFixedDatePlanRouteBlocked(
             checked_handoff=checked_handoff,
             checked_plan=checked_plan,
@@ -664,6 +668,12 @@ def _raise_fixed_date_plan_route_block(
 
     if type(sealed_population) is not FinlandStructuralReplaceTransitionPopulation:
         raise TypeError("sealed population must be exactly typed")
+    from lawvm.finland.structural_replace_transition_consumer import (
+        FinlandStructuralReplaceConsumerBlocked,
+    )
+
+    if type(consumer_blocked) is not FinlandStructuralReplaceConsumerBlocked:
+        raise TypeError("blocked consumer must be exactly typed")
     raise FinlandFixedDatePlanRouteBlocked(
         checked_handoff=checked_handoff,
         checked_plan=checked_plan,
@@ -671,6 +681,7 @@ def _raise_fixed_date_plan_route_block(
         field_path=field_path,
         detail=detail,
         sealed_population=sealed_population,
+        consumer_blocked=consumer_blocked,
     )
 
 
@@ -1428,173 +1439,6 @@ def _check_fixed_date_plan_route_entry(
             reason=FinlandFixedDatePlanRouteBlockReason.INSTANT_MISMATCH,
             field_path="route_entry.instant_profile",
             detail="plan profile, policy, wave, or fixed-date authority does not join current context",
-        )
-
-
-def _check_fixed_date_plan_route_realization(
-    *,
-    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
-    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
-    population: "FinlandAmendmentMemberEffectPopulation",
-    sealed_population: "FinlandStructuralReplaceTransitionPopulation",
-) -> None:
-    """Join the unchanged seal's complete outcome sequence to W2A and plan."""
-
-    from lawvm.finland.amendment_member_effect import (
-        FinlandAmendmentMemberEffectPopulation,
-    )
-    from lawvm.finland.compiled_exact_section_replace import (
-        FinlandCompiledExactSectionReplaceAccount,
-    )
-    from lawvm.finland.structural_replace_transition import (
-        FinlandStructuralReplaceTransitionPopulation,
-    )
-
-    if type(checked_plan) is not FinlandCheckedActualEnactedFixedDatePlan:
-        _raise_fixed_date_plan_route_admission(
-            "FI_FIXED_DATE_PLAN_ROUTE_CHECKED_PLAN_SPECIES",
-            "checked_plan",
-            "supply FinlandCheckedActualEnactedFixedDatePlan",
-        )
-    if type(checked_handoff) is not FinlandCheckedCompiledExactSectionReplace:
-        _raise_fixed_date_plan_route_admission(
-            "FI_FIXED_DATE_PLAN_ROUTE_HANDOFF_SPECIES",
-            "checked_handoff",
-            "supply FinlandCheckedCompiledExactSectionReplace",
-        )
-    if type(population) is not FinlandAmendmentMemberEffectPopulation:
-        _raise_fixed_date_plan_route_admission(
-            "FI_FIXED_DATE_PLAN_ROUTE_POPULATION_SPECIES",
-            "population",
-            "supply FinlandAmendmentMemberEffectPopulation",
-        )
-    if type(sealed_population) is not FinlandStructuralReplaceTransitionPopulation:
-        _raise_fixed_date_plan_route_admission(
-            "FI_FIXED_DATE_PLAN_ROUTE_SEALED_POPULATION_SPECIES",
-            "sealed_population",
-            "supply FinlandStructuralReplaceTransitionPopulation",
-        )
-    account = checked_handoff.account
-    if type(account) is not FinlandCompiledExactSectionReplaceAccount:
-        _raise_fixed_date_plan_route_admission(
-            "FI_FIXED_DATE_PLAN_ROUTE_ACCOUNT_SPECIES",
-            "checked_handoff.account",
-            "supply the exact compiled Replace account",
-        )
-    product = checked_plan.product
-    if type(product) is not Produced:
-        _raise_fixed_date_plan_route_admission(
-            "FI_FIXED_DATE_PLAN_ROUTE_PRODUCED_REQUIRED",
-            "checked_plan.product",
-            "supply a Produced plan for outcome realization",
-        )
-
-    planned = product.plan
-    if type(planned) is not FinlandActualEnactedFixedDatePlan:
-        _raise_fixed_date_plan_route_admission(
-            "FI_FIXED_DATE_PLAN_ROUTE_PLAN_SPECIES",
-            "checked_plan.product.plan",
-            "supply the exact FinlandActualEnactedFixedDatePlan",
-        )
-    if sealed_population.member_effect_population_root != population.population_root:
-        _raise_fixed_date_plan_route_block(
-            checked_handoff=checked_handoff,
-            checked_plan=checked_plan,
-            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-            field_path="route_realization.member_effect_population_root",
-            detail="sealed outcomes do not name the live W2A population",
-            sealed_population=sealed_population,
-        )
-    if sealed_population.affected_work_id != population.request.affected_work_id:
-        _raise_fixed_date_plan_route_block(
-            checked_handoff=checked_handoff,
-            checked_plan=checked_plan,
-            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-            field_path="route_realization.affected_work_id",
-            detail="sealed outcomes do not name the live affected work",
-            sealed_population=sealed_population,
-        )
-    if (
-        sealed_population.coverage_total != len(planned.members)
-        or len(sealed_population.outcomes) != len(planned.members)
-    ):
-        _raise_fixed_date_plan_route_block(
-            checked_handoff=checked_handoff,
-            checked_plan=checked_plan,
-            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-            field_path="route_realization.coverage_total",
-            detail="sealed outcome count does not equal the admitted plan population",
-            sealed_population=sealed_population,
-        )
-
-    live_by_identity = {
-        _FixedDatePlanRouteOccurrenceIdentity(
-            occurrence_id=terminal.occurrence.occurrence_id,
-            replace_action_root=terminal.occurrence.construction.replace_action_root,
-        ): terminal
-        for terminal in account.member_terminals
-        if type(terminal) is CompiledExactSectionReplace
-    }
-    for index, member in enumerate(planned.members):
-        identity = _FixedDatePlanRouteOccurrenceIdentity(
-            occurrence_id=member.occurrence_id,
-            replace_action_root=member.replace_action_root,
-        )
-        if identity not in live_by_identity:
-            _raise_fixed_date_plan_route_block(
-                checked_handoff=checked_handoff,
-                checked_plan=checked_plan,
-                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-                field_path="route_realization.member_identity",
-                detail="sealed outcome mapping lacks an admitted live W2A member",
-                sealed_population=sealed_population,
-            )
-        terminal = live_by_identity[identity]
-        outcome = sealed_population.outcomes[index]
-        if outcome.attempt_order != index:
-            _raise_fixed_date_plan_route_block(
-                checked_handoff=checked_handoff,
-                checked_plan=checked_plan,
-                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-                field_path=f"route_realization.outcomes[{index}].attempt_order",
-                detail="sealed outcome attempt order does not equal the admitted plan order",
-                sealed_population=sealed_population,
-            )
-        if outcome.member_identity != terminal.source_relation.member_effect.member_identity:
-            _raise_fixed_date_plan_route_block(
-                checked_handoff=checked_handoff,
-                checked_plan=checked_plan,
-                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-                field_path=f"route_realization.outcomes[{index}].member_identity",
-                detail="sealed outcome member identity does not join the live W2A member",
-                sealed_population=sealed_population,
-            )
-        if outcome.member_effect_root != terminal.source_relation.member_effect.effect_root:
-            _raise_fixed_date_plan_route_block(
-                checked_handoff=checked_handoff,
-                checked_plan=checked_plan,
-                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-                field_path=f"route_realization.outcomes[{index}].member_effect_root",
-                detail="sealed outcome effect root does not join the live W2A member",
-                sealed_population=sealed_population,
-            )
-    if sealed_population.coverage_residual != 0:
-        _raise_fixed_date_plan_route_block(
-            checked_handoff=checked_handoff,
-            checked_plan=checked_plan,
-            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-            field_path="route_realization.coverage_residual",
-            detail="sealed transition retains residual outcomes; consumer and fold are blocked",
-            sealed_population=sealed_population,
-        )
-    if sealed_population.coverage_applied_or_no_write != sealed_population.coverage_total:
-        _raise_fixed_date_plan_route_block(
-            checked_handoff=checked_handoff,
-            checked_plan=checked_plan,
-            reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-            field_path="route_realization.coverage_applied_or_no_write",
-            detail="sealed transition coverage is not entirely applied or no-write",
-            sealed_population=sealed_population,
         )
 
 
@@ -3292,10 +3136,14 @@ def process_muutoslaki_resolved(
             check_finland_structural_replace_transition_population,
         )
         from lawvm.finland.structural_replace_transition_consumer import (
+            FinlandStructuralReplaceConsumerAccount,
+            FinlandStructuralReplaceConsumerBlocked,
             consume_finland_structural_replace_transition_outcomes,
         )
         from lawvm.finland.structural_replace_transition_consumer_check import (
-            check_finland_structural_replace_consumer_account,
+            FinlandStructuralReplaceConsumerAgreement,
+            FinlandStructuralReplaceConsumerDisagreement,
+            check_finland_structural_replace_consumer_result,
         )
 
         population = call_member_effect_populations[0]
@@ -3321,12 +3169,14 @@ def process_muutoslaki_resolved(
             current_amendment_id=amendment_id,
             current_affected_work_id=engine_statute_id(ctx.id),
         )
-        before_root = _ConsumerBeforeSnapshot(
+        initial_snapshot = _ConsumerBeforeSnapshot(
             exclusively_owned_root=state.ir
-        ).snapshot_root
+        )
+        before_root = initial_snapshot.snapshot_root
         transition_context = FinlandStructuralReplaceTransitionContext(
             before_state_root=before_root,
             initial_state_revision=state.revision,
+            checked_plan=checked_plan,
         )
         e2_capture = None
         if e2_shadow_histories_out is not None:
@@ -3341,6 +3191,7 @@ def process_muutoslaki_resolved(
                 temporal=None,
             )
         seal_result = seal_finland_structural_replace_transition_population(
+            checked_handoff=checked_handoff,
             member_effect_population=population,
             immediate_state=state.ir,
             state_revision=state.revision,
@@ -3355,15 +3206,45 @@ def process_muutoslaki_resolved(
         check_finland_structural_replace_transition_population(
             sealed_population
         )
-        _check_fixed_date_plan_route_realization(
-            checked_plan=checked_plan,
-            checked_handoff=checked_handoff,
-            population=population,
-            sealed_population=sealed_population,
-        )
         if structural_replace_transition_populations_out is not None:
             structural_replace_transition_populations_out.append(
                 sealed_population
+            )
+        consumer_result = consume_finland_structural_replace_transition_outcomes(
+            checked_population=seal_result.checked_population,
+            checked_plan=checked_plan,
+            checked_handoff=checked_handoff,
+            attempt_population=seal_result.attempt_population,
+            fold_state=fold_state,
+            expected_before_state_root=before_root,
+            member_effect_population=population,
+            live_witnesses=live_witness_population,
+            transition_context=transition_context,
+        )
+        final_private_fold_snapshot = (
+            None
+            if fold_state is None
+            else _ConsumerBeforeSnapshot(exclusively_owned_root=fold_state)
+        )
+        consumer_check = check_finland_structural_replace_consumer_result(
+            checked_population=seal_result.checked_population,
+            checked_plan=checked_plan,
+            checked_handoff=checked_handoff,
+            attempt_population=seal_result.attempt_population,
+            member_effect_population=population,
+            transition_context=transition_context,
+            initial_snapshot=initial_snapshot,
+            final_private_fold_snapshot=final_private_fold_snapshot,
+            result=consumer_result,
+        )
+        if type(consumer_check) is not FinlandStructuralReplaceConsumerAgreement:
+            disagreement = cast(
+                FinlandStructuralReplaceConsumerDisagreement,
+                consumer_check,
+            )
+            raise ValueError(
+                "FI_STRUCTURAL_REPLACE_CONSUMER_DISAGREEMENT: "
+                f"{disagreement.path}: {disagreement.detail}"
             )
         if e2_shadow_histories_out is not None:
             from lawvm.finland.e2_shadow_history import (
@@ -3390,31 +3271,28 @@ def process_muutoslaki_resolved(
                 _e2_resolver(shadow_history),
             )
             e2_shadow_histories_out.append(shadow_history)
-        structural_replace_consumer_account = (
-            consume_finland_structural_replace_transition_outcomes(
+        if type(consumer_result) is FinlandStructuralReplaceConsumerBlocked:
+            _raise_fixed_date_plan_route_block(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
+                field_path="consumer_result",
+                detail="checked transition dispositions retain unresolved required effects",
                 sealed_population=sealed_population,
-                attempt_population=seal_result.attempt_population,
-                fold_state=fold_state,
-                expected_before_state_root=before_root,
-                member_effect_population=population,
-                live_witnesses=live_witness_population,
-                transition_context=transition_context,
+                consumer_blocked=consumer_result,
             )
-        )
-        check_finland_structural_replace_consumer_account(
-            structural_replace_consumer_account,
-            transition_context=transition_context,
-        )
+        if type(consumer_result) is not FinlandStructuralReplaceConsumerAccount:
+            raise TypeError("checked positive consumer result has unknown species")
+        structural_replace_consumer_account = consumer_result
         if structural_replace_consumer_accounts_out is not None:
             structural_replace_consumer_accounts_out.append(
                 structural_replace_consumer_account
             )
-        if fold_state is not None and (
-            structural_replace_consumer_account.folded_after_state_root
-            != before_root
-        ):
-            state = state.with_ir(fold_state)
-        elif fold_state is not None:
+        if structural_replace_consumer_account.folded_state.snapshot_root != before_root:
+            state = state.with_ir(
+                structural_replace_consumer_account.folded_state.to_ir_node()
+            )
+        else:
             # Benign no-write fold: keep serving revision unchanged.
             # Selected-family ResolvedOp mint is already omitted.
             pass

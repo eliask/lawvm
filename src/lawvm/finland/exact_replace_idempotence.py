@@ -2,7 +2,7 @@
 
 An unchanged whole-state root is only an observation.  This carrier records
 the narrower operation-defined equality proposition needed before a Replace
-may become the benign ``NO_WRITE`` terminal.  It is intentionally local to
+may become ``TransitionBenignNoWrite``.  It is intentionally local to
 the Finland direct-family transaction and carries no execution authority.
 """
 
@@ -13,7 +13,7 @@ from typing import ClassVar
 from lawvm.core.canonical_intent import IntentKind
 from lawvm.substrate.roots import leaf_hash
 
-_ACCOUNT_DOMAIN = "fi.exact_replace_idempotence_account.v1"
+_ACCOUNT_DOMAIN = "fi.exact_replace_idempotence_account.v2"
 _PROPOSITION_DOMAIN = "fi.exact_replace_idempotence_proposition.v1"
 
 _EXPECTED_HELPER = "finland.structural_replace_transition.replace_at_witnessed"
@@ -135,6 +135,8 @@ class FinlandExactReplaceIdempotenceProposition:
 class FinlandExactReplaceIdempotenceAccount:
     """Complete proof or residual account for one equal-content Replace."""
 
+    subject_root: str
+    transition_instant: str
     member_identity: str
     member_effect_root: str
     operation_identity: str
@@ -167,7 +169,14 @@ class FinlandExactReplaceIdempotenceAccount:
     grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        # Date interpretation remains with the checked plan's canonical owner.
+        from lawvm.finland.actual_enacted_fixed_date_plan import (
+            FinlandActualEnactedFixedDateClosedInput,
+        )
+
+        FinlandActualEnactedFixedDateClosedInput.require_date(self.transition_instant)
         for field_name, value in (
+            ("subject_root", self.subject_root),
             ("member_identity", self.member_identity),
             ("member_effect_root", self.member_effect_root),
             ("operation_identity", self.operation_identity),
@@ -212,6 +221,8 @@ class FinlandExactReplaceIdempotenceAccount:
             leaf_hash(
                 _ACCOUNT_DOMAIN,
                 {
+                    "subject_root": self.subject_root,
+                    "transition_instant": self.transition_instant,
                     "member_identity": self.member_identity,
                     "member_effect_root": self.member_effect_root,
                     "operation_identity": self.operation_identity,

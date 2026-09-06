@@ -1,265 +1,544 @@
-"""Independent checker for Finland sealed-transition source-order consumer.
+"""Independent checker for checked-transition disposition consumption."""
 
-Revalidates consumer bindings, covered target paths, before/after fold
-commitments, and account roots from detached facts.  Must not import or call
-the transition builder/executor, target resolver, timeline, PIT, oracle, or a
-``ResolvedOp`` codec as semantic authority.  Checker ACCEPT is never admission,
-portable authority, history mint, or permission to delete ``ResolvedOp``.
-"""
+from dataclasses import dataclass, field
+from typing import ClassVar, cast
 
-
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+)
+from lawvm.core.tree_ops import resolve_required
+from lawvm.finland.actual_enacted_fixed_date_plan import Produced
+from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
+    FinlandCheckedActualEnactedFixedDatePlan,
+)
+from lawvm.finland.amendment_member_effect import (
+    FinlandAmendmentMemberEffectPopulation,
+)
+from lawvm.finland.exact_replace_idempotence_check import (
+    check_finland_exact_replace_idempotence_account,
+)
+from lawvm.finland.exact_node_replace_seal_adapter import (
+    attrs_inclusive_payload_value_root,
+)
+from lawvm.finland.phase_local_admission import FinlandReplaceAttemptPopulation
+from lawvm.finland.process_result_builder import (
+    FinlandCheckedCompiledExactSectionReplace,
+)
 from lawvm.finland.structural_replace_transition import (
     FinlandStructuralReplaceTransitionContext,
-    FinlandStructuralReplaceTransitionTerminal,
+    RequiredReplaceEffectUnresolved,
+    TransitionApplied,
+    TransitionBenignNoWrite,
+    TransitionContradicted,
+    TransitionRejected,
+    TransitionUnavailable,
+    TransitionWithheld,
+)
+from lawvm.finland.structural_replace_transition_check import (
+    FinlandCheckedStructuralReplaceTransitionPopulation,
+    FinlandStructuralReplaceTransitionAgreement,
 )
 from lawvm.finland.structural_replace_transition_consumer import (
     FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID,
     FinlandStructuralReplaceConsumerAccount,
-    FinlandStructuralReplaceConsumerBinding,
+    FinlandStructuralReplaceConsumerBlocked,
+    FinlandStructuralReplaceConsumerResult,
+    FinlandStructuralReplaceDisposition,
+    ReplaceBenignHeadPreserved,
+    ReplaceContradictedAttempt,
+    ReplaceRejectedAttempt,
+    ReplaceSuccessorInput,
+    ReplaceUnavailableAttempt,
+    ReplaceWithheldAttempt,
 )
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
-_BINDING_DOMAIN = "fi.structural_replace_transition_consumer_binding.v1"
-_ACCOUNT_DOMAIN = "fi.structural_replace_transition_consumer_account.v1"
+_DISPOSITION_DOMAIN = "fi.structural_replace_history_ingress_disposition.v1"
+_ACCOUNT_DOMAIN = "fi.structural_replace_transition_consumer_account.v2"
+_BLOCKED_DOMAIN = "fi.structural_replace_transition_consumer_blocked.v1"
+_CHECK_DOMAIN = "fi.structural_replace_transition_consumer_check.v1"
+_CHECKED_POPULATION_DOMAIN = "fi.checked_structural_replace_transition_population.v1"
 
-_FOLDABLE_TERMINALS = frozenset(
-    {
-        FinlandStructuralReplaceTransitionTerminal.APPLIED,
-        FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
-    }
-)
 
 def _require_hash(value: object, field_name: str) -> str:
-    if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
-        raise ValueError(f"{field_name} must be a sha256 digest")
-    if any(char not in "0123456789abcdef" for char in value[7:]):
+    if (
+        type(value) is not str
+        or len(value) != 71
+        or not value.startswith("sha256:")
+        or any(character not in "0123456789abcdef" for character in value[7:])
+    ):
         raise ValueError(f"{field_name} must be a sha256 digest")
     return value
 
 
-def _path_json(path: tuple[tuple[str, str], ...] | None) -> list[list[str]] | None:
-    if path is None:
-        return None
-    return [list(step) for step in path]
+def _path_json(
+    path: tuple[tuple[str, str], ...] | None,
+) -> list[list[str]] | None:
+    return None if path is None else [list(step) for step in path]
 
 
-def recompute_finland_structural_replace_consumer_binding_root(
-    binding: FinlandStructuralReplaceConsumerBinding,
+def _recompute_disposition_root(
+    disposition: FinlandStructuralReplaceDisposition,
 ) -> str:
-    if type(binding) is not FinlandStructuralReplaceConsumerBinding:
-        raise TypeError("binding must be exactly FinlandStructuralReplaceConsumerBinding")
+    allowed = (
+        ReplaceSuccessorInput,
+        ReplaceBenignHeadPreserved,
+        ReplaceRejectedAttempt,
+        ReplaceWithheldAttempt,
+        ReplaceUnavailableAttempt,
+        ReplaceContradictedAttempt,
+    )
+    if type(disposition) not in allowed:
+        raise TypeError("disposition is outside the closed six-way union")
+    extra: dict[str, JsonValue] = {}
+    if type(disposition) is ReplaceSuccessorInput:
+        extra = {
+            "resolved_target_path": _path_json(disposition.resolved_target_path),
+            "landed_section_root": disposition.landed_section.snapshot_root,
+            "checked_postcondition_root": disposition.checked_postcondition_root,
+        }
+    elif type(disposition) is ReplaceBenignHeadPreserved:
+        extra = {
+            "idempotence_account_root": disposition.idempotence_account.account_root,
+        }
     return leaf_hash(
-        _BINDING_DOMAIN,
+        _DISPOSITION_DOMAIN,
         {
-            "attempt_order": binding.attempt_order,
-            "label": binding.label,
-            "outcome_root": binding.outcome_root,
-            "member_identity": binding.member_identity,
-            "member_effect_root": binding.member_effect_root,
-            "attempt_root": binding.attempt_root,
-            "admission_decision_root": binding.admission_decision_root,
-            "operation_identity": binding.operation_identity,
-            "transaction_identity": binding.transaction_identity,
-            "declared_target_path": _path_json(binding.declared_target_path),
-            "resolved_target_path": _path_json(binding.resolved_target_path),
-            "before_state_root": binding.before_state_root,
-            "after_state_root": binding.after_state_root,
-            "terminal": binding.terminal.value,
-            "receipt_root": binding.receipt_root,
-            "audit_root": binding.audit_root,
-            "boundary_root": binding.boundary_root,
-            "rule_id": FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID,
+            "species": type(disposition).__name__,
+            "subject_root": disposition.subject.subject_root,
+            "transition_instant": disposition.transition_instant,
+            "computation_root": disposition.computation_root,
+            "transition_check_root": disposition.transition_check_root,
+            "outcome_root": disposition.outcome_root,
+            "attempt_root": disposition.attempt_root,
+            "before_state_root": disposition.before_state_root,
+            "after_state_root": disposition.after_state_root,
+            "unresolved_root": (
+                None
+                if disposition.unresolved is None
+                else disposition.unresolved.unresolved_root
+            ),
+            **extra,
         },
     )
 
 
-def recompute_finland_structural_replace_consumer_account_root(
+def _recompute_account_root(
     account: FinlandStructuralReplaceConsumerAccount,
 ) -> str:
-    if type(account) is not FinlandStructuralReplaceConsumerAccount:
-        raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
     return leaf_hash(
         _ACCOUNT_DOMAIN,
         {
-            "transition_population_root": account.transition_population_root,
-            "member_effect_population_root": account.member_effect_population_root,
-            "attempt_population_root": account.attempt_population_root,
+            "checked_transition_root": account.checked_transition_root,
+            "plan_value_root": account.plan_value_root,
+            "plan_account_root": account.plan_account_root,
+            "checked_handoff_account_root": account.checked_handoff_account_root,
             "affected_work_id": account.affected_work_id,
-            "binding_roots": [binding.binding_root for binding in account.bindings],
+            "disposition_roots": [
+                item.disposition_root for item in account.dispositions
+            ],
             "expected_before_state_root": account.expected_before_state_root,
-            "transition_context_before_state_root": (
-                account.transition_context_before_state_root
-            ),
-            "transition_context_initial_state_revision": (
-                account.transition_context_initial_state_revision
-            ),
-            "folded_after_state_root": account.folded_after_state_root,
-            "folded_after_node_count": account.folded_after_node_count,
+            "folded_state_root": account.folded_state.snapshot_root,
             "covered_target_paths": [
                 _path_json(path) for path in account.covered_target_paths
             ],
-            "coverage_total": account.coverage_total,
-            "coverage_folded": account.coverage_folded,
-            "coverage_residual": account.coverage_residual,
             "rule_id": FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID,
         },
     )
 
 
-def check_finland_structural_replace_consumer_binding(
-    binding: FinlandStructuralReplaceConsumerBinding,
-) -> None:
-    """Revalidate one consumer binding from detached fields."""
-
-    if type(binding) is not FinlandStructuralReplaceConsumerBinding:
-        raise TypeError("binding must be exactly FinlandStructuralReplaceConsumerBinding")
-    if type(binding.terminal) is not FinlandStructuralReplaceTransitionTerminal:
-        raise TypeError("binding terminal must be exactly typed")
-    _require_hash(binding.outcome_root, "outcome_root")
-    _require_hash(binding.member_identity, "member_identity")
-    _require_hash(binding.member_effect_root, "member_effect_root")
-    _require_hash(binding.attempt_root, "attempt_root")
-    _require_hash(binding.operation_identity, "operation_identity")
-    _require_hash(binding.transaction_identity, "transaction_identity")
-    _require_hash(binding.before_state_root, "before_state_root")
-    _require_hash(binding.after_state_root, "after_state_root")
-    if binding.admission_decision_root is not None:
-        _require_hash(binding.admission_decision_root, "admission_decision_root")
-    if binding.receipt_root is not None:
-        _require_hash(binding.receipt_root, "receipt_root")
-    if binding.audit_root is not None:
-        _require_hash(binding.audit_root, "audit_root")
-    if binding.boundary_root is not None:
-        _require_hash(binding.boundary_root, "boundary_root")
-
-    if binding.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
-        if binding.before_state_root == binding.after_state_root:
-            raise ValueError("applied binding cannot claim unchanged state")
-        if binding.admission_decision_root is None:
-            raise ValueError("applied binding missing admission decision root")
-        if binding.receipt_root is None or binding.audit_root is None:
-            raise ValueError("applied binding missing receipt/audit roots")
-    elif binding.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
-        if binding.before_state_root != binding.after_state_root:
-            raise ValueError("no_write binding must prove unchanged state")
-        if binding.receipt_root is None or binding.audit_root is None:
-            raise ValueError("no_write binding missing receipt/audit roots")
-
-    if binding.authorizes_mutation or binding.replay_authorized:
-        raise ValueError("binding carriers must remain nonauthorizing")
-    if binding.grants_execution_permit:
-        raise ValueError("binding carriers must not grant execution permits")
-
-    recomputed = recompute_finland_structural_replace_consumer_binding_root(binding)
-    if recomputed != binding.binding_root:
-        raise ValueError("binding_root does not recompute from detached fields")
+def _recompute_blocked_root(
+    blocked: FinlandStructuralReplaceConsumerBlocked,
+) -> str:
+    return leaf_hash(
+        _BLOCKED_DOMAIN,
+        {
+            "checked_transition_root": blocked.checked_transition_root,
+            "plan_value_root": blocked.plan_value_root,
+            "plan_account_root": blocked.plan_account_root,
+            "checked_handoff_account_root": blocked.checked_handoff_account_root,
+            "affected_work_id": blocked.affected_work_id,
+            "disposition_roots": [
+                item.disposition_root for item in blocked.dispositions
+            ],
+            "expected_before_state_root": blocked.expected_before_state_root,
+            "unresolved_roots": [
+                item.unresolved_root for item in blocked.unresolved_effects
+            ],
+            "rule_id": FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID,
+        },
+    )
 
 
-def check_finland_structural_replace_consumer_account(
-    account: FinlandStructuralReplaceConsumerAccount,
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceConsumerAgreement:
+    """Non-authorizing agreement bound to one exact consumer result."""
+
+    result_root: str
+    checked_transition_root: str
+    check_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_hash(self.result_root, "result_root")
+        _require_hash(self.checked_transition_root, "checked_transition_root")
+        object.__setattr__(
+            self,
+            "check_root",
+            leaf_hash(
+                _CHECK_DOMAIN,
+                {
+                    "disposition": "agreement",
+                    "result_root": self.result_root,
+                    "checked_transition_root": self.checked_transition_root,
+                },
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceConsumerDisagreement:
+    """Typed refusal for a wrong disposition sequence or fold/block result."""
+
+    code: str
+    path: str
+    detail: str
+    check_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("code", self.code),
+            ("path", self.path),
+            ("detail", self.detail),
+        ):
+            if type(value) is not str or not value.strip():
+                raise TypeError(f"{name} must be non-empty text")
+        object.__setattr__(
+            self,
+            "check_root",
+            leaf_hash(
+                _CHECK_DOMAIN,
+                {
+                    "disposition": "disagreement",
+                    "code": self.code,
+                    "path": self.path,
+                    "detail": self.detail[:400],
+                },
+            ),
+        )
+
+
+FinlandStructuralReplaceConsumerCheckResult = (
+    FinlandStructuralReplaceConsumerAgreement
+    | FinlandStructuralReplaceConsumerDisagreement
+)
+
+
+def _expected_disposition_type(result: object) -> type:
+    if type(result) is TransitionApplied:
+        return ReplaceSuccessorInput
+    if type(result) is TransitionBenignNoWrite:
+        return ReplaceBenignHeadPreserved
+    if type(result) is TransitionRejected:
+        return ReplaceRejectedAttempt
+    if type(result) is TransitionWithheld:
+        return ReplaceWithheldAttempt
+    if type(result) is TransitionUnavailable:
+        return ReplaceUnavailableAttempt
+    if type(result) is TransitionContradicted:
+        return ReplaceContradictedAttempt
+    raise TypeError("transition result is outside the six-way union")
+
+
+def _check_disposition(
     *,
-    transition_context: FinlandStructuralReplaceTransitionContext,
+    order: int,
+    disposition: FinlandStructuralReplaceDisposition,
+    checked_population: FinlandCheckedStructuralReplaceTransitionPopulation,
 ) -> None:
-    """Revalidate one consumer account from detached fields."""
-
-    if type(account) is not FinlandStructuralReplaceConsumerAccount:
-        raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
-    if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
-        raise TypeError(
-            "transition_context must be exactly FinlandStructuralReplaceTransitionContext"
-        )
-    _require_hash(account.transition_population_root, "transition_population_root")
-    _require_hash(
-        account.member_effect_population_root,
-        "member_effect_population_root",
+    computation = checked_population.population.computations[order]
+    agreement = checked_population.agreements[order]
+    result = computation.result
+    outcome = result.outcome
+    expected_type = _expected_disposition_type(result)
+    if type(disposition) is not expected_type:
+        raise ValueError("disposition species does not join transition species")
+    joins = (
+        ("subject", disposition.subject, computation.subject),
+        ("transition_instant", disposition.transition_instant, computation.subject.transition_instant),
+        ("computation_root", disposition.computation_root, computation.computation_root),
+        ("transition_check_root", disposition.transition_check_root, agreement.check_root),
+        ("outcome_root", disposition.outcome_root, outcome.outcome_root),
+        ("attempt_root", disposition.attempt_root, computation.attempt.attempt_root),
+        ("before_state_root", disposition.before_state_root, outcome.before_state_root),
+        ("after_state_root", disposition.after_state_root, outcome.after_state_root),
+        ("unresolved", disposition.unresolved, result.unresolved),
     )
-    _require_hash(account.attempt_population_root, "attempt_population_root")
-    _require_hash(account.expected_before_state_root, "expected_before_state_root")
-    _require_hash(
-        account.transition_context_before_state_root,
-        "transition_context_before_state_root",
-    )
-    if (
-        type(account.transition_context_initial_state_revision) is not int
-        or account.transition_context_initial_state_revision < 0
-    ):
-        raise TypeError(
-            "transition_context_initial_state_revision must be a non-negative int"
+    for name, actual, expected in joins:
+        if actual != expected:
+            raise ValueError(f"disposition {name} does not join checked computation")
+    if disposition.disposition_root != _recompute_disposition_root(disposition):
+        raise ValueError("disposition root does not recompute")
+    if type(disposition) is ReplaceSuccessorInput:
+        witness = computation.live_witness
+        if witness is None:
+            raise ValueError("successor disposition lacks live witness")
+        landed = resolve_required(
+            witness.after_snapshot.to_ir_node(),
+            witness.native_mutation_path,
         )
-    if account.expected_before_state_root != account.transition_context_before_state_root:
-        raise ValueError("consumer account expected root does not join transition context")
+        expected_landed = ImmutableIRStateSnapshot(exclusively_owned_root=landed)
+        if disposition.landed_section != expected_landed:
+            raise ValueError("successor detached content does not join postcondition")
+        if (
+            attrs_inclusive_payload_value_root(
+                disposition.landed_section.to_ir_node()
+            )
+            != computation.subject.payload_value_root
+        ):
+            raise ValueError("successor detached content does not equal planned payload")
+        if disposition.resolved_target_path != witness.canonical_legal_path:
+            raise ValueError("successor target does not join checked witness")
+        if disposition.checked_postcondition_root != outcome.after_state_root:
+            raise ValueError("successor postcondition root does not join outcome")
+    elif type(disposition) is ReplaceBenignHeadPreserved:
+        if disposition.idempotence_account != outcome.idempotence_account:
+            raise ValueError("benign disposition proof does not join outcome")
+        check_finland_exact_replace_idempotence_account(
+            disposition.idempotence_account,
+            subject=computation.subject,
+        )
+    else:
+        if type(disposition.unresolved) is not RequiredReplaceEffectUnresolved:
+            raise ValueError("negative disposition lacks unresolved influence")
+
+
+def _check_consumer_or_raise(
+    *,
+    checked_population: FinlandCheckedStructuralReplaceTransitionPopulation,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    attempt_population: FinlandReplaceAttemptPopulation,
+    member_effect_population: FinlandAmendmentMemberEffectPopulation,
+    transition_context: FinlandStructuralReplaceTransitionContext,
+    initial_snapshot: ImmutableIRStateSnapshot | None,
+    final_private_fold_snapshot: ImmutableIRStateSnapshot | None,
+    result: FinlandStructuralReplaceConsumerResult,
+) -> None:
+    if type(checked_population) is not FinlandCheckedStructuralReplaceTransitionPopulation:
+        raise TypeError("checked_population must be exactly typed")
+    if type(result) not in {
+        FinlandStructuralReplaceConsumerAccount,
+        FinlandStructuralReplaceConsumerBlocked,
+    }:
+        raise TypeError("consumer result is outside the closed result union")
+    if result.checked_population != checked_population:
+        raise ValueError("consumer retained checked population does not join input")
+    if result.attempt_population != attempt_population:
+        raise ValueError("consumer retained attempt population does not join input")
+    if checked_plan != transition_context.checked_plan:
+        raise ValueError("consumer checked plan does not join context")
+    product = checked_plan.product
+    if type(product) is not Produced:
+        raise ValueError("consumer checker requires Produced checked plan")
+    population = checked_population.population
+    if population.attempt_population_root != attempt_population.population_root:
+        raise ValueError("consumer attempt population does not join transition")
     if (
-        account.transition_context_before_state_root != transition_context.before_state_root
-        or account.transition_context_initial_state_revision
-        != transition_context.initial_state_revision
+        population.member_effect_population_root
+        != member_effect_population.population_root
     ):
-        raise ValueError("consumer account context does not join trusted context")
-    _require_hash(account.folded_after_state_root, "folded_after_state_root")
-    if not account.bindings:
-        raise ValueError("consumer account requires at least one binding")
-    for binding in account.bindings:
-        check_finland_structural_replace_consumer_binding(binding)
+        raise ValueError("consumer member population does not join transition")
+    if initial_snapshot is None:
+        raise ValueError("consumer checker requires the exact initial snapshot")
+    if initial_snapshot.snapshot_root != transition_context.before_state_root:
+        raise ValueError("consumer initial snapshot does not join context")
+    if not (
+        len(product.plan.members)
+        == len(population.computations)
+        == len(attempt_population.attempts)
+        == len(checked_population.agreements)
+    ):
+        raise ValueError("consumer checked plan/computation population is incomplete")
+    expected_private_root = transition_context.before_state_root
+    expected_revision = transition_context.initial_state_revision
+    for order, (planned, computation, attempt, agreement) in enumerate(
+        zip(
+            product.plan.members,
+            population.computations,
+            attempt_population.attempts,
+            checked_population.agreements,
+            strict=True,
+        )
+    ):
+        if computation.subject.plan_member != planned:
+            raise ValueError("consumer computation order differs from checked plan")
+        if computation.attempt != attempt or attempt.attempt_order != order:
+            raise ValueError("consumer attempt order does not join computation")
+        if (
+            type(agreement) is not FinlandStructuralReplaceTransitionAgreement
+            or agreement.computation_root != computation.computation_root
+            or agreement.subject_root != computation.subject.subject_root
+            or agreement.plan_value_root != product.plan.plan_value_root
+            or agreement.plan_account_root != product.account.account_root
+            or agreement.checked_handoff_account_root
+            != checked_handoff.account.account_root
+        ):
+            raise ValueError("consumer transition agreement does not join computation")
+        matching_effects = tuple(
+            member
+            for member in member_effect_population.members
+            if member.member_reference
+            == computation.subject.compiled_occurrence.source.member
+            and member.replace_action_root
+            == computation.subject.construction.replace_action_root
+        )
+        if (
+            len(matching_effects) != 1
+            or agreement.member_effect_root != matching_effects[0].effect_root
+        ):
+            raise ValueError("consumer transition agreement does not join live effect")
+        outcome = computation.result.outcome
+        if (
+            outcome.before_state_root != expected_private_root
+            or outcome.state_revision != expected_revision
+        ):
+            raise ValueError("consumer checked private fold sequence is discontinuous")
+        if type(computation.result) is TransitionApplied:
+            expected_private_root = outcome.after_state_root
+            expected_revision += 1
+        elif outcome.after_state_root != expected_private_root:
+            raise ValueError("consumer non-applied computation changed private fold")
+    recomputed_checked_root = leaf_hash(
+        _CHECKED_POPULATION_DOMAIN,
+        {
+            "population_root": population.population_root,
+            "agreement_roots": [
+                agreement.check_root for agreement in checked_population.agreements
+            ],
+        },
+    )
+    if checked_population.checked_root != recomputed_checked_root:
+        raise ValueError("consumer checked transition root does not recompute")
+    common_joins = (
+        ("checked_transition_root", result.checked_transition_root, checked_population.checked_root),
+        ("plan_value_root", result.plan_value_root, product.plan.plan_value_root),
+        ("plan_account_root", result.plan_account_root, product.account.account_root),
+        ("checked_handoff_account_root", result.checked_handoff_account_root, checked_handoff.account.account_root),
+        ("affected_work_id", result.affected_work_id, checked_population.population.affected_work_id),
+        ("expected_before_state_root", result.expected_before_state_root, transition_context.before_state_root),
+    )
+    for name, actual, expected in common_joins:
+        if actual != expected:
+            raise ValueError(f"consumer {name} does not join upstream input")
+    if len(result.dispositions) != len(checked_population.population.computations):
+        raise ValueError("consumer disposition count does not equal checked plan count")
+    for order, disposition in enumerate(result.dispositions):
+        _check_disposition(
+            order=order,
+            disposition=disposition,
+            checked_population=checked_population,
+        )
+    negative = any(
+        type(computation.result)
+        in {
+            TransitionRejected,
+            TransitionWithheld,
+            TransitionUnavailable,
+            TransitionContradicted,
+        }
+        for computation in checked_population.population.computations
+    )
+    if negative != (type(result) is FinlandStructuralReplaceConsumerBlocked):
+        raise ValueError("consumer fold/block species does not follow transition results")
+    if final_private_fold_snapshot is None:
+        if expected_private_root != transition_context.before_state_root:
+            raise ValueError("changed private fold lacks its final immutable snapshot")
+    elif final_private_fold_snapshot.snapshot_root != expected_private_root:
+        raise ValueError("final private fold snapshot does not join computations")
+    if type(result) is FinlandStructuralReplaceConsumerBlocked:
+        blocked = result
+        unresolved = tuple(
+            computation.result.unresolved
+            for computation in checked_population.population.computations
+            if computation.result.unresolved is not None
+        )
+        if blocked.unresolved_effects != unresolved:
+            raise ValueError("blocked consumer does not conserve unresolved effects")
+        if blocked.blocked_root != _recompute_blocked_root(blocked):
+            raise ValueError("blocked consumer root does not recompute")
+    else:
+        account = cast(FinlandStructuralReplaceConsumerAccount, result)
+        if final_private_fold_snapshot is None:
+            raise ValueError("installable consumer lacks final private fold snapshot")
+        if account.folded_state != final_private_fold_snapshot:
+            raise ValueError("installable consumer fold does not join actual private fold")
+        expected_paths = tuple(
+            disposition.resolved_target_path
+            for disposition in account.dispositions
+            if type(disposition) is ReplaceSuccessorInput
+        )
+        if account.covered_target_paths != expected_paths:
+            raise ValueError("consumer covered paths do not match successor inputs")
+        if account.account_root != _recompute_account_root(account):
+            raise ValueError("consumer account root does not recompute")
 
-    orders = tuple(binding.attempt_order for binding in account.bindings)
-    if orders != tuple(range(len(account.bindings))):
-        raise ValueError("bindings must be contiguous source order starting at 0")
-    labels = [binding.label for binding in account.bindings]
-    if len(set(labels)) != len(labels):
-        raise ValueError("binding labels must remain distinct")
-    if account.coverage_total != len(account.bindings):
-        raise ValueError("coverage_total must equal binding count")
-    folded = sum(1 for binding in account.bindings if binding.terminal in _FOLDABLE_TERMINALS)
-    if folded != account.coverage_folded:
-        raise ValueError("coverage_folded mismatch")
-    if account.coverage_folded + account.coverage_residual != account.coverage_total:
-        raise ValueError("coverage partition broken")
-    if account.coverage_residual != 0:
-        raise ValueError("consumer account must not carry residual terminals")
 
-    if account.bindings[0].before_state_root != account.expected_before_state_root:
-        raise ValueError("expected_before_state_root must join first binding before-state")
+def check_finland_structural_replace_consumer_result(
+    *,
+    checked_population: FinlandCheckedStructuralReplaceTransitionPopulation,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    attempt_population: FinlandReplaceAttemptPopulation,
+    member_effect_population: FinlandAmendmentMemberEffectPopulation,
+    transition_context: FinlandStructuralReplaceTransitionContext,
+    initial_snapshot: ImmutableIRStateSnapshot | None,
+    final_private_fold_snapshot: ImmutableIRStateSnapshot | None,
+    result: FinlandStructuralReplaceConsumerResult,
+) -> FinlandStructuralReplaceConsumerCheckResult:
+    """Return typed agreement/disagreement for the complete consumer result."""
 
-    expected_after = account.expected_before_state_root
-    for binding in account.bindings:
-        if binding.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
-            expected_after = binding.after_state_root
-        elif binding.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
-            expected_after = binding.after_state_root
-    if account.folded_after_state_root != expected_after:
-        raise ValueError("folded_after_state_root must join sealed source-order after commitment")
+    try:
+        _check_consumer_or_raise(
+            checked_population=checked_population,
+            checked_plan=checked_plan,
+            checked_handoff=checked_handoff,
+            attempt_population=attempt_population,
+            member_effect_population=member_effect_population,
+            transition_context=transition_context,
+            initial_snapshot=initial_snapshot,
+            final_private_fold_snapshot=final_private_fold_snapshot,
+            result=result,
+        )
+    except (TypeError, ValueError) as error:
+        return FinlandStructuralReplaceConsumerDisagreement(
+            code="consumer_relation_disagreement",
+            path="consumer_result",
+            detail=str(error)[:400] or type(error).__name__,
+        )
+    if type(result) is FinlandStructuralReplaceConsumerAccount:
+        result_root = result.account_root
+    elif type(result) is FinlandStructuralReplaceConsumerBlocked:
+        result_root = result.blocked_root
+    else:
+        raise TypeError("consumer result is outside the closed result union")
+    return FinlandStructuralReplaceConsumerAgreement(
+        result_root=result_root,
+        checked_transition_root=checked_population.checked_root,
+    )
 
-    for index in range(1, len(account.bindings)):
-        prior = account.bindings[index - 1]
-        current = account.bindings[index]
-        if prior.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
-            if current.before_state_root != prior.after_state_root:
-                raise ValueError(
-                    "sequential witness broken: later before-state must equal "
-                    "prior applied after-state"
-                )
-        elif prior.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
-            if current.before_state_root != prior.before_state_root:
-                raise ValueError(
-                    "sequential witness broken: no_write must leave later "
-                    "before-state on the same commitment"
-                )
 
-    covered = []
-    for binding in account.bindings:
-        if binding.terminal not in _FOLDABLE_TERMINALS:
-            continue
-        path = binding.resolved_target_path
-        if path is None:
-            raise ValueError("foldable binding requires a resolved legal target path")
-        covered.append(path)
-    if tuple(covered) != account.covered_target_paths:
-        raise ValueError("covered_target_paths must recompute from foldable bindings")
-
-    if account.authorizes_mutation or account.replay_authorized:
-        raise ValueError("account carriers must remain nonauthorizing")
-    if account.grants_execution_permit:
-        raise ValueError("account carriers must not grant execution permits")
-
-    recomputed = recompute_finland_structural_replace_consumer_account_root(account)
-    if recomputed != account.account_root:
-        raise ValueError("account_root does not recompute from detached fields")
+__all__ = [
+    "FinlandStructuralReplaceConsumerAgreement",
+    "FinlandStructuralReplaceConsumerCheckResult",
+    "FinlandStructuralReplaceConsumerDisagreement",
+    "check_finland_structural_replace_consumer_result",
+]

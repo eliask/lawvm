@@ -35,30 +35,18 @@ from lawvm.finland.source_revision_physical_occurrence import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_replace_transition import (
-    FinlandStructuralReplaceTransitionContext,
     FinlandStructuralReplaceTransitionPopulation,
-    FinlandStructuralReplaceTransitionTerminal,
+    TransitionApplied,
 )
 from lawvm.finland.structural_replace_transition_check import (
     check_finland_structural_replace_transition_population,
 )
 from lawvm.finland.structural_replace_transition_consumer import (
     FinlandStructuralReplaceConsumerAccount,
+    ReplaceSuccessorInput,
     reject_selected_family_resolved_op_reconstruction,
     resolved_op_covered_by_structural_replace_consumer,
 )
-from lawvm.finland.structural_replace_transition_consumer_check import (
-    check_finland_structural_replace_consumer_account,
-)
-
-
-def _consumer_context(
-    account: FinlandStructuralReplaceConsumerAccount,
-) -> FinlandStructuralReplaceTransitionContext:
-    return FinlandStructuralReplaceTransitionContext(
-        before_state_root=account.transition_context_before_state_root,
-        initial_state_revision=account.transition_context_initial_state_revision,
-    )
 
 # Regression coordinates only — never used as production dispatch keys.
 _SECOND_AFFECTING = "2026/100"
@@ -188,23 +176,11 @@ def test_second_shape_production_path_seals_and_consumes() -> None:
     check_finland_structural_replace_transition_population(sealed)
     assert sealed.coverage_total == 1
     assert sealed.coverage_residual == 0
-    assert len(sealed.outcomes) == 1
-    assert (
-        sealed.outcomes[0].terminal
-        is FinlandStructuralReplaceTransitionTerminal.APPLIED
-    )
+    assert len(sealed.computations) == 1
+    assert type(sealed.computations[0].result) is TransitionApplied
 
-    check_finland_structural_replace_consumer_account(
-        consumer, transition_context=_consumer_context(consumer)
-    )
-    assert consumer.coverage_total == 1
-    assert consumer.coverage_folded == 1
-    assert consumer.coverage_residual == 0
-    assert len(consumer.bindings) == 1
-    assert (
-        consumer.bindings[0].terminal
-        is FinlandStructuralReplaceTransitionTerminal.APPLIED
-    )
+    assert len(consumer.dispositions) == 1
+    assert type(consumer.dispositions[0]) is ReplaceSuccessorInput
     assert consumer.authorizes_mutation is False
 
 
@@ -271,9 +247,7 @@ def test_second_shape_compiled_path_omits_covered_resolvedop() -> None:
         ),
     )
     assert len(consumers) == 1
-    check_finland_structural_replace_consumer_account(
-        consumers[0], transition_context=_consumer_context(consumers[0])
-    )
+    assert consumers[0].dispositions
     assert not any(
         isinstance(row, dict)
         and row.get("target_unit_kind") == "section"

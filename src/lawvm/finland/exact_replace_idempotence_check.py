@@ -24,12 +24,16 @@ from lawvm.substrate.roots import leaf_hash
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
     from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffect
+    from lawvm.finland.exact_prestate_binding import (
+        FinlandPlannedExactSectionReplaceSubject,
+    )
     from lawvm.finland.structural_replace_transition import (
         FinlandStructuralReplaceTransitionLiveWitness,
-        FinlandStructuralReplaceTransitionOutcome,
+        TransitionApplied,
+        TransitionBenignNoWrite,
     )
 
-_ACCOUNT_DOMAIN = "fi.exact_replace_idempotence_account.v1"
+_ACCOUNT_DOMAIN = "fi.exact_replace_idempotence_account.v2"
 _PROPOSITION_DOMAIN = "fi.exact_replace_idempotence_proposition.v1"
 _NON_ADDRESS_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
 
@@ -67,6 +71,8 @@ def recompute_finland_exact_replace_idempotence_root(
     return leaf_hash(
         _ACCOUNT_DOMAIN,
         {
+            "subject_root": account.subject_root,
+            "transition_instant": account.transition_instant,
             "member_identity": account.member_identity,
             "member_effect_root": account.member_effect_root,
             "operation_identity": account.operation_identity,
@@ -123,13 +129,20 @@ def check_finland_exact_replace_idempotence_proposition(
 
 def check_finland_exact_replace_idempotence_account(
     account: FinlandExactReplaceIdempotenceAccount,
+    *,
+    subject: "FinlandPlannedExactSectionReplaceSubject | None" = None,
 ) -> None:
-    """Reject any account that cannot prove the operation-defined equality."""
+    """Check account integrity and, when supplied, its exact planned subject.
+
+    Detached checking is subordinate integrity evidence. The production live
+    proof supplies the externally joined subject and actual write bodies.
+    """
 
     if type(account) is not FinlandExactReplaceIdempotenceAccount:
         raise TypeError("idempotence account must be exactly typed")
     check_finland_exact_replace_idempotence_proposition(account.proposition)
     hash_fields = (
+        ("subject_root", account.subject_root),
         ("member_identity", account.member_identity),
         ("member_effect_root", account.member_effect_root),
         ("operation_identity", account.operation_identity),
@@ -151,6 +164,16 @@ def check_finland_exact_replace_idempotence_account(
     )
     for field_name, value in hash_fields:
         _require_hash(value, field_name)
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateClosedInput,
+    )
+
+    FinlandActualEnactedFixedDateClosedInput.require_date(account.transition_instant)
+    if subject is not None:
+        if account.subject_root != subject.subject_root:
+            raise ValueError("idempotence account does not join the planned subject")
+        if account.transition_instant != subject.transition_instant:
+            raise ValueError("idempotence account does not join the planned instant")
     if account.proposition.member_identity != account.member_identity:
         raise ValueError("idempotence proposition does not join the member")
     if account.proposition.replace_action_root != account.replace_action_root:
@@ -261,8 +284,9 @@ def resolve_finland_exact_legal_path(
 
 def check_finland_exact_replace_live_witness(
     *,
+    subject: "FinlandPlannedExactSectionReplaceSubject",
     member: "FinlandAmendmentMemberEffect",
-    outcome: "FinlandStructuralReplaceTransitionOutcome",
+    result: "TransitionApplied | TransitionBenignNoWrite",
     before_tree: "IRNode | None",
     after_tree: "IRNode | None",
     live_witness: "FinlandStructuralReplaceTransitionLiveWitness | None",
@@ -277,14 +301,24 @@ def check_finland_exact_replace_live_witness(
 
     from lawvm.core.canonical_intent import NodeTarget
     from lawvm.core.ir import IRNode
-    from lawvm.core.mutation_boundary import build_mutation_boundary_report
-    from lawvm.core.observed_write_audit import build_observed_write_audit
+    from lawvm.core.mutation_boundary import (
+        MutationBoundaryReport,
+        build_mutation_boundary_report,
+    )
+    from lawvm.core.observed_write_audit import (
+        ObservedWriteAudit,
+        build_observed_write_audit,
+    )
     from lawvm.core.promotion_chain_carriers.state_snapshot import (
         ImmutableIRStateSnapshot,
     )
     from lawvm.core.tree_ops import resolve_required
+    from lawvm.core.write_receipt import WriteReceipt
     from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffect
     from lawvm.finland.exact_prestate_binding import snapshot_native_mutation_path
+    from lawvm.finland.exact_prestate_binding import (
+        FinlandPlannedExactSectionReplaceSubject,
+    )
     from lawvm.finland.exact_prestate_binding_check import (
         check_finland_exact_prestate_binding,
     )
@@ -295,8 +329,8 @@ def check_finland_exact_replace_live_witness(
     )
     from lawvm.finland.structural_replace_transition import (
         FinlandStructuralReplaceTransitionLiveWitness,
-        FinlandStructuralReplaceTransitionOutcome,
-        FinlandStructuralReplaceTransitionTerminal,
+        TransitionApplied,
+        TransitionBenignNoWrite,
         structural_replace_audit_root,
         structural_replace_boundary_root,
         structural_replace_receipt_root,
@@ -307,17 +341,30 @@ def check_finland_exact_replace_live_witness(
 
     if type(member) is not FinlandAmendmentMemberEffect:
         raise TypeError("live-witness member must be exactly FinlandAmendmentMemberEffect")
-    if type(outcome) is not FinlandStructuralReplaceTransitionOutcome:
-        raise TypeError(
-            "live-witness outcome must be exactly "
-            "FinlandStructuralReplaceTransitionOutcome"
-        )
+    if type(subject) is not FinlandPlannedExactSectionReplaceSubject:
+        raise TypeError("live-witness subject must be exactly typed")
+    if type(result) not in {TransitionApplied, TransitionBenignNoWrite}:
+        raise TypeError("live-witness result must be one positive transition species")
+    outcome = result.outcome
     if type(live_witness) is not FinlandStructuralReplaceTransitionLiveWitness:
         raise ValueError("foldable outcome requires its exact live witness")
+    for field_name, body, expected_type in (
+        ("receipt", live_witness.receipt, WriteReceipt),
+        ("audit", live_witness.audit, ObservedWriteAudit),
+        ("boundary", live_witness.boundary, MutationBoundaryReport),
+    ):
+        if type(body) is not expected_type:
+            raise TypeError(
+                f"live witness {field_name} must be exactly {expected_type.__name__}"
+            )
     if before_tree is None or after_tree is None:
         raise ValueError("foldable outcome requires before and after IR trees")
     if type(before_tree) is not IRNode or type(after_tree) is not IRNode:
         raise TypeError("live-witness before/after trees must be exactly IRNode")
+    if outcome.subject != subject or live_witness.subject != subject:
+        raise ValueError("live witness does not join the exact planned subject")
+    if outcome.transition_instant != subject.transition_instant:
+        raise ValueError("live witness outcome does not join the planned instant")
     attempt = live_witness.attempt
     check_finland_structural_replace_outcome_against_attempt(
         member=member,
@@ -375,12 +422,15 @@ def check_finland_exact_replace_live_witness(
     after_node = resolve_finland_exact_legal_path(after_live, legal_path)
     resolve_required(before_live, live_witness.native_mutation_path)
     resolve_required(after_live, live_witness.native_mutation_path)
-    payload = member.payload
-    payload_root = member.payload_value_root
-    if payload is None or payload_root is None:
-        raise ValueError("foldable outcome requires a closed member payload")
-    if member.replace_action_root is None:
-        raise ValueError("foldable outcome requires a closed Replace action root")
+    payload = subject.payload_snapshot.to_ir_node()
+    payload_root = subject.payload_value_root
+    replace_action_root = subject.construction.replace_action_root
+    if attrs_inclusive_payload_value_root(payload) != payload_root:
+        raise ValueError("planned payload snapshot commitment does not recompute")
+    if member.payload_value_root != payload_root:
+        raise ValueError("member payload does not join the planned construction")
+    if member.replace_action_root != replace_action_root:
+        raise ValueError("member action does not join the planned construction")
     if live_witness.selected_candidate_root == _ZERO_HASH:
         raise ValueError("foldable outcome requires a selected candidate root")
     if attrs_inclusive_payload_value_root(after_node) != payload_root:
@@ -427,14 +477,13 @@ def check_finland_exact_replace_live_witness(
     if account != attempt.idempotence_account:
         raise ValueError("outcome idempotence account does not join typed attempt")
     if (
-        outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
-        and account is not None
+        type(result) is TransitionApplied and account is not None
     ):
         raise ValueError("applied outcome cannot carry an idempotence account")
-    if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
+    if type(result) is TransitionBenignNoWrite:
         if account is None:
             raise ValueError("no-write outcome requires its idempotence account")
-        check_finland_exact_replace_idempotence_account(account)
+        check_finland_exact_replace_idempotence_account(account, subject=subject)
         if account.member_identity != member.member_identity:
             raise ValueError("idempotence account does not join source member")
         if account.member_effect_root != member.effect_root:
@@ -447,7 +496,7 @@ def check_finland_exact_replace_live_witness(
             raise ValueError("idempotence account does not join selected candidate")
         if account.selected_target_path != legal_path:
             raise ValueError("idempotence account does not join legal target")
-        if account.replace_action_root != member.replace_action_root:
+        if account.replace_action_root != replace_action_root:
             raise ValueError("idempotence account does not join Replace action")
         if account.proposition != proposition:
             raise ValueError("idempotence account does not join source proposition")
@@ -480,12 +529,14 @@ def check_finland_exact_replace_live_witness(
 
     if live_witness.receipt.helper != _EXPECTED_HELPER:
         raise ValueError("live witness uses a different Replace write helper")
-    if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
+    if type(result) is TransitionApplied:
         require_checked_exact_node_replace_for_applied_seal(
+            subject=subject,
             operation_id=member.member_identity,
             subject_path=live_witness.native_mutation_path,
+            subject_coordinate=selected_candidate.snapshot_local_coordinate,
             payload_value_root=payload_root,
-            replace_action_root=member.replace_action_root,
+            replace_action_root=replace_action_root,
             before_state_root=live_witness.before_snapshot.snapshot_root,
             after_state_root=live_witness.after_snapshot.snapshot_root,
             before_tree=before_live,
@@ -500,10 +551,12 @@ def check_finland_exact_replace_live_witness(
         )
     else:
         require_checked_exact_node_replace_for_no_write_seal(
+            subject=subject,
             operation_id=member.member_identity,
             subject_path=live_witness.native_mutation_path,
+            subject_coordinate=selected_candidate.snapshot_local_coordinate,
             payload_value_root=payload_root,
-            replace_action_root=member.replace_action_root,
+            replace_action_root=replace_action_root,
             before_state_root=live_witness.before_snapshot.snapshot_root,
             after_state_root=live_witness.after_snapshot.snapshot_root,
             before_tree=before_live,
@@ -516,7 +569,7 @@ def check_finland_exact_replace_live_witness(
             ),
             witness_helper=_EXPECTED_HELPER,
         )
-    if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
+    if type(result) is TransitionBenignNoWrite:
         if attrs_inclusive_payload_value_root(before_node) != payload_root:
             raise ValueError("no-write before node does not equal member payload")
         if outcome.before_state_root != outcome.after_state_root:
@@ -551,7 +604,7 @@ def check_finland_exact_replace_live_witness(
     )
     if boundary != expected_boundary:
         raise ValueError("boundary body is not the report of live snapshots")
-    if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
+    if type(result) is TransitionBenignNoWrite:
         if (
             receipt.created_paths
             or receipt.replaced_paths
