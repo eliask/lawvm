@@ -1,7 +1,5 @@
 """Independent consumption of plan-bound Finland Replace computations."""
 
-from __future__ import annotations
-
 import ast
 import copy
 from dataclasses import dataclass, replace
@@ -597,6 +595,88 @@ def test_consumer_check_guard_is_live_on_the_public_route(
     assert calls == 1
 
 
+def _run_foreign_consumer_agreement_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    disable_binding_guard: bool,
+) -> tuple[int, ValueError | None]:
+    import lawvm.finland.process_pipeline as process_pipeline
+    import lawvm.finland.structural_replace_transition_consumer_check as checker
+
+    original_with_ir = ReplayState.with_ir
+    installation_calls = 0
+
+    def foreign_agreement(**kwargs: object) -> object:
+        checked_population = cast(Any, kwargs["checked_population"])
+        return FinlandStructuralReplaceConsumerAgreement(
+            result_root="sha256:" + ("77" * 32),
+            checked_transition_root=checked_population.checked_root,
+        )
+
+    def counted_with_ir(self: ReplayState, ir: IRNode) -> ReplayState:
+        nonlocal installation_calls
+        installation_calls += 1
+        return original_with_ir(self, ir)
+
+    monkeypatch.setattr(
+        checker,
+        "check_finland_structural_replace_consumer_result",
+        foreign_agreement,
+    )
+    if disable_binding_guard:
+        monkeypatch.setattr(
+            process_pipeline,
+            "_require_structural_replace_consumer_agreement_binding",
+            lambda **_kwargs: None,
+        )
+    monkeypatch.setattr(ReplayState, "with_ir", counted_with_ir)
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    if parent_xml is None:
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    public_error: ValueError | None = None
+    try:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request(),
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+        )
+    except ValueError as error:
+        public_error = error
+    return installation_calls, public_error
+
+
+def test_process_binds_consumer_agreement_to_result_before_installation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installation_calls, public_error = _run_foreign_consumer_agreement_probe(
+        monkeypatch,
+        disable_binding_guard=False,
+    )
+    assert public_error is not None
+    assert "FI_STRUCTURAL_REPLACE_CONSUMER_AGREEMENT_UNBOUND" in str(public_error)
+    assert installation_calls == 0
+
+
+def test_process_consumer_agreement_binding_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installation_calls, public_error = _run_foreign_consumer_agreement_probe(
+        monkeypatch,
+        disable_binding_guard=True,
+    )
+    assert public_error is None
+    assert installation_calls == 1
+
+
 def test_consumer_checker_does_not_call_transition_or_consumer_producers() -> None:
     source = Path(
         "src/lawvm/finland/structural_replace_transition_consumer_check.py"
@@ -604,17 +684,20 @@ def test_consumer_checker_does_not_call_transition_or_consumer_producers() -> No
     tree = ast.parse(source)
     calls = {
         node.func.id
+        if isinstance(node.func, ast.Name)
+        else node.func.attr
         for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, (ast.Name, ast.Attribute))
     }
     assert calls.isdisjoint(
         {
             "consume_finland_structural_replace_transition_outcomes",
             "_build_disposition",
-            "check_finland_structural_replace_transition_sequence",
             "replace_at_witnessed",
         }
     )
+    assert "check_finland_structural_replace_transition_sequence" in calls
 
 
 def test_history_writer_is_not_invoked_by_consumer_source() -> None:

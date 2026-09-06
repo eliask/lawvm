@@ -41,6 +41,9 @@ from lawvm.finland.exact_prestate_binding import (
     snapshot_native_mutation_path,
     bind_finland_exact_prestate,
 )
+from lawvm.finland.exact_node_replace_seal_adapter import (
+    FinlandCheckedExactNodeReplacePostcondition,
+)
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     FinlandCheckedActualEnactedFixedDatePlan,
 )
@@ -71,7 +74,7 @@ if TYPE_CHECKING:
         FinlandCheckedStructuralReplaceTransitionPopulation,
     )
 
-_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v3"
+_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v4"
 _POPULATION_DOMAIN = "fi.structural_replace_transition_population.v3"
 _RECEIPT_DOMAIN = "fi.structural_replace_transition_receipt.v2"
 _AUDIT_DOMAIN = "fi.structural_replace_transition_audit.v1"
@@ -331,6 +334,7 @@ class _StructuralReplaceTransitionResult:
                 or outcome.idempotence_account is not None
                 or outcome.candidate_after_state_root is not None
                 or outcome.admission_decision_root is None
+                or outcome.exact_node_replace_postcondition_root is None
                 or outcome.audit_status not in {"clean", "qualified"}
                 or outcome.unexplained_boundary_path_count != 0
             ):
@@ -347,12 +351,16 @@ class _StructuralReplaceTransitionResult:
                 is not FinlandExactReplaceIdempotenceTerminal.PROVED
                 or outcome.candidate_after_state_root is not None
                 or outcome.admission_decision_root is None
+                or outcome.exact_node_replace_postcondition_root is None
                 or outcome.audit_status not in {"clean", "qualified"}
                 or outcome.unexplained_boundary_path_count != 0
             ):
                 raise ValueError("benign transition lacks complete no-write proof")
         else:
-            if outcome.before_state_root != outcome.after_state_root:
+            if (
+                outcome.before_state_root != outcome.after_state_root
+                or outcome.exact_node_replace_postcondition_root is not None
+            ):
                 raise ValueError("negative transition must retain the private prestate")
         object.__setattr__(
             self,
@@ -590,6 +598,7 @@ class FinlandStructuralReplaceTransitionLiveWitness:
     receipt: WriteReceipt
     audit: ObservedWriteAudit
     boundary: MutationBoundaryReport
+    exact_node_replace_postcondition: FinlandCheckedExactNodeReplacePostcondition
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -658,6 +667,13 @@ class FinlandStructuralReplaceTransitionLiveWitness:
         ):
             if type(body) is not expected_type:
                 raise TypeError(f"{field_name} must be exactly {expected_type.__name__}")
+        if (
+            type(self.exact_node_replace_postcondition)
+            is not FinlandCheckedExactNodeReplacePostcondition
+        ):
+            raise TypeError(
+                "live witness exact-node postcondition must be exactly typed"
+            )
         if self.receipt.op_id != self.member_identity:
             raise ValueError("live witness receipt does not join member")
         if self.receipt.helper != _WITNESS_HELPER:
@@ -919,6 +935,7 @@ class FinlandStructuralReplaceTransitionOutcome:
     boundary_root: str | None
     unexplained_boundary_path_count: int
     detail: str
+    exact_node_replace_postcondition_root: str | None = None
     candidate_after_state_root: str | None = None
     idempotence_account: FinlandExactReplaceIdempotenceAccount | None = None
     outcome_root: str = field(init=False)
@@ -1006,6 +1023,11 @@ class FinlandStructuralReplaceTransitionOutcome:
             _require_hash(self.audit_root, "audit_root")
         if self.boundary_root is not None:
             _require_hash(self.boundary_root, "boundary_root")
+        if self.exact_node_replace_postcondition_root is not None:
+            _require_hash(
+                self.exact_node_replace_postcondition_root,
+                "exact_node_replace_postcondition_root",
+            )
         if self.audit_status is not None and self.audit_status not in {
             "clean",
             "qualified",
@@ -1051,6 +1073,9 @@ class FinlandStructuralReplaceTransitionOutcome:
                     "audit_root": self.audit_root,
                     "audit_status": self.audit_status,
                     "boundary_root": self.boundary_root,
+                    "exact_node_replace_postcondition_root": (
+                        self.exact_node_replace_postcondition_root
+                    ),
                     "unexplained_boundary_path_count": self.unexplained_boundary_path_count,
                     "detail": self.detail,
                     "rule_id": FINLAND_STRUCTURAL_REPLACE_TRANSITION_RULE_ID,
@@ -1178,6 +1203,7 @@ def _outcome_shell(
     audit_root: str | None,
     audit_status: str | None,
     boundary_root: str | None,
+    exact_node_replace_postcondition_root: str | None,
     unexplained_boundary_path_count: int,
 ) -> FinlandStructuralReplaceTransitionOutcome:
     return FinlandStructuralReplaceTransitionOutcome(
@@ -1204,6 +1230,9 @@ def _outcome_shell(
         audit_root=audit_root,
         audit_status=audit_status,
         boundary_root=boundary_root,
+        exact_node_replace_postcondition_root=(
+            exact_node_replace_postcondition_root
+        ),
         unexplained_boundary_path_count=unexplained_boundary_path_count,
         detail=detail,
     )
@@ -1352,6 +1381,9 @@ def _build_finland_structural_replace_transition(
         audit_root: str | None = None,
         audit_status: str | None = None,
         boundary_root: str | None = None,
+        exact_node_replace_postcondition: (
+            FinlandCheckedExactNodeReplacePostcondition | None
+        ) = None,
         unexplained_boundary_path_count: int = 0,
         resolved: tuple[tuple[str, str], ...] | None = resolved_path,
         before_tree: IRNode | None = None,
@@ -1435,6 +1467,7 @@ def _build_finland_structural_replace_transition(
                 or boundary is None
                 or resolved is None
                 or native_path_for_witness is None
+                or exact_node_replace_postcondition is None
             ):
                 raise ValueError("foldable transition lacks complete live witness bodies")
             live_witness = FinlandStructuralReplaceTransitionLiveWitness(
@@ -1458,6 +1491,9 @@ def _build_finland_structural_replace_transition(
                 receipt=receipt,
                 audit=audit,
                 boundary=boundary,
+                exact_node_replace_postcondition=(
+                    exact_node_replace_postcondition
+                ),
             )
             if live_witness_out is not None:
                 live_witness_out.append(live_witness)
@@ -1475,6 +1511,11 @@ def _build_finland_structural_replace_transition(
             audit_root=audit_root,
             audit_status=audit_status,
             boundary_root=boundary_root,
+            exact_node_replace_postcondition_root=(
+                None
+                if exact_node_replace_postcondition is None
+                else exact_node_replace_postcondition.postcondition_root
+            ),
             unexplained_boundary_path_count=unexplained_boundary_path_count,
         )
         reason_codes = () if positive else (reason_code or "transition_relation_failed",)
@@ -1923,6 +1964,8 @@ def _build_finland_structural_replace_transition(
     if after_root == before_root:
         from lawvm.finland.exact_node_replace_seal_adapter import (
             ExactNodeReplaceSealRejected,
+            FinlandExactNodeReplacePostconditionKind,
+            check_finland_exact_node_replace_checked_postcondition,
             require_checked_exact_node_replace_for_no_write_seal,
         )
         from lawvm.finland.exact_replace_idempotence_check import (
@@ -1931,6 +1974,10 @@ def _build_finland_structural_replace_transition(
 
         selected_node_root: str | None = None
         observed_after_node_root: str | None = None
+        exact_node_replace_postcondition: (
+            FinlandCheckedExactNodeReplacePostcondition | None
+        ) = None
+        core_error: str | None = None
         try:
             observed_after_node = resolve_required(write.tree, native_path)
             from lawvm.finland.exact_node_replace_seal_adapter import (
@@ -1952,23 +1999,45 @@ def _build_finland_structural_replace_transition(
             if proposition.source_expression_member_root != member.source_expression_member_root:
                 raise ValueError("idempotence proposition does not join the source member")
 
-            core_error: str | None = None
-            require_checked_exact_node_replace_for_no_write_seal(
-                subject=subject,
-                operation_id=member.member_identity,
-                subject_path=native_path,
-                subject_coordinate=selected_candidate.snapshot_local_coordinate,
-                payload_value_root=payload_value_root,
-                replace_action_root=replace_action_root,
-                before_state_root=before_root,
-                after_state_root=after_root,
-                before_tree=before_tree,
-                after_tree=write.tree,
-                receipt=write.receipt,
-                audit=write.audit,
-                population_complete=unexplained == 0
-                and write.audit.audit_status != "violation",
-                witness_helper=_WITNESS_HELPER,
+            validator_postcondition = (
+                require_checked_exact_node_replace_for_no_write_seal(
+                    subject=subject,
+                    operation_id=member.member_identity,
+                    subject_path=native_path,
+                    subject_coordinate=selected_candidate.snapshot_local_coordinate,
+                    payload_value_root=payload_value_root,
+                    replace_action_root=replace_action_root,
+                    before_state_root=before_root,
+                    after_state_root=after_root,
+                    before_tree=before_tree,
+                    after_tree=write.tree,
+                    receipt=write.receipt,
+                    audit=write.audit,
+                    population_complete=unexplained == 0
+                    and write.audit.audit_status != "violation",
+                    witness_helper=_WITNESS_HELPER,
+                )
+            )
+            exact_node_replace_postcondition = (
+                check_finland_exact_node_replace_checked_postcondition(
+                    postcondition=validator_postcondition,
+                    kind=FinlandExactNodeReplacePostconditionKind.BENIGN_NO_WRITE,
+                    subject=subject,
+                    operation_id=member.member_identity,
+                    subject_path=native_path,
+                    subject_coordinate=selected_candidate.snapshot_local_coordinate,
+                    payload_value_root=payload_value_root,
+                    replace_action_root=replace_action_root,
+                    before_state_root=before_root,
+                    after_state_root=after_root,
+                    before_tree=before_tree,
+                    after_tree=write.tree,
+                    receipt=write.receipt,
+                    audit=write.audit,
+                    population_complete=unexplained == 0
+                    and write.audit.audit_status != "violation",
+                    witness_helper=_WITNESS_HELPER,
+                )
             )
         except ExactNodeReplaceSealRejected as error:
             core_error = error.detail_text()
@@ -2030,7 +2099,7 @@ def _build_finland_structural_replace_transition(
                     or "unchanged whole-state root lacks exact Replace idempotence equality"
                 ),
             )
-            check_finland_exact_replace_idempotence_account(
+            _ = check_finland_exact_replace_idempotence_account(
                 idempotence_account,
                 subject=subject,
             )
@@ -2111,17 +2180,20 @@ def _build_finland_structural_replace_transition(
             audit=write.audit,
             boundary=boundary,
             native_path_for_witness=native_path,
+            exact_node_replace_postcondition=exact_node_replace_postcondition,
         )
 
     _ = receipt_address_string(native_path)
 
     from lawvm.finland.exact_node_replace_seal_adapter import (
         ExactNodeReplaceSealRejected,
+        FinlandExactNodeReplacePostconditionKind,
+        check_finland_exact_node_replace_checked_postcondition,
         require_checked_exact_node_replace_for_applied_seal,
     )
 
     try:
-        require_checked_exact_node_replace_for_applied_seal(
+        validator_postcondition = require_checked_exact_node_replace_for_applied_seal(
             subject=subject,
             operation_id=member.member_identity,
             subject_path=native_path,
@@ -2136,6 +2208,29 @@ def _build_finland_structural_replace_transition(
             audit=write.audit,
             population_complete=unexplained == 0 and write.audit.audit_status != "violation",
             witness_helper=_WITNESS_HELPER,
+        )
+        exact_node_replace_postcondition = (
+            check_finland_exact_node_replace_checked_postcondition(
+                postcondition=validator_postcondition,
+                kind=FinlandExactNodeReplacePostconditionKind.APPLIED,
+                subject=subject,
+                operation_id=member.member_identity,
+                subject_path=native_path,
+                subject_coordinate=selected_candidate.snapshot_local_coordinate,
+                payload_value_root=payload_value_root,
+                replace_action_root=replace_action_root,
+                before_state_root=before_root,
+                after_state_root=after_root,
+                before_tree=before_tree,
+                after_tree=write.tree,
+                receipt=write.receipt,
+                audit=write.audit,
+                population_complete=(
+                    unexplained == 0
+                    and write.audit.audit_status != "violation"
+                ),
+                witness_helper=_WITNESS_HELPER,
+            )
         )
     except ExactNodeReplaceSealRejected as error:
         detail = error.detail_text()
@@ -2214,6 +2309,7 @@ def _build_finland_structural_replace_transition(
         audit=write.audit,
         boundary=boundary,
         native_path_for_witness=native_path,
+        exact_node_replace_postcondition=exact_node_replace_postcondition,
     )
 
 
@@ -2242,7 +2338,9 @@ def seal_finland_structural_replace_transition_population(
         check_finland_amendment_member_effect_population,
     )
 
-    check_finland_amendment_member_effect_population(member_effect_population)
+    _ = check_finland_amendment_member_effect_population(
+        member_effect_population
+    )
     if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
         raise TypeError(
             "transition_context must be exactly FinlandStructuralReplaceTransitionContext"
@@ -2395,7 +2493,7 @@ def seal_finland_structural_replace_transition_population(
         check_finland_replace_attempt_population,
     )
 
-    check_finland_replace_attempt_population(attempt_population)
+    _ = check_finland_replace_attempt_population(attempt_population)
     if replace_attempt_populations_out is not None:
         replace_attempt_populations_out.append(attempt_population)
 

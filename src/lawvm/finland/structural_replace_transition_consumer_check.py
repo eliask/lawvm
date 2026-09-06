@@ -15,6 +15,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     FinlandCheckedActualEnactedFixedDatePlan,
 )
 from lawvm.finland.amendment_member_effect import (
+    FinlandAmendmentMemberEffect,
     FinlandAmendmentMemberEffectPopulation,
 )
 from lawvm.finland.compiled_exact_section_replace import (
@@ -34,6 +35,7 @@ from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
 )
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionComputation,
     FinlandStructuralReplaceTransitionContext,
     RequiredReplaceEffectUnresolved,
     TransitionApplied,
@@ -46,6 +48,7 @@ from lawvm.finland.structural_replace_transition import (
 from lawvm.finland.structural_replace_transition_check import (
     FinlandCheckedStructuralReplaceTransitionPopulation,
     FinlandStructuralReplaceTransitionAgreement,
+    FinlandStructuralReplaceTransitionDisagreement,
 )
 from lawvm.finland.structural_replace_transition_consumer import (
     FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID,
@@ -67,7 +70,7 @@ _DISPOSITION_DOMAIN = "fi.structural_replace_history_ingress_disposition.v1"
 _ACCOUNT_DOMAIN = "fi.structural_replace_transition_consumer_account.v2"
 _BLOCKED_DOMAIN = "fi.structural_replace_transition_consumer_blocked.v1"
 _CHECK_DOMAIN = "fi.structural_replace_transition_consumer_check.v1"
-_CHECKED_POPULATION_DOMAIN = "fi.checked_structural_replace_transition_population.v1"
+_CHECKED_POPULATION_DOMAIN = "fi.checked_structural_replace_transition_population.v2"
 
 
 def _require_hash(value: object, field_name: str) -> str:
@@ -321,7 +324,7 @@ def _check_disposition(
     elif type(disposition) is ReplaceBenignHeadPreserved:
         if disposition.idempotence_account != outcome.idempotence_account:
             raise ValueError("benign disposition proof does not join outcome")
-        check_finland_exact_replace_idempotence_account(
+        _ = check_finland_exact_replace_idempotence_account(
             disposition.idempotence_account,
             subject=computation.subject,
         )
@@ -363,6 +366,45 @@ def _check_subject_against_upstream(
         raise ValueError(
             "consumer subject does not join supplied checked plan and handoff"
         )
+
+
+def _rederive_transition_agreement(
+    *,
+    computation: FinlandStructuralReplaceTransitionComputation,
+    member: FinlandAmendmentMemberEffect,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    carried_agreement: FinlandStructuralReplaceTransitionAgreement,
+) -> FinlandStructuralReplaceTransitionAgreement:
+    """Recheck one exact computation and bind it to the carried agreement."""
+
+    from lawvm.finland import structural_replace_transition_check
+
+    fresh_agreement = (
+        structural_replace_transition_check
+        .check_finland_structural_replace_transition_computation(
+            computation=computation,
+            member=member,
+            checked_plan=checked_plan,
+            checked_handoff=checked_handoff,
+        )
+    )
+    if type(fresh_agreement) is FinlandStructuralReplaceTransitionDisagreement:
+        raise ValueError(
+            "consumer fresh transition check disagrees: "
+            f"{fresh_agreement.path}: {fresh_agreement.detail}"
+        )
+    if type(fresh_agreement) is not FinlandStructuralReplaceTransitionAgreement:
+        raise TypeError("consumer fresh transition check returned unknown species")
+    if fresh_agreement != carried_agreement:
+        raise ValueError(
+            "consumer fresh transition agreement does not bind carried agreement"
+        )
+    if fresh_agreement.check_root != carried_agreement.check_root:
+        raise ValueError(
+            "consumer fresh transition check root does not bind carried agreement"
+        )
+    return fresh_agreement
 
 
 def _check_consumer_or_raise(
@@ -414,6 +456,7 @@ def _check_consumer_or_raise(
         raise ValueError("consumer checked plan/computation population is incomplete")
     expected_private_root = transition_context.before_state_root
     expected_revision = transition_context.initial_state_revision
+    fresh_agreements: list[FinlandStructuralReplaceTransitionAgreement] = []
     for order, (planned, computation, attempt, agreement) in enumerate(
         zip(
             product.plan.members,
@@ -454,6 +497,14 @@ def _check_consumer_or_raise(
             or agreement.member_effect_root != matching_effects[0].effect_root
         ):
             raise ValueError("consumer transition agreement does not join live effect")
+        fresh_agreement = _rederive_transition_agreement(
+            computation=computation,
+            member=matching_effects[0],
+            checked_plan=checked_plan,
+            checked_handoff=checked_handoff,
+            carried_agreement=agreement,
+        )
+        fresh_agreements.append(fresh_agreement)
         outcome = computation.result.outcome
         if (
             outcome.before_state_root != expected_private_root
@@ -465,6 +516,28 @@ def _check_consumer_or_raise(
             expected_revision += 1
         elif outcome.after_state_root != expected_private_root:
             raise ValueError("consumer non-applied computation changed private fold")
+    from lawvm.finland import structural_replace_transition_check
+
+    fresh_checked_population = (
+        structural_replace_transition_check
+        .check_finland_structural_replace_transition_sequence(
+            population=population,
+            agreements=tuple(fresh_agreements),
+            attempt_population=attempt_population,
+            context=transition_context,
+            checked_handoff=checked_handoff,
+            member_effect_population=member_effect_population,
+            initial_snapshot=initial_snapshot,
+        )
+    )
+    if fresh_checked_population != checked_population:
+        raise ValueError(
+            "consumer fresh checked sequence does not bind carried population"
+        )
+    if fresh_checked_population.checked_root != checked_population.checked_root:
+        raise ValueError(
+            "consumer fresh sequence root does not bind carried checked root"
+        )
     recomputed_checked_root = leaf_hash(
         _CHECKED_POPULATION_DOMAIN,
         {

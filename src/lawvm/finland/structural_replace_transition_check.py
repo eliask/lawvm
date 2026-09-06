@@ -86,15 +86,15 @@ from lawvm.core.write_receipt import receipt_address_string
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
-_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v3"
+_OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v4"
 _POPULATION_DOMAIN = "fi.structural_replace_transition_population.v3"
 _RESULT_DOMAIN = "fi.structural_replace_transition_result.v1"
 _COMPUTATION_DOMAIN = "fi.structural_replace_transition_computation.v1"
 _FAILURE_DOMAIN = "fi.structural_replace_transition_failure.v1"
 _UNRESOLVED_DOMAIN = "fi.required_replace_effect_unresolved.v1"
 _SUBJECT_DOMAIN = "fi.planned_exact_section_replace_subject.v1"
-_AGREEMENT_DOMAIN = "fi.structural_replace_transition_check.v1"
-_CHECKED_POPULATION_DOMAIN = "fi.checked_structural_replace_transition_population.v1"
+_AGREEMENT_DOMAIN = "fi.structural_replace_transition_check.v2"
+_CHECKED_POPULATION_DOMAIN = "fi.checked_structural_replace_transition_population.v2"
 _WITNESS_HELPER = "finland.structural_replace_transition.replace_at_witnessed"
 
 _UNAVAILABLE_REASONS = frozenset(
@@ -267,6 +267,9 @@ def recompute_finland_structural_replace_transition_outcome_root(
             "audit_root": outcome.audit_root,
             "audit_status": outcome.audit_status,
             "boundary_root": outcome.boundary_root,
+            "exact_node_replace_postcondition_root": (
+                outcome.exact_node_replace_postcondition_root
+            ),
             "unexplained_boundary_path_count": (
                 outcome.unexplained_boundary_path_count
             ),
@@ -423,6 +426,7 @@ class FinlandStructuralReplaceTransitionAgreement:
     plan_value_root: str
     plan_account_root: str
     checked_handoff_account_root: str
+    exact_node_replace_postcondition_root: str | None
     check_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -439,6 +443,11 @@ class FinlandStructuralReplaceTransitionAgreement:
             ("checked_handoff_account_root", self.checked_handoff_account_root),
         ):
             _require_hash(value, name)
+        if self.exact_node_replace_postcondition_root is not None:
+            _require_hash(
+                self.exact_node_replace_postcondition_root,
+                "exact_node_replace_postcondition_root",
+            )
         object.__setattr__(
             self,
             "check_root",
@@ -453,6 +462,9 @@ class FinlandStructuralReplaceTransitionAgreement:
                     "plan_account_root": self.plan_account_root,
                     "checked_handoff_account_root": (
                         self.checked_handoff_account_root
+                    ),
+                    "exact_node_replace_postcondition_root": (
+                        self.exact_node_replace_postcondition_root
                     ),
                 },
             ),
@@ -628,7 +640,7 @@ def check_finland_structural_replace_transition_outcome(
     ):
         _require_hash(value, name)
     if outcome.idempotence_account is not None:
-        check_finland_exact_replace_idempotence_account(
+        _ = check_finland_exact_replace_idempotence_account(
             outcome.idempotence_account,
             subject=outcome.subject,
         )
@@ -648,8 +660,8 @@ def check_finland_structural_replace_outcome_against_attempt(
 ) -> None:
     """Join the detached attempt and outcome without deriving an outer result."""
 
-    check_finland_structural_replace_transition_outcome(outcome)
-    check_finland_replace_attempt_account(attempt)
+    _ = check_finland_structural_replace_transition_outcome(outcome)
+    _ = check_finland_replace_attempt_account(attempt)
     if attempt.subject != outcome.subject:
         raise ValueError("attempt subject does not join outcome")
     if attempt.attempt_order != outcome.attempt_order:
@@ -953,7 +965,7 @@ def _check_computation_or_raise(
     )
     outcome = computation.result.outcome
     attempt = computation.attempt
-    check_finland_structural_replace_outcome_against_attempt(
+    _ = check_finland_structural_replace_outcome_against_attempt(
         member=member,
         outcome=outcome,
         attempt=attempt,
@@ -984,7 +996,7 @@ def _check_computation_or_raise(
     )
     if outcome.transaction_identity != expected_transaction:
         raise ValueError("transaction identity does not join planned prestate")
-    check_finland_exact_prestate_binding(
+    _ = check_finland_exact_prestate_binding(
         attempt.binding,
         prestate_snapshot=computation.before_snapshot,
         planning_envelope=attempt.binding.planning_envelope,
@@ -1019,7 +1031,7 @@ def _check_computation_or_raise(
             raise ValueError("positive computation lacks live bodies")
         if computation.returned_snapshot is None:
             raise ValueError("positive computation lacks returned snapshot")
-        check_finland_exact_replace_live_witness(
+        _ = check_finland_exact_replace_live_witness(
             subject=computation.subject,
             member=member,
             result=positive_result,
@@ -1031,7 +1043,7 @@ def _check_computation_or_raise(
             account = outcome.idempotence_account
             if account is None:
                 raise ValueError("benign result lacks idempotence account")
-            check_finland_exact_replace_idempotence_account(
+            _ = check_finland_exact_replace_idempotence_account(
                 account,
                 subject=computation.subject,
             )
@@ -1071,6 +1083,9 @@ def check_finland_structural_replace_transition_computation(
         plan_value_root=product.plan.plan_value_root,
         plan_account_root=product.account.account_root,
         checked_handoff_account_root=checked_handoff.account.account_root,
+        exact_node_replace_postcondition_root=(
+            computation.result.outcome.exact_node_replace_postcondition_root
+        ),
     )
 
 
@@ -1159,6 +1174,8 @@ def check_finland_structural_replace_transition_sequence(
             or agreement.plan_account_root != product.account.account_root
             or agreement.checked_handoff_account_root
             != checked_handoff.account.account_root
+            or agreement.exact_node_replace_postcondition_root
+            != computation.result.outcome.exact_node_replace_postcondition_root
         ):
             raise ValueError("prior computation agreement does not join sequence")
         checked_agreements.append(agreement)
@@ -1168,7 +1185,7 @@ def check_finland_structural_replace_transition_sequence(
             expected_state_revision=expected_revision,
             computation=computation,
         )
-    check_finland_structural_replace_transition_population(population)
+    _ = check_finland_structural_replace_transition_population(population)
     return FinlandCheckedStructuralReplaceTransitionPopulation(
         population=population,
         agreements=tuple(checked_agreements),
@@ -1185,7 +1202,7 @@ def check_finland_structural_replace_transition_population(
     if not population.computations:
         raise ValueError("transition population is empty")
     for computation in population.computations:
-        check_finland_structural_replace_transition_outcome(
+        _ = check_finland_structural_replace_transition_outcome(
             computation.result.outcome
         )
         if computation.result.result_root != _recompute_result_root(computation):

@@ -11,8 +11,6 @@ permit.  ``ReplayState`` / cache / session / object identity are operational
 route facts only and are never the prestate subject.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
@@ -1618,7 +1616,7 @@ def bind_finland_exact_prestate(
         check_finland_exact_prestate_binding,
     )
 
-    check_finland_exact_prestate_binding(
+    _ = check_finland_exact_prestate_binding(
         result,
         prestate_snapshot=snapshot,
         planning_envelope=planning_envelope,

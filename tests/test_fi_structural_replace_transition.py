@@ -1,7 +1,5 @@
 """Plan-bound Finland structural Replace transition evidence."""
 
-from __future__ import annotations
-
 import ast
 import copy
 import os
@@ -65,6 +63,8 @@ from lawvm.finland.structural_replace_transition import (
     TransitionRejected,
     TransitionWithheld,
     seal_finland_structural_replace_transition_population,
+    structural_replace_audit_root,
+    structural_replace_boundary_root,
 )
 from lawvm.finland.structural_replace_transition_check import (
     FinlandStructuralReplaceTransitionAgreement,
@@ -441,6 +441,42 @@ class _ConsumerJoinProbe:
     public_error: ValueError | None
 
 
+def _run_public_route_with_install_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Exception | None, int]:
+    original_with_ir = ReplayState.with_ir
+    installation_calls = 0
+
+    def counted_with_ir(self: ReplayState, ir: IRNode) -> ReplayState:
+        nonlocal installation_calls
+        installation_calls += 1
+        return original_with_ir(self, ir)
+
+    monkeypatch.setattr(ReplayState, "with_ir", counted_with_ir)
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    initial = ReplayState(ir=copy.deepcopy(context.base_ir))
+    public_error: Exception | None = None
+    try:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=initial,
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request_87(),
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+        )
+    except (FinlandFixedDatePlanRouteBlocked, ValueError) as error:
+        public_error = error
+    return public_error, installation_calls
+
+
 def _run_consistently_rerooted_consumer_probe(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -517,6 +553,11 @@ def _run_consistently_rerooted_consumer_probe(
             "_check_subject_against_upstream",
             lambda **_kwargs: None,
         )
+        monkeypatch.setattr(
+            consumer_check,
+            "_rederive_transition_agreement",
+            lambda **kwargs: kwargs["carried_agreement"],
+        )
 
     corpus = get_corpus()
     parent_xml = corpus.read_source("2023/127")
@@ -544,6 +585,166 @@ def _run_consistently_rerooted_consumer_probe(
             "consistently rerooted probe did not reach transition seal: "
             f"{public_error}"
         )
+    return _ConsumerJoinProbe(
+        transition_check=probe_box["transition_check"],
+        consumer_check=probe_box["consumer_check"],
+        installation_calls=installation_calls,
+        public_error=public_error,
+    )
+
+
+def _reroot_first_outcome_commitment(
+    sealed: FinlandStructuralReplaceTransitionSealResult,
+    *,
+    variant: str,
+) -> FinlandStructuralReplaceTransitionSealResult:
+    first = sealed.population.computations[0]
+    if first.live_witness is None:
+        raise AssertionError("probe requires a positive live witness")
+    changed_witness = first.live_witness
+    if variant == "receipt_commitment":
+        changed_outcome = replace(
+            first.result.outcome,
+            receipt_root="sha256:" + ("91" * 32),
+        )
+    elif variant == "audit_body":
+        changed_audit = replace(
+            first.live_witness.audit,
+            audit_status="qualified",
+            matched_rule_ids=("fi.synthetic.foreign_audit",),
+        )
+        changed_witness = replace(first.live_witness, audit=changed_audit)
+        changed_outcome = replace(
+            first.result.outcome,
+            audit_root=structural_replace_audit_root(changed_audit),
+            audit_status=changed_audit.audit_status,
+        )
+    elif variant == "boundary_body":
+        changed_boundary = replace(
+            first.live_witness.boundary,
+            allowed_prefixes=(),
+        )
+        changed_witness = replace(first.live_witness, boundary=changed_boundary)
+        changed_outcome = replace(
+            first.result.outcome,
+            boundary_root=structural_replace_boundary_root(changed_boundary),
+        )
+    else:
+        raise AssertionError(f"unknown transition probe variant: {variant}")
+    changed_result = replace(first.result, outcome=changed_outcome)
+    changed_computation = replace(
+        first,
+        result=changed_result,
+        live_witness=changed_witness,
+    )
+    changed_agreement = replace(
+        sealed.checked_population.agreements[0],
+        computation_root=changed_computation.computation_root,
+    )
+    changed_population = replace(
+        sealed.population,
+        computations=(
+            changed_computation,
+            *sealed.population.computations[1:],
+        ),
+    )
+    changed_checked_population = replace(
+        sealed.checked_population,
+        population=changed_population,
+        agreements=(
+            changed_agreement,
+            *sealed.checked_population.agreements[1:],
+        ),
+    )
+    return replace(
+        sealed,
+        population=changed_population,
+        checked_population=changed_checked_population,
+    )
+
+
+def _run_consistently_rerooted_outcome_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    variant: str,
+    disable_transition_rederivation: bool,
+) -> _ConsumerJoinProbe:
+    import lawvm.finland.structural_replace_transition as transition
+    import lawvm.finland.structural_replace_transition_consumer_check as consumer_check
+
+    original_seal = transition.seal_finland_structural_replace_transition_population
+    original_consumer_check = (
+        consumer_check.check_finland_structural_replace_consumer_result
+    )
+    original_with_ir = ReplayState.with_ir
+    probe_box: dict[str, object] = {}
+    installation_calls = 0
+
+    def forged_seal(**kwargs: Any) -> FinlandStructuralReplaceTransitionSealResult:
+        sealed = original_seal(**kwargs)
+        forged = _reroot_first_outcome_commitment(
+            sealed,
+            variant=variant,
+        )
+        probe_box["transition_check"] = (
+            check_finland_structural_replace_transition_computation(
+                computation=forged.population.computations[0],
+                member=kwargs["member_effect_population"].members[0],
+                checked_plan=kwargs["transition_context"].checked_plan,
+                checked_handoff=kwargs["checked_handoff"],
+            )
+        )
+        return forged
+
+    def captured_consumer_check(**kwargs: Any) -> object:
+        checked = original_consumer_check(**kwargs)
+        probe_box["consumer_check"] = checked
+        return checked
+
+    def counted_with_ir(self: ReplayState, ir: IRNode) -> ReplayState:
+        nonlocal installation_calls
+        installation_calls += 1
+        return original_with_ir(self, ir)
+
+    monkeypatch.setattr(
+        transition,
+        "seal_finland_structural_replace_transition_population",
+        forged_seal,
+    )
+    monkeypatch.setattr(
+        consumer_check,
+        "check_finland_structural_replace_consumer_result",
+        captured_consumer_check,
+    )
+    monkeypatch.setattr(ReplayState, "with_ir", counted_with_ir)
+    if disable_transition_rederivation:
+        monkeypatch.setattr(
+            consumer_check,
+            "_rederive_transition_agreement",
+            lambda **kwargs: kwargs["carried_agreement"],
+        )
+
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    initial = ReplayState(ir=copy.deepcopy(context.base_ir))
+    public_error: ValueError | None = None
+    try:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=initial,
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request_87(),
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+        )
+    except ValueError as error:
+        public_error = error
     return _ConsumerJoinProbe(
         transition_check=probe_box["transition_check"],
         consumer_check=probe_box["consumer_check"],
@@ -582,6 +783,10 @@ def test_real_checked_plan_produces_one_subject_bound_computation_per_member(
         assert row.subject == row.attempt.subject == row.result.outcome.subject
         assert row.live_witness is not None
         assert row.live_witness.subject == row.subject
+        assert (
+            row.live_witness.exact_node_replace_postcondition.postcondition_root
+            == row.result.outcome.exact_node_replace_postcondition_root
+        )
         assert row.subject.payload_snapshot.snapshot_root == (
             row.subject.payload_snapshot.recompute_root()
         )
@@ -621,11 +826,11 @@ def test_extended_call_edge_census(
         "_check_fixed_date_plan_route_entry": 1,
         "seal_finland_structural_replace_transition_population": 1,
         "bind_finland_exact_prestate": attempts,
-        "check_finland_exact_prestate_binding": attempts * 2,
+        "check_finland_exact_prestate_binding": attempts * 3,
         "_admit_bound_attempt": attempts,
         "replace_at_witnessed": attempts,
-        "check_finland_structural_replace_transition_computation": attempts,
-        "check_finland_structural_replace_transition_sequence": 1,
+        "check_finland_structural_replace_transition_computation": attempts * 2,
+        "check_finland_structural_replace_transition_sequence": 2,
         "consume_finland_structural_replace_transition_outcomes": 1,
         "check_finland_structural_replace_consumer_result": 1,
     }
@@ -939,6 +1144,205 @@ def test_genuine_idempotence_is_benign_in_ordinary_and_strict_modes(
         )
 
 
+def test_fixed_applied_validator_result_blocks_public_installation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.exact_node_replace_seal_adapter as adapter
+
+    calls = 0
+
+    def fixed_none(**_kwargs: object) -> None:
+        nonlocal calls
+        calls += 1
+
+    monkeypatch.setattr(
+        adapter,
+        "require_checked_exact_node_replace_for_applied_seal",
+        fixed_none,
+    )
+    public_error, installation_calls = _run_public_route_with_install_count(
+        monkeypatch
+    )
+    assert calls == 2
+    assert type(public_error) is FinlandFixedDatePlanRouteBlocked
+    assert public_error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert installation_calls == 0
+
+
+def test_fixed_no_write_validator_result_blocks_benign_fold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.exact_node_replace_seal_adapter as adapter
+
+    capture = _capture_route(monkeypatch)
+    landed = capture.seal_result.fold_state
+    assert landed is not None
+    monkeypatch.undo()
+    calls = 0
+    installation_calls = 0
+    original_with_ir = ReplayState.with_ir
+
+    def fixed_none(**_kwargs: object) -> None:
+        nonlocal calls
+        calls += 1
+
+    def counted_with_ir(self: ReplayState, ir: IRNode) -> ReplayState:
+        nonlocal installation_calls
+        installation_calls += 1
+        return original_with_ir(self, ir)
+
+    monkeypatch.setattr(
+        adapter,
+        "require_checked_exact_node_replace_for_no_write_seal",
+        fixed_none,
+    )
+    monkeypatch.setattr(ReplayState, "with_ir", counted_with_ir)
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=ReplayState(ir=copy.deepcopy(landed), revision=2),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=_request_87(),
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+        )
+    assert calls == 2
+    assert raised.value.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert installation_calls == 0
+
+
+def test_fixed_no_write_validator_result_is_transition_disagreement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    landed = capture.seal_result.fold_state
+    assert landed is not None
+    benign = _reseal(capture, state=landed, revision=2)
+    computation = benign.population.computations[0]
+    assert type(computation.result) is TransitionBenignNoWrite
+
+    import lawvm.finland.exact_node_replace_seal_adapter as adapter
+
+    monkeypatch.setattr(
+        adapter,
+        "require_checked_exact_node_replace_for_no_write_seal",
+        lambda **_kwargs: None,
+    )
+    checked = check_finland_structural_replace_transition_computation(
+        computation=computation,
+        member=capture.seal_kwargs["member_effect_population"].members[0],
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(checked) is FinlandStructuralReplaceTransitionDisagreement
+    assert "checked postcondition carrier" in checked.detail
+
+
+def test_foreign_checked_validator_result_blocks_public_installation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    foreign_witness = capture.seal_result.population.computations[1].live_witness
+    assert foreign_witness is not None
+    foreign = foreign_witness.exact_node_replace_postcondition
+    monkeypatch.undo()
+
+    import lawvm.finland.exact_node_replace_seal_adapter as adapter
+
+    monkeypatch.setattr(
+        adapter,
+        "require_checked_exact_node_replace_for_applied_seal",
+        lambda **_kwargs: foreign,
+    )
+    public_error, installation_calls = _run_public_route_with_install_count(
+        monkeypatch
+    )
+    assert type(public_error) is FinlandFixedDatePlanRouteBlocked
+    assert public_error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert installation_calls == 0
+
+
+def test_producer_validator_result_binding_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    foreign_witness = capture.seal_result.population.computations[1].live_witness
+    assert foreign_witness is not None
+    foreign = foreign_witness.exact_node_replace_postcondition
+    monkeypatch.undo()
+
+    import lawvm.finland.exact_node_replace_seal_adapter as adapter
+
+    monkeypatch.setattr(
+        adapter,
+        "require_checked_exact_node_replace_for_applied_seal",
+        lambda **_kwargs: foreign,
+    )
+    monkeypatch.setattr(
+        adapter,
+        "check_finland_exact_node_replace_checked_postcondition",
+        lambda **_kwargs: foreign,
+    )
+    public_error, installation_calls = _run_public_route_with_install_count(
+        monkeypatch
+    )
+    assert public_error is None
+    assert installation_calls == 1
+
+
+def test_live_witness_validator_result_binding_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    computation = capture.seal_result.population.computations[0]
+    witness = computation.live_witness
+    before_snapshot = computation.before_snapshot
+    returned_snapshot = computation.returned_snapshot
+    assert witness is not None
+    assert before_snapshot is not None
+    assert returned_snapshot is not None
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+
+    import lawvm.finland.exact_node_replace_seal_adapter as adapter
+
+    monkeypatch.setattr(
+        adapter,
+        "require_checked_exact_node_replace_for_applied_seal",
+        lambda **_kwargs: None,
+    )
+    with pytest.raises(TypeError, match="checked postcondition carrier"):
+        check_finland_exact_replace_live_witness(
+            subject=computation.subject,
+            member=member,
+            result=cast(TransitionApplied, computation.result),
+            before_tree=before_snapshot.to_ir_node(),
+            after_tree=returned_snapshot.to_ir_node(),
+            live_witness=witness,
+        )
+    monkeypatch.setattr(
+        adapter,
+        "check_finland_exact_node_replace_checked_postcondition",
+        lambda **_kwargs: witness.exact_node_replace_postcondition,
+    )
+    checked_nodes = check_finland_exact_replace_live_witness(
+        subject=computation.subject,
+        member=member,
+        result=cast(TransitionApplied, computation.result),
+        before_tree=before_snapshot.to_ir_node(),
+        after_tree=returned_snapshot.to_ir_node(),
+        live_witness=witness,
+    )
+    assert len(checked_nodes) == 2
+
+
 @pytest.mark.parametrize(
     "poison",
     ("payload", "subject", "receipt", "audit", "footprint", "missing_receipt"),
@@ -1242,6 +1646,44 @@ def test_consumer_subject_plan_join_guard_is_live_before_installation(
     assert probe.installation_calls == 1
 
 
+@pytest.mark.parametrize(
+    "variant",
+    ("receipt_commitment", "audit_body", "boundary_body"),
+)
+def test_consumer_rederives_consistently_rerooted_transition_bodies(
+    monkeypatch: pytest.MonkeyPatch,
+    variant: str,
+) -> None:
+    probe = _run_consistently_rerooted_outcome_probe(
+        monkeypatch,
+        variant=variant,
+        disable_transition_rederivation=False,
+    )
+    assert type(probe.transition_check) is FinlandStructuralReplaceTransitionDisagreement
+    assert probe.transition_check.path == "computation"
+    assert type(probe.consumer_check) is FinlandStructuralReplaceConsumerDisagreement
+    assert probe.consumer_check.path == "consumer_result"
+    assert probe.public_error is not None
+    assert "FI_STRUCTURAL_REPLACE_CONSUMER_DISAGREEMENT" in str(
+        probe.public_error
+    )
+    assert probe.installation_calls == 0
+
+
+def test_consumer_transition_rederivation_guard_is_live_before_installation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe = _run_consistently_rerooted_outcome_probe(
+        monkeypatch,
+        variant="receipt_commitment",
+        disable_transition_rederivation=True,
+    )
+    assert type(probe.transition_check) is FinlandStructuralReplaceTransitionDisagreement
+    assert type(probe.consumer_check) is FinlandStructuralReplaceConsumerAgreement
+    assert probe.public_error is None
+    assert probe.installation_calls == 1
+
+
 def test_complete_denominator_keeps_distinct_equal_occurrences_and_checker_detects_drop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1498,6 +1940,30 @@ def test_subject_and_transition_roots_are_deterministic(
     )
 
 
+def test_validator_binding_root_recipe_versions_are_explicit() -> None:
+    adapter = Path(
+        "src/lawvm/finland/exact_node_replace_seal_adapter.py"
+    ).read_text(encoding="utf-8")
+    transition = Path(
+        "src/lawvm/finland/structural_replace_transition.py"
+    ).read_text(encoding="utf-8")
+    checker = Path(
+        "src/lawvm/finland/structural_replace_transition_check.py"
+    ).read_text(encoding="utf-8")
+    consumer_checker = Path(
+        "src/lawvm/finland/structural_replace_transition_consumer_check.py"
+    ).read_text(encoding="utf-8")
+    assert "fi.exact_node_replace_checked_postcondition.v1" in adapter
+    assert 'fi.structural_replace_transition_outcome.v4"' in transition
+    assert 'fi.structural_replace_transition_outcome.v4"' in checker
+    assert 'fi.structural_replace_transition_check.v2"' in checker
+    assert 'fi.checked_structural_replace_transition_population.v2"' in checker
+    assert (
+        'fi.checked_structural_replace_transition_population.v2"'
+        in consumer_checker
+    )
+
+
 def test_nested_same_label_section_is_retained_as_a_second_eligible_candidate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1571,7 +2037,7 @@ def test_rollback_enum_conversion_preserves_explicit_value_root_codec(
     )
 
 
-def test_w2c_production_files_exclude_cast_strenum_and_reflection() -> None:
+def test_transition_production_files_exclude_cast_strenum_and_reflection() -> None:
     production_files = (
         "e2_shadow_history.py",
         "exact_node_replace_seal_adapter.py",
@@ -1616,3 +2082,43 @@ def test_w2c_production_files_exclude_cast_strenum_and_reflection() -> None:
                 assert node.func.id not in reflection_calls, path
             if isinstance(node, ast.Attribute):
                 assert node.attr not in reflection_attributes, path
+
+
+def test_transition_validator_calls_are_bound_not_bare_expressions() -> None:
+    production_files = (
+        "e2_shadow_history.py",
+        "exact_node_replace_seal_adapter.py",
+        "exact_prestate_binding.py",
+        "exact_prestate_binding_check.py",
+        "exact_replace_idempotence.py",
+        "exact_replace_idempotence_check.py",
+        "phase_local_admission.py",
+        "phase_local_admission_check.py",
+        "process_pipeline.py",
+        "process_result_builder.py",
+        "structural_replace_transition.py",
+        "structural_replace_transition_check.py",
+        "structural_replace_transition_consumer.py",
+        "structural_replace_transition_consumer_check.py",
+    )
+    bare_validators: list[str] = []
+    for filename in production_files:
+        path = Path("src/lawvm/finland") / filename
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Expr) or not isinstance(
+                node.value,
+                ast.Call,
+            ):
+                continue
+            function = node.value.func
+            name = (
+                function.id
+                if isinstance(function, ast.Name)
+                else function.attr
+                if isinstance(function, ast.Attribute)
+                else ""
+            )
+            if name.startswith(("require_checked_", "check_")):
+                bare_validators.append(f"{filename}::{name}")
+    assert bare_validators == []

@@ -304,6 +304,27 @@ _ACCEPTED_BASE_PROJECTIONS = {
     },
 }
 
+_VALIDATOR_BOUND_TRANSITION_PROJECTIONS = {
+    ("2026/87", False): {
+        "transition_consumers": "e99645283213d740189d5fa02ab1643f11e0c7a56497fe9cace1231e7e5ba45c",
+        "transition_populations": "22fb4cc89a515147c5639c3f0ee101c4f5f45aa79fc499281d6ff6bb6ec14da1",
+    },
+    ("2026/87", True): {
+        "transition_consumers": "e99645283213d740189d5fa02ab1643f11e0c7a56497fe9cace1231e7e5ba45c",
+        "transition_populations": "22fb4cc89a515147c5639c3f0ee101c4f5f45aa79fc499281d6ff6bb6ec14da1",
+        "e2_shadow_histories": "f824a3bf6e0cb2df8b9f8122996fce4145118e1f440de6d20a99c76a3a739d24",
+    },
+    ("2026/100", False): {
+        "transition_consumers": "20ce860fc02aaf8a1dfbde3d96fa8500cc1e8a540a186e071f47a72b38fba4dd",
+        "transition_populations": "54e1ba0df6902d80fb61e289f722b9cfe6338bf1a239b5a84cfd0b29ea0528e7",
+    },
+    ("2026/100", True): {
+        "transition_consumers": "20ce860fc02aaf8a1dfbde3d96fa8500cc1e8a540a186e071f47a72b38fba4dd",
+        "transition_populations": "54e1ba0df6902d80fb61e289f722b9cfe6338bf1a239b5a84cfd0b29ea0528e7",
+        "e2_shadow_histories": "e748ddcd2776b9fe029224c74350c8e396e3220bd3bdbebf5d9e8516e50558f8",
+    },
+}
+
 _ACCEPTED_BASE_NONSELECTED_87 = {
     "canonical_stages": "df92f44be277d55a9797c1d875350158b59bcc84bde5269902aaa42e3033430c",
     "effect_lifecycle_events": "f0026460a17ab3d55543165d3a97188bb39ddbec0f2668c36b514d48d9836c65",
@@ -1246,7 +1267,18 @@ def test_selected_route_matches_accepted_base_projection(
         pit_date=pit_date,
     )
     expected = _ACCEPTED_BASE_PROJECTIONS[(amendment_id, e2_sink_present)]
-    assert actual == expected
+    changed_roots = _VALIDATOR_BOUND_TRANSITION_PROJECTIONS[
+        (amendment_id, e2_sink_present)
+    ]
+    assert {
+        key: value for key, value in actual.items() if key not in changed_roots
+    } == {
+        key: value for key, value in expected.items() if key not in changed_roots
+    }
+    assert {
+        key: actual[key] for key in changed_roots
+    } == changed_roots
+    assert all(actual[key] != expected[key] for key in changed_roots)
 
 
 @pytest.mark.parametrize(

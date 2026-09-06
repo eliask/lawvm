@@ -227,9 +227,9 @@ def check_finland_replace_attempt_account(
 ) -> None:
     if type(attempt) is not FinlandReplaceAttemptAccount:
         raise TypeError("attempt must be exactly FinlandReplaceAttemptAccount")
-    check_finland_exact_prestate_binding(attempt.binding)
+    _ = check_finland_exact_prestate_binding(attempt.binding)
     if attempt.admission_attempt is not None:
-        check_finland_admission_attempt_account(
+        _ = check_finland_admission_attempt_account(
             attempt.admission_attempt,
             owning_attempt=attempt,
         )
@@ -238,7 +238,7 @@ def check_finland_replace_attempt_account(
     if attempt.candidate_after_state_root is not None:
         _require_hash(attempt.candidate_after_state_root, "candidate_after_state_root")
     if attempt.idempotence_account is not None:
-        check_finland_exact_replace_idempotence_account(
+        _ = check_finland_exact_replace_idempotence_account(
             attempt.idempotence_account,
             subject=attempt.subject,
         )
@@ -405,7 +405,7 @@ def check_finland_replace_attempt_population(
     if not population.attempts:
         raise ValueError("population has no attempts")
     for attempt in population.attempts:
-        check_finland_replace_attempt_account(attempt)
+        _ = check_finland_replace_attempt_account(attempt)
 
     for index in range(1, len(population.attempts)):
         prior = population.attempts[index - 1]

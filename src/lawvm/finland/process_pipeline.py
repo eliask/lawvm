@@ -33,6 +33,10 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.structural_replace_transition_consumer import (
         FinlandStructuralReplaceConsumerBlocked,
+        FinlandStructuralReplaceConsumerResult,
+    )
+    from lawvm.finland.structural_replace_transition_consumer_check import (
+        FinlandStructuralReplaceConsumerAgreement,
     )
 
 from lawvm.core.compile_result import StrictProfile
@@ -620,7 +624,7 @@ def _construct_checked_compiled_exact_section_replace(
             "supply the complete non-empty selected member-effect population",
             0,
         )
-    check_finland_amendment_member_effect_population(population)
+    _ = check_finland_amendment_member_effect_population(population)
     account = adapt_finland_amendment_member_effect_population(
         checked_population=population,
     )
@@ -1439,6 +1443,37 @@ def _check_fixed_date_plan_route_entry(
             reason=FinlandFixedDatePlanRouteBlockReason.INSTANT_MISMATCH,
             field_path="route_entry.instant_profile",
             detail="plan profile, policy, wave, or fixed-date authority does not join current context",
+        )
+
+
+def _require_structural_replace_consumer_agreement_binding(
+    *,
+    consumer_check: "FinlandStructuralReplaceConsumerAgreement",
+    consumer_result: "FinlandStructuralReplaceConsumerResult",
+    checked_transition_root: str,
+) -> None:
+    """Bind the final consumer agreement to the exact install candidates."""
+
+    from lawvm.finland.structural_replace_transition_consumer import (
+        FinlandStructuralReplaceConsumerAccount,
+        FinlandStructuralReplaceConsumerBlocked,
+    )
+
+    expected_result_root = (
+        consumer_result.account_root
+        if type(consumer_result) is FinlandStructuralReplaceConsumerAccount
+        else consumer_result.blocked_root
+        if type(consumer_result) is FinlandStructuralReplaceConsumerBlocked
+        else None
+    )
+    if (
+        expected_result_root is None
+        or consumer_check.result_root != expected_result_root
+        or consumer_check.checked_transition_root != checked_transition_root
+    ):
+        raise ValueError(
+            "FI_STRUCTURAL_REPLACE_CONSUMER_AGREEMENT_UNBOUND: "
+            "consumer check result does not bind the supplied bodies"
         )
 
 
@@ -3203,7 +3238,7 @@ def process_muutoslaki_resolved(
         sealed_population = seal_result.population
         fold_state = seal_result.fold_state
         live_witness_population = seal_result.live_witnesses
-        check_finland_structural_replace_transition_population(
+        _ = check_finland_structural_replace_transition_population(
             sealed_population
         )
         if structural_replace_transition_populations_out is not None:
@@ -3245,6 +3280,11 @@ def process_muutoslaki_resolved(
             )
         if type(consumer_check) is not FinlandStructuralReplaceConsumerAgreement:
             raise TypeError("consumer checker returned an unknown result species")
+        _require_structural_replace_consumer_agreement_binding(
+            consumer_check=consumer_check,
+            consumer_result=consumer_result,
+            checked_transition_root=seal_result.checked_population.checked_root,
+        )
         if e2_shadow_histories_out is not None:
             from lawvm.finland.e2_shadow_history import (
                 seal_finland_e2_shadow_history as _seal_e2_shadow,

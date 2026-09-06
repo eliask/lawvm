@@ -1,7 +1,5 @@
 """Exact-prestate denominator and fresh admission evidence."""
 
-from __future__ import annotations
-
 import copy
 from dataclasses import replace
 from pathlib import Path

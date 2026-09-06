@@ -546,7 +546,9 @@ def record_finland_e2_transition_capture(
         raise TypeError("E2 capture requires the exact transition context")
     if type(buffer.member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
         raise TypeError("E2 capture requires the exact member-effect population")
-    check_finland_amendment_member_effect_population(buffer.member_effect_population)
+    _ = check_finland_amendment_member_effect_population(
+        buffer.member_effect_population
+    )
     if (
         buffer.member_effect_population.population_root
         != buffer.member_effect_population_root
@@ -577,7 +579,7 @@ def record_finland_e2_transition_capture(
     next_revision = buffer.next_expected_state_revision + (
         1 if type(result) is TransitionApplied else 0
     )
-    check_finland_structural_replace_outcome_against_attempt(
+    _ = check_finland_structural_replace_outcome_against_attempt(
         member=member,
         outcome=outcome,
         attempt=attempt,
@@ -830,7 +832,9 @@ def begin_finland_e2_capture_buffer(
         raise TypeError(
             "member_effect_population must be exactly FinlandAmendmentMemberEffectPopulation"
         )
-    check_finland_amendment_member_effect_population(member_effect_population)
+    _ = check_finland_amendment_member_effect_population(
+        member_effect_population
+    )
     if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
         raise TypeError(
             "transition_context must be exactly FinlandStructuralReplaceTransitionContext"

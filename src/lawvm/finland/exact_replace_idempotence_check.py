@@ -140,7 +140,7 @@ def check_finland_exact_replace_idempotence_account(
 
     if type(account) is not FinlandExactReplaceIdempotenceAccount:
         raise TypeError("idempotence account must be exactly typed")
-    check_finland_exact_replace_idempotence_proposition(account.proposition)
+    _ = check_finland_exact_replace_idempotence_proposition(account.proposition)
     hash_fields = (
         ("subject_root", account.subject_root),
         ("member_identity", account.member_identity),
@@ -323,7 +323,9 @@ def check_finland_exact_replace_live_witness(
         check_finland_exact_prestate_binding,
     )
     from lawvm.finland.exact_node_replace_seal_adapter import (
+        FinlandExactNodeReplacePostconditionKind,
         attrs_inclusive_payload_value_root,
+        check_finland_exact_node_replace_checked_postcondition,
         require_checked_exact_node_replace_for_applied_seal,
         require_checked_exact_node_replace_for_no_write_seal,
     )
@@ -366,7 +368,7 @@ def check_finland_exact_replace_live_witness(
     if outcome.transition_instant != subject.transition_instant:
         raise ValueError("live witness outcome does not join the planned instant")
     attempt = live_witness.attempt
-    check_finland_structural_replace_outcome_against_attempt(
+    _ = check_finland_structural_replace_outcome_against_attempt(
         member=member,
         outcome=outcome,
         attempt=attempt,
@@ -405,7 +407,7 @@ def check_finland_exact_replace_live_witness(
         raise ValueError("after node count does not join live snapshot")
 
     binding = attempt.binding
-    check_finland_exact_prestate_binding(
+    _ = check_finland_exact_prestate_binding(
         binding,
         prestate_snapshot=live_witness.before_snapshot,
         planning_envelope=binding.planning_envelope,
@@ -483,7 +485,10 @@ def check_finland_exact_replace_live_witness(
     if type(result) is TransitionBenignNoWrite:
         if account is None:
             raise ValueError("no-write outcome requires its idempotence account")
-        check_finland_exact_replace_idempotence_account(account, subject=subject)
+        _ = check_finland_exact_replace_idempotence_account(
+            account,
+            subject=subject,
+        )
         if account.member_identity != member.member_identity:
             raise ValueError("idempotence account does not join source member")
         if account.member_effect_root != member.effect_root:
@@ -530,7 +535,7 @@ def check_finland_exact_replace_live_witness(
     if live_witness.receipt.helper != _EXPECTED_HELPER:
         raise ValueError("live witness uses a different Replace write helper")
     if type(result) is TransitionApplied:
-        require_checked_exact_node_replace_for_applied_seal(
+        validator_postcondition = require_checked_exact_node_replace_for_applied_seal(
             subject=subject,
             operation_id=member.member_identity,
             subject_path=live_witness.native_mutation_path,
@@ -549,25 +554,84 @@ def check_finland_exact_replace_live_witness(
             ),
             witness_helper=_EXPECTED_HELPER,
         )
+        checked_postcondition = (
+            check_finland_exact_node_replace_checked_postcondition(
+                postcondition=validator_postcondition,
+                kind=FinlandExactNodeReplacePostconditionKind.APPLIED,
+                subject=subject,
+                operation_id=member.member_identity,
+                subject_path=live_witness.native_mutation_path,
+                subject_coordinate=selected_candidate.snapshot_local_coordinate,
+                payload_value_root=payload_root,
+                replace_action_root=replace_action_root,
+                before_state_root=live_witness.before_snapshot.snapshot_root,
+                after_state_root=live_witness.after_snapshot.snapshot_root,
+                before_tree=before_live,
+                after_tree=after_live,
+                receipt=live_witness.receipt,
+                audit=live_witness.audit,
+                population_complete=(
+                    not live_witness.boundary.unexplained_changed_paths
+                    and live_witness.audit.audit_status != "violation"
+                ),
+                witness_helper=_EXPECTED_HELPER,
+            )
+        )
     else:
-        require_checked_exact_node_replace_for_no_write_seal(
-            subject=subject,
-            operation_id=member.member_identity,
-            subject_path=live_witness.native_mutation_path,
-            subject_coordinate=selected_candidate.snapshot_local_coordinate,
-            payload_value_root=payload_root,
-            replace_action_root=replace_action_root,
-            before_state_root=live_witness.before_snapshot.snapshot_root,
-            after_state_root=live_witness.after_snapshot.snapshot_root,
-            before_tree=before_live,
-            after_tree=after_live,
-            receipt=live_witness.receipt,
-            audit=live_witness.audit,
-            population_complete=(
-                not live_witness.boundary.unexplained_changed_paths
-                and live_witness.audit.audit_status != "violation"
-            ),
-            witness_helper=_EXPECTED_HELPER,
+        validator_postcondition = (
+            require_checked_exact_node_replace_for_no_write_seal(
+                subject=subject,
+                operation_id=member.member_identity,
+                subject_path=live_witness.native_mutation_path,
+                subject_coordinate=selected_candidate.snapshot_local_coordinate,
+                payload_value_root=payload_root,
+                replace_action_root=replace_action_root,
+                before_state_root=live_witness.before_snapshot.snapshot_root,
+                after_state_root=live_witness.after_snapshot.snapshot_root,
+                before_tree=before_live,
+                after_tree=after_live,
+                receipt=live_witness.receipt,
+                audit=live_witness.audit,
+                population_complete=(
+                    not live_witness.boundary.unexplained_changed_paths
+                    and live_witness.audit.audit_status != "violation"
+                ),
+                witness_helper=_EXPECTED_HELPER,
+            )
+        )
+        checked_postcondition = (
+            check_finland_exact_node_replace_checked_postcondition(
+                postcondition=validator_postcondition,
+                kind=FinlandExactNodeReplacePostconditionKind.BENIGN_NO_WRITE,
+                subject=subject,
+                operation_id=member.member_identity,
+                subject_path=live_witness.native_mutation_path,
+                subject_coordinate=selected_candidate.snapshot_local_coordinate,
+                payload_value_root=payload_root,
+                replace_action_root=replace_action_root,
+                before_state_root=live_witness.before_snapshot.snapshot_root,
+                after_state_root=live_witness.after_snapshot.snapshot_root,
+                before_tree=before_live,
+                after_tree=after_live,
+                receipt=live_witness.receipt,
+                audit=live_witness.audit,
+                population_complete=(
+                    not live_witness.boundary.unexplained_changed_paths
+                    and live_witness.audit.audit_status != "violation"
+                ),
+                witness_helper=_EXPECTED_HELPER,
+            )
+        )
+    if checked_postcondition != live_witness.exact_node_replace_postcondition:
+        raise ValueError(
+            "fresh exact-node postcondition does not bind the live witness"
+        )
+    if (
+        outcome.exact_node_replace_postcondition_root
+        != checked_postcondition.postcondition_root
+    ):
+        raise ValueError(
+            "fresh exact-node postcondition does not bind the outcome commitment"
         )
     if type(result) is TransitionBenignNoWrite:
         if attrs_inclusive_payload_value_root(before_node) != payload_root:
