@@ -113,6 +113,7 @@ _CONTRADICTED_REASONS = frozenset(
         "exact_prestate_check_contradicted",
         "binding_terminal_contradicted",
         "binding_prestate_contradicted",
+        "selected_target_scope_contradicted",
         "selected_target_absent",
         "selected_target_contradicted",
         "write_evidence_contradicted",
@@ -650,6 +651,35 @@ def check_finland_structural_replace_transition_outcome(
         raise ValueError("outcome root does not recompute")
 
 
+def _check_selected_candidate_declared_target_relation(
+    *,
+    outcome: FinlandStructuralReplaceTransitionOutcome,
+    attempt: FinlandReplaceAttemptAccount,
+) -> None:
+    """Independently bind selected, outcome, binding, and subject addresses."""
+
+    declared_target = tuple(attempt.subject.target.address.path)
+    if (
+        outcome.subject != attempt.subject
+        or outcome.declared_target_path != declared_target
+        or attempt.binding.declared_target_path != declared_target
+    ):
+        raise ValueError("transition declared target does not join planned subject")
+    selected = attempt.binding.selected_candidate
+    if selected is None:
+        if outcome.resolved_target_path is not None:
+            raise ValueError("unselected transition carries a resolved target")
+        return
+    if (
+        selected.declared_target_path != declared_target
+        or selected.resolved_path != declared_target
+        or outcome.resolved_target_path != declared_target
+    ):
+        raise ValueError(
+            "selected candidate canonical address does not equal declared target"
+        )
+
+
 def check_finland_structural_replace_outcome_against_attempt(
     *,
     member: FinlandAmendmentMemberEffect,
@@ -661,6 +691,10 @@ def check_finland_structural_replace_outcome_against_attempt(
     """Join the detached attempt and outcome without deriving an outer result."""
 
     _ = check_finland_structural_replace_transition_outcome(outcome)
+    _check_selected_candidate_declared_target_relation(
+        outcome=outcome,
+        attempt=attempt,
+    )
     _ = check_finland_replace_attempt_account(attempt)
     if attempt.subject != outcome.subject:
         raise ValueError("attempt subject does not join outcome")
@@ -764,9 +798,21 @@ def _expected_result_type(
 def _native_path_from_checked_binding(
     computation: FinlandStructuralReplaceTransitionComputation,
 ) -> tuple[tuple[str, str], ...] | None:
-    selected = computation.attempt.binding.selected_candidate
+    binding = computation.attempt.binding
+    selected = binding.selected_candidate
     if selected is None or selected.resolved_path is None:
         return None
+    declared_target = tuple(computation.subject.target.address.path)
+    if (
+        selected.resolved_path != declared_target
+        or selected.declared_target_path != declared_target
+        or binding.declared_target_path != declared_target
+        or computation.result.outcome.declared_target_path != declared_target
+        or computation.result.outcome.resolved_target_path != declared_target
+    ):
+        raise ValueError(
+            "checked native path cannot derive from a non-declared candidate"
+        )
     native: list[tuple[str, str]] = []
     for step in selected.snapshot_local_coordinate:
         label = step.label.value

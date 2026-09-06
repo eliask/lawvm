@@ -167,6 +167,10 @@ class ReplaceSuccessorInput(_ReplaceDisposition):
     def __post_init__(self) -> None:
         if type(self.resolved_target_path) is not tuple or not self.resolved_target_path:
             raise ValueError("successor input requires a resolved target path")
+        if self.resolved_target_path != self.subject.target.address.path:
+            raise ValueError(
+                "successor input canonical address does not equal declared target"
+            )
         if type(self.landed_section) is not ImmutableIRStateSnapshot:
             raise TypeError("successor input landed section must be immutable")
         if self.landed_section.snapshot_root != self.landed_section.recompute_root():
@@ -418,6 +422,19 @@ def _build_disposition(
         witness = computation.live_witness
         if witness is None:
             raise ValueError("applied computation lacks checked live witness")
+        declared_target = tuple(computation.subject.target.address.path)
+        selected = computation.attempt.binding.selected_candidate
+        if (
+            selected is None
+            or selected.resolved_path != declared_target
+            or selected.declared_target_path != declared_target
+            or witness.canonical_legal_path != declared_target
+            or outcome.declared_target_path != declared_target
+            or outcome.resolved_target_path != declared_target
+        ):
+            raise ValueError(
+                "successor candidate canonical address does not equal declared target"
+            )
         landed = resolve_required(
             witness.after_snapshot.to_ir_node(),
             witness.native_mutation_path,

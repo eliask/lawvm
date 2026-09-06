@@ -306,22 +306,22 @@ _ACCEPTED_BASE_PROJECTIONS = {
 
 _VALIDATOR_BOUND_TRANSITION_PROJECTIONS = {
     ("2026/87", False): {
-        "transition_consumers": "e99645283213d740189d5fa02ab1643f11e0c7a56497fe9cace1231e7e5ba45c",
-        "transition_populations": "22fb4cc89a515147c5639c3f0ee101c4f5f45aa79fc499281d6ff6bb6ec14da1",
+        "transition_consumers": "965742a2178dd680b84fc48ec3f679e26055b52d210e5d765b336df4f3d9692c",
+        "transition_populations": "69ab94571e6e8c320ecda718dfbc98ac1fcc313f5f7e353749f0219e9c0427b4",
     },
     ("2026/87", True): {
-        "transition_consumers": "e99645283213d740189d5fa02ab1643f11e0c7a56497fe9cace1231e7e5ba45c",
-        "transition_populations": "22fb4cc89a515147c5639c3f0ee101c4f5f45aa79fc499281d6ff6bb6ec14da1",
-        "e2_shadow_histories": "f824a3bf6e0cb2df8b9f8122996fce4145118e1f440de6d20a99c76a3a739d24",
+        "transition_consumers": "965742a2178dd680b84fc48ec3f679e26055b52d210e5d765b336df4f3d9692c",
+        "transition_populations": "69ab94571e6e8c320ecda718dfbc98ac1fcc313f5f7e353749f0219e9c0427b4",
+        "e2_shadow_histories": "210925f5f375b901b8d52d2abdffeda508f3eebbefa54dd96c5c90509c92129a",
     },
     ("2026/100", False): {
-        "transition_consumers": "20ce860fc02aaf8a1dfbde3d96fa8500cc1e8a540a186e071f47a72b38fba4dd",
-        "transition_populations": "54e1ba0df6902d80fb61e289f722b9cfe6338bf1a239b5a84cfd0b29ea0528e7",
+        "transition_consumers": "f46fc7f2a725c5f655c6905c091afd8728f06b233bff4f60b9c99c97efc0b304",
+        "transition_populations": "644f10ebf96339d376b1cb598b103d7ea391d557d2485c16a475faeac2fad8d9",
     },
     ("2026/100", True): {
-        "transition_consumers": "20ce860fc02aaf8a1dfbde3d96fa8500cc1e8a540a186e071f47a72b38fba4dd",
-        "transition_populations": "54e1ba0df6902d80fb61e289f722b9cfe6338bf1a239b5a84cfd0b29ea0528e7",
-        "e2_shadow_histories": "e748ddcd2776b9fe029224c74350c8e396e3220bd3bdbebf5d9e8516e50558f8",
+        "transition_consumers": "f46fc7f2a725c5f655c6905c091afd8728f06b233bff4f60b9c99c97efc0b304",
+        "transition_populations": "644f10ebf96339d376b1cb598b103d7ea391d557d2485c16a475faeac2fad8d9",
+        "e2_shadow_histories": "1ddc8da85b4549a6531703f7be4ffaa4ce305e947db3c7ee31d4eead651f5a3c",
     },
 }
 

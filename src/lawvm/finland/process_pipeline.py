@@ -818,9 +818,9 @@ def _check_fixed_date_plan_route_entry(
     """Admit the checked fixed-date route against the live W2A population.
 
     This is an entry gate, not a capability.  It checks the pre-seal
-    relations; realization of the remaining relation is checked immediately
-    after the unchanged transition seal by the local companion below.  No
-    input population is sorted or filtered for the seal.
+    relations; transition checking and consumer checking own the remaining
+    realization relations after sealing.  No input population is sorted or
+    filtered for the seal.
     """
 
     from lawvm.finland.amendment_member_effect import (
@@ -1457,6 +1457,7 @@ def _require_structural_replace_consumer_agreement_binding(
     from lawvm.finland.structural_replace_transition_consumer import (
         FinlandStructuralReplaceConsumerAccount,
         FinlandStructuralReplaceConsumerBlocked,
+        ReplaceSuccessorInput,
     )
 
     expected_result_root = (
@@ -1475,6 +1476,17 @@ def _require_structural_replace_consumer_agreement_binding(
             "FI_STRUCTURAL_REPLACE_CONSUMER_AGREEMENT_UNBOUND: "
             "consumer check result does not bind the supplied bodies"
         )
+    if type(consumer_result) is FinlandStructuralReplaceConsumerAccount:
+        for disposition in consumer_result.dispositions:
+            if (
+                type(disposition) is ReplaceSuccessorInput
+                and disposition.resolved_target_path
+                != disposition.subject.target.address.path
+            ):
+                raise ValueError(
+                    "FI_STRUCTURAL_REPLACE_CONSUMER_AGREEMENT_UNBOUND: "
+                    "install candidate canonical address differs from declared target"
+                )
 
 
 def _accepted_route_should_use_vts_side_repeal_only(

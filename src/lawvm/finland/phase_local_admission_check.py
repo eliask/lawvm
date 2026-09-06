@@ -51,6 +51,27 @@ def _require_hash(value: object, field_name: str) -> str:
     return value
 
 
+def _check_attempt_selected_address_against_declared_target(
+    attempt: FinlandReplaceAttemptAccount,
+) -> None:
+    """Independently join any selected row to the complete declared address."""
+
+    binding = attempt.binding
+    declared_target = tuple(attempt.subject.target.address.path)
+    if binding.declared_target_path != declared_target:
+        raise ValueError("attempt binding target does not join planned subject")
+    selected = binding.selected_candidate
+    if selected is None:
+        return
+    if (
+        selected.resolved_path != declared_target
+        or selected.declared_target_path != declared_target
+    ):
+        raise ValueError(
+            "attempt selected canonical address does not equal declared target"
+        )
+
+
 def recompute_finland_phase_local_admission_decision_root(
     decision: FinlandPhaseLocalAdmissionDecision,
 ) -> str:
@@ -228,6 +249,7 @@ def check_finland_replace_attempt_account(
     if type(attempt) is not FinlandReplaceAttemptAccount:
         raise TypeError("attempt must be exactly FinlandReplaceAttemptAccount")
     _ = check_finland_exact_prestate_binding(attempt.binding)
+    _check_attempt_selected_address_against_declared_target(attempt)
     if attempt.admission_attempt is not None:
         _ = check_finland_admission_attempt_account(
             attempt.admission_attempt,

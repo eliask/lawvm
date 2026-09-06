@@ -20,6 +20,7 @@ from lawvm.finland.corpus import get_corpus
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBindingTerminal,
     FinlandExactPrestateEligibilityTerminal,
+    FinlandExactPrestateTargetPredicateDisposition,
     FinlandPlannedExactSectionReplaceSubject,
     FinlandExactPrestateBinding,
     bind_finland_exact_prestate,
@@ -247,6 +248,68 @@ def test_complete_denominator_retains_nonmatching_rows() -> None:
     assert (
         binding.terminal
         is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+    )
+
+
+def test_address_bearing_chapter_scope_is_retained_but_not_eligible() -> None:
+    subject, member, _tree = _subject_member()
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        label=None,
+        text="",
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="9",
+                text="",
+                children=(_section("3"),),
+            ),
+        ),
+    )
+    binding = _bind(subject, member, body)
+    assert (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+    )
+    assert len(binding.candidate_population) == 1
+    row = binding.candidate_population[0]
+    assert row.resolved_path == (("chapter", "9"), ("section", "3"))
+    assert (
+        row.source_target_predicate_disposition
+        is FinlandExactPrestateTargetPredicateDisposition
+        .REJECTED_CANONICAL_SCOPE_MISMATCH
+    )
+    assert (
+        row.eligibility_terminal
+        is FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+    )
+
+
+def test_transparent_hcontainer_preserves_top_level_target_address() -> None:
+    subject, member, _tree = _subject_member()
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        label=None,
+        text="",
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                label=None,
+                text="",
+                children=(_section("3"),),
+            ),
+        ),
+    )
+    binding = _bind(subject, member, body)
+    assert (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+    )
+    assert binding.selected_candidate is not None
+    assert binding.selected_candidate.resolved_path == (("section", "3"),)
+    assert (
+        binding.selected_candidate.source_target_predicate_disposition
+        is FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
     )
 
 

@@ -8,6 +8,9 @@ own observation/accounting surfaces.
 from typing import TYPE_CHECKING
 
 from lawvm.core.canonical_intent import IntentKind
+from lawvm.finland.exact_prestate_binding import (
+    FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS,
+)
 from lawvm.finland.exact_replace_idempotence import (
     FINLAND_EXACT_REPLACE_IDEMPOTENCE_RULE_ID,
     FinlandExactReplaceEqualityRule,
@@ -35,7 +38,6 @@ if TYPE_CHECKING:
 
 _ACCOUNT_DOMAIN = "fi.exact_replace_idempotence_account.v2"
 _PROPOSITION_DOMAIN = "fi.exact_replace_idempotence_proposition.v1"
-_NON_ADDRESS_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
 
 
 def _path_json(path: tuple[tuple[str, str], ...]) -> list[list[str]]:
@@ -255,7 +257,10 @@ def resolve_finland_exact_legal_path(
             child_key = _kind_label(child)
             if child_key == wanted:
                 matches.append(child)
-            elif child_key[0] in _NON_ADDRESS_WRAPPER_KINDS:
+            elif (
+                child_key[0]
+                in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS
+            ):
                 matches.extend(visible_children(child, wanted))
         return matches
 
@@ -388,6 +393,15 @@ def check_finland_exact_replace_live_witness(
     legal_path = outcome.resolved_target_path
     if legal_path is None or live_witness.canonical_legal_path != legal_path:
         raise ValueError("foldable outcome requires the exact canonical legal path")
+    declared_target = tuple(subject.target.address.path)
+    if (
+        legal_path != declared_target
+        or outcome.declared_target_path != declared_target
+        or live_witness.attempt.binding.declared_target_path != declared_target
+    ):
+        raise ValueError(
+            "foldable outcome canonical address does not equal declared target"
+        )
 
     before_live = live_witness.before_snapshot.to_ir_node()
     after_live = live_witness.after_snapshot.to_ir_node()
@@ -462,6 +476,14 @@ def check_finland_exact_replace_live_witness(
         raise ValueError("live witness legal path does not join selected candidate")
     if selected_candidate.resolved_path is None:
         raise ValueError("foldable attempt selected candidate lacks legal path")
+    if (
+        selected_candidate.resolved_path != declared_target
+        or selected_candidate.declared_target_path != declared_target
+        or intent.target.address.path != declared_target
+    ):
+        raise ValueError(
+            "selected candidate canonical address does not join source target"
+        )
     expected_native_path = snapshot_native_mutation_path(
         selected_candidate.snapshot_local_coordinate,
         legal_path=selected_candidate.resolved_path,

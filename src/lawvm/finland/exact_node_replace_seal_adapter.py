@@ -41,6 +41,7 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.tree_ops import resolve
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.exact_prestate_binding import (
+    FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS,
     FinlandPlannedExactSectionReplaceSubject,
     FinlandSnapshotLocalCoordinateStep,
 )
@@ -550,6 +551,23 @@ def project_finland_exact_node_replace_transition(
     )
 
     normalized_subject = _require_address_path(subject_path, field_name="subject_path")
+    projected_address: list[tuple[str, str]] = []
+    for step in subject_coordinate:
+        if (
+            type(step) is not FinlandSnapshotLocalCoordinateStep
+            or step.kind in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS
+        ):
+            continue
+        label = step.label.value
+        if label is None or not label.strip():
+            raise ValueError(
+                "exact-node projection has an unlabeled address-bearing step"
+            )
+        projected_address.append((step.kind, label))
+    if tuple(projected_address) != subject.target.address.path:
+        raise ValueError(
+            "exact-node projected canonical address does not equal declared target"
+        )
     _ = check_finland_exact_replace_structural_frame(
         before_tree=before_tree,
         after_tree=after_tree,

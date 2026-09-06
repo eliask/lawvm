@@ -270,6 +270,33 @@ def _expected_disposition_type(result: object) -> type:
     raise TypeError("transition result is outside the six-way union")
 
 
+def _check_successor_declared_target_relation(
+    *,
+    disposition: ReplaceSuccessorInput,
+    computation: FinlandStructuralReplaceTransitionComputation,
+) -> None:
+    """Independently join selected and landed-content canonical addresses."""
+
+    outcome = computation.result.outcome
+    witness = computation.live_witness
+    selected = computation.attempt.binding.selected_candidate
+    declared_target = tuple(computation.subject.target.address.path)
+    if (
+        witness is None
+        or selected is None
+        or selected.resolved_path != declared_target
+        or selected.declared_target_path != declared_target
+        or computation.attempt.binding.declared_target_path != declared_target
+        or outcome.declared_target_path != declared_target
+        or outcome.resolved_target_path != declared_target
+        or witness.canonical_legal_path != declared_target
+        or disposition.resolved_target_path != declared_target
+    ):
+        raise ValueError(
+            "successor selected canonical address does not equal declared target"
+        )
+
+
 def _check_disposition(
     *,
     order: int,
@@ -303,6 +330,10 @@ def _check_disposition(
         witness = computation.live_witness
         if witness is None:
             raise ValueError("successor disposition lacks live witness")
+        _check_successor_declared_target_relation(
+            disposition=disposition,
+            computation=computation,
+        )
         landed = resolve_required(
             witness.after_snapshot.to_ir_node(),
             witness.native_mutation_path,
@@ -317,8 +348,6 @@ def _check_disposition(
             != computation.subject.payload_value_root
         ):
             raise ValueError("successor detached content does not equal planned payload")
-        if disposition.resolved_target_path != witness.canonical_legal_path:
-            raise ValueError("successor target does not join checked witness")
         if disposition.checked_postcondition_root != outcome.after_state_root:
             raise ValueError("successor postcondition root does not join outcome")
     elif type(disposition) is ReplaceBenignHeadPreserved:

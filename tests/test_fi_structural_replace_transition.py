@@ -16,6 +16,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.tree_ops import resolve_required
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.exact_node_replace_seal_adapter import (
     check_finland_exact_replace_structural_frame,
@@ -23,9 +24,12 @@ from lawvm.finland.exact_node_replace_seal_adapter import (
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBindingTerminal,
     FinlandExactPrestateEligibilityTerminal,
+    FinlandExactPrestateTargetPredicateDisposition,
     FinlandSnapshotLocalCoordinateStep,
     FinlandExactPrestateSectionLabel,
     bind_finland_exact_prestate,
+    occupancy_fact_root,
+    plan_equivalent_candidate_root,
     snapshot_native_mutation_path,
 )
 from lawvm.finland.exact_prestate_binding_check import (
@@ -41,6 +45,9 @@ from lawvm.finland.exact_replace_idempotence_check import (
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.phase_local_admission import FinlandPhaseLocalAdmissionDecision
+from lawvm.finland.phase_local_admission_check import (
+    recompute_finland_replace_attempt_root,
+)
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import (
@@ -72,6 +79,7 @@ from lawvm.finland.structural_replace_transition_check import (
     check_finland_structural_replace_transition_computation,
     check_finland_structural_replace_transition_population,
     check_finland_structural_replace_transition_sequence,
+    recompute_finland_structural_replace_transition_outcome_root,
 )
 from lawvm.finland.structural_replace_transition_consumer import (
     FinlandStructuralReplaceConsumerAccount,
@@ -271,6 +279,172 @@ def _capture_route(
 
 def _root(tree: IRNode) -> str:
     return ImmutableIRStateSnapshot(exclusively_owned_root=tree).snapshot_root
+
+
+def _nested_only_replication_state(capture: _RouteCapture) -> IRNode:
+    witness = capture.seal_result.population.computations[0].live_witness
+    assert witness is not None
+    section = resolve_required(
+        witness.before_snapshot.to_ir_node(),
+        witness.native_mutation_path,
+    )
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        label=None,
+        text="",
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="9",
+                text="",
+                children=(copy.deepcopy(section),),
+            ),
+        ),
+    )
+
+
+def _forge_selected_binding_at_nested_scope(binding: Any) -> Any:
+    selected = binding.selected_candidate
+    if selected is None:
+        assert len(binding.candidate_population) == 1
+        selected = binding.candidate_population[0]
+    nested_path = (("chapter", "9"), ("section", binding.label))
+    forged_candidate = copy.copy(selected)
+    object.__setattr__(forged_candidate, "resolved_path", nested_path)
+    nested_coordinate = selected.snapshot_local_coordinate
+    if selected.resolved_path == binding.declared_target_path:
+        nested_coordinate = (
+            FinlandSnapshotLocalCoordinateStep(
+                kind="chapter",
+                label=FinlandExactPrestateSectionLabel("9"),
+                sibling_ordinal=1,
+            ),
+            *selected.snapshot_local_coordinate,
+        )
+    object.__setattr__(
+        forged_candidate,
+        "snapshot_local_coordinate",
+        nested_coordinate,
+    )
+    object.__setattr__(
+        forged_candidate,
+        "source_target_predicate_disposition",
+        FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH,
+    )
+    object.__setattr__(
+        forged_candidate,
+        "eligibility_terminal",
+        FinlandExactPrestateEligibilityTerminal.ELIGIBLE,
+    )
+    object.__setattr__(
+        forged_candidate,
+        "eligibility_reason",
+        "candidate canonical address equals the declared target",
+    )
+    object.__setattr__(
+        forged_candidate,
+        "candidate_root",
+        plan_equivalent_candidate_root(
+            section_label=forged_candidate.section_label,
+            declared_target_path=forged_candidate.declared_target_path,
+            resolved_path=forged_candidate.resolved_path,
+            target_subtree_root=forged_candidate.target_subtree_root,
+            prestate_snapshot_root=forged_candidate.prestate_snapshot_root,
+            planning_envelope_root=forged_candidate.planning_envelope_root,
+            snapshot_local_coordinate=forged_candidate.snapshot_local_coordinate,
+            target_kind_disposition=forged_candidate.target_kind_disposition,
+            scope_disposition=forged_candidate.scope_disposition,
+            source_target_predicate_disposition=(
+                forged_candidate.source_target_predicate_disposition
+            ),
+            eligibility_terminal=forged_candidate.eligibility_terminal,
+            eligibility_reason=forged_candidate.eligibility_reason,
+        ),
+    )
+    selected_index = tuple(
+        candidate.candidate_root for candidate in binding.candidate_population
+    ).index(selected.candidate_root)
+    population = list(binding.candidate_population)
+    population[selected_index] = forged_candidate
+    forged_binding = copy.copy(binding)
+    object.__setattr__(forged_binding, "candidate_population", tuple(population))
+    object.__setattr__(forged_binding, "selected_candidate", forged_candidate)
+    object.__setattr__(
+        forged_binding,
+        "terminal",
+        FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE,
+    )
+    object.__setattr__(
+        forged_binding,
+        "detail",
+        "exact prestate bound; one eligible row selected from complete denominator",
+    )
+    object.__setattr__(
+        forged_binding,
+        "occupancy_root",
+        occupancy_fact_root(
+            label=binding.label,
+            affected_work_id=binding.affected_work_id,
+            occupancy_class=forged_candidate.occupancy_class,
+            resolved_path=nested_path,
+        ),
+    )
+    object.__setattr__(
+        forged_binding,
+        "binding_root",
+        recompute_finland_exact_prestate_binding_root(forged_binding),
+    )
+    return forged_binding
+
+
+def _reroot_positive_computation_to_nested_scope(computation: Any) -> Any:
+    forged_binding = _forge_selected_binding_at_nested_scope(
+        computation.attempt.binding
+    )
+    admission = computation.attempt.admission_attempt
+    assert admission is not None
+    forged_admission = replace(
+        admission,
+        binding_root=forged_binding.binding_root,
+    )
+    forged_attempt = copy.copy(computation.attempt)
+    object.__setattr__(forged_attempt, "binding", forged_binding)
+    object.__setattr__(forged_attempt, "admission_attempt", forged_admission)
+    object.__setattr__(
+        forged_attempt,
+        "attempt_root",
+        recompute_finland_replace_attempt_root(forged_attempt),
+    )
+    nested_path = forged_binding.selected_candidate.resolved_path
+    assert nested_path is not None
+    witness = computation.live_witness
+    assert witness is not None
+    forged_witness = copy.copy(witness)
+    object.__setattr__(forged_witness, "attempt", forged_attempt)
+    object.__setattr__(
+        forged_witness,
+        "selected_candidate_root",
+        forged_binding.selected_candidate.candidate_root,
+    )
+    object.__setattr__(forged_witness, "canonical_legal_path", nested_path)
+    object.__setattr__(forged_witness, "native_mutation_path", nested_path)
+    forged_outcome = copy.copy(computation.result.outcome)
+    object.__setattr__(forged_outcome, "attempt_root", forged_attempt.attempt_root)
+    object.__setattr__(forged_outcome, "resolved_target_path", nested_path)
+    object.__setattr__(
+        forged_outcome,
+        "outcome_root",
+        recompute_finland_structural_replace_transition_outcome_root(
+            forged_outcome
+        ),
+    )
+    forged_result = replace(computation.result, outcome=forged_outcome)
+    return replace(
+        computation,
+        result=forged_result,
+        attempt=forged_attempt,
+        live_witness=forged_witness,
+    )
 
 
 def _reseal(
@@ -781,6 +955,13 @@ def test_real_checked_plan_produces_one_subject_bound_computation_per_member(
     ) == capture.seal_kwargs["transition_context"].checked_plan.product.plan.members
     for row in sealed.computations:
         assert row.subject == row.attempt.subject == row.result.outcome.subject
+        assert row.attempt.binding.selected_candidate is not None
+        assert (
+            row.attempt.binding.selected_candidate.resolved_path
+            == row.subject.target.address.path
+            == row.result.outcome.declared_target_path
+            == row.result.outcome.resolved_target_path
+        )
         assert row.live_witness is not None
         assert row.live_witness.subject == row.subject
         assert (
@@ -1417,6 +1598,287 @@ def test_no_candidate_is_rejected_without_write_in_both_modes(
     assert not result.live_witnesses.witnesses
 
 
+@pytest.mark.parametrize("mode", ("observe", "block"))
+def test_nested_only_same_label_scope_is_rejected_without_write_in_both_modes(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: PhaseLocalAdmissionMode,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    nested_only = _nested_only_replication_state(capture)
+    computation = capture.seal_result.population.computations[0]
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    binding = bind_finland_exact_prestate(
+        subject=computation.subject,
+        member=member,
+        affected_work_id=computation.subject.plan_member.affected_work_id,
+        immediate_state=nested_only,
+        state_revision=0,
+        attempt_order=0,
+    )
+    assert (
+        binding.terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
+    )
+    assert len(binding.candidate_population) == 1
+    row = binding.candidate_population[0]
+    assert row.resolved_path == (("chapter", "9"), ("section", "1"))
+    assert (
+        row.source_target_predicate_disposition
+        is FinlandExactPrestateTargetPredicateDisposition
+        .REJECTED_CANONICAL_SCOPE_MISMATCH
+    )
+    assert (
+        row.eligibility_terminal
+        is FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+    )
+    sealed = _reseal(capture, state=nested_only, mode=mode)
+    assert type(sealed.population.computations[0].result) is TransitionRejected
+    assert (
+        sealed.population.computations[0].result.reason_codes
+        == ("binding_no_eligible_candidate",)
+    )
+    assert not sealed.live_witnesses.witnesses
+
+
+def test_producer_exact_address_predicate_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    nested_only = _nested_only_replication_state(capture)
+    computation = capture.seal_result.population.computations[0]
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    import lawvm.finland.exact_prestate_binding_check as binding_checker
+
+    monkeypatch.setattr(
+        binding_checker,
+        "finland_exact_prestate_candidate_matches_declared_target",
+        lambda *, canonical_address, declared_target_path: (
+            canonical_address is not None
+            and canonical_address[-1] == declared_target_path[-1]
+        ),
+    )
+    with pytest.raises(ValueError, match="canonical address"):
+        bind_finland_exact_prestate(
+            subject=computation.subject,
+            member=member,
+            affected_work_id=computation.subject.plan_member.affected_work_id,
+            immediate_state=nested_only,
+            state_revision=0,
+            attempt_order=0,
+        )
+
+
+def test_binding_checker_exact_address_reconstruction_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    nested_only = _nested_only_replication_state(capture)
+    computation = capture.seal_result.population.computations[0]
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    binding = bind_finland_exact_prestate(
+        subject=computation.subject,
+        member=member,
+        affected_work_id=computation.subject.plan_member.affected_work_id,
+        immediate_state=nested_only,
+        state_revision=0,
+        attempt_order=0,
+    )
+    forged = _forge_selected_binding_at_nested_scope(binding)
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=nested_only)
+    with pytest.raises(ValueError, match="canonical address"):
+        check_finland_exact_prestate_binding(
+            forged,
+            prestate_snapshot=snapshot,
+            planning_envelope=forged.planning_envelope,
+        )
+
+    import lawvm.finland.exact_prestate_binding_check as binding_checker
+
+    monkeypatch.setattr(
+        binding_checker,
+        "_candidate_address_joins_declared_target",
+        lambda **_kwargs: True,
+    )
+    check_finland_exact_prestate_binding(
+        forged,
+        prestate_snapshot=snapshot,
+        planning_envelope=forged.planning_envelope,
+    )
+
+
+def test_transition_checker_exact_address_reconstruction_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    computation = _reroot_positive_computation_to_nested_scope(
+        capture.seal_result.population.computations[0]
+    )
+    checked = check_finland_structural_replace_transition_computation(
+        computation=computation,
+        member=capture.seal_kwargs["member_effect_population"].members[0],
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(checked) is FinlandStructuralReplaceTransitionDisagreement
+    assert checked.code == "transition_relation_disagreement"
+    assert checked.path == "computation"
+    assert (
+        checked.detail
+        == "selected candidate canonical address does not equal declared target"
+    )
+
+    import lawvm.finland.structural_replace_transition_check as transition_checker
+
+    monkeypatch.setattr(
+        transition_checker,
+        "_check_selected_candidate_declared_target_relation",
+        lambda **_kwargs: None,
+    )
+    without_guard = check_finland_structural_replace_transition_computation(
+        computation=computation,
+        member=capture.seal_kwargs["member_effect_population"].members[0],
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(without_guard) is FinlandStructuralReplaceTransitionDisagreement
+    assert without_guard.detail != checked.detail
+
+
+def test_consumer_checker_exact_address_reconstruction_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    account = capture.consumer_result
+    assert type(account) is FinlandStructuralReplaceConsumerAccount
+    disposition = copy.copy(account.dispositions[0])
+    nested_path = (("chapter", "9"), ("section", "1"))
+    object.__setattr__(disposition, "resolved_target_path", nested_path)
+
+    import lawvm.finland.structural_replace_transition_consumer_check as consumer_checker
+
+    object.__setattr__(
+        disposition,
+        "disposition_root",
+        consumer_checker._recompute_disposition_root(disposition),
+    )
+    forged_account = copy.copy(account)
+    object.__setattr__(forged_account, "dispositions", (disposition,))
+    object.__setattr__(forged_account, "covered_target_paths", (nested_path,))
+    object.__setattr__(
+        forged_account,
+        "account_root",
+        consumer_checker._recompute_account_root(forged_account),
+    )
+    final_fold = capture.seal_result.fold_state
+    assert final_fold is not None
+    kwargs = {
+        "checked_population": capture.seal_result.checked_population,
+        "checked_plan": capture.seal_kwargs["transition_context"].checked_plan,
+        "checked_handoff": capture.seal_kwargs["checked_handoff"],
+        "attempt_population": capture.seal_result.attempt_population,
+        "member_effect_population": capture.seal_kwargs[
+            "member_effect_population"
+        ],
+        "transition_context": capture.seal_kwargs["transition_context"],
+        "initial_snapshot": ImmutableIRStateSnapshot(
+            exclusively_owned_root=capture.seal_kwargs["immediate_state"]
+        ),
+        "final_private_fold_snapshot": ImmutableIRStateSnapshot(
+            exclusively_owned_root=final_fold
+        ),
+        "result": forged_account,
+    }
+    checked = consumer_checker.check_finland_structural_replace_consumer_result(
+        **kwargs
+    )
+    assert type(checked) is FinlandStructuralReplaceConsumerDisagreement
+    assert "canonical address" in checked.detail
+
+    monkeypatch.setattr(
+        consumer_checker,
+        "_check_successor_declared_target_relation",
+        lambda **_kwargs: None,
+    )
+    unchecked = consumer_checker.check_finland_structural_replace_consumer_result(
+        **kwargs
+    )
+    assert type(unchecked) is FinlandStructuralReplaceConsumerAgreement
+
+
+def test_nested_only_same_label_scope_blocks_public_route_without_installation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    nested_only = _nested_only_replication_state(capture)
+    monkeypatch.undo()
+    original_with_ir = ReplayState.with_ir
+    installation_calls = 0
+
+    def counted_with_ir(self: ReplayState, ir: IRNode) -> ReplayState:
+        nonlocal installation_calls
+        installation_calls += 1
+        return original_with_ir(self, ir)
+
+    monkeypatch.setattr(ReplayState, "with_ir", counted_with_ir)
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2024/716")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/100",
+                state=ReplayState(ir=nested_only),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2024/716",
+                corpus=corpus,
+                source_formula_occurrence_request=_request_100(),
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+        )
+    assert (
+        raised.value.reason
+        is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    )
+    assert raised.value.sealed_population is not None
+    assert (
+        type(raised.value.sealed_population.computations[0].result)
+        is TransitionRejected
+    )
+    assert installation_calls == 0
+
+
 def test_failed_first_attempt_then_successful_second_remains_publicly_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1953,6 +2415,20 @@ def test_validator_binding_root_recipe_versions_are_explicit() -> None:
     consumer_checker = Path(
         "src/lawvm/finland/structural_replace_transition_consumer_check.py"
     ).read_text(encoding="utf-8")
+    binding = Path(
+        "src/lawvm/finland/exact_prestate_binding.py"
+    ).read_text(encoding="utf-8")
+    binding_checker = Path(
+        "src/lawvm/finland/exact_prestate_binding_check.py"
+    ).read_text(encoding="utf-8")
+    assert 'fi.exact_prestate_plan_equivalent_candidate.v4"' in binding
+    assert 'fi.exact_prestate_plan_equivalent_candidate.v4"' in binding_checker
+    assert 'fi.exact_prestate_binding.v4"' in binding
+    assert 'fi.exact_prestate_binding.v4"' in binding_checker
+    assert (
+        "fi.exact_prestate_binding.complete_denominator_exact_address.v3"
+        in binding
+    )
     assert "fi.exact_node_replace_checked_postcondition.v1" in adapter
     assert 'fi.structural_replace_transition_outcome.v4"' in transition
     assert 'fi.structural_replace_transition_outcome.v4"' in checker
@@ -1964,7 +2440,7 @@ def test_validator_binding_root_recipe_versions_are_explicit() -> None:
     )
 
 
-def test_nested_same_label_section_is_retained_as_a_second_eligible_candidate(
+def test_top_level_target_wins_while_nested_same_label_row_is_retained_nonmatching(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     capture = _capture_route(
@@ -2004,13 +2480,25 @@ def test_nested_same_label_section_is_retained_as_a_second_eligible_candidate(
         if candidate.eligibility_terminal
         is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
     )
-    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
-    assert binding.selected_candidate is None
-    assert len(eligible) == 2
-    assert tuple(candidate.resolved_path for candidate in eligible) == (
-        (("section", "1"),),
-        (("chapter", "9"), ("section", "1")),
+    assert binding.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+    assert binding.selected_candidate is not None
+    assert len(eligible) == 1
+    assert eligible[0].resolved_path == (("section", "1"),)
+    nested_row = binding.candidate_population[1]
+    assert nested_row.resolved_path == (
+        ("chapter", "9"),
+        ("section", "1"),
     )
+    assert (
+        nested_row.eligibility_terminal
+        is FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+    )
+    assert (
+        nested_row.source_target_predicate_disposition
+        is FinlandExactPrestateTargetPredicateDisposition
+        .REJECTED_CANONICAL_SCOPE_MISMATCH
+    )
+    assert "outside the declared target scope" in nested_row.eligibility_reason
     check_finland_exact_prestate_binding(
         binding,
         prestate_snapshot=ImmutableIRStateSnapshot(

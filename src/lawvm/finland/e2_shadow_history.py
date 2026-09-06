@@ -657,6 +657,20 @@ def record_finland_e2_transition_capture(
     if live_witness is None:
         raise ValueError("E2 foldable outcome has no live witness")
     path = live_witness.canonical_legal_path
+    declared_target = tuple(outcome.subject.target.address.path)
+    selected = attempt.binding.selected_candidate
+    if (
+        selected is None
+        or selected.resolved_path != declared_target
+        or selected.declared_target_path != declared_target
+        or attempt.binding.declared_target_path != declared_target
+        or outcome.declared_target_path != declared_target
+        or outcome.resolved_target_path != declared_target
+        or path != declared_target
+    ):
+        raise ValueError(
+            "E2 selected canonical address does not equal declared target"
+        )
     before_tree = live_witness.before_snapshot.to_ir_node()
     after_tree = live_witness.after_snapshot.to_ir_node()
     before_ref: str | None = None

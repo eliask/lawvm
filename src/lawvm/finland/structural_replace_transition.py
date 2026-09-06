@@ -627,6 +627,19 @@ class FinlandStructuralReplaceTransitionLiveWitness:
             raise ValueError("live witness attempt does not join operation")
         if self.attempt.binding.transaction_identity != self.transaction_identity:
             raise ValueError("live witness attempt does not join transaction")
+        selected = self.attempt.binding.selected_candidate
+        declared_target = tuple(self.subject.target.address.path)
+        if (
+            selected is None
+            or selected.candidate_root != self.selected_candidate_root
+            or selected.resolved_path != declared_target
+            or selected.declared_target_path != declared_target
+            or self.attempt.binding.declared_target_path != declared_target
+            or self.canonical_legal_path != declared_target
+        ):
+            raise ValueError(
+                "live witness selected canonical address does not join declared target"
+            )
         for field_name, value in (
             ("member_identity", self.member_identity),
             ("member_effect_root", self.member_effect_root),
@@ -973,6 +986,13 @@ class FinlandStructuralReplaceTransitionOutcome:
             raise ValueError("outcome label does not join planned subject")
         if self.declared_target_path != self.subject.target.address.path:
             raise ValueError("outcome target does not join planned subject")
+        if (
+            self.resolved_target_path is not None
+            and self.resolved_target_path != self.declared_target_path
+        ):
+            raise ValueError(
+                "outcome resolved canonical address does not equal declared target"
+            )
         if (
             self.idempotence_account is not None
             and type(self.idempotence_account) is not FinlandExactReplaceIdempotenceAccount
@@ -1704,6 +1724,28 @@ def _build_finland_structural_replace_transition(
             reason_code="selected_target_path_unavailable",
             account_terminal=FinlandReplaceAttemptTerminal.FAILED_BEFORE,
             detail="selected exact target has no legal resolved path",
+        )
+    declared_target_path = tuple(subject.target.address.path)
+    intent = member.replace_intent
+    if (
+        resolved_path != declared_target_path
+        or binding.declared_target_path != declared_target_path
+        or binding.selected_candidate.declared_target_path
+        != declared_target_path
+        or type(intent) is not Replace
+        or type(intent.target) is not NodeTarget
+        or intent.target.address.path != declared_target_path
+    ):
+        return _finish(
+            binding=binding,
+            result_type=TransitionContradicted,
+            reason_code="selected_target_scope_contradicted",
+            account_terminal=FinlandReplaceAttemptTerminal.FAILED_BEFORE,
+            detail=(
+                "selected candidate canonical address does not equal the "
+                "declared target"
+            ),
+            resolved=None,
         )
     try:
         native_target = snapshot_native_mutation_path(

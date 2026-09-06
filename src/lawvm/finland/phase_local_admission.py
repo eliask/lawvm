@@ -279,6 +279,21 @@ class FinlandReplaceAttemptAccount:
             raise ValueError("attempt member identity must join binding")
         if self.binding.member_effect_root != self.member_effect_root:
             raise ValueError("attempt member effect root must join binding")
+        declared_target = tuple(self.subject.target.address.path)
+        if self.binding.declared_target_path != declared_target:
+            raise ValueError("attempt binding target must join planned subject")
+        if (
+            self.binding.selected_candidate is not None
+            and (
+                self.binding.selected_candidate.resolved_path
+                != declared_target
+                or self.binding.selected_candidate.declared_target_path
+                != declared_target
+            )
+        ):
+            raise ValueError(
+                "attempt selected canonical address must equal declared target"
+            )
         _require_hash(self.before_state_root, "before_state_root")
         _require_hash(self.after_state_root, "after_state_root")
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -657,17 +672,28 @@ def _admit_bound_attempt(
         contradicted.append("member_effect_root_join")
     if binding.member_identity != member.member_identity:
         contradicted.append("member_identity_join")
+    declared_target_path = tuple(subject.target.address.path)
+    if binding.declared_target_path != declared_target_path:
+        contradicted.append("declared_target_path")
+    if (
+        type(intent) is Replace
+        and type(intent.target) is NodeTarget
+        and intent.target.address.path != declared_target_path
+    ):
+        contradicted.append("declared_target_path")
     if binding.selected_candidate is not None:
         if binding.selected_candidate.occupancy_class is not OccupancyClass.SUBSTANTIVE:
             rejected.append("substantive_occupancy")
         selected_path = binding.selected_candidate.resolved_path
         if selected_path is None:
             unavailable.append("declared_target_path")
-        else:
-            leaf = selected_path[-1]
-            declared_leaf = binding.declared_target_path[-1]
-            if leaf != declared_leaf or leaf != ("section", binding.label):
-                contradicted.append("declared_target_path")
+        elif (
+            selected_path != declared_target_path
+            or selected_path != binding.declared_target_path
+            or binding.selected_candidate.declared_target_path
+            != declared_target_path
+        ):
+            contradicted.append("declared_target_path")
     if binding.prestate_snapshot_root == _ZERO_HASH:
         unavailable.append("exact_prestate_commitment")
 

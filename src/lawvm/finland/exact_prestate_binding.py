@@ -52,16 +52,20 @@ if TYPE_CHECKING:
         FinlandCheckedCompiledExactSectionReplace,
     )
 
-_BINDING_DOMAIN = "fi.exact_prestate_binding.v3"
-_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v3"
+_BINDING_DOMAIN = "fi.exact_prestate_binding.v4"
+_CANDIDATE_DOMAIN = "fi.exact_prestate_plan_equivalent_candidate.v4"
 _OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v3"
 _ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v3"
 _SUBJECT_DOMAIN = "fi.planned_exact_section_replace_subject.v1"
 _ZERO_HASH = "sha256:" + ("00" * 32)
 
 # Structural publisher wrappers remain in snapshot-local coordinates but are
-# not legal address levels in this closed body profile.
-_NON_ADDRESS_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
+# not legal address levels in this closed body profile.  This closed list is
+# the sole transparency policy used by producer and checker projections;
+# address-bearing containers such as chapters are never inferred transparent.
+FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS = frozenset(
+    {"body", "hcontainer"}
+)
 
 FINLAND_EXACT_PRESTATE_PROFILE_ID = (
     "fi.exact_prestate.closed_whole_section_body.v2"
@@ -79,7 +83,7 @@ FINLAND_EXACT_PRESTATE_CLOSED_PROFILE_NONCLAIMS = (
 )
 
 FINLAND_EXACT_PRESTATE_BINDING_RULE_ID = (
-    "fi.exact_prestate_binding.complete_denominator_select_reject.v2"
+    "fi.exact_prestate_binding.complete_denominator_exact_address.v3"
 )
 
 class FinlandExactPrestateBindingTerminal(Enum):
@@ -107,20 +111,22 @@ class FinlandExactPrestateScopeDisposition(Enum):
 
 
 class FinlandExactPrestateTargetPredicateDisposition(Enum):
-    """Exact source-target predicate fact for one denominator row."""
+    """Canonical-address relation for one retained denominator row."""
 
     EXACT_MATCH = "exact_match"
-    REJECTED = "rejected"
+    REJECTED_LABEL_MISMATCH = "rejected_label_mismatch"
+    REJECTED_CANONICAL_SCOPE_MISMATCH = "rejected_canonical_scope_mismatch"
+    CANONICAL_ADDRESS_UNAVAILABLE = "canonical_address_unavailable"
 
 
 class FinlandExactPrestateEligibilityTerminal(Enum):
     """Closed row-level eligibility vocabulary.
 
-    The current body profile emits ``ELIGIBLE`` for every exact-match row,
-    including duplicate rows, and ``REJECTED_BY_EXACT_PREDICATE`` for other
-    section rows.  Binding multiplicity is a separate non-positive terminal;
-    it does not rewrite row facts as ambiguity.  Wrong-kind and
-    outside-envelope cases remain scoped nonclaims of this closed profile.
+    The current body profile emits ``ELIGIBLE`` only when the row's complete
+    normalized canonical address equals the declared target.  Same-label rows
+    under address-bearing containers remain retained rejected rows.  Binding
+    multiplicity is a separate non-positive terminal; it does not rewrite row
+    facts as ambiguity.
     """
 
     ELIGIBLE = "eligible"
@@ -492,6 +498,10 @@ class FinlandExactPrestatePlanningEnvelope:
             raise ValueError("envelope declared target does not join subject target")
         if self.target_label != self.subject.target.address.path[0][1]:
             raise ValueError("envelope target label does not join subject target")
+        if self.declared_target_path != (("section", self.target_label),):
+            raise ValueError(
+                "closed whole-section envelope requires one top-level section target"
+            )
         object.__setattr__(
             self,
             "envelope_root",
@@ -626,7 +636,7 @@ def snapshot_native_mutation_path(
     native: list[tuple[str, str]] = []
     projected: list[tuple[str, str]] = []
     for step in coordinate:
-        if step.kind in _NON_ADDRESS_WRAPPER_KINDS:
+        if step.kind in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS:
             native.append((step.kind, "" if step.label.value is None else step.label.value))
             continue
         if not step.label.has_legal_target_text:
@@ -659,7 +669,7 @@ def _legal_path_or_none(
         raise TypeError("snapshot path must contain typed path steps")
     projected: list[tuple[str, str]] = []
     for step in path:
-        if step.kind in _NON_ADDRESS_WRAPPER_KINDS:
+        if step.kind in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS:
             continue
         if not step.label.has_legal_target_text:
             return None
@@ -674,7 +684,9 @@ def _snapshot_path_is_legal(
     coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
 ) -> bool:
     projected = [
-        step for step in coordinate if step.kind not in _NON_ADDRESS_WRAPPER_KINDS
+        step
+        for step in coordinate
+        if step.kind not in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS
     ]
     return bool(projected) and all(
         step.label.has_legal_target_text for step in projected
@@ -940,6 +952,12 @@ class FinlandPlanEquivalentCandidate:
             raise ValueError("resolved path leaf must equal the row section label")
         if self.declared_target_path[-1][0] != "section":
             raise ValueError("declared target leaf must be a closed section target")
+        if self.declared_target_path != (
+            ("section", self.declared_target_path[-1][1]),
+        ):
+            raise ValueError(
+                "closed whole-section profile requires one top-level section target"
+            )
         if type(self.occupancy_class) is not OccupancyClass:
             raise TypeError("occupancy_class must be exactly OccupancyClass")
         if type(self.snapshot_local_coordinate) is not tuple or not self.snapshot_local_coordinate:
@@ -963,6 +981,31 @@ class FinlandPlanEquivalentCandidate:
             raise TypeError("eligibility_terminal must be exactly typed")
         if type(self.eligibility_reason) is not str or not self.eligibility_reason.strip():
             raise ValueError("eligibility_reason must be non-empty text")
+        label_matches = (
+            self.section_label.value == self.declared_target_path[0][1]
+        )
+        canonical_address_matches = self.resolved_path == self.declared_target_path
+        expected_predicate = (
+            FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+            if canonical_address_matches
+            else FinlandExactPrestateTargetPredicateDisposition.CANONICAL_ADDRESS_UNAVAILABLE
+            if label_matches and self.resolved_path is None
+            else FinlandExactPrestateTargetPredicateDisposition.REJECTED_CANONICAL_SCOPE_MISMATCH
+            if label_matches
+            else FinlandExactPrestateTargetPredicateDisposition.REJECTED_LABEL_MISMATCH
+        )
+        if self.source_target_predicate_disposition is not expected_predicate:
+            raise ValueError(
+                "candidate target predicate does not join its canonical address"
+            )
+        if (
+            self.eligibility_terminal
+            is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+            and not canonical_address_matches
+        ):
+            raise ValueError(
+                "eligible candidate canonical address does not equal declared target"
+            )
         _require_hash(self.target_subtree_root, "target_subtree_root")
         _require_hash(self.prestate_snapshot_root, "prestate_snapshot_root")
         _require_hash(self.planning_envelope_root, "planning_envelope_root")
@@ -1099,6 +1142,10 @@ class FinlandExactPrestateBinding:
             raise ValueError("binding affected work does not join the planned subject")
         if self.declared_target_path != self.subject.target.address.path:
             raise ValueError("binding target does not join the planned subject")
+        if self.declared_target_path != (("section", self.label),):
+            raise ValueError(
+                "closed whole-section binding requires one top-level section target"
+            )
         if self.attempt_order != self.subject.plan_member.source_member_order:
             raise ValueError("binding order does not join the planned subject")
         if self.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE:
@@ -1122,6 +1169,17 @@ class FinlandExactPrestateBinding:
                 raise ValueError("binding_exactly_one requires prestate node count")
             if self.selected_candidate.resolved_path is None:
                 raise ValueError("binding_exactly_one requires a resolved legal path")
+            if (
+                self.selected_candidate.resolved_path
+                != self.declared_target_path
+                or self.selected_candidate.declared_target_path
+                != self.declared_target_path
+                or self.declared_target_path
+                != self.subject.target.address.path
+            ):
+                raise ValueError(
+                    "binding_exactly_one selected address does not join declared target"
+                )
             if self.occupancy_root == _ZERO_HASH:
                 raise ValueError("binding_exactly_one requires bound occupancy facts")
             expected_occupancy = occupancy_fact_root(
@@ -1488,6 +1546,10 @@ def bind_finland_exact_prestate(
         target_label=member.label,
     )
 
+    from lawvm.finland.exact_prestate_binding_check import (
+        finland_exact_prestate_candidate_matches_declared_target,
+    )
+
     # Complete denominator: every section in the exact closed body envelope
     # becomes one row before the exact source-target predicate is applied.
     # This intentionally retains nonmatching rows and equal-content duplicates.
@@ -1496,28 +1558,49 @@ def bind_finland_exact_prestate(
     for snapshot_path, target_node, coordinate in enumerated:
         row_label = _section_label(target_node.label)
         row_target_path = _legal_path_or_none(snapshot_path)
-        exact_match = row_label.value == member.label
+        label_matches = row_label.value == member.label
+        exact_match = finland_exact_prestate_candidate_matches_declared_target(
+            canonical_address=row_target_path,
+            declared_target_path=declared_target_path,
+        )
         target_snapshot, target_detail = _capture_state_snapshot(target_node)
-        if target_snapshot is None:
-            target_root = _ZERO_HASH
-            occupancy_class = OccupancyClass.ABSENT
+        target_root = (
+            _ZERO_HASH if target_snapshot is None else target_snapshot.snapshot_root
+        )
+        occupancy_class = (
+            OccupancyClass.ABSENT
+            if target_snapshot is None
+            else OccupancyClass.SUBSTANTIVE
+        )
+        if label_matches and row_target_path is None:
+            eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+            reason = (
+                "same-label section has no complete normalized canonical address"
+            )
+        elif not label_matches:
+            eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+            reason = "section occurrence label differs from the declared target"
+        elif not exact_match:
+            eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
+            reason = (
+                "same-label section canonical address is outside the declared "
+                "target scope"
+            )
+        elif target_snapshot is None:
             eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
             reason = target_detail or "section subtree snapshot is unavailable"
         else:
-            target_root = target_snapshot.snapshot_root
-            occupancy_class = OccupancyClass.SUBSTANTIVE
-            if exact_match and row_target_path is None:
-                eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
-                reason = (
-                    "exact target label occurs on a section path with an unlabeled "
-                    "or empty-label ancestor"
-                )
-            elif not exact_match:
-                eligibility = FinlandExactPrestateEligibilityTerminal.REJECTED_BY_EXACT_PREDICATE
-                reason = "section occurrence does not match the exact closed target label"
-            else:
-                eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
-                reason = "exact target predicate matched; section occurrence is eligible"
+            eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
+            reason = "candidate canonical address equals the declared target"
+        predicate_disposition = (
+            FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+            if exact_match
+            else FinlandExactPrestateTargetPredicateDisposition.CANONICAL_ADDRESS_UNAVAILABLE
+            if label_matches and row_target_path is None
+            else FinlandExactPrestateTargetPredicateDisposition.REJECTED_CANONICAL_SCOPE_MISMATCH
+            if label_matches
+            else FinlandExactPrestateTargetPredicateDisposition.REJECTED_LABEL_MISMATCH
+        )
         rows.append(
             FinlandPlanEquivalentCandidate(
                 section_label=row_label,
@@ -1530,11 +1613,7 @@ def bind_finland_exact_prestate(
                 snapshot_local_coordinate=coordinate,
                 target_kind_disposition=FinlandExactPrestateTargetKindDisposition.SECTION,
                 scope_disposition=FinlandExactPrestateScopeDisposition.IN_ENVELOPE,
-                source_target_predicate_disposition=(
-                    FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
-                    if exact_match
-                    else FinlandExactPrestateTargetPredicateDisposition.REJECTED
-                ),
+                source_target_predicate_disposition=predicate_disposition,
                 eligibility_terminal=eligibility,
                 eligibility_reason=reason,
             )
@@ -1548,7 +1627,10 @@ def bind_finland_exact_prestate(
     selected = eligible_rows[0] if len(eligible_rows) == 1 else None
     blocking_unavailable = any(
         row.source_target_predicate_disposition
-        is FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH
+        in {
+            FinlandExactPrestateTargetPredicateDisposition.EXACT_MATCH,
+            FinlandExactPrestateTargetPredicateDisposition.CANONICAL_ADDRESS_UNAVAILABLE,
+        }
         and row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
         for row in candidate_population
     )
