@@ -1255,6 +1255,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_structural_replace_consumer.py",
         "test_fi_second_eligible_shape.py",
         "test_fi_history_pit_e2.py",
+        # Checked-transition history ingress: the Finland adapter and its
+        # receiving checker reseal the same real fixtures as the 2C tests.
+        "test_fi_checked_transition_history_ingress.py",
+        "test_fi_checked_transition_history_ingress_check.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
@@ -2511,6 +2515,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_schedule_root_alias.py",
         "test_timeline_promotion.py",
         "test_timeline_results_contracts.py",
+        # Core-neutral checked-transition history input carriers, CORE-1
+        # checker, CORE-2 producer derivation, and the pure influence relation.
+        "test_timeline_history_input_account.py",
         "test_timeline_input_occurrence_ref.py",
         "test_timeline_frozen_output_product.py",
         "test_timeline_output_verification.py",

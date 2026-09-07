@@ -1,0 +1,1078 @@
+"""Core-neutral checked-transition history input: carriers, CORE-1, CORE-2, PIT-1.
+
+Every relation is exercised with one mutation per arm and the exact species
+asserted.  Nothing here imports a frontend; the AST pin at the end proves the
+Core module does not either.
+"""
+
+import ast
+import copy
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import lawvm.core.timeline_results as timeline_results
+from lawvm.core.ir import IRNode
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_identity import timeline_identity_hash
+from lawvm.core.timeline_occurrence import (
+    CommittedContributionVersionProducer,
+    TimelineDeclaredProducerPopulation,
+)
+from lawvm.core.timeline_results import (
+    ExactInfluenceScope,
+    KnownEffectiveInstant,
+    TimelineBenignNoWriteInput,
+    TimelineHistoryInputTerminal,
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCheckedTransitionSourceAccountRoots,
+    TimelineCommittedContributionProducerDerivation,
+    TimelineCommittedVersionInput,
+    TimelineCompleteHistoryInputAgreement,
+    TimelineCompleteHistoryInputDisagreement,
+    TimelineCompleteHistoryInputDisagreementCode,
+    TimelineContributionCandidateFacts,
+    TimelineContributionSourceRepresentation,
+    TimelineHistoryInputSourceTerminalKind,
+    TimelineInfluenceActivation,
+    TimelineInfluenceDischarge,
+    TimelineInfluenceQuery,
+    TimelineInfluenceQueryType,
+    TimelineInvalidOrUnreadableInput,
+    TimelineProvedExclusionInput,
+    TimelineRequiredEffectInfluence,
+    TimelineRequiredEffectInfluenceAccount,
+    TimelineRequiredEffectUnresolvedInput,
+    UnknownEffectiveInstant,
+    UnknownInfluenceScope,
+    check_timeline_complete_history_input_account,
+    classify_timeline_required_effect_influence,
+    classify_timeline_required_effect_influence_account,
+    derive_committed_contribution_version_producer,
+    derive_committed_contribution_version_producers,
+    derive_timeline_required_effect_influence,
+)
+
+_K = TimelineHistoryInputSourceTerminalKind
+_PROFILE = "lawvm.test.history_input_profile.v1"
+_AFFECTING = "2026/87"
+_AFFECTED = "2023/127"
+_INSTANT = "2026-01-26"
+
+
+def _root(tag: str) -> str:
+    return "sha256:" + hashlib.sha256(tag.encode("utf-8")).hexdigest()
+
+
+def _section(label: str, text: str = "content") -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=label,
+        text="",
+        children=(IRNode(kind=IRNodeKind.CONTENT, label=None, text=text),),
+    )
+
+
+def _snapshot(node: IRNode) -> ImmutableIRStateSnapshot:
+    return ImmutableIRStateSnapshot(exclusively_owned_root=node)
+
+
+def _committed(**overrides: object) -> TimelineCommittedVersionInput:
+    values: dict[str, object] = {
+        "profile_id": _PROFILE,
+        "source_terminal_kind": _K.REPLACE_SUCCESSOR_INPUT,
+        "input_unit_ref": _root("occ-3"),
+        "input_owner_ref": _root("act-3"),
+        "compiled_occurrence_root": _root("occ-3"),
+        "plan_value_root": _root("plan"),
+        "plan_member_ref": _root("member-3"),
+        "checked_transition_outcome_root": _root("outcome-3"),
+        "transition_check_root": _root("check-3"),
+        "disposition_root": _root("disposition-3"),
+        "affecting_work_id": _AFFECTING,
+        "affected_work_id": _AFFECTED,
+        "resolved_target_path": (("section", "3"),),
+        "transition_instant": _INSTANT,
+        "state_revision": 0,
+        "source_member_order": 0,
+        "landed_section": _snapshot(_section("3")),
+        "checked_postcondition_root": _root("after-3"),
+        "returned_afterstate_root": _root("after-3"),
+    }
+    values.update(overrides)
+    return TimelineCommittedVersionInput(**values)
+
+def _benign(**overrides: object) -> TimelineBenignNoWriteInput:
+    values: dict[str, object] = {
+        "profile_id": _PROFILE,
+        "source_terminal_kind": _K.REPLACE_BENIGN_HEAD_PRESERVED,
+        "input_unit_ref": _root("occ-4"),
+        "input_owner_ref": _root("act-4"),
+        "compiled_occurrence_root": _root("occ-4"),
+        "plan_value_root": _root("plan"),
+        "plan_member_ref": _root("member-4"),
+        "checked_transition_outcome_root": _root("outcome-4"),
+        "transition_check_root": _root("check-4"),
+        "disposition_root": _root("disposition-4"),
+        "idempotence_account_root": _root("idempotence-4"),
+        "affecting_work_id": _AFFECTING,
+        "affected_work_id": _AFFECTED,
+        "resolved_target_path": (("section", "4"),),
+        "transition_instant": _INSTANT,
+        "state_revision": 1,
+        "source_member_order": 1,
+    }
+    values.update(overrides)
+    return TimelineBenignNoWriteInput(**values)
+
+def _exclusion(**overrides: object) -> TimelineProvedExclusionInput:
+    values: dict[str, object] = {
+        "profile_id": _PROFILE,
+        "source_terminal_kind": _K.EXCLUDED_APPLICABILITY,
+        "input_unit_ref": _root("occ-5"),
+        "input_owner_ref": _root("act-5"),
+        "compiled_occurrence_root": _root("occ-5"),
+        "exclusion_relation_root": _root("relation-5"),
+        "affecting_work_id": _AFFECTING,
+        "affected_work_id": _AFFECTED,
+        "source_member_order": 2,
+    }
+    values.update(overrides)
+    return TimelineProvedExclusionInput(**values)
+
+_WITH_OCCURRENCE = (
+    _K.REPLACE_ATTEMPT_REJECTED,
+    _K.REPLACE_ATTEMPT_WITHHELD,
+    _K.REPLACE_ATTEMPT_UNAVAILABLE,
+    _K.REPLACE_ATTEMPT_CONTRADICTED,
+    _K.UNAVAILABLE_FIXED_DATE_FACT,
+    _K.CONTRADICTED_FIXED_DATE_FACT,
+    _K.INVALID_BOUNDARY_INPUT,
+    _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN,
+)
+_WITH_PLAN = {
+    _K.REPLACE_ATTEMPT_REJECTED,
+    _K.REPLACE_ATTEMPT_WITHHELD,
+    _K.REPLACE_ATTEMPT_UNAVAILABLE,
+    _K.REPLACE_ATTEMPT_CONTRADICTED,
+}
+_UNRESOLVED_KINDS = (
+    *_WITH_OCCURRENCE,
+    _K.W2A_NON_POSITIVE_MEMBER,
+    _K.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
+    _K.W2A_UPSTREAM_RESIDUAL,
+    _K.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+    _K.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
+    _K.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+)
+_RESIDUAL_STAGE = {
+    _K.W2A_UPSTREAM_RESIDUAL,
+    _K.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+    _K.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
+    _K.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+}
+
+
+def _unresolved(
+    kind: TimelineHistoryInputSourceTerminalKind = _K.REPLACE_ATTEMPT_REJECTED,
+    *,
+    tag: str = "u",
+    overrides: dict[str, object] | None = None,
+) -> TimelineRequiredEffectUnresolvedInput:
+    with_occurrence = kind in _WITH_OCCURRENCE
+    with_owner = with_occurrence or kind is _K.W2A_NON_POSITIVE_MEMBER
+    values: dict[str, object] = {
+        "profile_id": _PROFILE,
+        "source_terminal_kind": kind,
+        "input_unit_ref": _root(f"unit-{tag}-{kind.value}"),
+        "input_owner_ref": _root(f"owner-{tag}") if with_owner else None,
+        "source_member_order": 7 if with_owner else None,
+        "affected_work_id": _AFFECTED,
+        "affecting_work_id": _AFFECTING,
+        "compiled_occurrence_root": _root(f"occ-{tag}") if with_occurrence else None,
+        "plan_member_ref": _root(f"member-{tag}") if kind in _WITH_PLAN else None,
+        "checked_transition_outcome_root": (
+            _root(f"outcome-{tag}") if kind in _WITH_PLAN else None
+        ),
+        "outer_result_reason": (
+            "closed_input_unavailable"
+            if kind is _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN
+            else None
+        ),
+        "upstream_unresolved_root": _root(f"unresolved-{tag}"),
+        "scope": (
+            ExactInfluenceScope(write_region=(("section", "9"),), dependency_paths=())
+            if with_occurrence
+            else UnknownInfluenceScope()
+        ),
+        "activation": (
+            KnownEffectiveInstant(value=_INSTANT)
+            if kind in _WITH_PLAN
+            else UnknownEffectiveInstant()
+        ),
+        "reason_codes": (kind.value,),
+    }
+    values.update(overrides or {})
+    return TimelineRequiredEffectUnresolvedInput(**values)
+
+def _roots(**overrides: object) -> TimelineCheckedTransitionSourceAccountRoots:
+    values: dict[str, object] = {
+        "checked_input_account_root": _root("w2a-account"),
+        "checked_closure_root": _root("closed-input"),
+        "checked_plan_account_root": _root("plan-account"),
+        "plan_value_root": _root("plan"),
+        "checked_transition_root": _root("checked-transition"),
+        "checked_disposition_root": _root("consumer-account"),
+    }
+    values.update(overrides)
+    return TimelineCheckedTransitionSourceAccountRoots(**values)
+
+def _account(
+    members: tuple[TimelineHistoryInputTerminal, ...] | None = None,
+    residuals: tuple[TimelineHistoryInputTerminal, ...] | None = None,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    return TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=_AFFECTING,
+        affected_work_id=_AFFECTED,
+        member_terminals=(
+            members
+            if members is not None
+            else (_committed(), _benign(), _exclusion(), _unresolved())
+        ),
+        account_residual_terminals=(
+            residuals
+            if residuals is not None
+            else (_unresolved(_K.W2A_UPSTREAM_RESIDUAL, tag="r"),)
+        ),
+        source_account_roots=_roots(),
+    )
+
+# --- terminal carriers: rejection/freedom pairs -------------------------------
+
+
+def test_committed_terminal_derives_identity_facts_and_roots() -> None:
+    terminal = _committed()
+    assert type(terminal) is TimelineCommittedVersionInput
+    assert terminal.landed_section_root == terminal.landed_section.snapshot_root
+    facts = terminal.candidate_facts
+    assert type(facts) is TimelineContributionCandidateFacts
+    assert facts.effective == _INSTANT
+    assert facts.enacted == "" and facts.expires == ""
+    assert facts.variant_kind == "permanent"
+    assert facts.source_representation is (
+        TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE
+    )
+    assert facts.operation_sequence == 0
+    assert facts.applicability_count == 0
+    assert facts.snapshot_ownership == "complete_subtree"
+    assert len(facts.content_hash) == 64
+    # Identity facts change the intrinsic occurrence identity ...
+    changed = _committed(transition_instant="2026-02-01")
+    assert changed.contribution_occurrence_root != terminal.contribution_occurrence_root
+    # ... evidence roots do not, though the terminal root still records them.
+    evidence = _committed(transition_check_root=_root("other-check"))
+    assert evidence.contribution_occurrence_root == terminal.contribution_occurrence_root
+    assert evidence.terminal_root != terminal.terminal_root
+    content = _committed(landed_section=_snapshot(_section("3", "other")))
+    assert content.contribution_occurrence_root == terminal.contribution_occurrence_root
+    assert content.candidate_facts.content_hash != facts.content_hash
+    # The committed terminal carries no origin, producer, role, or receipt.
+    field_names = set(TimelineCommittedVersionInput.__slots__)
+    for forbidden in (
+        "replay_origin",
+        "origin_root",
+        "contribution_producer_root",
+        "producer_root",
+        "output_role",
+        "output_key",
+        "receipt",
+    ):
+        assert forbidden not in field_names
+    assert terminal.authorizes_mutation is False
+    assert terminal.replay_authorized is False
+    assert terminal.grants_execution_permit is False
+    assert terminal.executes_operations is False
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        {"source_terminal_kind": _K.REPLACE_BENIGN_HEAD_PRESERVED},
+        {"landed_section": _snapshot(_section("4"))},
+        {"landed_section": _section("3")},
+        {"returned_afterstate_root": _root("other-after")},
+        {"resolved_target_path": ()},
+        {"resolved_target_path": (("section", " 3"),)},
+        {"transition_instant": "2026-1-26"},
+        {"state_revision": -1},
+        {"source_member_order": "0"},
+        {"profile_id": " "},
+        {"affected_work_id": ""},
+        {"plan_member_ref": "member"},
+    ),
+)
+def test_committed_terminal_rejects_one_mutation_per_arm(mutation: dict[str, object]) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        _committed(**mutation)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        {"source_terminal_kind": _K.REPLACE_SUCCESSOR_INPUT},
+        {"idempotence_account_root": "proof"},
+        {"resolved_target_path": (("section",),)},
+        {"transition_instant": ""},
+        {"state_revision": 1.0},
+    ),
+)
+def test_benign_terminal_rejects_one_mutation_per_arm(mutation: dict[str, object]) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        _benign(**mutation)
+
+
+def test_benign_and_exclusion_terminals_are_zero_output_and_derive_roots() -> None:
+    benign = _benign()
+    exclusion = _exclusion()
+    assert type(benign) is TimelineBenignNoWriteInput
+    assert type(exclusion) is TimelineProvedExclusionInput
+    assert benign.terminal_root != exclusion.terminal_root
+    assert _exclusion(source_terminal_kind=_K.EXCLUDED_HISTORY_DOMAIN).terminal_root != (
+        exclusion.terminal_root
+    )
+    for carrier in (benign, exclusion):
+        assert carrier.authorizes_mutation is False
+        assert carrier.replay_authorized is False
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        {"source_terminal_kind": _K.UNAVAILABLE_FIXED_DATE_FACT},
+        {"exclusion_relation_root": None},
+        {"source_member_order": -2},
+        {"affecting_work_id": None},
+    ),
+)
+def test_exclusion_terminal_rejects_one_mutation_per_arm(mutation: dict[str, object]) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        _exclusion(**mutation)
+
+
+@pytest.mark.parametrize("kind", _UNRESOLVED_KINDS)
+def test_unresolved_terminal_presence_follows_the_kind(
+    kind: TimelineHistoryInputSourceTerminalKind,
+) -> None:
+    terminal = _unresolved(kind)
+    assert type(terminal) is TimelineRequiredEffectUnresolvedInput
+    assert (terminal.compiled_occurrence_root is not None) == (kind in _WITH_OCCURRENCE)
+    assert (terminal.plan_member_ref is not None) == (kind in _WITH_PLAN)
+    assert (type(terminal.scope) is ExactInfluenceScope) == (kind in _WITH_OCCURRENCE)
+    assert (type(terminal.activation) is KnownEffectiveInstant) == (kind in _WITH_PLAN)
+    influence = derive_timeline_required_effect_influence(terminal)
+    assert type(influence) is TimelineRequiredEffectInfluence
+    assert influence.history_input_terminal_root == terminal.terminal_root
+    assert influence.discharge is TimelineInfluenceDischarge.UNDISCHARGED
+    assert influence.scope == terminal.scope
+    assert influence.activation == terminal.activation
+
+
+@pytest.mark.parametrize(
+    ("kind", "mutation"),
+    (
+        (_K.W2A_NON_POSITIVE_MEMBER, {"compiled_occurrence_root": _root("x")}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"plan_member_ref": None}),
+        (_K.UNAVAILABLE_FIXED_DATE_FACT, {"plan_member_ref": _root("m")}),
+        (_K.W2A_NON_POSITIVE_MEMBER, {"scope": ExactInfluenceScope(write_region=(("section", "1"),), dependency_paths=())}),
+        (_K.UNAVAILABLE_FIXED_DATE_FACT, {"activation": KnownEffectiveInstant(value=_INSTANT)}),
+        (_K.REPLACE_ATTEMPT_WITHHELD, {"activation": UnknownEffectiveInstant()}),
+        (_K.REPLACE_ATTEMPT_WITHHELD, {"scope": UnknownInfluenceScope()}),
+        (_K.INVALID_BOUNDARY_INPUT, {"outer_result_reason": "closed_input_unavailable"}),
+        (_K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN, {"outer_result_reason": None}),
+        (_K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN, {"plan_member_ref": _root("m")}),
+        (_K.W2A_UPSTREAM_RESIDUAL, {"input_owner_ref": _root("owner")}),
+        (_K.W2A_UPSTREAM_RESIDUAL, {"source_member_order": 0}),
+        (_K.W2A_NON_POSITIVE_MEMBER, {"input_owner_ref": None}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"reason_codes": ()}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"reason_codes": ("",)}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"affecting_work_id": None}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"upstream_unresolved_root": "root"}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"source_terminal_kind": _K.REPLACE_SUCCESSOR_INPUT}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"scope": (("section", "1"),)}),
+        (_K.REPLACE_ATTEMPT_REJECTED, {"activation": _INSTANT}),
+    ),
+)
+def test_unresolved_terminal_rejects_one_mutation_per_arm(
+    kind: TimelineHistoryInputSourceTerminalKind,
+    mutation: dict[str, object],
+) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        _unresolved(kind, overrides=mutation)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ("2026-13-01", "2026-1-1", "", "20260101", 20260101),
+)
+def test_known_instant_and_scope_reject_non_canonical_values(value: object) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        KnownEffectiveInstant(value=value)  # ty: ignore[invalid-argument-type]
+    with pytest.raises((TypeError, ValueError)):
+        ExactInfluenceScope(write_region=(), dependency_paths=())
+    with pytest.raises((TypeError, ValueError)):
+        ExactInfluenceScope(write_region=(("section", "1"),), dependency_paths=("",))
+
+
+@pytest.mark.parametrize("kind", tuple(_K))
+def test_invalid_or_unreadable_arm_admits_no_first_profile_kind(
+    kind: TimelineHistoryInputSourceTerminalKind,
+) -> None:
+    with pytest.raises(ValueError, match="not admitted"):
+        TimelineInvalidOrUnreadableInput(
+            profile_id=_PROFILE,
+            source_terminal_kind=kind,
+            input_unit_ref=_root("slot"),
+            affected_work_id=_AFFECTED,
+            detail="unreadable",
+        )
+
+
+# --- account: staged denominator, canonical order, anchors -------------------
+
+
+def test_account_derives_every_count_and_conserves_the_staged_denominator() -> None:
+    account = _account()
+    assert type(account) is TimelineCheckedTransitionHistoryInputAccount
+    assert account.member_terminal_count == 4
+    assert account.account_residual_terminal_count == 1
+    assert account.history_input_terminal_count == 5
+    assert account.committed_version_terminal_count == 1
+    assert account.benign_no_write_terminal_count == 1
+    assert account.proved_exclusion_terminal_count == 1
+    assert account.unresolved_required_effect_terminal_count == 2
+    assert account.invalid_or_unreadable_terminal_count == 0
+    assert account.history_input_terminal_count == (
+        account.committed_version_terminal_count
+        + account.benign_no_write_terminal_count
+        + account.proved_exclusion_terminal_count
+        + account.unresolved_required_effect_terminal_count
+        + account.invalid_or_unreadable_terminal_count
+    )
+    assert account.candidate_count == account.committed_version_terminal_count
+    assert account.produced_timeline_occurrence_count == account.committed_version_terminal_count
+    assert account.influence_count == account.unresolved_required_effect_terminal_count
+    assert account.all_other_terminal_successor_count == 0
+    assert type(account.influence_account) is TimelineRequiredEffectInfluenceAccount
+    assert account.influence_account.influence_count == 2
+    assert len(account.contribution_occurrence_roots) == 1
+    assert account.replay_authorized is False
+    assert account.authorizes_mutation is False
+
+
+def test_account_root_is_order_independent_and_constructor_requires_canonical_order() -> None:
+    members = (_committed(), _benign(), _exclusion(), _unresolved())
+    residuals = (
+        _unresolved(_K.W2A_UPSTREAM_RESIDUAL, tag="r1"),
+        _unresolved(_K.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL, tag="r2"),
+    )
+    forward = _account(members, residuals)
+    backward = _account(tuple(reversed(members)), tuple(reversed(residuals)))
+    assert forward.history_input_account_root == backward.history_input_account_root
+    assert forward.influence_account.influence_account_root == (
+        backward.influence_account.influence_account_root
+    )
+    assert forward.member_terminals == backward.member_terminals
+    canonical = forward.member_terminals
+    with pytest.raises(ValueError, match="canonical order"):
+        TimelineCheckedTransitionHistoryInputAccount(
+            profile_id=_PROFILE,
+            affecting_work_id=_AFFECTING,
+            affected_work_id=_AFFECTED,
+            member_terminals=tuple(reversed(canonical)),
+            account_residual_terminals=forward.account_residual_terminals,
+            source_account_roots=_roots(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("members", "residuals", "match"),
+    (
+        ((_committed(), _committed()), (), "duplicate terminal"),
+        (
+            (_committed(), _committed(transition_check_root=_root("other"))),
+            (),
+            "duplicate",
+        ),
+        ((_unresolved(_K.W2A_UPSTREAM_RESIDUAL),), (), "wrong stage"),
+        ((), (_unresolved(),), "wrong stage"),
+        ((_committed(affected_work_id="2000/1"),), (), "affected work"),
+        ((_committed(affecting_work_id="2000/1"),), (), "affecting work"),
+        ((_committed(profile_id="other.profile"),), (), "profile"),
+    ),
+)
+def test_account_rejects_one_mutation_per_relation(
+    members: tuple[TimelineHistoryInputTerminal, ...],
+    residuals: tuple[TimelineHistoryInputTerminal, ...],
+    match: str,
+) -> None:
+    with pytest.raises((TypeError, ValueError), match=match):
+        _account(members, residuals)
+
+
+def test_account_rejects_foreign_species_and_bad_roots() -> None:
+    with pytest.raises(TypeError):
+        _account((object(),), ())  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="present together"):
+        _roots(checked_disposition_root=None)
+    with pytest.raises(ValueError, match="produced plan value"):
+        _roots(plan_value_root=None)
+    assert type(_roots(plan_value_root=None, checked_transition_root=None, checked_disposition_root=None)) is (
+        TimelineCheckedTransitionSourceAccountRoots
+    )
+
+
+# --- CORE-1 checker -------------------------------------------------------------
+
+
+def test_core_checker_agrees_with_a_well_formed_account() -> None:
+    account = _account()
+    result = check_timeline_complete_history_input_account(account)
+    assert type(result) is TimelineCompleteHistoryInputAgreement
+    assert result.history_input_account_root == account.history_input_account_root
+    assert result.history_input_terminal_count == 5
+    assert result.committed_version_terminal_count == 1
+    assert result.influence_count == 2
+    assert result.replay_authorized is False
+
+
+def _tampered(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+    field_name: str,
+    value: object,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    tampered = copy.copy(account)
+    object.__setattr__(tampered, field_name, value)
+    return tampered
+
+
+def _tampered_member(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+    index: int,
+    field_name: str,
+    value: object,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    terminal = copy.copy(account.member_terminals[index])
+    object.__setattr__(terminal, field_name, value)
+    members = list(account.member_terminals)
+    members[index] = terminal
+    return _tampered(account, "member_terminals", tuple(members))
+
+
+def _facts_with(
+    facts: TimelineContributionCandidateFacts,
+    field_name: str,
+    value: object,
+) -> TimelineContributionCandidateFacts:
+    forged = copy.copy(facts)
+    object.__setattr__(forged, field_name, value)
+    return forged
+
+
+def _committed_index(account: TimelineCheckedTransitionHistoryInputAccount) -> int:
+    return next(
+        index
+        for index, terminal in enumerate(account.member_terminals)
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+
+
+def _unresolved_index(account: TimelineCheckedTransitionHistoryInputAccount) -> int:
+    return next(
+        index
+        for index, terminal in enumerate(account.member_terminals)
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+
+
+def test_core_checker_rejects_species_count_identity_root_and_anchor_corruption() -> None:
+    account = _account()
+    code = TimelineCompleteHistoryInputDisagreementCode
+    committed = _committed_index(account)
+    unresolved = _unresolved_index(account)
+    cases: tuple[tuple[str, object, TimelineCompleteHistoryInputDisagreementCode], ...] = (
+        ("species", object(), code.SPECIES),
+        ("count", _tampered(account, "committed_version_terminal_count", 2), code.COUNT),
+        ("cardinality", _tampered(account, "all_other_terminal_successor_count", 1), code.COUNT),
+        ("account_root", _tampered(account, "history_input_account_root", _root("forged")), code.ROOT),
+        (
+            "population_root",
+            _tampered(account, "member_terminal_population_root", _root("forged")),
+            code.ROOT,
+        ),
+        (
+            # The terminal root binds the intrinsic identity, so a bare forge
+            # is caught by root recomputation first; the re-rooted forge below
+            # reaches the identity recomputation itself.
+            "identity_under_root",
+            _tampered_member(account, committed, "contribution_occurrence_root", _root("forged")),
+            code.ROOT,
+        ),
+        (
+            "terminal_root",
+            _tampered_member(account, committed, "terminal_root", _root("forged")),
+            code.ROOT,
+        ),
+        (
+            "anchor",
+            _tampered_member(account, committed, "affected_work_id", "2000/1"),
+            code.ANCHOR,
+        ),
+        (
+            "order",
+            _tampered(account, "member_terminals", tuple(reversed(account.member_terminals))),
+            code.ROOT,
+        ),
+        (
+            "stage",
+            _tampered(
+                account,
+                "member_terminals",
+                (*account.member_terminals, *account.account_residual_terminals),
+            ),
+            code.COUNT,
+        ),
+        (
+            "candidate_facts",
+            _tampered_member(
+                account,
+                committed,
+                "candidate_facts",
+                _facts_with(
+                    account.member_terminals[committed].candidate_facts,  # ty: ignore[unresolved-attribute]
+                    "operation_sequence",
+                    9,
+                ),
+            ),
+            code.CANDIDATE_FACTS,
+        ),
+        (
+            "activation",
+            _tampered_member(account, unresolved, "activation", UnknownEffectiveInstant()),
+            code.ROOT,
+        ),
+        (
+            "influence",
+            _tampered(
+                account,
+                "influence_account",
+                TimelineRequiredEffectInfluenceAccount(affected_work_id=_AFFECTED, influences=()),
+            ),
+            code.COUNT,
+        ),
+        (
+            "contribution_roots",
+            _tampered(account, "contribution_occurrence_roots", ()),
+            code.IDENTITY,
+        ),
+        (
+            "postcondition",
+            _tampered_member(account, committed, "returned_afterstate_root", _root("other")),
+            code.ROOT,
+        ),
+    )
+    for label, corrupted, expected_code in cases:
+        result = check_timeline_complete_history_input_account(corrupted)  # ty: ignore[invalid-argument-type]
+        assert type(result) is TimelineCompleteHistoryInputDisagreement, label
+        assert result.code is expected_code, (label, result)
+
+
+def test_core_checker_identity_recomputation_catches_a_rerooted_forge() -> None:
+    account = _account()
+    committed = _committed_index(account)
+    forged_terminal = copy.copy(account.member_terminals[committed])
+    object.__setattr__(forged_terminal, "contribution_occurrence_root", _root("forged"))
+    object.__setattr__(
+        forged_terminal,
+        "terminal_root",
+        timeline_results._recompute_terminal_root(forged_terminal),
+    )
+    members = list(account.member_terminals)
+    members[committed] = forged_terminal
+    corrupted = _tampered(account, "member_terminals", tuple(members))
+    result = check_timeline_complete_history_input_account(corrupted)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.IDENTITY
+
+
+def test_core_checker_candidate_facts_recomputation_is_independent() -> None:
+    account = _account()
+    committed = _committed_index(account)
+    terminal = account.member_terminals[committed]
+    assert type(terminal) is TimelineCommittedVersionInput
+    forged_facts = copy.copy(terminal.candidate_facts)
+    object.__setattr__(forged_facts, "content_hash", "0" * 64)
+    object.__setattr__(
+        forged_facts,
+        "facts_root",
+        timeline_results._recompute_candidate_facts_root(forged_facts),
+    )
+    forged_terminal = copy.copy(terminal)
+    object.__setattr__(forged_terminal, "candidate_facts", forged_facts)
+    object.__setattr__(
+        forged_terminal,
+        "terminal_root",
+        timeline_results._recompute_terminal_root(forged_terminal),
+    )
+    members = list(account.member_terminals)
+    members[committed] = forged_terminal
+    corrupted = _tampered(account, "member_terminals", tuple(members))
+    result = check_timeline_complete_history_input_account(corrupted)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.CANDIDATE_FACTS
+
+
+@pytest.mark.parametrize(
+    ("helper", "field_name", "target"),
+    (
+        ("_recompute_contribution_occurrence_root", "contribution_occurrence_root", "committed"),
+        ("_recompute_terminal_root", "terminal_root", "committed"),
+        ("_recompute_terminal_root", "terminal_root", "unresolved"),
+    ),
+)
+def test_core_checker_guard_removal_meta(
+    monkeypatch: pytest.MonkeyPatch,
+    helper: str,
+    field_name: str,
+    target: str,
+) -> None:
+    """Removing the recomputation guard lets the forged root pass: the guard is live."""
+
+    account = _account()
+    index = _committed_index(account) if target == "committed" else _unresolved_index(account)
+    forged = _root("forged")
+    corrupted = _tampered_member(account, index, field_name, forged)
+    if field_name == "terminal_root":
+        # Keep the population roots and account root coherent with the forged
+        # terminal root so the only remaining detector is the recomputation.
+        members = corrupted.member_terminals
+        population_root = timeline_identity_hash(
+            {
+                "schema": "timeline.history_input_terminal_population.internal.v1",
+                "stage": "member",
+                "count": len(members),
+                "terminal_roots": [terminal.terminal_root for terminal in members],
+            }
+        )
+        corrupted = _tampered(corrupted, "member_terminal_population_root", population_root)
+        influences = tuple(
+            sorted(
+                (
+                    derive_timeline_required_effect_influence(terminal)
+                    for terminal in members
+                    if type(terminal) is TimelineRequiredEffectUnresolvedInput
+                ),
+                key=lambda influence: influence.history_input_terminal_root,
+            )
+        )
+        residual_influences = tuple(
+            derive_timeline_required_effect_influence(terminal)
+            for terminal in corrupted.account_residual_terminals
+            if type(terminal) is TimelineRequiredEffectUnresolvedInput
+        )
+        influence_account = TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=_AFFECTED,
+            influences=tuple(
+                sorted(
+                    (*influences, *residual_influences),
+                    key=lambda influence: influence.history_input_terminal_root,
+                )
+            ),
+        )
+        corrupted = _tampered(corrupted, "influence_account", influence_account)
+    else:
+        contribution_roots = tuple(
+            terminal.contribution_occurrence_root
+            for terminal in corrupted.member_terminals
+            if type(terminal) is TimelineCommittedVersionInput
+        )
+        corrupted = _tampered(corrupted, "contribution_occurrence_roots", contribution_roots)
+        forged_terminal = corrupted.member_terminals[index]
+        object.__setattr__(
+            forged_terminal,
+            "terminal_root",
+            timeline_results._recompute_terminal_root(forged_terminal),
+        )
+        population_root = timeline_identity_hash(
+            {
+                "schema": "timeline.history_input_terminal_population.internal.v1",
+                "stage": "member",
+                "count": len(corrupted.member_terminals),
+                "terminal_roots": [t.terminal_root for t in corrupted.member_terminals],
+            }
+        )
+        corrupted = _tampered(corrupted, "member_terminal_population_root", population_root)
+    account_root = timeline_identity_hash(
+        {
+            "schema": corrupted.schema,
+            "profile_id": corrupted.profile_id,
+            "affecting_work_id": corrupted.affecting_work_id,
+            "affected_work_id": corrupted.affected_work_id,
+            "member_terminal_count": corrupted.member_terminal_count,
+            "account_residual_terminal_count": corrupted.account_residual_terminal_count,
+            "committed_version_terminal_count": corrupted.committed_version_terminal_count,
+            "benign_no_write_terminal_count": corrupted.benign_no_write_terminal_count,
+            "proved_exclusion_terminal_count": corrupted.proved_exclusion_terminal_count,
+            "unresolved_required_effect_terminal_count": (
+                corrupted.unresolved_required_effect_terminal_count
+            ),
+            "invalid_or_unreadable_terminal_count": corrupted.invalid_or_unreadable_terminal_count,
+            "member_terminal_population_root": corrupted.member_terminal_population_root,
+            "account_residual_terminal_population_root": (
+                corrupted.account_residual_terminal_population_root
+            ),
+            "contribution_occurrence_roots": list(corrupted.contribution_occurrence_roots),
+            "influence_account_root": corrupted.influence_account.influence_account_root,
+            "source_account_roots_root": corrupted.source_account_roots.roots_root,
+        }
+    )
+    corrupted = _tampered(corrupted, "history_input_account_root", account_root)
+    guarded = check_timeline_complete_history_input_account(corrupted)
+    assert type(guarded) is TimelineCompleteHistoryInputDisagreement
+    original = getattr(timeline_results, helper)
+
+    def neutralized(terminal: object, *args: object, **kwargs: object) -> str:
+        if terminal is corrupted.member_terminals[index]:
+            return forged
+        return original(terminal, *args, **kwargs)
+
+    # Rebinding the module global does not reach the checker: identity
+    # helpers are captured at definition time, so a call-time rebinding
+    # cannot remove the guard.
+    monkeypatch.setattr(timeline_results, helper, neutralized)
+    assert type(check_timeline_complete_history_input_account(corrupted)) is (
+        TimelineCompleteHistoryInputDisagreement
+    )
+    monkeypatch.undo()
+    # Only an explicit substitution at the private checker cut removes the
+    # guard.  The public CORE-1 entry point exposes no checker-replacement
+    # parameter.
+    timeline_results._check_complete_history_input_account_or_raise(
+        corrupted,
+        **{helper: neutralized},
+    )
+
+
+# --- CORE-2 producer derivation ---------------------------------------------------
+
+
+def test_committed_terminal_derives_a_real_undeclared_producer() -> None:
+    terminal = _committed()
+    derivation = derive_committed_contribution_version_producer(terminal)
+    assert type(derivation) is TimelineCommittedContributionProducerDerivation
+    producer = derivation.producer
+    assert type(producer) is CommittedContributionVersionProducer
+    assert producer.contribution_occurrence_root == terminal.contribution_occurrence_root
+    assert producer.producer_root == timeline_identity_hash(
+        {
+            "schema": "timeline.committed_contribution_version_producer.internal.v1",
+            "contribution_occurrence_root": terminal.contribution_occurrence_root,
+        }
+    )
+    # Landed content and evidence do not enter the producer.
+    other = derive_committed_contribution_version_producer(
+        _committed(landed_section=_snapshot(_section("3", "other")), transition_check_root=_root("x"))
+    )
+    assert other.producer.producer_root == producer.producer_root
+    # A forged intrinsic identity is refused before any producer exists.
+    forged = copy.copy(terminal)
+    object.__setattr__(forged, "contribution_occurrence_root", _root("forged"))
+    with pytest.raises(ValueError, match="does not recompute"):
+        derive_committed_contribution_version_producer(forged)
+    with pytest.raises(TypeError):
+        derive_committed_contribution_version_producer(_benign())  # ty: ignore[invalid-argument-type]
+    # The producer stays undeclared: the serving denominator refuses it.
+    with pytest.raises(ValueError, match="exactly empty"):
+        TimelineDeclaredProducerPopulation(
+            base=(),
+            operation=(),
+            temporal_event=(),
+            migration=(),
+            committed_contribution=(producer,),
+        )
+
+
+def test_account_derives_exactly_one_producer_per_committed_terminal() -> None:
+    account = _account(
+        (
+            _committed(),
+            _committed(
+                input_unit_ref=_root("occ-9"),
+                compiled_occurrence_root=_root("occ-9"),
+                plan_member_ref=_root("member-9"),
+                resolved_target_path=(("section", "9"),),
+                landed_section=_snapshot(_section("9")),
+                source_member_order=1,
+                state_revision=1,
+            ),
+        ),
+        (),
+    )
+    derivations = derive_committed_contribution_version_producers(account)
+    assert len(derivations) == 2
+    assert len({item.producer.producer_root for item in derivations}) == 2
+    with pytest.raises(TypeError):
+        derive_committed_contribution_version_producers(object())  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="does not derive"):
+        TimelineCommittedContributionProducerDerivation(
+            contribution_occurrence_root=_root("other"),
+            producer=derivations[0].producer,
+        )
+
+
+# --- PIT-1 pure activation relation ---------------------------------------------
+
+
+def _query(
+    instant: str = _INSTANT,
+    path: tuple[tuple[str, str], ...] | None = (("section", "9"),),
+    work: str = _AFFECTED,
+    query_type: TimelineInfluenceQueryType = TimelineInfluenceQueryType.GOVERNING,
+) -> TimelineInfluenceQuery:
+    return TimelineInfluenceQuery(
+        affected_work_id=work,
+        instant=instant,
+        query_type=query_type,
+        requested_path=path,
+    )
+
+
+def test_known_instant_activates_on_and_after_and_unknown_activates_every_query() -> None:
+    known = derive_timeline_required_effect_influence(_unresolved())
+    unknown = derive_timeline_required_effect_influence(_unresolved(_K.UNAVAILABLE_FIXED_DATE_FACT))
+    classify = classify_timeline_required_effect_influence
+    active = TimelineInfluenceActivation.ACTIVE
+    inactive = TimelineInfluenceActivation.INACTIVE
+    assert classify(influence=known, query=_query("2026-01-25")) is inactive
+    assert classify(influence=known, query=_query("2026-01-26")) is active
+    assert classify(influence=known, query=_query("2026-01-27")) is active
+    assert classify(influence=known, query=_query("2026-01-27", query_type=TimelineInfluenceQueryType.IN_FORCE)) is active
+    assert classify(influence=unknown, query=_query("1900-01-01")) is active
+
+
+def test_exact_scope_narrows_by_prefix_and_unknown_scope_covers_the_work() -> None:
+    exact = derive_timeline_required_effect_influence(_unresolved())
+    unknown_scope = derive_timeline_required_effect_influence(_unresolved(_K.W2A_NON_POSITIVE_MEMBER))
+    dependent = derive_timeline_required_effect_influence(
+        _unresolved(
+            overrides={
+                "scope": ExactInfluenceScope(
+                    write_region=(("section", "9"),),
+                    dependency_paths=("section:1",),
+                )
+            }
+        )
+    )
+    classify = classify_timeline_required_effect_influence
+    active = TimelineInfluenceActivation.ACTIVE
+    inactive = TimelineInfluenceActivation.INACTIVE
+    assert classify(influence=exact, query=_query(path=(("section", "9"), ("subsection", "1")))) is active
+    assert classify(influence=exact, query=_query(path=(("section", "8"),))) is inactive
+    assert classify(influence=exact, query=_query(path=None)) is active
+    assert classify(influence=unknown_scope, query=_query(path=(("section", "8"),))) is active
+    assert classify(influence=dependent, query=_query(path=(("section", "8"),))) is active
+    with pytest.raises(ValueError, match="different affected works"):
+        classify(influence=exact, query=_query(work="2000/1"))
+    with pytest.raises(TypeError):
+        classify(influence=object(), query=_query())  # ty: ignore[invalid-argument-type]
+
+
+def test_influence_account_classification_lists_active_roots_only() -> None:
+    account = _account()
+    classification = classify_timeline_required_effect_influence_account(
+        account=account.influence_account,
+        query=_query("2026-01-25", path=(("section", "8"),)),
+    )
+    # The residual influence has an unknown instant and scope and is always
+    # active; the rejected attempt is pre-instant and out of scope.
+    assert classification.activation is TimelineInfluenceActivation.ACTIVE
+    assert len(classification.active_influence_roots) == 1
+    everything = classify_timeline_required_effect_influence_account(
+        account=account.influence_account,
+        query=_query(path=None),
+    )
+    assert len(everything.active_influence_roots) == 2
+    with pytest.raises(ValueError, match="different affected works"):
+        classify_timeline_required_effect_influence_account(
+            account=account.influence_account,
+            query=_query(work="2000/1"),
+        )
+    with pytest.raises(ValueError, match="unique"):
+        TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=_AFFECTED,
+            influences=(account.influence_account.influences[0],) * 2,
+        )
+
+
+# --- determinism ------------------------------------------------------------------
+
+
+def test_account_roots_are_stable_across_python_hash_seeds() -> None:
+    repository = Path(__file__).resolve().parents[1]
+    script = (
+        "from tests.test_timeline_history_input_account import _account\n"
+        "account = _account()\n"
+        "print(account.history_input_account_root)\n"
+        "print(account.influence_account.influence_account_root)\n"
+        "print('|'.join(account.contribution_occurrence_roots))\n"
+        "print('|'.join(t.terminal_root for t in account.member_terminals))\n"
+    )
+    outputs: list[str] = []
+    for seed in ("1", "17", "random"):
+        environment = dict(os.environ)
+        environment["PYTHONHASHSEED"] = seed
+        environment["PYTHONPATH"] = str(repository)
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            check=True,
+            capture_output=True,
+            cwd=repository,
+            env=environment,
+            text=True,
+        )
+        outputs.append(completed.stdout)
+    assert len(set(outputs)) == 1, outputs
+    assert outputs[0].count("sha256:") >= 7
+
+
+# --- no-frontend pin ---------------------------------------------------------------
+
+
+def test_core_history_input_region_imports_no_frontend() -> None:
+    source = Path(timeline_results.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            assert node.module is not None
+            assert not node.module.startswith("lawvm.finland"), node.module
+            assert not node.module.startswith("lawvm.uk"), node.module
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith("lawvm.finland"), alias.name
+    for name in (
+        "TimelineCommittedVersionInput",
+        "TimelineBenignNoWriteInput",
+        "TimelineProvedExclusionInput",
+        "TimelineRequiredEffectUnresolvedInput",
+        "TimelineInvalidOrUnreadableInput",
+        "TimelineCheckedTransitionHistoryInputAccount",
+        "TimelineRequiredEffectInfluence",
+        "TimelineRequiredEffectInfluenceAccount",
+        "check_timeline_complete_history_input_account",
+    ):
+        assert hasattr(timeline_results, name), name

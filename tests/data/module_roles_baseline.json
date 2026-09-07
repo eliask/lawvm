@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 124,
+    "dead": 125,
     "live": 1634,
-    "test_only_live": 103
+    "test_only_live": 104
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 309,
-    "in_scope": 547
+    "cold": 311,
+    "in_scope": 549
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -36,6 +36,7 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
+    "lawvm.finland.checked_transition_history_ingress_check",
     "lawvm.finland.cited_scope_stage",
     "lawvm.finland.e2_index_checker",
     "lawvm.finland.e2_parity_disposition",
@@ -174,6 +175,7 @@
     "lawvm.core.resource_budget.protocol",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
+    "lawvm.finland.checked_transition_history_ingress",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -714,6 +716,8 @@
     "lawvm.finland.canonical_budget_line_registry": false,
     "lawvm.finland.chapter_seed": true,
     "lawvm.finland.chapter_seed_targets": true,
+    "lawvm.finland.checked_transition_history_ingress": false,
+    "lawvm.finland.checked_transition_history_ingress_check": false,
     "lawvm.finland.citation_routing": true,
     "lawvm.finland.cited_scope_artifact": false,
     "lawvm.finland.cited_scope_stage": false,

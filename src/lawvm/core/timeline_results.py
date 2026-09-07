@@ -1,16 +1,41 @@
-"""Shared timeline/materialization result carriers."""
+"""Shared timeline/materialization result carriers.
 
+Checked-transition history input (Core-neutral, non-serving)
+-------------------------------------------------------------
+
+The tail of this module owns the Core-neutral history-input algebra that a
+frontend adapter releases after its own receiving check.  The relations it
+establishes are exactly:
+
+| Relation | Actual inputs | Obligation | Typed outcome |
+| --- | --- | --- | --- |
+| CORE-1 closed-account closure | one deeply owned ``TimelineCheckedTransitionHistoryInputAccount`` | exact species, intrinsic identities, staged counts, canonical roots, affected-work anchors, explicit known/unknown instant and scope, origin-independent candidate facts, singleton output cardinality, absence of operation-shaped or permission-shaped data | ``TimelineCompleteHistoryInputAgreement`` or ``TimelineCompleteHistoryInputDisagreement`` |
+| CORE-2 committed terminal to producer | one ``TimelineCommittedVersionInput`` | recompute the intrinsic contribution occurrence identity, then derive exactly one ``CommittedContributionVersionProducer`` whose root is a function of that identity only | ``TimelineCommittedContributionProducerDerivation``; no producer population is declared and nothing is written |
+| PIT-1 (pure relation only) | one influence and one exact query | known instant activates on/after; unknown instant activates every query of the affected work; exact scope narrows by path prefix; unknown scope covers the affected work | ``TimelineInfluenceActivation`` |
+
+The committed terminal is the single semantic owner of the positive facts.
+It carries no write origin, producer root, ``ProvisionVersion`` candidate,
+output role, output subject, ``OutputKey``, workspace handle, final
+coordinate, or receipt; those relations wait for their own owners.  Every
+count, identity, and root below is derived (``init=False``); a caller
+supplies no count, root, completeness boolean, policy, or authority bit.
+Nothing in this region is reached by ``compile_timelines_ex`` or any
+workspace writer: it is non-serving and mints no replay authority.
+"""
+
+import datetime
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum, StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, final, get_args
+from typing import TYPE_CHECKING, ClassVar, Literal, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
+    TIMELINE_SNAPSHOT_OWNERSHIP_VALUES,
     IRNode,
     IRStatute,
     LegalAddress,
@@ -21,6 +46,8 @@ from lawvm.core.ir import (
     ScopePredicate,
     build_legal_operation_without_scope_confidence,
 )
+from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.promotion_chain_carriers.execution_subject import (
@@ -3952,3 +3979,2886 @@ class TimelineCompilationResult:
             },
             processing_status=status,
         )
+
+
+# ---------------------------------------------------------------------------
+# Checked-transition history input: Core-neutral terminal union, complete
+# staged account, CORE-1 closed-account checker, CORE-2 producer derivation,
+# and required-effect influence carriers with the pure activation relation.
+#
+# This region is additive and non-serving.  It imports nothing from any
+# frontend, is not reached by ``compile_timelines_ex`` or ``TimelineMapWorkspace``,
+# constructs no ``ProvisionVersion``, ``ProvisionWriteOrigin``, output subject,
+# ``OutputKey``, or receipt, and mints no replay authority.
+# ---------------------------------------------------------------------------
+
+from lawvm.core.timeline_occurrence import (  # noqa: E402
+    _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA,
+    CommittedContributionVersionProducer,
+)
+
+TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA = (
+    "timeline.checked_transition_history_input_account.internal.v1"
+)
+TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_RULE_ID = (
+    "timeline.checked_transition_history_input_account.v1"
+)
+_TIMELINE_HISTORY_INPUT_TERMINAL_SCHEMA = (
+    "timeline.history_input_terminal.internal.v1"
+)
+_TIMELINE_CONTRIBUTION_OCCURRENCE_SCHEMA = (
+    "timeline.contribution_occurrence.internal.v1"
+)
+_TIMELINE_CONTRIBUTION_CANDIDATE_FACTS_SCHEMA = (
+    "timeline.contribution_candidate_facts.internal.v1"
+)
+_TIMELINE_HISTORY_INPUT_POPULATION_SCHEMA = (
+    "timeline.history_input_terminal_population.internal.v1"
+)
+_TIMELINE_CHECKED_TRANSITION_SOURCE_ROOTS_SCHEMA = (
+    "timeline.checked_transition_source_account_roots.internal.v1"
+)
+_TIMELINE_REQUIRED_EFFECT_INFLUENCE_SCHEMA = (
+    "timeline.required_effect_influence.internal.v1"
+)
+_TIMELINE_REQUIRED_EFFECT_INFLUENCE_ACCOUNT_SCHEMA = (
+    "timeline.required_effect_influence_account.internal.v1"
+)
+_TIMELINE_COMPLETE_HISTORY_INPUT_CHECK_SCHEMA = (
+    "timeline.complete_history_input_check.internal.v1"
+)
+_TIMELINE_COMMITTED_CONTRIBUTION_PRODUCER_DERIVATION_SCHEMA = (
+    "timeline.committed_contribution_producer_derivation.internal.v1"
+)
+_TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
+    "timeline.required_effect_influence_account_classification.internal.v1"
+)
+_CONTRIBUTION_SNAPSHOT_OWNERSHIP = "complete_subtree"
+_CONTRIBUTION_VARIANT_KIND = "permanent"
+
+
+class TimelineHistoryInputSourceTerminalKind(Enum):
+    """Closed source-kind discriminator for one checked-transition history input.
+
+    These names classify history inputs; none is an executable transition
+    command and the enum carries no permission.  Membership of a kind in one
+    terminal species is fixed by the closed relation tables below.
+    """
+
+    REPLACE_SUCCESSOR_INPUT = "replace_successor_input"
+    REPLACE_BENIGN_HEAD_PRESERVED = "replace_benign_head_preserved"
+    REPLACE_ATTEMPT_REJECTED = "replace_attempt_rejected"
+    REPLACE_ATTEMPT_WITHHELD = "replace_attempt_withheld"
+    REPLACE_ATTEMPT_UNAVAILABLE = "replace_attempt_unavailable"
+    REPLACE_ATTEMPT_CONTRADICTED = "replace_attempt_contradicted"
+    EXCLUDED_HISTORY_DOMAIN = "excluded_history_domain"
+    EXCLUDED_APPLICABILITY = "excluded_applicability"
+    UNAVAILABLE_FIXED_DATE_FACT = "unavailable_fixed_date_fact"
+    CONTRADICTED_FIXED_DATE_FACT = "contradicted_fixed_date_fact"
+    INVALID_BOUNDARY_INPUT = "invalid_boundary_input"
+    W2A_NON_POSITIVE_MEMBER = "w2a_non_positive_member"
+    UNREADABLE_NON_POSITIVE_MEMBER_SLOT = "unreadable_non_positive_member_slot"
+    W2A_UPSTREAM_RESIDUAL = "w2a_upstream_residual"
+    UNREADABLE_UPSTREAM_RESIDUAL_SLOT = "unreadable_upstream_residual_slot"
+    W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL = "w2b_account_only_closure_residual"
+    W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL = "w2c_account_only_transition_residual"
+    W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN = (
+        "w2b_included_occurrence_without_produced_plan"
+    )
+
+
+_K = TimelineHistoryInputSourceTerminalKind
+_COMMITTED_VERSION_KINDS = frozenset({_K.REPLACE_SUCCESSOR_INPUT})
+_BENIGN_NO_WRITE_KINDS = frozenset({_K.REPLACE_BENIGN_HEAD_PRESERVED})
+_PROVED_EXCLUSION_KINDS = frozenset(
+    {_K.EXCLUDED_HISTORY_DOMAIN, _K.EXCLUDED_APPLICABILITY}
+)
+_REPLACE_ATTEMPT_NEGATIVE_KINDS = frozenset(
+    {
+        _K.REPLACE_ATTEMPT_REJECTED,
+        _K.REPLACE_ATTEMPT_WITHHELD,
+        _K.REPLACE_ATTEMPT_UNAVAILABLE,
+        _K.REPLACE_ATTEMPT_CONTRADICTED,
+    }
+)
+_PLAN_CLOSURE_NEGATIVE_KINDS = frozenset(
+    {
+        _K.UNAVAILABLE_FIXED_DATE_FACT,
+        _K.CONTRADICTED_FIXED_DATE_FACT,
+        _K.INVALID_BOUNDARY_INPUT,
+    }
+)
+_UNRESOLVED_REQUIRED_EFFECT_KINDS = frozenset(
+    {
+        *_REPLACE_ATTEMPT_NEGATIVE_KINDS,
+        *_PLAN_CLOSURE_NEGATIVE_KINDS,
+        _K.W2A_NON_POSITIVE_MEMBER,
+        _K.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
+        _K.W2A_UPSTREAM_RESIDUAL,
+        _K.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+        _K.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
+        _K.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+        _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN,
+    }
+)
+# The invalid-or-unreadable arm is declared by the closed union but no
+# first-profile source kind populates it: malformed bodies, checker
+# disagreements, and implementation faults stay in their fail-loud channels.
+_INVALID_OR_UNREADABLE_KINDS: frozenset[TimelineHistoryInputSourceTerminalKind] = (
+    frozenset()
+)
+_ACCOUNT_RESIDUAL_STAGE_KINDS = frozenset(
+    {
+        _K.W2A_UPSTREAM_RESIDUAL,
+        _K.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+        _K.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
+        _K.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+    }
+)
+_MEMBER_STAGE_KINDS = frozenset(
+    kind for kind in _K if kind not in _ACCOUNT_RESIDUAL_STAGE_KINDS
+)
+# Per-kind presence table for unresolved terminals: a fact is present iff the
+# kind is in the set.  Presence is derived from the kind, never caller-chosen.
+_UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE = frozenset(
+    {
+        *_REPLACE_ATTEMPT_NEGATIVE_KINDS,
+        *_PLAN_CLOSURE_NEGATIVE_KINDS,
+        _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN,
+    }
+)
+_UNRESOLVED_KINDS_WITH_PLAN_MEMBER = _REPLACE_ATTEMPT_NEGATIVE_KINDS
+_UNRESOLVED_KINDS_WITH_TRANSITION_OUTCOME = _REPLACE_ATTEMPT_NEGATIVE_KINDS
+_UNRESOLVED_KINDS_WITH_OUTER_RESULT_REASON = frozenset(
+    {_K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN}
+)
+_UNRESOLVED_KINDS_WITH_EXACT_SCOPE = _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE
+_UNRESOLVED_KINDS_WITH_KNOWN_INSTANT = _REPLACE_ATTEMPT_NEGATIVE_KINDS
+_UNRESOLVED_KINDS_WITH_INPUT_OWNER = frozenset(
+    {*_UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE, _K.W2A_NON_POSITIVE_MEMBER}
+)
+_UNRESOLVED_KINDS_WITH_SOURCE_MEMBER_ORDER = _UNRESOLVED_KINDS_WITH_INPUT_OWNER
+
+
+def _require_canonical_path(
+    value: tuple[tuple[str, str], ...],
+    name: str,
+) -> tuple[tuple[str, str], ...]:
+    if type(value) is not tuple or not value:
+        raise ValueError(f"{name} must be a non-empty exact path tuple")
+    for index, step in enumerate(value):
+        if type(step) is not tuple or len(step) != 2:
+            raise TypeError(f"{name}[{index}] must be an exact (kind, label) pair")
+        kind, label = step
+        if type(kind) is not str or not kind.strip() or kind != kind.strip():
+            raise TypeError(f"{name}[{index}] kind must be non-blank canonical text")
+        if type(label) is not str or label != label.strip():
+            raise TypeError(f"{name}[{index}] label must be canonical text")
+    return value
+
+
+def _path_wire(path: tuple[tuple[str, str], ...]) -> list[list[str]]:
+    return [[kind, label] for kind, label in path]
+
+
+def _require_iso_date(
+    value: JsonValue,
+    name: str,
+    _require_text: Callable[..., str] = _require_text,
+) -> str:
+    typed = _require_text(value, name)
+    if len(typed) != 10:
+        raise ValueError(f"{name} must be an exact YYYY-MM-DD date")
+    try:
+        parsed = datetime.date.fromisoformat(typed)
+    except ValueError as error:
+        raise ValueError(f"{name} must be an exact YYYY-MM-DD date") from error
+    if parsed.isoformat() != typed:
+        raise ValueError(f"{name} must be an exact YYYY-MM-DD date")
+    return typed
+
+
+def _require_non_negative_int(value: JsonValue, name: str) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a non-negative int")
+    return value
+
+
+def _require_kind(
+    value: TimelineHistoryInputSourceTerminalKind,
+    allowed: frozenset[TimelineHistoryInputSourceTerminalKind],
+    name: str,
+) -> TimelineHistoryInputSourceTerminalKind:
+    if type(value) is not TimelineHistoryInputSourceTerminalKind:
+        raise TypeError(f"{name} must be an exact TimelineHistoryInputSourceTerminalKind")
+    if value not in allowed:
+        raise ValueError(f"{name} {value.value!r} is not admitted by this terminal species")
+    return value
+
+
+def _require_reason_codes(value: tuple[str, ...], name: str) -> tuple[str, ...]:
+    if type(value) is not tuple or not value:
+        raise ValueError(f"{name} must be a non-empty exact tuple")
+    for index, code in enumerate(value):
+        if type(code) is not str or not code.strip() or code != code.strip():
+            raise TypeError(f"{name}[{index}] must be non-blank canonical text")
+    return value
+
+
+def _require_content_hash(value: JsonValue, name: str) -> str:
+    if type(value) is not str or len(value) != 64 or any(
+        char not in "0123456789abcdef" for char in value
+    ):
+        raise ValueError(f"{name} must be a lowercase sha256 hex digest")
+    return value
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class KnownEffectiveInstant:
+    """Exact ISO-date instant on and after which an influence is active.
+
+    Independent semantic value: ``value``.  Nothing is derived; it carries no
+    scope, work, or permission.
+    """
+
+    value: str
+
+    def __post_init__(
+        self,
+        _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+    ) -> None:
+        _require_date(self.value, "KnownEffectiveInstant.value")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class UnknownEffectiveInstant:
+    """Explicitly unknown activation instant.
+
+    An unknown instant activates for every query of the affected work.  It is
+    a closed variant, never ``None`` and never an empty string.
+    """
+
+
+TimelineEffectiveInstantActivation = KnownEffectiveInstant | UnknownEffectiveInstant
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactInfluenceScope:
+    """Exact write region plus opaque upstream dependency coordinates.
+
+    Independent semantic values: ``write_region`` (canonical path) and
+    ``dependency_paths`` (opaque upstream text coordinates that Core does not
+    interpret).  A non-empty dependency list widens activation to the whole
+    affected work because Core owns no codec for those coordinates.
+    """
+
+    write_region: tuple[tuple[str, str], ...]
+    dependency_paths: tuple[str, ...]
+
+    def __post_init__(
+        self,
+        _require_path: Callable[
+            [tuple[tuple[str, str], ...], str], tuple[tuple[str, str], ...]
+        ] = _require_canonical_path,
+    ) -> None:
+        _require_path(self.write_region, "ExactInfluenceScope.write_region")
+        if type(self.dependency_paths) is not tuple:
+            raise TypeError("ExactInfluenceScope.dependency_paths must be an exact tuple")
+        for index, path in enumerate(self.dependency_paths):
+            if type(path) is not str or not path.strip():
+                raise TypeError(
+                    f"ExactInfluenceScope.dependency_paths[{index}] must be non-blank text"
+                )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class UnknownInfluenceScope:
+    """Explicitly unknown scope: the influence covers the whole affected work."""
+
+
+TimelineInfluenceScope = ExactInfluenceScope | UnknownInfluenceScope
+
+
+def _activation_wire(
+    activation: TimelineEffectiveInstantActivation,
+) -> dict[str, WireValue]:
+    if type(activation) is KnownEffectiveInstant:
+        return {"kind": "known", "value": activation.value}
+    if type(activation) is UnknownEffectiveInstant:
+        return {"kind": "unknown", "value": None}
+    raise TypeError(
+        "activation must be an exact KnownEffectiveInstant or UnknownEffectiveInstant"
+    )
+
+
+def _scope_wire(
+    scope: TimelineInfluenceScope,
+    _project_path: Callable[[tuple[tuple[str, str], ...]], list[list[str]]] = _path_wire,
+) -> dict[str, WireValue]:
+    if type(scope) is ExactInfluenceScope:
+        return {
+            "kind": "exact",
+            "write_region": _project_path(scope.write_region),
+            "dependency_paths": list(scope.dependency_paths),
+        }
+    if type(scope) is UnknownInfluenceScope:
+        return {"kind": "unknown", "write_region": None, "dependency_paths": None}
+    raise TypeError("scope must be an exact ExactInfluenceScope or UnknownInfluenceScope")
+
+
+class TimelineContributionSourceRepresentation(Enum):
+    """Closed statement of how a committed contribution represents its source.
+
+    The first profile carries no lossless ``OperationSource``; the candidate's
+    ``source`` is the ruled empty representation and the source work lives in
+    ``affecting_work_id``.
+    """
+
+    ABSENT_OPERATION_SOURCE = "absent_operation_source"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineContributionCandidateFacts:
+    """Origin-independent ``ProvisionVersion`` facts for one committed terminal.
+
+    Four-way field freedom: every field here is DERIVED by
+    ``TimelineCommittedVersionInput`` from its admitted terminal facts and the
+    fixed first-profile policy; nothing is independently supplied and nothing
+    references an origin, producer, role, subject, key, or receipt.  The
+    constructor is public only so the CORE-1 checker can recompute the same
+    value; it rejects any value outside the fixed profile.
+    """
+
+    effective: str
+    enacted: str
+    expires: str
+    variant_kind: str
+    source_representation: TimelineContributionSourceRepresentation
+    operation_sequence: int
+    applicability_count: int
+    content_hash: str
+    snapshot_ownership: str
+    facts_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+        _require_hash: Callable[[JsonValue, str], str] = _require_content_hash,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_CONTRIBUTION_CANDIDATE_FACTS_SCHEMA,
+    ) -> None:
+        _require_date(self.effective, "TimelineContributionCandidateFacts.effective")
+        if type(self.enacted) is not str or self.enacted != "":
+            raise ValueError(
+                "TimelineContributionCandidateFacts.enacted is the fixed empty absence"
+            )
+        if type(self.expires) is not str or self.expires != "":
+            raise ValueError(
+                "TimelineContributionCandidateFacts.expires is fixed empty by profile"
+            )
+        if type(self.variant_kind) is not str or (
+            self.variant_kind != _CONTRIBUTION_VARIANT_KIND
+        ):
+            raise ValueError(
+                "TimelineContributionCandidateFacts.variant_kind is fixed permanent"
+            )
+        if type(self.source_representation) is not TimelineContributionSourceRepresentation:
+            raise TypeError(
+                "TimelineContributionCandidateFacts.source_representation must be exact"
+            )
+        _require_int(
+            self.operation_sequence,
+            "TimelineContributionCandidateFacts.operation_sequence",
+        )
+        if type(self.applicability_count) is not int or self.applicability_count != 0:
+            raise ValueError(
+                "TimelineContributionCandidateFacts.applicability_count is fixed zero"
+            )
+        _require_hash(self.content_hash, "TimelineContributionCandidateFacts.content_hash")
+        if (
+            type(self.snapshot_ownership) is not str
+            or self.snapshot_ownership != _CONTRIBUTION_SNAPSHOT_OWNERSHIP
+            or self.snapshot_ownership not in TIMELINE_SNAPSHOT_OWNERSHIP_VALUES
+        ):
+            raise ValueError(
+                "TimelineContributionCandidateFacts.snapshot_ownership is fixed "
+                "complete_subtree"
+            )
+        object.__setattr__(
+            self,
+            "facts_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "effective": self.effective,
+                    "enacted": self.enacted,
+                    "expires": self.expires,
+                    "variant_kind": self.variant_kind,
+                    "source_representation": self.source_representation.value,
+                    "operation_sequence": self.operation_sequence,
+                    "applicability_count": self.applicability_count,
+                    "content_hash": self.content_hash,
+                    "snapshot_ownership": self.snapshot_ownership,
+                }
+            ),
+        )
+
+
+def _contribution_occurrence_root(
+    *,
+    profile_id: str,
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind,
+    compiled_occurrence_root: str,
+    plan_value_root: str,
+    plan_member_ref: str,
+    checked_transition_outcome_root: str,
+    affecting_work_id: str,
+    affected_work_id: str,
+    resolved_target_path: tuple[tuple[str, str], ...],
+    transition_instant: str,
+    state_revision: int,
+    source_member_order: int,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _project_path: Callable[[tuple[tuple[str, str], ...]], list[list[str]]] = _path_wire,
+    _schema: str = _TIMELINE_CONTRIBUTION_OCCURRENCE_SCHEMA,
+) -> str:
+    """Intrinsic contribution occurrence identity (§4.1/§4.3).
+
+    Landed content, source-witness evidence, checker agreements, account
+    roots, workspace handles, list coordinates, and final map positions do
+    not enter this identity.
+    """
+
+    return _identity_hash(
+        {
+            "schema": _schema,
+            "profile_id": profile_id,
+            "source_terminal_kind": source_terminal_kind.value,
+            "compiled_occurrence_root": compiled_occurrence_root,
+            "plan_value_root": plan_value_root,
+            "plan_member_ref": plan_member_ref,
+            "checked_transition_outcome_root": checked_transition_outcome_root,
+            "affecting_work_id": affecting_work_id,
+            "affected_work_id": affected_work_id,
+            "resolved_target_path": _project_path(resolved_target_path),
+            "transition_instant": transition_instant,
+            "state_revision": state_revision,
+            "source_member_order": source_member_order,
+        }
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedVersionInput:
+    """One checked committed-version terminal: the single positive owner.
+
+    Four-way field freedom:
+
+    * Independent semantic values: the detached ``landed_section`` snapshot is
+      a separately supplied immutable value; it is never synthesized from any
+      root.
+    * Jointly constrained: occurrence, plan member, affecting/affected work,
+      canonical target, instant, transition outcome, pre-attempt revision,
+      source order, returned afterstate, checked postcondition, and landed
+      content must satisfy the frontend's FI joins; this carrier requires the
+      Core-visible joins (target/landed-node agreement, postcondition equal to
+      returned afterstate).
+    * Derived (``init=False``): ``landed_section_root``,
+      ``contribution_occurrence_root`` (intrinsic identity),
+      ``candidate_facts`` (origin-independent), and ``terminal_root``.
+    * Independent evidence that may disagree: ``transition_check_root`` and
+      ``disposition_root`` are retained evidence roots; they enter the
+      terminal root but never the intrinsic occurrence identity.
+
+    The terminal carries NO write origin, producer root, candidate root,
+    output role, output subject, ``OutputKey``, workspace handle, final
+    coordinate, or receipt.
+    """
+
+    profile_id: str
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    input_unit_ref: str
+    input_owner_ref: str
+    compiled_occurrence_root: str
+    plan_value_root: str
+    plan_member_ref: str
+    checked_transition_outcome_root: str
+    transition_check_root: str
+    disposition_root: str
+    affecting_work_id: str
+    affected_work_id: str
+    resolved_target_path: tuple[tuple[str, str], ...]
+    transition_instant: str
+    state_revision: int
+    source_member_order: int
+    landed_section: ImmutableIRStateSnapshot
+    checked_postcondition_root: str
+    returned_afterstate_root: str
+    landed_section_root: str = field(init=False)
+    contribution_occurrence_root: str = field(init=False)
+    candidate_facts: TimelineContributionCandidateFacts = field(init=False)
+    terminal_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _require_path: Callable[
+            [tuple[tuple[str, str], ...], str], tuple[tuple[str, str], ...]
+        ] = _require_canonical_path,
+        _require_kind: Callable[..., TimelineHistoryInputSourceTerminalKind] = (
+            _require_kind
+        ),
+        _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
+        _occurrence_root: Callable[..., str] = _contribution_occurrence_root,
+        _facts_type: type[TimelineContributionCandidateFacts] = (
+            TimelineContributionCandidateFacts
+        ),
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_HISTORY_INPUT_TERMINAL_SCHEMA,
+    ) -> None:
+        name = "TimelineCommittedVersionInput"
+        _require_text(self.profile_id, f"{name}.profile_id")
+        _require_kind(
+            self.source_terminal_kind,
+            _COMMITTED_VERSION_KINDS,
+            f"{name}.source_terminal_kind",
+        )
+        for field_name, value in (
+            ("input_unit_ref", self.input_unit_ref),
+            ("input_owner_ref", self.input_owner_ref),
+            ("compiled_occurrence_root", self.compiled_occurrence_root),
+            ("plan_value_root", self.plan_value_root),
+            ("plan_member_ref", self.plan_member_ref),
+            ("checked_transition_outcome_root", self.checked_transition_outcome_root),
+            ("transition_check_root", self.transition_check_root),
+            ("disposition_root", self.disposition_root),
+            ("checked_postcondition_root", self.checked_postcondition_root),
+            ("returned_afterstate_root", self.returned_afterstate_root),
+        ):
+            _require_root(value, f"{name}.{field_name}")
+        _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        _require_path(self.resolved_target_path, f"{name}.resolved_target_path")
+        _require_date(self.transition_instant, f"{name}.transition_instant")
+        _require_int(self.state_revision, f"{name}.state_revision")
+        _require_int(self.source_member_order, f"{name}.source_member_order")
+        if type(self.landed_section) is not ImmutableIRStateSnapshot:
+            raise TypeError(f"{name}.landed_section must be an exact ImmutableIRStateSnapshot")
+        if self.landed_section.snapshot_root != self.landed_section.recompute_root():
+            raise ValueError(f"{name}.landed_section root does not recompute")
+        landed = self.landed_section.to_ir_node()
+        target_kind, target_label = self.resolved_target_path[-1]
+        landed_label = landed.label if landed.label is not None else ""
+        if landed.kind.value != target_kind or landed_label != target_label:
+            raise ValueError(
+                f"{name}.landed_section is not the node named by the exact target path"
+            )
+        if self.checked_postcondition_root != self.returned_afterstate_root:
+            raise ValueError(
+                f"{name}.checked_postcondition_root must equal the returned afterstate root"
+            )
+        object.__setattr__(self, "landed_section_root", self.landed_section.snapshot_root)
+        object.__setattr__(
+            self,
+            "contribution_occurrence_root",
+            _occurrence_root(
+                profile_id=self.profile_id,
+                source_terminal_kind=self.source_terminal_kind,
+                compiled_occurrence_root=self.compiled_occurrence_root,
+                plan_value_root=self.plan_value_root,
+                plan_member_ref=self.plan_member_ref,
+                checked_transition_outcome_root=self.checked_transition_outcome_root,
+                affecting_work_id=self.affecting_work_id,
+                affected_work_id=self.affected_work_id,
+                resolved_target_path=self.resolved_target_path,
+                transition_instant=self.transition_instant,
+                state_revision=self.state_revision,
+                source_member_order=self.source_member_order,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "candidate_facts",
+            _facts_type(
+                effective=self.transition_instant,
+                enacted="",
+                expires="",
+                variant_kind=_CONTRIBUTION_VARIANT_KIND,
+                source_representation=(
+                    TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE
+                ),
+                operation_sequence=self.source_member_order,
+                applicability_count=0,
+                content_hash=_content_hash(landed),
+                snapshot_ownership=_CONTRIBUTION_SNAPSHOT_OWNERSHIP,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "terminal_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "species": "committed_version",
+                    "profile_id": self.profile_id,
+                    "source_terminal_kind": self.source_terminal_kind.value,
+                    "input_unit_ref": self.input_unit_ref,
+                    "input_owner_ref": self.input_owner_ref,
+                    "contribution_occurrence_root": self.contribution_occurrence_root,
+                    "transition_check_root": self.transition_check_root,
+                    "disposition_root": self.disposition_root,
+                    "landed_section_root": self.landed_section_root,
+                    "checked_postcondition_root": self.checked_postcondition_root,
+                    "returned_afterstate_root": self.returned_afterstate_root,
+                    "candidate_facts_root": self.candidate_facts.facts_root,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineBenignNoWriteInput:
+    """One independently proved benign no-write terminal (zero versions).
+
+    Four-way field freedom: every join fact is jointly constrained by the
+    frontend FI relations; ``idempotence_account_root`` is retained evidence;
+    ``terminal_root`` is derived.  The terminal yields no candidate and no
+    influence; it carries a known instant and an exact write region.
+    """
+
+    profile_id: str
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    input_unit_ref: str
+    input_owner_ref: str
+    compiled_occurrence_root: str
+    plan_value_root: str
+    plan_member_ref: str
+    checked_transition_outcome_root: str
+    transition_check_root: str
+    disposition_root: str
+    idempotence_account_root: str
+    affecting_work_id: str
+    affected_work_id: str
+    resolved_target_path: tuple[tuple[str, str], ...]
+    transition_instant: str
+    state_revision: int
+    source_member_order: int
+    terminal_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _require_path: Callable[
+            [tuple[tuple[str, str], ...], str], tuple[tuple[str, str], ...]
+        ] = _require_canonical_path,
+        _require_kind: Callable[..., TimelineHistoryInputSourceTerminalKind] = (
+            _require_kind
+        ),
+        _project_path: Callable[[tuple[tuple[str, str], ...]], list[list[str]]] = (
+            _path_wire
+        ),
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_HISTORY_INPUT_TERMINAL_SCHEMA,
+    ) -> None:
+        name = "TimelineBenignNoWriteInput"
+        _require_text(self.profile_id, f"{name}.profile_id")
+        _require_kind(
+            self.source_terminal_kind,
+            _BENIGN_NO_WRITE_KINDS,
+            f"{name}.source_terminal_kind",
+        )
+        for field_name, value in (
+            ("input_unit_ref", self.input_unit_ref),
+            ("input_owner_ref", self.input_owner_ref),
+            ("compiled_occurrence_root", self.compiled_occurrence_root),
+            ("plan_value_root", self.plan_value_root),
+            ("plan_member_ref", self.plan_member_ref),
+            ("checked_transition_outcome_root", self.checked_transition_outcome_root),
+            ("transition_check_root", self.transition_check_root),
+            ("disposition_root", self.disposition_root),
+            ("idempotence_account_root", self.idempotence_account_root),
+        ):
+            _require_root(value, f"{name}.{field_name}")
+        _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        _require_path(self.resolved_target_path, f"{name}.resolved_target_path")
+        _require_date(self.transition_instant, f"{name}.transition_instant")
+        _require_int(self.state_revision, f"{name}.state_revision")
+        _require_int(self.source_member_order, f"{name}.source_member_order")
+        object.__setattr__(
+            self,
+            "terminal_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "species": "benign_no_write",
+                    "profile_id": self.profile_id,
+                    "source_terminal_kind": self.source_terminal_kind.value,
+                    "input_unit_ref": self.input_unit_ref,
+                    "input_owner_ref": self.input_owner_ref,
+                    "compiled_occurrence_root": self.compiled_occurrence_root,
+                    "plan_value_root": self.plan_value_root,
+                    "plan_member_ref": self.plan_member_ref,
+                    "checked_transition_outcome_root": (
+                        self.checked_transition_outcome_root
+                    ),
+                    "transition_check_root": self.transition_check_root,
+                    "disposition_root": self.disposition_root,
+                    "idempotence_account_root": self.idempotence_account_root,
+                    "affecting_work_id": self.affecting_work_id,
+                    "affected_work_id": self.affected_work_id,
+                    "resolved_target_path": _project_path(self.resolved_target_path),
+                    "transition_instant": self.transition_instant,
+                    "state_revision": self.state_revision,
+                    "source_member_order": self.source_member_order,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineProvedExclusionInput:
+    """One checked history-domain or applicability exclusion (zero versions).
+
+    A proved exclusion is the only first-profile nonblocking zero-output
+    terminal; it carries an affected-work anchor but no activation and no
+    scope because nothing is required of the affected work.
+    ``exclusion_relation_root`` is retained evidence; ``terminal_root`` is
+    derived.
+    """
+
+    profile_id: str
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    input_unit_ref: str
+    input_owner_ref: str
+    compiled_occurrence_root: str
+    exclusion_relation_root: str
+    affecting_work_id: str
+    affected_work_id: str
+    source_member_order: int
+    terminal_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _require_kind: Callable[..., TimelineHistoryInputSourceTerminalKind] = (
+            _require_kind
+        ),
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_HISTORY_INPUT_TERMINAL_SCHEMA,
+    ) -> None:
+        name = "TimelineProvedExclusionInput"
+        _require_text(self.profile_id, f"{name}.profile_id")
+        _require_kind(
+            self.source_terminal_kind,
+            _PROVED_EXCLUSION_KINDS,
+            f"{name}.source_terminal_kind",
+        )
+        for field_name, value in (
+            ("input_unit_ref", self.input_unit_ref),
+            ("input_owner_ref", self.input_owner_ref),
+            ("compiled_occurrence_root", self.compiled_occurrence_root),
+            ("exclusion_relation_root", self.exclusion_relation_root),
+        ):
+            _require_root(value, f"{name}.{field_name}")
+        _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        _require_int(self.source_member_order, f"{name}.source_member_order")
+        object.__setattr__(
+            self,
+            "terminal_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "species": "proved_exclusion",
+                    "profile_id": self.profile_id,
+                    "source_terminal_kind": self.source_terminal_kind.value,
+                    "input_unit_ref": self.input_unit_ref,
+                    "input_owner_ref": self.input_owner_ref,
+                    "compiled_occurrence_root": self.compiled_occurrence_root,
+                    "exclusion_relation_root": self.exclusion_relation_root,
+                    "affecting_work_id": self.affecting_work_id,
+                    "affected_work_id": self.affected_work_id,
+                    "source_member_order": self.source_member_order,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRequiredEffectUnresolvedInput:
+    """One unresolved required-effect terminal (zero versions, one influence).
+
+    Presence of the optional join facts is a function of ``source_terminal_kind``
+    (see the per-kind presence table), never a caller choice: a compiled
+    occurrence, plan member, transition outcome, outer result reason, exact
+    scope, and known instant are each required for exactly the kinds that own
+    them and rejected for every other kind.  ``upstream_unresolved_root`` is
+    the exact upstream coordinate that keeps the unit's owner visible.
+    ``terminal_root`` is derived.  The affected work is never unknown.
+    """
+
+    profile_id: str
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    input_unit_ref: str
+    input_owner_ref: str | None
+    source_member_order: int | None
+    affected_work_id: str
+    affecting_work_id: str | None
+    compiled_occurrence_root: str | None
+    plan_member_ref: str | None
+    checked_transition_outcome_root: str | None
+    outer_result_reason: str | None
+    upstream_unresolved_root: str
+    scope: TimelineInfluenceScope
+    activation: TimelineEffectiveInstantActivation
+    reason_codes: tuple[str, ...]
+    terminal_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _require_kind: Callable[..., TimelineHistoryInputSourceTerminalKind] = (
+            _require_kind
+        ),
+        _require_reasons: Callable[[tuple[str, ...], str], tuple[str, ...]] = (
+            _require_reason_codes
+        ),
+        _project_scope: Callable[[TimelineInfluenceScope], dict[str, WireValue]] = (
+            _scope_wire
+        ),
+        _project_activation: Callable[
+            [TimelineEffectiveInstantActivation], dict[str, WireValue]
+        ] = _activation_wire,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_HISTORY_INPUT_TERMINAL_SCHEMA,
+    ) -> None:
+        name = "TimelineRequiredEffectUnresolvedInput"
+        _require_text(self.profile_id, f"{name}.profile_id")
+        kind = _require_kind(
+            self.source_terminal_kind,
+            _UNRESOLVED_REQUIRED_EFFECT_KINDS,
+            f"{name}.source_terminal_kind",
+        )
+        _require_root(self.input_unit_ref, f"{name}.input_unit_ref")
+        _require_root(self.upstream_unresolved_root, f"{name}.upstream_unresolved_root")
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        if self.affecting_work_id is not None:
+            _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        for field_name, value, owners in (
+            ("input_owner_ref", self.input_owner_ref, _UNRESOLVED_KINDS_WITH_INPUT_OWNER),
+            (
+                "compiled_occurrence_root",
+                self.compiled_occurrence_root,
+                _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE,
+            ),
+            ("plan_member_ref", self.plan_member_ref, _UNRESOLVED_KINDS_WITH_PLAN_MEMBER),
+            (
+                "checked_transition_outcome_root",
+                self.checked_transition_outcome_root,
+                _UNRESOLVED_KINDS_WITH_TRANSITION_OUTCOME,
+            ),
+        ):
+            if (value is not None) != (kind in owners):
+                raise ValueError(
+                    f"{name}.{field_name} presence does not follow the kind {kind.value!r}"
+                )
+            if value is not None:
+                _require_root(value, f"{name}.{field_name}")
+        if (self.source_member_order is not None) != (
+            kind in _UNRESOLVED_KINDS_WITH_SOURCE_MEMBER_ORDER
+        ):
+            raise ValueError(
+                f"{name}.source_member_order presence does not follow the kind {kind.value!r}"
+            )
+        if self.source_member_order is not None:
+            _require_int(self.source_member_order, f"{name}.source_member_order")
+        if (self.outer_result_reason is not None) != (
+            kind in _UNRESOLVED_KINDS_WITH_OUTER_RESULT_REASON
+        ):
+            raise ValueError(
+                f"{name}.outer_result_reason presence does not follow the kind {kind.value!r}"
+            )
+        if self.outer_result_reason is not None:
+            _require_text(self.outer_result_reason, f"{name}.outer_result_reason")
+        if kind in _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE and (
+            self.affecting_work_id is None
+        ):
+            raise ValueError(
+                f"{name}.affecting_work_id is required for the kind {kind.value!r}"
+            )
+        if type(self.scope) not in {ExactInfluenceScope, UnknownInfluenceScope}:
+            raise TypeError(f"{name}.scope must be an exact closed scope variant")
+        if (type(self.scope) is ExactInfluenceScope) != (
+            kind in _UNRESOLVED_KINDS_WITH_EXACT_SCOPE
+        ):
+            raise ValueError(
+                f"{name}.scope exactness does not follow the kind {kind.value!r}"
+            )
+        if type(self.activation) not in {KnownEffectiveInstant, UnknownEffectiveInstant}:
+            raise TypeError(f"{name}.activation must be an exact closed instant variant")
+        if (type(self.activation) is KnownEffectiveInstant) != (
+            kind in _UNRESOLVED_KINDS_WITH_KNOWN_INSTANT
+        ):
+            raise ValueError(
+                f"{name}.activation knowledge does not follow the kind {kind.value!r}"
+            )
+        _require_reasons(self.reason_codes, f"{name}.reason_codes")
+        object.__setattr__(
+            self,
+            "terminal_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "species": "required_effect_unresolved",
+                    "profile_id": self.profile_id,
+                    "source_terminal_kind": self.source_terminal_kind.value,
+                    "input_unit_ref": self.input_unit_ref,
+                    "input_owner_ref": self.input_owner_ref,
+                    "source_member_order": self.source_member_order,
+                    "affected_work_id": self.affected_work_id,
+                    "affecting_work_id": self.affecting_work_id,
+                    "compiled_occurrence_root": self.compiled_occurrence_root,
+                    "plan_member_ref": self.plan_member_ref,
+                    "checked_transition_outcome_root": (
+                        self.checked_transition_outcome_root
+                    ),
+                    "outer_result_reason": self.outer_result_reason,
+                    "upstream_unresolved_root": self.upstream_unresolved_root,
+                    "scope": _project_scope(self.scope),
+                    "activation": _project_activation(self.activation),
+                    "reason_codes": list(self.reason_codes),
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineInvalidOrUnreadableInput:
+    """Declared invalid-or-unreadable arm of the closed terminal union.
+
+    The union names this arm so the terminal algebra is closed, but no
+    first-profile source terminal kind populates it: W2A non-positive and
+    unreadable units, W2B unavailable/contradicted/invalid units, and all
+    account residuals are unresolved required-effect terminals, while
+    malformed bodies, checker disagreements, and implementation faults stay
+    in their fail-loud channels.  The constructor therefore rejects every
+    kind; the account's ``invalid_or_unreadable_terminal_count`` is zero by
+    construction rather than by convention.
+    """
+
+    profile_id: str
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    input_unit_ref: str
+    affected_work_id: str
+    detail: str
+    terminal_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_kind: Callable[..., TimelineHistoryInputSourceTerminalKind] = (
+            _require_kind
+        ),
+    ) -> None:
+        _require_kind(
+            self.source_terminal_kind,
+            _INVALID_OR_UNREADABLE_KINDS,
+            "TimelineInvalidOrUnreadableInput.source_terminal_kind",
+        )
+        raise RuntimeError(
+            "TimelineInvalidOrUnreadableInput admits no first-profile source kind"
+        )
+
+
+TimelineHistoryInputTerminal = (
+    TimelineCommittedVersionInput
+    | TimelineBenignNoWriteInput
+    | TimelineProvedExclusionInput
+    | TimelineRequiredEffectUnresolvedInput
+    | TimelineInvalidOrUnreadableInput
+)
+_HISTORY_INPUT_TERMINAL_TYPES: frozenset[type] = frozenset(
+    {
+        TimelineCommittedVersionInput,
+        TimelineBenignNoWriteInput,
+        TimelineProvedExclusionInput,
+        TimelineRequiredEffectUnresolvedInput,
+        TimelineInvalidOrUnreadableInput,
+    }
+)
+
+
+class TimelineInfluenceDischarge(Enum):
+    """Closed discharge state of one required-effect influence.
+
+    Every influence is blocking until a separately specified checked
+    discharge relation exists; none is specified here, so the only member is
+    ``UNDISCHARGED``.  There is no caller-authored ``blocking`` flag.
+    """
+
+    UNDISCHARGED = "undischarged"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRequiredEffectInfluence:
+    """Non-authorizing blocking influence for one unresolved terminal.
+
+    Four-way field freedom: every field is a projection of the exact
+    unresolved terminal (derived through
+    :func:`derive_timeline_required_effect_influence`); ``discharge`` is fixed
+    ``UNDISCHARGED``; ``influence_root`` is derived.  The influence writes no
+    version and classifies no query by itself; the pure activation relation
+    is :func:`classify_timeline_required_effect_influence`.
+    """
+
+    history_input_terminal_root: str
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    affected_work_id: str
+    affecting_work_id: str | None
+    compiled_occurrence_root: str | None
+    plan_member_ref: str | None
+    checked_transition_outcome_root: str | None
+    upstream_unresolved_root: str
+    scope: TimelineInfluenceScope
+    activation: TimelineEffectiveInstantActivation
+    reason_codes: tuple[str, ...]
+    discharge: TimelineInfluenceDischarge = TimelineInfluenceDischarge.UNDISCHARGED
+    influence_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _require_kind: Callable[..., TimelineHistoryInputSourceTerminalKind] = (
+            _require_kind
+        ),
+        _require_reasons: Callable[[tuple[str, ...], str], tuple[str, ...]] = (
+            _require_reason_codes
+        ),
+        _project_scope: Callable[[TimelineInfluenceScope], dict[str, WireValue]] = (
+            _scope_wire
+        ),
+        _project_activation: Callable[
+            [TimelineEffectiveInstantActivation], dict[str, WireValue]
+        ] = _activation_wire,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_REQUIRED_EFFECT_INFLUENCE_SCHEMA,
+    ) -> None:
+        name = "TimelineRequiredEffectInfluence"
+        _require_root(self.history_input_terminal_root, f"{name}.history_input_terminal_root")
+        _require_kind(
+            self.source_terminal_kind,
+            _UNRESOLVED_REQUIRED_EFFECT_KINDS,
+            f"{name}.source_terminal_kind",
+        )
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        if self.affecting_work_id is not None:
+            _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        for field_name, value in (
+            ("compiled_occurrence_root", self.compiled_occurrence_root),
+            ("plan_member_ref", self.plan_member_ref),
+            ("checked_transition_outcome_root", self.checked_transition_outcome_root),
+        ):
+            if value is not None:
+                _require_root(value, f"{name}.{field_name}")
+        _require_root(self.upstream_unresolved_root, f"{name}.upstream_unresolved_root")
+        if type(self.scope) not in {ExactInfluenceScope, UnknownInfluenceScope}:
+            raise TypeError(f"{name}.scope must be an exact closed scope variant")
+        if type(self.activation) not in {KnownEffectiveInstant, UnknownEffectiveInstant}:
+            raise TypeError(f"{name}.activation must be an exact closed instant variant")
+        _require_reasons(self.reason_codes, f"{name}.reason_codes")
+        if (
+            type(self.discharge) is not TimelineInfluenceDischarge
+            or self.discharge is not TimelineInfluenceDischarge.UNDISCHARGED
+        ):
+            raise ValueError(f"{name}.discharge is fixed UNDISCHARGED")
+        object.__setattr__(
+            self,
+            "influence_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "history_input_terminal_root": self.history_input_terminal_root,
+                    "source_terminal_kind": self.source_terminal_kind.value,
+                    "affected_work_id": self.affected_work_id,
+                    "affecting_work_id": self.affecting_work_id,
+                    "compiled_occurrence_root": self.compiled_occurrence_root,
+                    "plan_member_ref": self.plan_member_ref,
+                    "checked_transition_outcome_root": (
+                        self.checked_transition_outcome_root
+                    ),
+                    "upstream_unresolved_root": self.upstream_unresolved_root,
+                    "scope": _project_scope(self.scope),
+                    "activation": _project_activation(self.activation),
+                    "reason_codes": list(self.reason_codes),
+                    "discharge": self.discharge.value,
+                }
+            ),
+        )
+
+
+def derive_timeline_required_effect_influence(
+    terminal: TimelineRequiredEffectUnresolvedInput,
+    _terminal_type: type[TimelineRequiredEffectUnresolvedInput] = (
+        TimelineRequiredEffectUnresolvedInput
+    ),
+    _influence_type: type[TimelineRequiredEffectInfluence] = (
+        TimelineRequiredEffectInfluence
+    ),
+) -> TimelineRequiredEffectInfluence:
+    """Project exactly one influence from one unresolved terminal (FI-6/§8.1)."""
+
+    if type(terminal) is not _terminal_type:
+        raise TypeError(
+            "influence derivation requires an exact TimelineRequiredEffectUnresolvedInput"
+        )
+    return _influence_type(
+        history_input_terminal_root=terminal.terminal_root,
+        source_terminal_kind=terminal.source_terminal_kind,
+        affected_work_id=terminal.affected_work_id,
+        affecting_work_id=terminal.affecting_work_id,
+        compiled_occurrence_root=terminal.compiled_occurrence_root,
+        plan_member_ref=terminal.plan_member_ref,
+        checked_transition_outcome_root=terminal.checked_transition_outcome_root,
+        upstream_unresolved_root=terminal.upstream_unresolved_root,
+        scope=terminal.scope,
+        activation=terminal.activation,
+        reason_codes=terminal.reason_codes,
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRequiredEffectInfluenceAccount:
+    """Complete influence population for one affected work.
+
+    ``influences`` must be in ascending ``history_input_terminal_root`` order
+    (encoding order, not precedence) with unique terminal roots, so the
+    account root is independent of the order in which terminals were
+    presented.  ``influence_count`` and ``influence_account_root`` are derived.
+    """
+
+    affected_work_id: str
+    influences: tuple[TimelineRequiredEffectInfluence, ...]
+    influence_count: int = field(init=False)
+    influence_account_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_REQUIRED_EFFECT_INFLUENCE_ACCOUNT_SCHEMA,
+    ) -> None:
+        name = "TimelineRequiredEffectInfluenceAccount"
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        if type(self.influences) is not tuple or any(
+            type(influence) is not TimelineRequiredEffectInfluence
+            for influence in self.influences
+        ):
+            raise TypeError(f"{name}.influences must contain exact influences")
+        roots = [influence.history_input_terminal_root for influence in self.influences]
+        if roots != sorted(roots) or len(roots) != len(set(roots)):
+            raise ValueError(
+                f"{name}.influences must be unique and in ascending terminal-root order"
+            )
+        if any(
+            influence.affected_work_id != self.affected_work_id
+            for influence in self.influences
+        ):
+            raise ValueError(f"{name} influences must anchor the exact affected work")
+        object.__setattr__(self, "influence_count", len(self.influences))
+        object.__setattr__(
+            self,
+            "influence_account_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "affected_work_id": self.affected_work_id,
+                    "influence_count": len(self.influences),
+                    "influence_roots": [
+                        influence.influence_root for influence in self.influences
+                    ],
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedTransitionSourceAccountRoots:
+    """Retained evidence roots of the checked upstream stage accounts.
+
+    These are independent evidence that may disagree with the frontend
+    bodies; the frontend receiving checker joins them.  Core keeps them
+    visible in the account root without interpreting any preimage.  A
+    transition root and a disposition root are present together or absent
+    together (``None`` means the stage did not run because no produced plan
+    member reached it).
+    """
+
+    checked_input_account_root: str
+    checked_closure_root: str
+    checked_plan_account_root: str
+    plan_value_root: str | None
+    checked_transition_root: str | None
+    checked_disposition_root: str | None
+    roots_root: str = field(init=False)
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_CHECKED_TRANSITION_SOURCE_ROOTS_SCHEMA,
+    ) -> None:
+        name = "TimelineCheckedTransitionSourceAccountRoots"
+        for field_name, value in (
+            ("checked_input_account_root", self.checked_input_account_root),
+            ("checked_closure_root", self.checked_closure_root),
+            ("checked_plan_account_root", self.checked_plan_account_root),
+        ):
+            _require_root(value, f"{name}.{field_name}")
+        for field_name, value in (
+            ("plan_value_root", self.plan_value_root),
+            ("checked_transition_root", self.checked_transition_root),
+            ("checked_disposition_root", self.checked_disposition_root),
+        ):
+            if value is not None:
+                _require_root(value, f"{name}.{field_name}")
+        if (self.checked_transition_root is None) != (
+            self.checked_disposition_root is None
+        ):
+            raise ValueError(
+                f"{name} transition and disposition roots must be present together"
+            )
+        if self.checked_transition_root is not None and self.plan_value_root is None:
+            raise ValueError(f"{name} a transition root requires a produced plan value")
+        object.__setattr__(
+            self,
+            "roots_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "checked_input_account_root": self.checked_input_account_root,
+                    "checked_closure_root": self.checked_closure_root,
+                    "checked_plan_account_root": self.checked_plan_account_root,
+                    "plan_value_root": self.plan_value_root,
+                    "checked_transition_root": self.checked_transition_root,
+                    "checked_disposition_root": self.checked_disposition_root,
+                }
+            ),
+        )
+
+
+def _terminal_stage_kind(
+    terminal: TimelineHistoryInputTerminal,
+) -> TimelineHistoryInputSourceTerminalKind:
+    if type(terminal) not in _HISTORY_INPUT_TERMINAL_TYPES:
+        raise TypeError("history input terminal is outside the closed terminal union")
+    return terminal.source_terminal_kind
+
+
+@final
+@dataclass(
+    frozen=True,
+    slots=True,
+    kw_only=True,
+    match_args=False,
+)
+class TimelineHistoryInputTerminalOrderKey:
+    """Canonical encoding key; all fields are independent ordering values."""
+
+    unknown_order: int
+    source_member_order: int
+    source_terminal_kind: str
+    terminal_root: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineHistoryInputUnitKey:
+    """Intrinsic account-unit key; all fields are independent identity values."""
+
+    source_terminal_kind: str
+    input_unit_ref: str
+    input_owner_ref: str | None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+
+def _terminal_order_key(
+    terminal: TimelineHistoryInputTerminal,
+) -> TimelineHistoryInputTerminalOrderKey:
+    """Canonical encoding order: known source order first, then kind, then root.
+
+    The population is one stage's terminal tuple; the key is exact and the
+    terminal root is a complete tie-breaker because roots are unique.  This
+    order is encoding-only and never legal precedence.
+    """
+
+    order = _terminal_source_member_order(terminal)
+    if order is None:
+        return TimelineHistoryInputTerminalOrderKey(
+            unknown_order=1,
+            source_member_order=0,
+            source_terminal_kind=terminal.source_terminal_kind.value,
+            terminal_root=terminal.terminal_root,
+        )
+    return TimelineHistoryInputTerminalOrderKey(
+        unknown_order=0,
+        source_member_order=order,
+        source_terminal_kind=terminal.source_terminal_kind.value,
+        terminal_root=terminal.terminal_root,
+    )
+
+
+def _terminal_order_precedes(
+    left: TimelineHistoryInputTerminalOrderKey,
+    right: TimelineHistoryInputTerminalOrderKey,
+) -> bool:
+    if left.unknown_order != right.unknown_order:
+        return left.unknown_order < right.unknown_order
+    if left.source_member_order != right.source_member_order:
+        return left.source_member_order < right.source_member_order
+    if left.source_terminal_kind != right.source_terminal_kind:
+        return left.source_terminal_kind < right.source_terminal_kind
+    return left.terminal_root < right.terminal_root
+
+
+def _sort_history_input_terminals(
+    terminals: Iterable[TimelineHistoryInputTerminal],
+    *,
+    _order_key: Callable[
+        [TimelineHistoryInputTerminal], TimelineHistoryInputTerminalOrderKey
+    ] = _terminal_order_key,
+    _precedes: Callable[
+        [TimelineHistoryInputTerminalOrderKey, TimelineHistoryInputTerminalOrderKey],
+        bool,
+    ] = _terminal_order_precedes,
+) -> tuple[TimelineHistoryInputTerminal, ...]:
+    ordered: list[TimelineHistoryInputTerminal] = []
+    for terminal in terminals:
+        terminal_key = _order_key(terminal)
+        insert_at = len(ordered)
+        for index, existing in enumerate(ordered):
+            if _precedes(terminal_key, _order_key(existing)):
+                insert_at = index
+                break
+        ordered.insert(insert_at, terminal)
+    return tuple(ordered)
+
+
+def _terminal_source_member_order(
+    terminal: TimelineHistoryInputTerminal,
+) -> int | None:
+    if type(terminal) is TimelineCommittedVersionInput:
+        return terminal.source_member_order
+    if type(terminal) is TimelineBenignNoWriteInput:
+        return terminal.source_member_order
+    if type(terminal) is TimelineProvedExclusionInput:
+        return terminal.source_member_order
+    if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+        return terminal.source_member_order
+    if type(terminal) is TimelineInvalidOrUnreadableInput:
+        return None
+    raise TypeError("history input terminal is outside the closed terminal union")
+
+
+def _terminal_input_owner_ref(
+    terminal: TimelineHistoryInputTerminal,
+) -> str | None:
+    if type(terminal) is TimelineCommittedVersionInput:
+        return terminal.input_owner_ref
+    if type(terminal) is TimelineBenignNoWriteInput:
+        return terminal.input_owner_ref
+    if type(terminal) is TimelineProvedExclusionInput:
+        return terminal.input_owner_ref
+    if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+        return terminal.input_owner_ref
+    if type(terminal) is TimelineInvalidOrUnreadableInput:
+        return None
+    raise TypeError("history input terminal is outside the closed terminal union")
+
+
+def _terminal_unit_key(
+    terminal: TimelineHistoryInputTerminal,
+) -> TimelineHistoryInputUnitKey:
+    return TimelineHistoryInputUnitKey(
+        source_terminal_kind=terminal.source_terminal_kind.value,
+        input_unit_ref=terminal.input_unit_ref,
+        input_owner_ref=_terminal_input_owner_ref(terminal),
+    )
+
+
+def _terminal_affecting_work(terminal: TimelineHistoryInputTerminal) -> str | None:
+    if type(terminal) is TimelineCommittedVersionInput:
+        return terminal.affecting_work_id
+    if type(terminal) is TimelineBenignNoWriteInput:
+        return terminal.affecting_work_id
+    if type(terminal) is TimelineProvedExclusionInput:
+        return terminal.affecting_work_id
+    if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+        return terminal.affecting_work_id
+    if type(terminal) is TimelineInvalidOrUnreadableInput:
+        return None
+    raise TypeError("history input terminal is outside the closed terminal union")
+
+
+def _history_input_population_root(
+    terminals: tuple[TimelineHistoryInputTerminal, ...],
+    *,
+    stage: str,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_HISTORY_INPUT_POPULATION_SCHEMA,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": _schema,
+            "stage": stage,
+            "count": len(terminals),
+            "terminal_roots": [terminal.terminal_root for terminal in terminals],
+        }
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedTransitionHistoryInputAccount:
+    """Complete staged history-input account for one checked transition wave.
+
+    Staged denominator (§3.2): ``member_terminals`` holds exactly one terminal
+    per upstream input-member crosswalk row; ``account_residual_terminals``
+    holds exactly one terminal per upstream residual, closure residual, and
+    transition residual outside the member denominator.  Every count and root
+    is derived (``init=False``):
+
+    ``history_input_terminal_count == member_terminal_count + account_residual_terminal_count``
+    ``history_input_terminal_count == committed + benign + exclusion + unresolved + invalid``
+    ``candidate_count == produced_timeline_occurrence_count == committed_version_terminal_count``
+    ``influence_count == unresolved_required_effect_terminal_count``
+    ``all_other_terminal_successor_count == 0``
+
+    Four-way field freedom: the terminal tuples and the retained source
+    account roots are the independent values; the affected/affecting work and
+    profile anchors are jointly constrained (every terminal must anchor them);
+    counts, contribution occurrence roots, the influence account, population
+    roots, and ``history_input_account_root`` are derived; the source account
+    roots are independent evidence the frontend checker joins.  Both terminal tuples
+    must already be in canonical encoding order (see ``from_terminals``), so a
+    permutation of the same terminals cannot produce a second root.
+    """
+
+    profile_id: str
+    affecting_work_id: str
+    affected_work_id: str
+    member_terminals: tuple[TimelineHistoryInputTerminal, ...]
+    account_residual_terminals: tuple[TimelineHistoryInputTerminal, ...]
+    source_account_roots: TimelineCheckedTransitionSourceAccountRoots
+    schema: str = TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA
+    member_terminal_count: int = field(init=False)
+    account_residual_terminal_count: int = field(init=False)
+    history_input_terminal_count: int = field(init=False)
+    committed_version_terminal_count: int = field(init=False)
+    benign_no_write_terminal_count: int = field(init=False)
+    proved_exclusion_terminal_count: int = field(init=False)
+    unresolved_required_effect_terminal_count: int = field(init=False)
+    invalid_or_unreadable_terminal_count: int = field(init=False)
+    candidate_count: int = field(init=False)
+    produced_timeline_occurrence_count: int = field(init=False)
+    influence_count: int = field(init=False)
+    all_other_terminal_successor_count: int = field(init=False)
+    contribution_occurrence_roots: tuple[str, ...] = field(init=False)
+    influence_account: TimelineRequiredEffectInfluenceAccount = field(init=False)
+    member_terminal_population_root: str = field(init=False)
+    account_residual_terminal_population_root: str = field(init=False)
+    history_input_account_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    @classmethod
+    def from_terminals(
+        cls,
+        *,
+        profile_id: str,
+        affecting_work_id: str,
+        affected_work_id: str,
+        member_terminals: tuple[TimelineHistoryInputTerminal, ...],
+        account_residual_terminals: tuple[TimelineHistoryInputTerminal, ...],
+        source_account_roots: TimelineCheckedTransitionSourceAccountRoots,
+        _order_key: Callable[
+            [TimelineHistoryInputTerminal], TimelineHistoryInputTerminalOrderKey
+        ] = _terminal_order_key,
+    ) -> TimelineCheckedTransitionHistoryInputAccount:
+        """Named factory: take ownership of the terminals in canonical order."""
+
+        if type(member_terminals) is not tuple or type(account_residual_terminals) is not tuple:
+            raise TypeError("from_terminals requires exact terminal tuples")
+        for terminal in (*member_terminals, *account_residual_terminals):
+            if type(terminal) not in _HISTORY_INPUT_TERMINAL_TYPES:
+                raise TypeError(
+                    "history input terminal is outside the closed terminal union"
+                )
+        return cls(
+            profile_id=profile_id,
+            affecting_work_id=affecting_work_id,
+            affected_work_id=affected_work_id,
+            member_terminals=_sort_history_input_terminals(
+                member_terminals,
+                _order_key=_order_key,
+            ),
+            account_residual_terminals=_sort_history_input_terminals(
+                account_residual_terminals,
+                _order_key=_order_key,
+            ),
+            source_account_roots=source_account_roots,
+        )
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _order_key: Callable[
+            [TimelineHistoryInputTerminal], TimelineHistoryInputTerminalOrderKey
+        ] = _terminal_order_key,
+        _order_precedes: Callable[
+            [TimelineHistoryInputTerminalOrderKey, TimelineHistoryInputTerminalOrderKey],
+            bool,
+        ] = _terminal_order_precedes,
+        _unit_key: Callable[
+            [TimelineHistoryInputTerminal], TimelineHistoryInputUnitKey
+        ] = _terminal_unit_key,
+        _affecting_work: Callable[[TimelineHistoryInputTerminal], str | None] = (
+            _terminal_affecting_work
+        ),
+        _derive_influence: Callable[
+            [TimelineRequiredEffectUnresolvedInput], TimelineRequiredEffectInfluence
+        ] = derive_timeline_required_effect_influence,
+        _influence_account_type: type[TimelineRequiredEffectInfluenceAccount] = (
+            TimelineRequiredEffectInfluenceAccount
+        ),
+        _population_root: Callable[..., str] = _history_input_population_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineCheckedTransitionHistoryInputAccount"
+        _require_text(self.schema, f"{name}.schema")
+        if self.schema != TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA:
+            raise ValueError(f"{name}.schema is not supported")
+        _require_text(self.profile_id, f"{name}.profile_id")
+        _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        if type(self.source_account_roots) is not TimelineCheckedTransitionSourceAccountRoots:
+            raise TypeError(f"{name}.source_account_roots must be exactly typed")
+        for stage_name, terminals, stage_kinds in (
+            ("member_terminals", self.member_terminals, _MEMBER_STAGE_KINDS),
+            (
+                "account_residual_terminals",
+                self.account_residual_terminals,
+                _ACCOUNT_RESIDUAL_STAGE_KINDS,
+            ),
+        ):
+            if type(terminals) is not tuple:
+                raise TypeError(f"{name}.{stage_name} must be an exact tuple")
+            for terminal in terminals:
+                if _terminal_stage_kind(terminal) not in stage_kinds:
+                    raise ValueError(
+                        f"{name}.{stage_name} contains a terminal of the wrong stage"
+                    )
+            previous_key: TimelineHistoryInputTerminalOrderKey | None = None
+            for terminal in terminals:
+                order_key = _order_key(terminal)
+                if previous_key is not None and _order_precedes(
+                    order_key, previous_key
+                ):
+                    raise ValueError(
+                        f"{name}.{stage_name} must be in canonical order; "
+                        "use from_terminals"
+                    )
+                previous_key = order_key
+        every = (*self.member_terminals, *self.account_residual_terminals)
+        roots = [terminal.terminal_root for terminal in every]
+        if len(roots) != len(set(roots)):
+            raise ValueError(f"{name} contains a duplicate terminal")
+        unit_keys = [_unit_key(terminal) for terminal in every]
+        if len(unit_keys) != len(set(unit_keys)):
+            raise ValueError(f"{name} contains a duplicate input unit")
+        for terminal in every:
+            if terminal.profile_id != self.profile_id:
+                raise ValueError(f"{name} terminal profile does not anchor the account")
+            if terminal.affected_work_id != self.affected_work_id:
+                raise ValueError(
+                    f"{name} terminal affected work does not anchor the account"
+                )
+            affecting = _affecting_work(terminal)
+            if affecting is not None and affecting != self.affecting_work_id:
+                raise ValueError(
+                    f"{name} terminal affecting work does not anchor the account"
+                )
+        committed = tuple(
+            terminal for terminal in every if type(terminal) is TimelineCommittedVersionInput
+        )
+        benign = tuple(
+            terminal for terminal in every if type(terminal) is TimelineBenignNoWriteInput
+        )
+        exclusions = tuple(
+            terminal for terminal in every if type(terminal) is TimelineProvedExclusionInput
+        )
+        unresolved = tuple(
+            terminal
+            for terminal in every
+            if type(terminal) is TimelineRequiredEffectUnresolvedInput
+        )
+        invalid = tuple(
+            terminal
+            for terminal in every
+            if type(terminal) is TimelineInvalidOrUnreadableInput
+        )
+        if len(committed) + len(benign) + len(exclusions) + len(unresolved) + len(invalid) != len(every):
+            raise TypeError(f"{name} contains a terminal outside the closed union")
+        contribution_roots = tuple(
+            terminal.contribution_occurrence_root for terminal in committed
+        )
+        if len(contribution_roots) != len(set(contribution_roots)):
+            raise ValueError(f"{name} contains a duplicate contribution occurrence")
+        influences = tuple(
+            sorted(
+                (_derive_influence(terminal) for terminal in unresolved),
+                key=lambda influence: influence.history_input_terminal_root,
+            )
+        )
+        influence_account = _influence_account_type(
+            affected_work_id=self.affected_work_id,
+            influences=influences,
+        )
+        member_root = _population_root(self.member_terminals, stage="member")
+        residual_root = _population_root(
+            self.account_residual_terminals, stage="account_residual"
+        )
+        object.__setattr__(self, "member_terminal_count", len(self.member_terminals))
+        object.__setattr__(
+            self,
+            "account_residual_terminal_count",
+            len(self.account_residual_terminals),
+        )
+        object.__setattr__(self, "history_input_terminal_count", len(every))
+        object.__setattr__(self, "committed_version_terminal_count", len(committed))
+        object.__setattr__(self, "benign_no_write_terminal_count", len(benign))
+        object.__setattr__(self, "proved_exclusion_terminal_count", len(exclusions))
+        object.__setattr__(
+            self,
+            "unresolved_required_effect_terminal_count",
+            len(unresolved),
+        )
+        object.__setattr__(self, "invalid_or_unreadable_terminal_count", len(invalid))
+        object.__setattr__(self, "candidate_count", len(committed))
+        object.__setattr__(self, "produced_timeline_occurrence_count", len(committed))
+        object.__setattr__(self, "influence_count", influence_account.influence_count)
+        object.__setattr__(self, "all_other_terminal_successor_count", 0)
+        object.__setattr__(self, "contribution_occurrence_roots", contribution_roots)
+        object.__setattr__(self, "influence_account", influence_account)
+        object.__setattr__(self, "member_terminal_population_root", member_root)
+        object.__setattr__(
+            self,
+            "account_residual_terminal_population_root",
+            residual_root,
+        )
+        object.__setattr__(
+            self,
+            "history_input_account_root",
+            _identity_hash(
+                {
+                    "schema": self.schema,
+                    "profile_id": self.profile_id,
+                    "affecting_work_id": self.affecting_work_id,
+                    "affected_work_id": self.affected_work_id,
+                    "member_terminal_count": len(self.member_terminals),
+                    "account_residual_terminal_count": len(
+                        self.account_residual_terminals
+                    ),
+                    "committed_version_terminal_count": len(committed),
+                    "benign_no_write_terminal_count": len(benign),
+                    "proved_exclusion_terminal_count": len(exclusions),
+                    "unresolved_required_effect_terminal_count": len(unresolved),
+                    "invalid_or_unreadable_terminal_count": len(invalid),
+                    "member_terminal_population_root": member_root,
+                    "account_residual_terminal_population_root": residual_root,
+                    "contribution_occurrence_roots": list(contribution_roots),
+                    "influence_account_root": influence_account.influence_account_root,
+                    "source_account_roots_root": self.source_account_roots.roots_root,
+                }
+            ),
+        )
+
+
+# --- CORE-1: closed-account checker ----------------------------------------
+
+
+class TimelineCompleteHistoryInputDisagreementCode(Enum):
+    """Closed disagreement vocabulary of the CORE-1 checker."""
+
+    SPECIES = "species"
+    IDENTITY = "identity"
+    COUNT = "count"
+    ROOT = "root"
+    ANCHOR = "anchor"
+    ACTIVATION = "activation"
+    CANDIDATE_FACTS = "candidate_facts"
+    CARDINALITY = "cardinality"
+    PERMISSION = "permission"
+    RELATION = "relation"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCompleteHistoryInputAgreement:
+    """Non-authorizing CORE-1 agreement bound to one exact account root."""
+
+    history_input_account_root: str
+    history_input_terminal_count: int
+    committed_version_terminal_count: int
+    influence_count: int
+    check_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_COMPLETE_HISTORY_INPUT_CHECK_SCHEMA,
+    ) -> None:
+        _require_root(
+            self.history_input_account_root,
+            "TimelineCompleteHistoryInputAgreement.history_input_account_root",
+        )
+        for field_name, value in (
+            ("history_input_terminal_count", self.history_input_terminal_count),
+            ("committed_version_terminal_count", self.committed_version_terminal_count),
+            ("influence_count", self.influence_count),
+        ):
+            _require_int(value, f"TimelineCompleteHistoryInputAgreement.{field_name}")
+        object.__setattr__(
+            self,
+            "check_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "disposition": "agreement",
+                    "history_input_account_root": self.history_input_account_root,
+                    "history_input_terminal_count": self.history_input_terminal_count,
+                    "committed_version_terminal_count": (
+                        self.committed_version_terminal_count
+                    ),
+                    "influence_count": self.influence_count,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCompleteHistoryInputDisagreement:
+    """Typed CORE-1 refusal; never a domain residual and never a terminal."""
+
+    code: TimelineCompleteHistoryInputDisagreementCode
+    path: str
+    detail: str
+    check_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_COMPLETE_HISTORY_INPUT_CHECK_SCHEMA,
+    ) -> None:
+        if type(self.code) is not TimelineCompleteHistoryInputDisagreementCode:
+            raise TypeError("TimelineCompleteHistoryInputDisagreement.code must be exact")
+        _require_text(self.path, "TimelineCompleteHistoryInputDisagreement.path")
+        _require_text(self.detail, "TimelineCompleteHistoryInputDisagreement.detail")
+        object.__setattr__(
+            self,
+            "check_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "disposition": "disagreement",
+                    "code": self.code.value,
+                    "path": self.path,
+                    "detail": self.detail[:400],
+                }
+            ),
+        )
+
+
+TimelineCompleteHistoryInputCheckResult = (
+    TimelineCompleteHistoryInputAgreement | TimelineCompleteHistoryInputDisagreement
+)
+
+
+class _TimelineHistoryInputCheckFailure(ValueError):
+    """Private typed failure carrying the closed disagreement code and path."""
+
+    code: TimelineCompleteHistoryInputDisagreementCode
+    path: str
+
+    def __init__(
+        self,
+        code: TimelineCompleteHistoryInputDisagreementCode,
+        path: str,
+        detail: str,
+    ) -> None:
+        self.code = code
+        self.path = path
+        super().__init__(detail)
+
+
+def _check_failure(
+    code: TimelineCompleteHistoryInputDisagreementCode,
+    path: str,
+    detail: str,
+) -> _TimelineHistoryInputCheckFailure:
+    return _TimelineHistoryInputCheckFailure(code, path, detail)
+
+
+def _recompute_activation_wire(
+    activation: TimelineEffectiveInstantActivation,
+) -> dict[str, WireValue]:
+    if type(activation) is KnownEffectiveInstant:
+        return {"kind": "known", "value": activation.value}
+    if type(activation) is UnknownEffectiveInstant:
+        return {"kind": "unknown", "value": None}
+    raise _check_failure(
+        TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+        "activation",
+        "activation is outside the closed instant union",
+    )
+
+
+def _recompute_scope_wire(scope: TimelineInfluenceScope) -> dict[str, WireValue]:
+    if type(scope) is ExactInfluenceScope:
+        return {
+            "kind": "exact",
+            "write_region": [[kind, label] for kind, label in scope.write_region],
+            "dependency_paths": list(scope.dependency_paths),
+        }
+    if type(scope) is UnknownInfluenceScope:
+        return {"kind": "unknown", "write_region": None, "dependency_paths": None}
+    raise _check_failure(
+        TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+        "scope",
+        "scope is outside the closed scope union",
+    )
+
+
+def _recompute_contribution_occurrence_root(
+    terminal: TimelineCommittedVersionInput,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": "timeline.contribution_occurrence.internal.v1",
+            "profile_id": terminal.profile_id,
+            "source_terminal_kind": terminal.source_terminal_kind.value,
+            "compiled_occurrence_root": terminal.compiled_occurrence_root,
+            "plan_value_root": terminal.plan_value_root,
+            "plan_member_ref": terminal.plan_member_ref,
+            "checked_transition_outcome_root": terminal.checked_transition_outcome_root,
+            "affecting_work_id": terminal.affecting_work_id,
+            "affected_work_id": terminal.affected_work_id,
+            "resolved_target_path": [
+                [kind, label] for kind, label in terminal.resolved_target_path
+            ],
+            "transition_instant": terminal.transition_instant,
+            "state_revision": terminal.state_revision,
+            "source_member_order": terminal.source_member_order,
+        }
+    )
+
+
+def _recompute_candidate_facts_root(
+    facts: TimelineContributionCandidateFacts,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": "timeline.contribution_candidate_facts.internal.v1",
+            "effective": facts.effective,
+            "enacted": facts.enacted,
+            "expires": facts.expires,
+            "variant_kind": facts.variant_kind,
+            "source_representation": facts.source_representation.value,
+            "operation_sequence": facts.operation_sequence,
+            "applicability_count": facts.applicability_count,
+            "content_hash": facts.content_hash,
+            "snapshot_ownership": facts.snapshot_ownership,
+        }
+    )
+
+
+def _recompute_terminal_root(
+    terminal: TimelineHistoryInputTerminal,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _recompute_scope_wire: Callable[[TimelineInfluenceScope], dict[str, WireValue]] = (
+        _recompute_scope_wire
+    ),
+    _recompute_activation_wire: Callable[
+        [TimelineEffectiveInstantActivation], dict[str, WireValue]
+    ] = _recompute_activation_wire,
+) -> str:
+    schema = "timeline.history_input_terminal.internal.v1"
+    if type(terminal) is TimelineCommittedVersionInput:
+        return _identity_hash(
+            {
+                "schema": schema,
+                "species": "committed_version",
+                "profile_id": terminal.profile_id,
+                "source_terminal_kind": terminal.source_terminal_kind.value,
+                "input_unit_ref": terminal.input_unit_ref,
+                "input_owner_ref": terminal.input_owner_ref,
+                "contribution_occurrence_root": terminal.contribution_occurrence_root,
+                "transition_check_root": terminal.transition_check_root,
+                "disposition_root": terminal.disposition_root,
+                "landed_section_root": terminal.landed_section_root,
+                "checked_postcondition_root": terminal.checked_postcondition_root,
+                "returned_afterstate_root": terminal.returned_afterstate_root,
+                "candidate_facts_root": terminal.candidate_facts.facts_root,
+            }
+        )
+    if type(terminal) is TimelineBenignNoWriteInput:
+        return _identity_hash(
+            {
+                "schema": schema,
+                "species": "benign_no_write",
+                "profile_id": terminal.profile_id,
+                "source_terminal_kind": terminal.source_terminal_kind.value,
+                "input_unit_ref": terminal.input_unit_ref,
+                "input_owner_ref": terminal.input_owner_ref,
+                "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                "plan_value_root": terminal.plan_value_root,
+                "plan_member_ref": terminal.plan_member_ref,
+                "checked_transition_outcome_root": (
+                    terminal.checked_transition_outcome_root
+                ),
+                "transition_check_root": terminal.transition_check_root,
+                "disposition_root": terminal.disposition_root,
+                "idempotence_account_root": terminal.idempotence_account_root,
+                "affecting_work_id": terminal.affecting_work_id,
+                "affected_work_id": terminal.affected_work_id,
+                "resolved_target_path": [
+                    [kind, label] for kind, label in terminal.resolved_target_path
+                ],
+                "transition_instant": terminal.transition_instant,
+                "state_revision": terminal.state_revision,
+                "source_member_order": terminal.source_member_order,
+            }
+        )
+    if type(terminal) is TimelineProvedExclusionInput:
+        return _identity_hash(
+            {
+                "schema": schema,
+                "species": "proved_exclusion",
+                "profile_id": terminal.profile_id,
+                "source_terminal_kind": terminal.source_terminal_kind.value,
+                "input_unit_ref": terminal.input_unit_ref,
+                "input_owner_ref": terminal.input_owner_ref,
+                "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                "exclusion_relation_root": terminal.exclusion_relation_root,
+                "affecting_work_id": terminal.affecting_work_id,
+                "affected_work_id": terminal.affected_work_id,
+                "source_member_order": terminal.source_member_order,
+            }
+        )
+    if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+        return _identity_hash(
+            {
+                "schema": schema,
+                "species": "required_effect_unresolved",
+                "profile_id": terminal.profile_id,
+                "source_terminal_kind": terminal.source_terminal_kind.value,
+                "input_unit_ref": terminal.input_unit_ref,
+                "input_owner_ref": terminal.input_owner_ref,
+                "source_member_order": terminal.source_member_order,
+                "affected_work_id": terminal.affected_work_id,
+                "affecting_work_id": terminal.affecting_work_id,
+                "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                "plan_member_ref": terminal.plan_member_ref,
+                "checked_transition_outcome_root": (
+                    terminal.checked_transition_outcome_root
+                ),
+                "outer_result_reason": terminal.outer_result_reason,
+                "upstream_unresolved_root": terminal.upstream_unresolved_root,
+                "scope": _recompute_scope_wire(terminal.scope),
+                "activation": _recompute_activation_wire(terminal.activation),
+                "reason_codes": list(terminal.reason_codes),
+            }
+        )
+    raise _check_failure(
+        TimelineCompleteHistoryInputDisagreementCode.SPECIES,
+        "terminal",
+        "terminal is outside the closed history input union",
+    )
+
+
+def _recompute_influence_root(
+    influence: TimelineRequiredEffectInfluence,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _recompute_scope_wire: Callable[[TimelineInfluenceScope], dict[str, WireValue]] = (
+        _recompute_scope_wire
+    ),
+    _recompute_activation_wire: Callable[
+        [TimelineEffectiveInstantActivation], dict[str, WireValue]
+    ] = _recompute_activation_wire,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": "timeline.required_effect_influence.internal.v1",
+            "history_input_terminal_root": influence.history_input_terminal_root,
+            "source_terminal_kind": influence.source_terminal_kind.value,
+            "affected_work_id": influence.affected_work_id,
+            "affecting_work_id": influence.affecting_work_id,
+            "compiled_occurrence_root": influence.compiled_occurrence_root,
+            "plan_member_ref": influence.plan_member_ref,
+            "checked_transition_outcome_root": influence.checked_transition_outcome_root,
+            "upstream_unresolved_root": influence.upstream_unresolved_root,
+            "scope": _recompute_scope_wire(influence.scope),
+            "activation": _recompute_activation_wire(influence.activation),
+            "reason_codes": list(influence.reason_codes),
+            "discharge": influence.discharge.value,
+        }
+    )
+
+
+def _check_unresolved_shape(
+    terminal: TimelineRequiredEffectUnresolvedInput,
+    path: str,
+) -> None:
+    kind = terminal.source_terminal_kind
+    expectations = (
+        ("input_owner_ref", terminal.input_owner_ref, _UNRESOLVED_KINDS_WITH_INPUT_OWNER),
+        (
+            "source_member_order",
+            terminal.source_member_order,
+            _UNRESOLVED_KINDS_WITH_SOURCE_MEMBER_ORDER,
+        ),
+        (
+            "compiled_occurrence_root",
+            terminal.compiled_occurrence_root,
+            _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE,
+        ),
+        ("plan_member_ref", terminal.plan_member_ref, _UNRESOLVED_KINDS_WITH_PLAN_MEMBER),
+        (
+            "checked_transition_outcome_root",
+            terminal.checked_transition_outcome_root,
+            _UNRESOLVED_KINDS_WITH_TRANSITION_OUTCOME,
+        ),
+        (
+            "outer_result_reason",
+            terminal.outer_result_reason,
+            _UNRESOLVED_KINDS_WITH_OUTER_RESULT_REASON,
+        ),
+    )
+    for field_name, value, owners in expectations:
+        if (value is not None) != (kind in owners):
+            raise _check_failure(
+                TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+                f"{path}.{field_name}",
+                f"presence does not follow the kind {kind.value!r}",
+            )
+    if (type(terminal.scope) is ExactInfluenceScope) != (
+        kind in _UNRESOLVED_KINDS_WITH_EXACT_SCOPE
+    ):
+        raise _check_failure(
+            TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+            f"{path}.scope",
+            f"scope exactness does not follow the kind {kind.value!r}",
+        )
+    if (type(terminal.activation) is KnownEffectiveInstant) != (
+        kind in _UNRESOLVED_KINDS_WITH_KNOWN_INSTANT
+    ):
+        raise _check_failure(
+            TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+            f"{path}.activation",
+            f"activation knowledge does not follow the kind {kind.value!r}",
+        )
+
+
+def _check_complete_history_input_account_or_raise(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+    *,
+    _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _recompute_terminal_root: Callable[[TimelineHistoryInputTerminal], str] = (
+        _recompute_terminal_root
+    ),
+    _recompute_contribution_occurrence_root: Callable[
+        [TimelineCommittedVersionInput], str
+    ] = _recompute_contribution_occurrence_root,
+    _recompute_candidate_facts_root: Callable[
+        [TimelineContributionCandidateFacts], str
+    ] = _recompute_candidate_facts_root,
+    _recompute_influence_root: Callable[[TimelineRequiredEffectInfluence], str] = (
+        _recompute_influence_root
+    ),
+) -> None:
+    code = TimelineCompleteHistoryInputDisagreementCode
+    if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise _check_failure(code.SPECIES, "account", "account is not the exact Core species")
+    if account.schema != TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA:
+        raise _check_failure(code.SPECIES, "account.schema", "schema is not supported")
+    if type(account.source_account_roots) is not TimelineCheckedTransitionSourceAccountRoots:
+        raise _check_failure(
+            code.SPECIES, "account.source_account_roots", "roots are not exactly typed"
+        )
+    for carrier, path in (
+        (account, "account"),
+        (account.influence_account, "account.influence_account"),
+    ):
+        if (
+            carrier.authorizes_mutation
+            or carrier.replay_authorized
+            or carrier.grants_execution_permit
+            or carrier.executes_operations
+        ):
+            raise _check_failure(code.PERMISSION, path, "carrier claims a permission")
+    counts = {
+        "committed": 0,
+        "benign": 0,
+        "exclusion": 0,
+        "unresolved": 0,
+        "invalid": 0,
+    }
+    seen_roots: set[str] = set()
+    seen_units: set[TimelineHistoryInputUnitKey] = set()
+    contribution_roots: list[str] = []
+    expected_influences: list[TimelineRequiredEffectInfluence] = []
+    for stage_name, terminals, stage_kinds in (
+        ("member_terminals", account.member_terminals, _MEMBER_STAGE_KINDS),
+        (
+            "account_residual_terminals",
+            account.account_residual_terminals,
+            _ACCOUNT_RESIDUAL_STAGE_KINDS,
+        ),
+    ):
+        if type(terminals) is not tuple:
+            raise _check_failure(code.SPECIES, f"account.{stage_name}", "not an exact tuple")
+        previous_key: TimelineHistoryInputTerminalOrderKey | None = None
+        for index, terminal in enumerate(terminals):
+            path = f"account.{stage_name}[{index}]"
+            species = type(terminal)
+            if species not in _HISTORY_INPUT_TERMINAL_TYPES:
+                raise _check_failure(code.SPECIES, path, "terminal is outside the closed union")
+            if (
+                terminal.authorizes_mutation
+                or terminal.replay_authorized
+                or terminal.grants_execution_permit
+                or terminal.executes_operations
+            ):
+                raise _check_failure(code.PERMISSION, path, "terminal claims a permission")
+            kind = terminal.source_terminal_kind
+            if type(kind) is not TimelineHistoryInputSourceTerminalKind:
+                raise _check_failure(code.SPECIES, f"{path}.source_terminal_kind", "not exact")
+            if kind not in stage_kinds:
+                raise _check_failure(code.COUNT, path, "terminal kind is in the wrong stage")
+            if species is TimelineCommittedVersionInput:
+                admitted = _COMMITTED_VERSION_KINDS
+            elif species is TimelineBenignNoWriteInput:
+                admitted = _BENIGN_NO_WRITE_KINDS
+            elif species is TimelineProvedExclusionInput:
+                admitted = _PROVED_EXCLUSION_KINDS
+            elif species is TimelineRequiredEffectUnresolvedInput:
+                admitted = _UNRESOLVED_REQUIRED_EFFECT_KINDS
+            else:
+                admitted = _INVALID_OR_UNREADABLE_KINDS
+            if kind not in admitted:
+                raise _check_failure(code.SPECIES, path, "terminal kind does not match species")
+            if terminal.profile_id != account.profile_id:
+                raise _check_failure(code.ANCHOR, f"{path}.profile_id", "profile anchor differs")
+            if terminal.affected_work_id != account.affected_work_id:
+                raise _check_failure(
+                    code.ANCHOR, f"{path}.affected_work_id", "affected work anchor differs"
+                )
+            affecting = _terminal_affecting_work(terminal)
+            if affecting is not None and affecting != account.affecting_work_id:
+                raise _check_failure(
+                    code.ANCHOR, f"{path}.affecting_work_id", "affecting work anchor differs"
+                )
+            if _recompute_terminal_root(terminal) != terminal.terminal_root:
+                raise _check_failure(code.ROOT, f"{path}.terminal_root", "does not recompute")
+            if terminal.terminal_root in seen_roots:
+                raise _check_failure(code.IDENTITY, path, "duplicate terminal root")
+            seen_roots.add(terminal.terminal_root)
+            unit_key = _terminal_unit_key(terminal)
+            if unit_key in seen_units:
+                raise _check_failure(code.IDENTITY, path, "duplicate input unit")
+            seen_units.add(unit_key)
+            order_key = _terminal_order_key(terminal)
+            if previous_key is not None and _terminal_order_precedes(
+                order_key, previous_key
+            ):
+                raise _check_failure(code.ROOT, path, "terminals are not in canonical order")
+            previous_key = order_key
+            if type(terminal) is TimelineCommittedVersionInput:
+                counts["committed"] += 1
+                if _recompute_contribution_occurrence_root(terminal) != (
+                    terminal.contribution_occurrence_root
+                ):
+                    raise _check_failure(
+                        code.IDENTITY,
+                        f"{path}.contribution_occurrence_root",
+                        "intrinsic identity does not recompute",
+                    )
+                if terminal.contribution_occurrence_root in contribution_roots:
+                    raise _check_failure(
+                        code.IDENTITY, path, "duplicate contribution occurrence"
+                    )
+                contribution_roots.append(terminal.contribution_occurrence_root)
+                if terminal.checked_postcondition_root != terminal.returned_afterstate_root:
+                    raise _check_failure(
+                        code.RELATION,
+                        f"{path}.checked_postcondition_root",
+                        "postcondition does not equal the returned afterstate",
+                    )
+                if terminal.landed_section.recompute_root() != terminal.landed_section_root:
+                    raise _check_failure(
+                        code.ROOT, f"{path}.landed_section_root", "does not recompute"
+                    )
+                facts = terminal.candidate_facts
+                if type(facts) is not TimelineContributionCandidateFacts:
+                    raise _check_failure(
+                        code.CANDIDATE_FACTS, f"{path}.candidate_facts", "not exact"
+                    )
+                landed = terminal.landed_section.to_ir_node()
+                if (
+                    facts.effective != terminal.transition_instant
+                    or facts.enacted != ""
+                    or facts.expires != ""
+                    or facts.variant_kind != "permanent"
+                    or facts.source_representation
+                    is not TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE
+                    or facts.operation_sequence != terminal.source_member_order
+                    or facts.applicability_count != 0
+                    or facts.content_hash != _content_hash(landed)
+                    or facts.snapshot_ownership != "complete_subtree"
+                ):
+                    raise _check_failure(
+                        code.CANDIDATE_FACTS,
+                        f"{path}.candidate_facts",
+                        "candidate facts are not the origin-independent projection",
+                    )
+                if _recompute_candidate_facts_root(facts) != facts.facts_root:
+                    raise _check_failure(
+                        code.ROOT, f"{path}.candidate_facts.facts_root", "does not recompute"
+                    )
+            elif type(terminal) is TimelineBenignNoWriteInput:
+                counts["benign"] += 1
+            elif type(terminal) is TimelineProvedExclusionInput:
+                counts["exclusion"] += 1
+            elif type(terminal) is TimelineRequiredEffectUnresolvedInput:
+                counts["unresolved"] += 1
+                _check_unresolved_shape(terminal, path)
+                expected_influences.append(
+                    TimelineRequiredEffectInfluence(
+                        history_input_terminal_root=terminal.terminal_root,
+                        source_terminal_kind=terminal.source_terminal_kind,
+                        affected_work_id=terminal.affected_work_id,
+                        affecting_work_id=terminal.affecting_work_id,
+                        compiled_occurrence_root=terminal.compiled_occurrence_root,
+                        plan_member_ref=terminal.plan_member_ref,
+                        checked_transition_outcome_root=(
+                            terminal.checked_transition_outcome_root
+                        ),
+                        upstream_unresolved_root=terminal.upstream_unresolved_root,
+                        scope=terminal.scope,
+                        activation=terminal.activation,
+                        reason_codes=terminal.reason_codes,
+                    )
+                )
+            else:
+                counts["invalid"] += 1
+    total = len(account.member_terminals) + len(account.account_residual_terminals)
+    expected_counts = (
+        ("member_terminal_count", account.member_terminal_count, len(account.member_terminals)),
+        (
+            "account_residual_terminal_count",
+            account.account_residual_terminal_count,
+            len(account.account_residual_terminals),
+        ),
+        ("history_input_terminal_count", account.history_input_terminal_count, total),
+        (
+            "committed_version_terminal_count",
+            account.committed_version_terminal_count,
+            counts["committed"],
+        ),
+        ("benign_no_write_terminal_count", account.benign_no_write_terminal_count, counts["benign"]),
+        (
+            "proved_exclusion_terminal_count",
+            account.proved_exclusion_terminal_count,
+            counts["exclusion"],
+        ),
+        (
+            "unresolved_required_effect_terminal_count",
+            account.unresolved_required_effect_terminal_count,
+            counts["unresolved"],
+        ),
+        (
+            "invalid_or_unreadable_terminal_count",
+            account.invalid_or_unreadable_terminal_count,
+            counts["invalid"],
+        ),
+        ("candidate_count", account.candidate_count, counts["committed"]),
+        (
+            "produced_timeline_occurrence_count",
+            account.produced_timeline_occurrence_count,
+            counts["committed"],
+        ),
+        ("influence_count", account.influence_count, counts["unresolved"]),
+        ("all_other_terminal_successor_count", account.all_other_terminal_successor_count, 0),
+    )
+    for field_name, actual, expected in expected_counts:
+        if type(actual) is not int or actual != expected:
+            raise _check_failure(code.COUNT, f"account.{field_name}", "count does not recount")
+    if sum(counts.values()) != total:
+        raise _check_failure(code.COUNT, "account", "species counts do not partition")
+    if counts["invalid"] != 0:
+        raise _check_failure(
+            code.CARDINALITY,
+            "account.invalid_or_unreadable_terminal_count",
+            "first-profile accounts have no invalid-or-unreadable terminal",
+        )
+    if tuple(contribution_roots) != account.contribution_occurrence_roots:
+        raise _check_failure(
+            code.IDENTITY,
+            "account.contribution_occurrence_roots",
+            "contribution occurrence roots do not recompute",
+        )
+    influence_account = account.influence_account
+    if type(influence_account) is not TimelineRequiredEffectInfluenceAccount:
+        raise _check_failure(code.SPECIES, "account.influence_account", "not exact")
+    expected_ordered = tuple(
+        sorted(expected_influences, key=lambda item: item.history_input_terminal_root)
+    )
+    if influence_account.affected_work_id != account.affected_work_id:
+        raise _check_failure(code.ANCHOR, "account.influence_account", "affected work differs")
+    if len(influence_account.influences) != len(expected_ordered):
+        raise _check_failure(code.COUNT, "account.influence_account", "influence count differs")
+    for index, (actual, expected) in enumerate(
+        zip(influence_account.influences, expected_ordered, strict=True)
+    ):
+        if type(actual) is not TimelineRequiredEffectInfluence:
+            raise _check_failure(
+                code.SPECIES, f"account.influence_account.influences[{index}]", "not exact"
+            )
+        if actual != expected:
+            raise _check_failure(
+                code.RELATION,
+                f"account.influence_account.influences[{index}]",
+                "influence is not the projection of its unresolved terminal",
+            )
+        if _recompute_influence_root(actual) != actual.influence_root:
+            raise _check_failure(
+                code.ROOT,
+                f"account.influence_account.influences[{index}].influence_root",
+                "does not recompute",
+            )
+    expected_influence_account_root = _identity_hash(
+        {
+            "schema": "timeline.required_effect_influence_account.internal.v1",
+            "affected_work_id": account.affected_work_id,
+            "influence_count": len(expected_ordered),
+            "influence_roots": [item.influence_root for item in expected_ordered],
+        }
+    )
+    if influence_account.influence_account_root != expected_influence_account_root:
+        raise _check_failure(
+            code.ROOT,
+            "account.influence_account.influence_account_root",
+            "does not recompute",
+        )
+    member_root = _identity_hash(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "member",
+            "count": len(account.member_terminals),
+            "terminal_roots": [t.terminal_root for t in account.member_terminals],
+        }
+    )
+    residual_root = _identity_hash(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "account_residual",
+            "count": len(account.account_residual_terminals),
+            "terminal_roots": [
+                t.terminal_root for t in account.account_residual_terminals
+            ],
+        }
+    )
+    if (
+        member_root != account.member_terminal_population_root
+        or residual_root != account.account_residual_terminal_population_root
+    ):
+        raise _check_failure(code.ROOT, "account.population_roots", "do not recompute")
+    roots = account.source_account_roots
+    expected_roots_root = _identity_hash(
+        {
+            "schema": "timeline.checked_transition_source_account_roots.internal.v1",
+            "checked_input_account_root": roots.checked_input_account_root,
+            "checked_closure_root": roots.checked_closure_root,
+            "checked_plan_account_root": roots.checked_plan_account_root,
+            "plan_value_root": roots.plan_value_root,
+            "checked_transition_root": roots.checked_transition_root,
+            "checked_disposition_root": roots.checked_disposition_root,
+        }
+    )
+    if expected_roots_root != roots.roots_root:
+        raise _check_failure(
+            code.ROOT, "account.source_account_roots.roots_root", "does not recompute"
+        )
+    if counts["committed"] and roots.checked_transition_root is None:
+        raise _check_failure(
+            code.RELATION,
+            "account.source_account_roots.checked_transition_root",
+            "a committed terminal requires a checked transition root",
+        )
+    expected_account_root = _identity_hash(
+        {
+            "schema": account.schema,
+            "profile_id": account.profile_id,
+            "affecting_work_id": account.affecting_work_id,
+            "affected_work_id": account.affected_work_id,
+            "member_terminal_count": len(account.member_terminals),
+            "account_residual_terminal_count": len(account.account_residual_terminals),
+            "committed_version_terminal_count": counts["committed"],
+            "benign_no_write_terminal_count": counts["benign"],
+            "proved_exclusion_terminal_count": counts["exclusion"],
+            "unresolved_required_effect_terminal_count": counts["unresolved"],
+            "invalid_or_unreadable_terminal_count": counts["invalid"],
+            "member_terminal_population_root": member_root,
+            "account_residual_terminal_population_root": residual_root,
+            "contribution_occurrence_roots": list(contribution_roots),
+            "influence_account_root": expected_influence_account_root,
+            "source_account_roots_root": expected_roots_root,
+        }
+    )
+    if expected_account_root != account.history_input_account_root:
+        raise _check_failure(
+            code.ROOT, "account.history_input_account_root", "does not recompute"
+        )
+
+
+def check_timeline_complete_history_input_account(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+) -> TimelineCompleteHistoryInputCheckResult:
+    """CORE-1: return a typed agreement/disagreement for one exact account.
+
+    The checker reconstructs species, intrinsic identities, staged counts,
+    canonical roots, anchors, known/unknown activation and scope,
+    origin-independent candidate facts, singleton cardinality, and the
+    absence of permission-shaped data.  It calls no compiler, workspace,
+    producer, origin, candidate, or PIT owner, and it imports no frontend.
+    """
+
+    try:
+        _check_complete_history_input_account_or_raise(account)
+    except _TimelineHistoryInputCheckFailure as failure:
+        return TimelineCompleteHistoryInputDisagreement(
+            code=failure.code,
+            path=failure.path,
+            detail=str(failure)[:400] or type(failure).__name__,
+        )
+    except (TypeError, ValueError) as error:
+        return TimelineCompleteHistoryInputDisagreement(
+            code=TimelineCompleteHistoryInputDisagreementCode.RELATION,
+            path="account",
+            detail=str(error)[:400] or type(error).__name__,
+        )
+    return TimelineCompleteHistoryInputAgreement(
+        history_input_account_root=account.history_input_account_root,
+        history_input_terminal_count=account.history_input_terminal_count,
+        committed_version_terminal_count=account.committed_version_terminal_count,
+        influence_count=account.influence_count,
+    )
+
+
+# --- CORE-2: committed terminal to producer ---------------------------------
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedContributionProducerDerivation:
+    """One private occurrence-to-producer derivation (CORE-2), undeclared.
+
+    ``producer`` is a real ``CommittedContributionVersionProducer`` whose root
+    is a function of the intrinsic occurrence root only; it is NOT declared
+    in any ``TimelineDeclaredProducerPopulation`` (which requires the
+    committed-contribution partition to be empty) and reaches no workspace.
+    ``derivation_root`` is derived.
+    """
+
+    contribution_occurrence_root: str
+    producer: CommittedContributionVersionProducer
+    derivation_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _producer_schema: str = _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA,
+        _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_PRODUCER_DERIVATION_SCHEMA,
+    ) -> None:
+        name = "TimelineCommittedContributionProducerDerivation"
+        _require_root(self.contribution_occurrence_root, f"{name}.contribution_occurrence_root")
+        if type(self.producer) is not CommittedContributionVersionProducer:
+            raise TypeError(f"{name}.producer must be an exact CommittedContributionVersionProducer")
+        if self.producer.contribution_occurrence_root != self.contribution_occurrence_root:
+            raise ValueError(f"{name}.producer does not derive from the occurrence root")
+        expected_producer_root = _identity_hash(
+            {
+                "schema": _producer_schema,
+                "contribution_occurrence_root": self.contribution_occurrence_root,
+            }
+        )
+        if self.producer.producer_root != expected_producer_root:
+            raise ValueError(f"{name}.producer root is not a function of the occurrence root")
+        object.__setattr__(
+            self,
+            "derivation_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "contribution_occurrence_root": self.contribution_occurrence_root,
+                    "producer_root": self.producer.producer_root,
+                }
+            ),
+        )
+
+
+def _derive_committed_contribution_version_producer(
+    terminal: TimelineCommittedVersionInput,
+    _recompute_occurrence: Callable[[TimelineCommittedVersionInput], str] = (
+        _recompute_contribution_occurrence_root
+    ),
+) -> TimelineCommittedContributionProducerDerivation:
+    """Definition-time-bound CORE-2 implementation."""
+
+    if type(terminal) is not TimelineCommittedVersionInput:
+        raise TypeError("producer derivation requires an exact TimelineCommittedVersionInput")
+    occurrence_root = _recompute_occurrence(terminal)
+    if occurrence_root != terminal.contribution_occurrence_root:
+        raise ValueError("committed terminal intrinsic identity does not recompute")
+    return TimelineCommittedContributionProducerDerivation(
+        contribution_occurrence_root=occurrence_root,
+        producer=CommittedContributionVersionProducer(
+            contribution_occurrence_root=occurrence_root
+        ),
+    )
+
+
+def derive_committed_contribution_version_producer(
+    terminal: TimelineCommittedVersionInput,
+) -> TimelineCommittedContributionProducerDerivation:
+    """CORE-2: recompute the intrinsic identity, then derive one producer.
+
+    The public relation exposes no checker or constructor substitution.
+    """
+
+    return _derive_committed_contribution_version_producer(terminal)
+
+
+def derive_committed_contribution_version_producers(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+) -> tuple[TimelineCommittedContributionProducerDerivation, ...]:
+    """CORE-2 over one account: exactly one producer per committed terminal."""
+
+    if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError(
+            "producer derivation requires an exact TimelineCheckedTransitionHistoryInputAccount"
+        )
+    derivations: list[TimelineCommittedContributionProducerDerivation] = []
+    for terminal in (*account.member_terminals, *account.account_residual_terminals):
+        if type(terminal) is TimelineCommittedVersionInput:
+            derivations.append(derive_committed_contribution_version_producer(terminal))
+    producer_roots = [item.producer.producer_root for item in derivations]
+    if len(producer_roots) != len(set(producer_roots)):
+        raise ValueError("committed contribution producer roots collide")
+    if len(derivations) != account.committed_version_terminal_count:
+        raise ValueError("producer count does not equal the committed terminal count")
+    return tuple(derivations)
+
+
+# --- PIT-1 pure relation: known/unknown activation ---------------------------
+
+
+class TimelineInfluenceQueryType(Enum):
+    """Closed PIT query types classified by the influence relation."""
+
+    GOVERNING = "governing"
+    IN_FORCE = "in_force"
+
+
+class TimelineInfluenceActivation(Enum):
+    """Closed activation outcome of one influence for one exact query."""
+
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineInfluenceQuery:
+    """One exact query: affected work, ISO instant, query type, optional path.
+
+    ``requested_path`` ``None`` means the whole affected work is queried.
+    """
+
+    affected_work_id: str
+    instant: str
+    query_type: TimelineInfluenceQueryType
+    requested_path: tuple[tuple[str, str], ...] | None
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+        _require_path: Callable[
+            [tuple[tuple[str, str], ...], str], tuple[tuple[str, str], ...]
+        ] = _require_canonical_path,
+    ) -> None:
+        _require_text(self.affected_work_id, "TimelineInfluenceQuery.affected_work_id")
+        _require_date(self.instant, "TimelineInfluenceQuery.instant")
+        if type(self.query_type) is not TimelineInfluenceQueryType:
+            raise TypeError("TimelineInfluenceQuery.query_type must be exact")
+        if self.requested_path is not None:
+            _require_path(self.requested_path, "TimelineInfluenceQuery.requested_path")
+
+
+def _paths_intersect(
+    left: tuple[tuple[str, str], ...],
+    right: tuple[tuple[str, str], ...],
+) -> bool:
+    shorter = min(len(left), len(right))
+    return left[:shorter] == right[:shorter]
+
+
+def classify_timeline_required_effect_influence(
+    *,
+    influence: TimelineRequiredEffectInfluence,
+    query: TimelineInfluenceQuery,
+) -> TimelineInfluenceActivation:
+    """Pure §8.4 relation: no PIT, no history, no state.
+
+    * a known instant activates ``governing`` and ``in_force`` on and after
+      that instant; an unknown instant activates every query;
+    * an exact scope narrows only by canonical path prefix and only when its
+      dependency list is empty (Core owns no codec for those coordinates);
+      an unknown scope covers the whole affected work;
+    * a query for a different work is a pairing defect and is rejected.
+    """
+
+    if type(influence) is not TimelineRequiredEffectInfluence:
+        raise TypeError("classification requires an exact TimelineRequiredEffectInfluence")
+    if type(query) is not TimelineInfluenceQuery:
+        raise TypeError("classification requires an exact TimelineInfluenceQuery")
+    if query.affected_work_id != influence.affected_work_id:
+        raise ValueError("influence and query name different affected works")
+    if influence.discharge is not TimelineInfluenceDischarge.UNDISCHARGED:
+        raise ValueError("only undischarged influences are classified")
+    activation = influence.activation
+    if type(activation) is KnownEffectiveInstant:
+        instant_active = query.instant >= activation.value
+    elif type(activation) is UnknownEffectiveInstant:
+        instant_active = True
+    else:
+        raise TypeError("influence activation is outside the closed instant union")
+    scope = influence.scope
+    if type(scope) is ExactInfluenceScope:
+        if query.requested_path is None or scope.dependency_paths:
+            scope_active = True
+        else:
+            scope_active = _paths_intersect(query.requested_path, scope.write_region)
+    elif type(scope) is UnknownInfluenceScope:
+        scope_active = True
+    else:
+        raise TypeError("influence scope is outside the closed scope union")
+    if instant_active and scope_active:
+        return TimelineInfluenceActivation.ACTIVE
+    return TimelineInfluenceActivation.INACTIVE
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineInfluenceAccountClassification:
+    """Query-local classification of one influence account; not a PIT result."""
+
+    query: TimelineInfluenceQuery
+    influence_account_root: str
+    active_influence_roots: tuple[str, ...]
+    activation: TimelineInfluenceActivation
+    classification_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _project_path: Callable[[tuple[tuple[str, str], ...]], list[list[str]]] = (
+            _path_wire
+        ),
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA,
+    ) -> None:
+        name = "TimelineInfluenceAccountClassification"
+        if type(self.query) is not TimelineInfluenceQuery:
+            raise TypeError(f"{name}.query must be exact")
+        _require_root(self.influence_account_root, f"{name}.influence_account_root")
+        if type(self.active_influence_roots) is not tuple:
+            raise TypeError(f"{name}.active_influence_roots must be an exact tuple")
+        for index, root in enumerate(self.active_influence_roots):
+            _require_root(root, f"{name}.active_influence_roots[{index}]")
+        if type(self.activation) is not TimelineInfluenceActivation:
+            raise TypeError(f"{name}.activation must be exact")
+        if (self.activation is TimelineInfluenceActivation.ACTIVE) != bool(
+            self.active_influence_roots
+        ):
+            raise ValueError(f"{name}.activation does not follow the active roots")
+        object.__setattr__(
+            self,
+            "classification_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "affected_work_id": self.query.affected_work_id,
+                    "instant": self.query.instant,
+                    "query_type": self.query.query_type.value,
+                    "requested_path": (
+                        None
+                        if self.query.requested_path is None
+                        else _project_path(self.query.requested_path)
+                    ),
+                    "influence_account_root": self.influence_account_root,
+                    "active_influence_roots": list(self.active_influence_roots),
+                    "activation": self.activation.value,
+                }
+            ),
+        )
+
+
+def classify_timeline_required_effect_influence_account(
+    *,
+    account: TimelineRequiredEffectInfluenceAccount,
+    query: TimelineInfluenceQuery,
+) -> TimelineInfluenceAccountClassification:
+    """Classify every influence of one account for one exact query (pure)."""
+
+    if type(account) is not TimelineRequiredEffectInfluenceAccount:
+        raise TypeError("classification requires an exact TimelineRequiredEffectInfluenceAccount")
+    if type(query) is not TimelineInfluenceQuery:
+        raise TypeError("classification requires an exact TimelineInfluenceQuery")
+    if query.affected_work_id != account.affected_work_id:
+        raise ValueError("influence account and query name different affected works")
+    active: list[str] = []
+    for influence in account.influences:
+        if (
+            classify_timeline_required_effect_influence(
+                influence=influence,
+                query=query,
+            )
+            is TimelineInfluenceActivation.ACTIVE
+        ):
+            active.append(influence.influence_root)
+    return TimelineInfluenceAccountClassification(
+        query=query,
+        influence_account_root=account.influence_account_root,
+        active_influence_roots=tuple(active),
+        activation=(
+            TimelineInfluenceActivation.ACTIVE
+            if active
+            else TimelineInfluenceActivation.INACTIVE
+        ),
+    )

@@ -1519,6 +1519,29 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "these carriers."
         ),
     ),
+    FrontierOwnership(
+        module="lawvm.finland.checked_transition_history_ingress",
+        classification="test_only_live",
+        owner="finland/checked-transition-history-ingress",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop extending the checked-transition history adapter until the "
+            "W1 role/origin schema fork is ratified and the serialized process "
+            "frame appends its Core-neutral account after running the Finland "
+            "receiving checker and Core runs its own closed-account check."
+        ),
+        banked_artifact="tests/test_fi_checked_transition_history_ingress.py",
+        parity_or_replacement=(
+            "The account is a non-serving history input: every count and root "
+            "is derived, no origin/candidate/output role exists, and nothing "
+            "here mints replay authority."
+        ),
+        deletion_trigger=(
+            "Wire into process_muutoslaki_resolved behind the receiving checker "
+            "and shrink this frontier, or delete if the ratified role/origin "
+            "decision replaces the adapter with parity."
+        ),
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new
