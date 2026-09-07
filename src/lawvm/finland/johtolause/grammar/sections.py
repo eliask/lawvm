@@ -58,8 +58,10 @@ from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
 from lawvm.finland.source_verb import SourceVerb
 
 if TYPE_CHECKING:
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionParseObserver,
+    )
     from lawvm.finland.johtolause.source_expression_population import (
-        SourceExpressionPopulationRecorder,
         SourceExpressionSectionDraft,
     )
 
@@ -1123,7 +1125,7 @@ def _record_source_expression_section(
     parsed: ParsedSection,
     chapter: str,
     part: str,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None",
+    source_expression_recorder: "SourceExpressionParseObserver | None",
     action: SourceVerb | None,
 ) -> None:
     if source_expression_recorder is not None:
@@ -1150,7 +1152,9 @@ def _record_source_expression_section(
                 source_expression_recorder.record_section(draft, action=action)
             except SourceExpressionCardinalityOverflow as error:
                 source_expression_recorder.record_cardinality_overflow(
-                    "source-expression cardinality withheld: " + str(error)
+                    "source-expression cardinality withheld: " + str(error),
+                    action=action,
+                    span=(parsed.span.start, parsed.span.end),
                 )
 
 
@@ -1159,7 +1163,7 @@ def _emit_renumber(
     chapter: str,
     part: str,
     *,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
     action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Emit the renumber arm (faithful to _section_ref's NUMERO branch)."""
@@ -1255,7 +1259,7 @@ def _emit_suffix(
     chapter: str,
     part: str,
     *,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
     action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Emit the suffix arm (faithful to the body of _section_ref)."""
@@ -1355,7 +1359,7 @@ def emit_section_nodes(
     chapter: str = "",
     part: str = "",
     *,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
     action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Turn a recognized ``ParsedSection`` into frozen Surface* nodes.

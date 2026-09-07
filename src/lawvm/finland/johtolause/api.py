@@ -53,6 +53,18 @@ from lawvm.finland.johtolause.totality import (
     ParseTotalityResidualRow,
     evaluate_parse_totality,
 )
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAbsence,
+    SourceExpressionDenominatorAccount,
+    SourceExpressionDenominatorError,
+    SourceExpressionDenominatorRecorder,
+    SourceExpressionParseObserver,
+)
+from lawvm.finland.johtolause.source_expression_denominator_check import (
+    SourceExpressionDenominatorAgreement,
+    SourceExpressionDenominatorDisagreement,
+    check_source_expression_denominator,
+)
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.surface_model import (
         SurfaceClause as _SurfaceClauseType,
@@ -494,6 +506,13 @@ class ClauseParseResult:
                                  Optional detached observation of an explicitly
                                  requested source-expression shape; it is never
                                  replay authority and is ``None`` by default.
+        source_expression_denominator:
+                                 Request-free, non-authorizing account over every
+                                 section expression the grammar recognized and
+                                 every parser/API residual event of this parse.
+                                 ``parse_clause`` always emits it; a result
+                                 constructed outside the maintained parse carries
+                                 the typed ``SourceExpressionDenominatorAbsence``.
     """
 
     clause_ast: ClauseAST
@@ -527,6 +546,24 @@ class ClauseParseResult:
     parser_evidence: ClauseParserEvidenceTape | None = None
     parser_input_text: str = ""
     source_expression_population: "SourceExpressionPopulation | None" = None
+    source_expression_denominator: (
+        SourceExpressionDenominatorAccount | SourceExpressionDenominatorAbsence
+    ) = SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE
+
+    def __post_init__(self) -> None:
+        denominator = self.source_expression_denominator
+        if type(denominator) is SourceExpressionDenominatorAccount:
+            return
+        if (
+            denominator
+            is SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE
+        ):
+            return
+        raise TypeError(
+            "source_expression_denominator must be exactly "
+            "SourceExpressionDenominatorAccount or the typed "
+            "RESULT_NOT_FROM_MAINTAINED_PARSE absence"
+        )
 
     @property
     def used_legacy_fallback(self) -> bool:
@@ -628,11 +665,22 @@ def parse_clause(
         source_expression_recorder = SourceExpressionPopulationRecorder(
             source_expression_request
         )
+    # The request-free denominator is recorded on every maintained parse; the
+    # observer forwards the same parser events, unchanged and in order, to the
+    # optional request-shaped recorder so that observation stays byte-identical.
+    denominator_recorder = SourceExpressionDenominatorRecorder(
+        source_hash=core_token_tape.source_hash,
+        parser_token_count=len(parser_tokens),
+    )
+    source_expression_observer = SourceExpressionParseObserver(
+        denominator=denominator_recorder,
+        population=source_expression_recorder,
+    )
     _production = parse_tokens_production(
         parser_tokens,
         jolloin_renumber_pairs=_jolloin_arg,
         source_text=parser_evidence.parser_text,
-        source_expression_recorder=source_expression_recorder,
+        source_expression_recorder=source_expression_observer,
     )
     _parsed = _production.clause
     parser_lane = _production.parser_lane
@@ -830,6 +878,33 @@ def parse_clause(
         if source_expression_recorder is not None
         else None
     )
+    source_expression_denominator = denominator_recorder.finish(
+        parser_lane=parser_lane,
+        parse_error=parse_error,
+        residual_kinds=residual_kinds,
+    )
+    # The independent checker rebuilds the emitted account from its detached
+    # facts on the production path.  A disagreement here is an emitter/checker
+    # defect, never a domain outcome, so it fails loud instead of shipping an
+    # account the receiving edge could not verify.
+    denominator_verdict = check_source_expression_denominator(
+        source_expression_denominator,
+        parser_input_text=text,
+    )
+    match denominator_verdict:
+        case SourceExpressionDenominatorAgreement():
+            pass
+        case SourceExpressionDenominatorDisagreement():
+            raise SourceExpressionDenominatorError(
+                "emitted source-expression denominator failed its independent "
+                "reconstruction: "
+                + "; ".join(
+                    f"{finding.code.value}@{finding.subject}: {finding.detail}"
+                    for finding in denominator_verdict.findings
+                )
+            )
+        case _:
+            assert_never(denominator_verdict)
 
     if statute_id:
         diagnostics.append(f"statute_id={statute_id!r}")
@@ -926,6 +1001,7 @@ def parse_clause(
         grammar_decline_reason=grammar_decline_reason,
         grammar_decline_evidence=grammar_decline_evidence,
         source_expression_population=source_expression_population,
+        source_expression_denominator=source_expression_denominator,
     )
 
 

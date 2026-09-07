@@ -128,8 +128,8 @@ from lawvm.finland.johtolause.surface_model import (
 from lawvm.finland.source_verb import SourceVerb
 
 if TYPE_CHECKING:
-    from lawvm.finland.johtolause.source_expression_population import (
-        SourceExpressionPopulationRecorder,
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionParseObserver,
     )
 
 # The recognizer family a recognized target batch belongs to. Tracked per batch
@@ -215,7 +215,7 @@ def _surface_node_span(nodes: Sequence[SurfaceNode]) -> tuple[int, int] | None:
 
 
 def _record_non_profile_continuation(
-    recorder: "SourceExpressionPopulationRecorder | None",
+    recorder: "SourceExpressionParseObserver | None",
     detail: str,
     *,
     action: SourceVerb | None = None,
@@ -224,12 +224,12 @@ def _record_non_profile_continuation(
     """Record a typed parser continuation outside the bounded profile."""
     if recorder is None:
         return
-    from lawvm.finland.johtolause.source_expression_population import (
-        SourceExpressionPopulationRecorder,
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionParseObserver,
     )
 
-    if not isinstance(recorder, SourceExpressionPopulationRecorder):
-        raise TypeError("unexpected source-expression recorder")
+    if type(recorder) is not SourceExpressionParseObserver:
+        raise TypeError("unexpected source-expression observer")
     recorder.record_non_profile_continuation(detail, action=action, span=span)
 
 
@@ -1783,7 +1783,7 @@ def _try_recognize_target(
     part: str,
     verb: SourceVerb | None = None,
     started_with_citation_span: bool = False,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Try the structural-target families at the cursor, in old-``_target`` order.
 
@@ -1987,7 +1987,7 @@ def _recognize_one_target(
     verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind]:
     """Recognize a single target (any wired structural family); emit nodes.
 
@@ -2155,7 +2155,7 @@ def _consume_inline_move_tails(
     nodes: list[SurfaceNode],
     last_batch: list[SurfaceNode],
     *,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
     action: SourceVerb | None = None,
 ) -> None:
     """Consume any inline move tails retagging ``last_batch`` (old-parser order).
@@ -2804,7 +2804,7 @@ def _recognize_first_target_or_empty(
     verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Recognize a verb group's first target, or ``None`` for an empty group.
 
@@ -2874,7 +2874,7 @@ def _parse_verb_group(
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     consumed_jolloin_positions: list[int] | None = None,
     consumed_jolloin_contexts: dict[int, tuple[str, str]] | None = None,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> ParsedVerbGroup:
     """Parse one verb group: VERB then a separator-joined structural-target list.
 
@@ -3999,7 +3999,7 @@ def _retry_target_after_word_skip(
     verb: SourceVerb | None,
     prior_nodes: Sequence[SurfaceNode],
     *,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Skip a leading inline statute-name WORD run, then re-attempt the target.
 
@@ -4727,7 +4727,7 @@ def parse(
     tokens: list[Token],
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     *,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 

@@ -18,8 +18,8 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
-    from lawvm.finland.johtolause.source_expression_population import (
-        SourceExpressionPopulationRecorder,
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionParseObserver,
     )
 
 ParserLaneId = str  # grammar_owned | legacy_reference_fallback | old_parser_forced
@@ -143,7 +143,7 @@ def parse_tokens_production(
     *,
     jolloin_renumber_pairs: Any = None,
     source_text: str | None = None,
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
+    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> ProductionParseResult:
     """Grammar-primary parse with legacy fallback on ``OutOfScope``.
 

@@ -1464,6 +1464,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_frontend_observations.py",
         "test_fi_grammar_*.py",
         "test_fi_source_expression_population.py",
+        # Request-free source-expression denominator emitted by every maintained
+        # parse_clause call, and its independent reconstruction checker.
+        "test_fi_source_expression_denominator.py",
+        "test_fi_source_expression_denominator_check.py",
         "test_fi_johtolause_api.py",
         "test_fi_lower_*.py",
         "test_fi_normalize.py",
@@ -3216,6 +3220,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/fi_apply_guard_mutation_runner.py": ("finland_replay_rules",),
     "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
+    # Pre-change parity golden for the request-free source-expression
+    # denominator; its consumer test rides the parser shard.
+    "tests/data/fi_source_expression_denominator_parity.json": ("finland_parse_payload",),
     "tests/data/fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/data/core_fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/data/core_private_carrier_ratchet_baseline.json": ("core_discipline_gates",),
