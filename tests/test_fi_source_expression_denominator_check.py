@@ -20,9 +20,11 @@ import pytest
 from lawvm.finland.johtolause import source_expression_denominator as emitter
 from lawvm.finland.johtolause import source_expression_denominator_check as checker
 from lawvm.finland.johtolause.api import parse_clause
+from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
 from lawvm.finland.johtolause.source_expression_denominator import (
     SourceExpressionDenominatorAbsence,
     SourceExpressionDenominatorAccount,
+    SourceExpressionDenominatorError,
     SourceExpressionDenominatorOverflow,
     SourceExpressionDenominatorRecorder,
     SourceExpressionParserLane,
@@ -162,10 +164,14 @@ def test_checker_and_emitter_schema_constants_agree() -> None:
     assert checker.CHECK_MAX_RETAINED_ORDINARY_RESIDUALS == emitter.MAX_RETAINED_ORDINARY_RESIDUALS
     assert checker.CHECK_MAX_RETAINED_ACTIONS == emitter.MAX_RETAINED_ACTIONS
     assert checker.CHECK_MAX_RESIDUAL_DETAIL_CHARS == emitter.MAX_RESIDUAL_DETAIL_CHARS
+    assert checker.CHECK_MAX_EXPRESSION_MEMBER_COUNT == emitter.MAX_EXPRESSION_MEMBER_COUNT
+    assert checker.CHECK_MAX_EXPRESSION_LABEL_CHARS == emitter.MAX_EXPRESSION_LABEL_CHARS
 
 
 def test_checker_rejects_absence_and_lying_subclass_as_account_type() -> None:
-    absent = check_source_expression_denominator(cast(Any, SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE))
+    absent = check_source_expression_denominator(
+        cast(Any, SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE)
+    )
     assert _codes(absent) == (Code.ACCOUNT_TYPE,)
 
     # ``@final`` is a static seal only; the runtime guard is ``type() is``.
@@ -261,7 +267,9 @@ def _forge_expression_bound(_: pytest.MonkeyPatch) -> tuple[SourceExpressionDeno
     account = _empty_account()
     _set(account, parser_token_count=1000)
     units = tuple(
-        SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((index, index + 1), "3"), source_order=index)
+        SourceExpressionUnit(
+            source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((index, index + 1), "3"), source_order=index
+        )
         for index in range(emitter.MAX_RETAINED_EXPRESSIONS + 1)
     )
     _set(account, expressions=units, expression_count=len(units), unit_count=len(units))
@@ -275,6 +283,14 @@ def _forge_expression_hash(_: pytest.MonkeyPatch) -> tuple[SourceExpressionDenom
     _set(unit, source_hash=_OTHER_HASH)
     _set(unit, root=checker.check_expression_root(source_hash=_OTHER_HASH, action=unit.action, draft=unit.draft))
     _reroot(account)
+    return account, None
+
+
+def _forge_expression_source_order_invalid(
+    _: pytest.MonkeyPatch,
+) -> tuple[SourceExpressionDenominatorAccount, str | None]:
+    account = _parsed(_EXACT_REPLACE)
+    _set(account.expressions[0], source_order=-1)
     return account, None
 
 
@@ -353,6 +369,7 @@ def _forge_residual_detail(_: pytest.MonkeyPatch) -> tuple[SourceExpressionDenom
 def _forge_residual_multiplicity(_: pytest.MonkeyPatch) -> tuple[SourceExpressionDenominatorAccount, str | None]:
     account = _parsed(_INSERTION)
     unit = account.residuals[0]
+    original_multiplicity = unit.multiplicity
     _set(unit, multiplicity=0)
     _set(
         unit,
@@ -365,7 +382,11 @@ def _forge_residual_multiplicity(_: pytest.MonkeyPatch) -> tuple[SourceExpressio
             multiplicity=0,
         ),
     )
-    _set(account, residual_count=0, unit_count=account.expression_count)
+    _set(
+        account,
+        residual_count=account.residual_count - original_multiplicity,
+        unit_count=account.unit_count - original_multiplicity,
+    )
     _reroot(account)
     return account, None
 
@@ -383,7 +404,10 @@ def _forge_residual_identity(_: pytest.MonkeyPatch) -> tuple[SourceExpressionDen
     account = _parsed(_INSERTION)
     unit = account.residuals[0]
     twin = replace(unit, first_source_order=unit.first_source_order + 100)
-    _set(account, residuals=(unit, twin), residual_count=account.residual_count * 2, unit_count=account.unit_count * 2)
+    _set(
+        account,
+        residuals=(unit, twin),
+    )
     _reroot(account)
     return account, None
 
@@ -515,6 +539,11 @@ _FORGERIES: tuple[
     ("overflow_type", _forge_overflow_type, frozenset({Code.OVERFLOW_TYPE})),
     ("expression_bound", _forge_expression_bound, frozenset({Code.EXPRESSION_BOUND_EXCEEDED})),
     ("expression_hash", _forge_expression_hash, frozenset({Code.EXPRESSION_SOURCE_HASH_MISMATCH})),
+    (
+        "expression_source_order_invalid",
+        _forge_expression_source_order_invalid,
+        frozenset({Code.EXPRESSION_SOURCE_ORDER_INVALID}),
+    ),
     ("expression_draft", _forge_expression_draft, frozenset({Code.EXPRESSION_DRAFT_INVALID})),
     ("expression_span", _forge_expression_span, frozenset({Code.EXPRESSION_SPAN_OUT_OF_RANGE})),
     ("expression_root", _forge_expression_root, frozenset({Code.EXPRESSION_ROOT_MISMATCH})),
@@ -553,7 +582,7 @@ def test_each_guard_fires_exactly_on_its_isolating_forgery(
     assert set(codes) == expected, (name, codes)
 
 
-def test_guard_removal_meta_every_code_is_owned_by_an_isolating_forgery() -> None:
+def test_diagnostic_census_every_code_is_owned_by_an_isolating_forgery() -> None:
     covered: set[Code] = set()
     for _, _, expected in _FORGERIES:
         assert len(expected) == 1
@@ -563,9 +592,227 @@ def test_guard_removal_meta_every_code_is_owned_by_an_isolating_forgery() -> Non
     assert covered | {Code.ACCOUNT_TYPE} == set(Code)
 
 
+_RUNTIME_GUARD_FORGERIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("_guard_authority", ("authority_constant",)),
+    (
+        "_guard_source_hash",
+        ("source_hash_malformed", "source_hash_unbound"),
+    ),
+    ("_guard_token_count", ("token_count",)),
+    ("_guard_actions", ("action_bound",)),
+    (
+        "_guard_expressions",
+        (
+            "expression_bound",
+            "expression_hash",
+            "expression_source_order_invalid",
+            "expression_draft",
+            "expression_span",
+            "expression_root",
+        ),
+    ),
+    (
+        "_guard_residuals",
+        (
+            "residual_bound",
+            "residual_hash",
+            "residual_shape",
+            "residual_detail",
+            "residual_multiplicity",
+            "residual_span",
+            "residual_identity",
+            "residual_root",
+        ),
+    ),
+    (
+        "_guard_overflows",
+        (
+            "overflow_hash",
+            "overflow_category",
+            "overflow_invalid",
+            "overflow_root",
+        ),
+    ),
+    ("_guard_source_orders", ("source_order",)),
+    ("_guard_lane_relation", ("lane_relation",)),
+    (
+        "_guard_counts",
+        (
+            "action_count",
+            "expression_count",
+            "residual_count",
+            "unit_count",
+        ),
+    ),
+    ("_guard_account_root", ("account_root",)),
+)
+_FORGERY_BY_NAME = {name: (forge, expected) for name, forge, expected in _FORGERIES}
+
+
+@pytest.mark.parametrize(
+    ("guard_name", "forgery_names"),
+    _RUNTIME_GUARD_FORGERIES,
+    ids=[row[0] for row in _RUNTIME_GUARD_FORGERIES],
+)
+def test_removing_each_runtime_guard_admits_its_isolating_forgeries(
+    guard_name: str,
+    forgery_names: tuple[str, ...],
+) -> None:
+    """Actually remove one guard, prove its rejections die, and restore it."""
+    freedom_accounts = (
+        _empty_account(),
+        _overflowing_account(),
+        _parsed(_CONTINUATION),
+        _parsed(_TWO_EXPRESSIONS),
+    )
+    for forgery_name in forgery_names:
+        forge, expected = _FORGERY_BY_NAME[forgery_name]
+        baseline_patch = pytest.MonkeyPatch()
+        try:
+            account, parser_input_text = forge(baseline_patch)
+            assert (
+                set(
+                    _codes(
+                        check_source_expression_denominator(
+                            account,
+                            parser_input_text=parser_input_text,
+                        )
+                    )
+                )
+                == expected
+            )
+        finally:
+            baseline_patch.undo()
+
+    guard_patch = pytest.MonkeyPatch()
+    original_guard = getattr(checker, guard_name)
+    guard_patch.setattr(checker, guard_name, lambda *args, **kwargs: ())
+    try:
+        for forgery_name in forgery_names:
+            forge, _ = _FORGERY_BY_NAME[forgery_name]
+            forgery_patch = pytest.MonkeyPatch()
+            try:
+                account, parser_input_text = forge(forgery_patch)
+                verdict = check_source_expression_denominator(
+                    account,
+                    parser_input_text=parser_input_text,
+                )
+                assert type(verdict) is SourceExpressionDenominatorAgreement
+            finally:
+                forgery_patch.undo()
+        for account in freedom_accounts:
+            assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
+    finally:
+        guard_patch.undo()
+    assert getattr(checker, guard_name) is original_guard
+
+
 def test_forgery_fixtures_agree_before_they_are_forged() -> None:
     for account in (_empty_account(), _overflowing_account(), _parsed(_CONTINUATION), _parsed(_TWO_EXPRESSIONS)):
         assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
+
+
+def test_checker_reconstructs_the_expression_continuation_span() -> None:
+    account = _parsed("kumotaan 29 §, sellaisena kuin se on laissa 732/2008")
+    unit = account.expressions[0]
+    assert unit.sentinel_continuation_span == (3, 5)
+    _set(unit, sentinel_continuation_span=None)
+
+    assert _codes(check_source_expression_denominator(account)) == (Code.EXPRESSION_ROOT_MISMATCH,)
+
+
+@pytest.mark.parametrize(
+    ("text", "target_index", "bad_order", "expected_code"),
+    (
+        (_EXACT_REPLACE, 0, -1, Code.EXPRESSION_SOURCE_ORDER_INVALID),
+        (_EXACT_REPLACE, 0, True, Code.EXPRESSION_SOURCE_ORDER_INVALID),
+        (
+            _EXACT_REPLACE,
+            0,
+            "bad-order",
+            Code.EXPRESSION_SOURCE_ORDER_INVALID,
+        ),
+        (_TWO_EXPRESSIONS, 1, 0, Code.SOURCE_ORDER_DUPLICATED),
+    ),
+    ids=("negative", "bool", "non-integer", "duplicate"),
+)
+def test_live_api_receiving_boundary_rejects_invalid_expression_source_order(
+    text: str,
+    target_index: int,
+    bad_order: object,
+    expected_code: Code,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_finish = SourceExpressionDenominatorRecorder.finish
+
+    def forged_finish(
+        self: SourceExpressionDenominatorRecorder,
+        **kwargs: Any,
+    ) -> SourceExpressionDenominatorAccount:
+        account = original_finish(self, **kwargs)
+        _set(account.expressions[target_index], source_order=bad_order)
+        return account
+
+    monkeypatch.setattr(
+        SourceExpressionDenominatorRecorder,
+        "finish",
+        forged_finish,
+    )
+    with pytest.raises(
+        SourceExpressionDenominatorError,
+        match=expected_code.value,
+    ):
+        parse_clause(text)
+
+
+def test_checker_preserves_valid_source_order_freedom_outside_identity() -> None:
+    account = _parsed(_TWO_EXPRESSIONS)
+    roots = tuple(unit.root for unit in account.expressions)
+    first_order = account.expressions[0].source_order
+    second_order = account.expressions[1].source_order
+    _set(account.expressions[0], source_order=second_order)
+    _set(account.expressions[1], source_order=first_order)
+
+    assert tuple(unit.root for unit in account.expressions) == roots
+    assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
+
+
+def test_checker_excludes_unadmitted_source_orders_from_distinctness() -> None:
+    account = _parsed(_TWO_EXPRESSIONS)
+    _set(account.expressions[0], source_order=-1)
+    _set(account.expressions[1], source_order=-1)
+
+    codes = _codes(check_source_expression_denominator(account))
+    assert codes.count(Code.EXPRESSION_SOURCE_ORDER_INVALID) == 2
+    assert Code.SOURCE_ORDER_DUPLICATED not in codes
+
+
+def test_checker_rejects_expression_member_count_beyond_draft_bound() -> None:
+    account = _parsed(_EXACT_REPLACE)
+    draft = account.expressions[0].draft
+    _set(
+        draft,
+        numbers=tuple(SourceExpressionNumber(str(index)) for index in range(1, 258)),
+    )
+
+    assert _codes(check_source_expression_denominator(account)) == (Code.EXPRESSION_DRAFT_INVALID,)
+
+
+def test_checker_rejects_nonpositive_dotted_coordinate_parts() -> None:
+    account = _parsed("muutetaan 3 §:n 1 momentti")
+    reference = account.expressions[0].draft.subreferences[0]
+    coordinate = DottedProvisionCoordinate(parts=(1, 2))
+    _set(coordinate, parts=(1, 0))
+    _set(reference, dotted_coordinate=coordinate)
+
+    assert _codes(check_source_expression_denominator(account)) == (Code.EXPRESSION_DRAFT_INVALID,)
+
+
+def test_checker_validates_residual_kind_before_set_membership() -> None:
+    account = _parsed(_INSERTION)
+    _set(account.residuals[0], kind=[])
+
+    assert _codes(check_source_expression_denominator(account)) == (Code.RESIDUAL_SHAPE_INVALID,)
 
 
 def test_checker_reports_every_failed_relation_not_only_the_first() -> None:
@@ -625,17 +872,13 @@ def test_checker_ast_has_no_parser_emitter_or_recorder_reentry() -> None:
     called_forbidden_names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            imported_forbidden_modules.update(
-                alias.name for alias in node.names if alias.name in forbidden_modules
-            )
+            imported_forbidden_modules.update(alias.name for alias in node.names if alias.name in forbidden_modules)
         elif isinstance(node, ast.ImportFrom):
             if node.module in forbidden_modules:
                 imported_forbidden_modules.add(node.module)
             if node.module == "lawvm.finland.johtolause.source_expression_denominator":
                 imported_forbidden_emitter_names.update(
-                    alias.name
-                    for alias in node.names
-                    if alias.name in forbidden_emitter_imports
+                    alias.name for alias in node.names if alias.name in forbidden_emitter_imports
                 )
         elif isinstance(node, ast.Call):
             called_name = (

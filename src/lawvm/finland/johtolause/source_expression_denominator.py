@@ -20,11 +20,12 @@ R1  Parser emission <-> denominator unit.  Every ``ParsedSection`` handed to
     a ``SourceExpressionDenominatorOverflow`` (omitted count + streaming
     digest) and still counted in the denominator.
 R2  Unit <-> identity.  An expression root commits the parser input source
-    hash, the exact token span, the action, and the complete detached
-    ``SourceExpressionSectionDraft`` projection.  A residual root commits the
-    source hash, typed kind, action/span when known, the bounded detail
-    commitment, and multiplicity.  ``source_order`` / ``first_source_order``
-    are accounting data and never enter a root.
+    hash, the exact token span, the action, the complete detached
+    ``SourceExpressionSectionDraft`` projection, and its parser-owned sentinel
+    continuation span.  A residual root commits the source hash, typed kind,
+    action/span when known, the bounded detail commitment, and multiplicity.
+    ``source_order`` / ``first_source_order`` are accounting data and never
+    enter a root.
 R3  Account <-> conservation.  ``action_count``, ``expression_count``,
     ``residual_count``, ``unit_count`` and every root are constructor-derived
     (``init=False``); ``unit_count == expression_count + residual_count``.  A
@@ -47,17 +48,19 @@ R7  Parser lane <-> residual population.  ``GRAMMAR_OWNED`` carries no
 
 Four-way field-freedom classification:
 
-* ``SourceExpressionUnit``: ``action`` and ``draft`` are independent parser
-  facts; ``source_hash`` is jointly constrained (equals the account hash);
-  ``source_order`` is jointly constrained (distinct across the account);
-  ``root`` is derived.
+* ``SourceExpressionUnit``: ``action``, ``draft`` and
+  ``sentinel_continuation_span`` are independent parser facts;
+  ``source_hash`` is jointly constrained (equals the account hash);
+  ``source_order`` is jointly constrained (an exact non-negative integer,
+  distinct across the account); ``root`` is derived.
 * ``SourceExpressionResidualUnit``: ``kind`` is independent; ``action`` and
   ``span`` are free only jointly with ``kind`` (closed allowance table);
   ``detail`` / ``detail_truncated`` / ``detail_digest`` are jointly
   constrained (an untruncated detail must digest to its commitment; a
   truncated detail retains exactly the bounded prefix); ``multiplicity`` is
-  independent within ``>= 1``; ``first_source_order`` is accounting;
-  ``root`` is derived.
+  jointly constrained with ``kind`` (exactly one for parse-level rows,
+  otherwise ``>= 1``); ``first_source_order`` is accounting; ``root`` is
+  derived.
 * ``SourceExpressionDenominatorOverflow``: ``category`` and ``omitted_count``
   are independent; ``omitted_digest`` is independent evidence that cannot be
   recomputed from retained fields; ``root`` is derived.
@@ -106,22 +109,16 @@ from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
 
 SOURCE_EXPRESSION_DENOMINATOR_SCHEMA = "lawvm.fi.source_expression_denominator.v1"
-SOURCE_EXPRESSION_DENOMINATOR_EXPRESSION_DOMAIN = (
-    "lawvm.fi.source_expression_denominator_expression.v1"
-)
-SOURCE_EXPRESSION_DENOMINATOR_RESIDUAL_DOMAIN = (
-    "lawvm.fi.source_expression_denominator_residual.v1"
-)
-SOURCE_EXPRESSION_DENOMINATOR_OVERFLOW_DOMAIN = (
-    "lawvm.fi.source_expression_denominator_overflow.v1"
-)
-SOURCE_EXPRESSION_DENOMINATOR_DETAIL_DOMAIN = (
-    "lawvm.fi.source_expression_denominator_detail.v1"
-)
+SOURCE_EXPRESSION_DENOMINATOR_EXPRESSION_DOMAIN = "lawvm.fi.source_expression_denominator_expression.v1"
+SOURCE_EXPRESSION_DENOMINATOR_RESIDUAL_DOMAIN = "lawvm.fi.source_expression_denominator_residual.v1"
+SOURCE_EXPRESSION_DENOMINATOR_OVERFLOW_DOMAIN = "lawvm.fi.source_expression_denominator_overflow.v1"
+SOURCE_EXPRESSION_DENOMINATOR_DETAIL_DOMAIN = "lawvm.fi.source_expression_denominator_detail.v1"
 MAX_RETAINED_EXPRESSIONS = 64
 MAX_RETAINED_ORDINARY_RESIDUALS = 64
 MAX_RETAINED_ACTIONS = 64
 MAX_RESIDUAL_DETAIL_CHARS = 400
+MAX_EXPRESSION_MEMBER_COUNT = 256
+MAX_EXPRESSION_LABEL_CHARS = 200
 _SOURCE_HASH_HEX_LENGTH = 64
 _DIGEST_PREFIX = "sha256:"
 _HEX_DIGITS = frozenset("0123456789abcdef")
@@ -143,6 +140,7 @@ class SourceExpressionResidualKind(Enum):
 
     PARSER_DECLINED = "parser_declined"
     GRAMMAR_PARSE_NOT_ATTEMPTED = "grammar_parse_not_attempted"
+    NO_EXPRESSION = "no_expression"
     NO_TYPED_ACTION = "no_typed_action"
     NON_SECTION_TARGET = "non_section_target"
     CONTINUATION_CONSUMED = "continuation_consumed"
@@ -178,6 +176,7 @@ PARSE_LEVEL_RESIDUAL_KINDS = frozenset(
 GRAMMAR_SIDE_RESIDUAL_KINDS = frozenset(
     {
         SourceExpressionResidualKind.PARSER_DECLINED,
+        SourceExpressionResidualKind.NO_EXPRESSION,
         SourceExpressionResidualKind.NO_TYPED_ACTION,
         SourceExpressionResidualKind.NON_SECTION_TARGET,
         SourceExpressionResidualKind.CONTINUATION_CONSUMED,
@@ -186,6 +185,7 @@ GRAMMAR_SIDE_RESIDUAL_KINDS = frozenset(
 )
 _RESIDUAL_KINDS_WITH_ACTION = frozenset(
     {
+        SourceExpressionResidualKind.NO_EXPRESSION,
         SourceExpressionResidualKind.NON_SECTION_TARGET,
         SourceExpressionResidualKind.CONTINUATION_CONSUMED,
         SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW,
@@ -193,15 +193,14 @@ _RESIDUAL_KINDS_WITH_ACTION = frozenset(
 )
 _RESIDUAL_KINDS_WITH_SPAN = frozenset(
     {
+        SourceExpressionResidualKind.NO_EXPRESSION,
         SourceExpressionResidualKind.NO_TYPED_ACTION,
         SourceExpressionResidualKind.NON_SECTION_TARGET,
         SourceExpressionResidualKind.CONTINUATION_CONSUMED,
         SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW,
     }
 )
-MAX_RETAINED_RESIDUALS = MAX_RETAINED_ORDINARY_RESIDUALS + len(
-    PARSE_LEVEL_RESIDUAL_KINDS
-)
+MAX_RETAINED_RESIDUALS = MAX_RETAINED_ORDINARY_RESIDUALS + len(PARSE_LEVEL_RESIDUAL_KINDS)
 
 
 class SourceExpressionDenominatorError(ValueError):
@@ -218,20 +217,14 @@ def _require_non_negative_int(value: int, field_name: str) -> None:
 def _require_source_hash(value: str, field_name: str) -> None:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str, got {type(value).__name__}")
-    if len(value) != _SOURCE_HASH_HEX_LENGTH or any(
-        char not in _HEX_DIGITS for char in value
-    ):
-        raise SourceExpressionDenominatorError(
-            f"{field_name} must be a 64-character lowercase sha256 hex digest"
-        )
+    if len(value) != _SOURCE_HASH_HEX_LENGTH or any(char not in _HEX_DIGITS for char in value):
+        raise SourceExpressionDenominatorError(f"{field_name} must be a 64-character lowercase sha256 hex digest")
 
 
 def _require_digest(value: str, field_name: str) -> None:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str, got {type(value).__name__}")
-    if len(value) != len(_DIGEST_PREFIX) + _SOURCE_HASH_HEX_LENGTH or not value.startswith(
-        _DIGEST_PREFIX
-    ):
+    if len(value) != len(_DIGEST_PREFIX) + _SOURCE_HASH_HEX_LENGTH or not value.startswith(_DIGEST_PREFIX):
         raise SourceExpressionDenominatorError(f"{field_name} must be a sha256 digest")
     if any(char not in _HEX_DIGITS for char in value[len(_DIGEST_PREFIX) :]):
         raise SourceExpressionDenominatorError(f"{field_name} must be a sha256 digest")
@@ -250,9 +243,7 @@ def _require_span(value: tuple[int, int], field_name: str) -> None:
 
 def _require_optional_action(value: SourceVerb | None, field_name: str) -> None:
     if value is not None and type(value) is not SourceVerb:
-        raise TypeError(
-            f"{field_name} must be exactly SourceVerb or None, got {type(value).__name__}"
-        )
+        raise TypeError(f"{field_name} must be exactly SourceVerb or None, got {type(value).__name__}")
 
 
 def residual_detail_digest(detail: str) -> str:
@@ -260,13 +251,8 @@ def residual_detail_digest(detail: str) -> str:
     if type(detail) is not str:
         raise TypeError(f"residual detail must be exactly str, got {type(detail).__name__}")
     digest = hashlib.sha256()
-    digest.update(
-        b"lawvm:" + SOURCE_EXPRESSION_DENOMINATOR_DETAIL_DOMAIN.encode("utf-8") + b"\x00"
-    )
-    byte_length = sum(
-        len(detail[start : start + 4096].encode("utf-8"))
-        for start in range(0, len(detail), 4096)
-    )
+    digest.update(b"lawvm:" + SOURCE_EXPRESSION_DENOMINATOR_DETAIL_DOMAIN.encode("utf-8") + b"\x00")
+    byte_length = sum(len(detail[start : start + 4096].encode("utf-8")) for start in range(0, len(detail), 4096))
     digest.update(byte_length.to_bytes(8, "big"))
     for start in range(0, len(detail), 4096):
         digest.update(detail[start : start + 4096].encode("utf-8"))
@@ -283,9 +269,7 @@ def decode_source_expression_parser_lane(lane_id: str) -> SourceExpressionParser
         return SourceExpressionParserLane.LEGACY_REFERENCE_FALLBACK
     if lane_id == _OLD_PARSER_FORCED_LANE_ID:
         return SourceExpressionParserLane.OLD_PARSER_FORCED
-    raise SourceExpressionDenominatorError(
-        f"parser lane id {lane_id!r} is not a production parser lane"
-    )
+    raise SourceExpressionDenominatorError(f"parser lane id {lane_id!r} is not a production parser lane")
 
 
 def residual_kind_for_terminal_code(
@@ -298,12 +282,12 @@ def residual_kind_for_terminal_code(
     violation here because the request-shaped recorder derives those itself.
     """
     if type(code) is not SourceExpressionTerminalCode:
-        raise TypeError(
-            f"terminal code must be exactly SourceExpressionTerminalCode, got {type(code).__name__}"
-        )
+        raise TypeError(f"terminal code must be exactly SourceExpressionTerminalCode, got {type(code).__name__}")
     match code:
         case SourceExpressionTerminalCode.PARSER_DECLINED:
             return SourceExpressionResidualKind.PARSER_DECLINED
+        case SourceExpressionTerminalCode.NO_EXPRESSION:
+            return SourceExpressionResidualKind.NO_EXPRESSION
         case SourceExpressionTerminalCode.UNSUPPORTED_ACTION:
             return SourceExpressionResidualKind.NO_TYPED_ACTION
         case SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE:
@@ -313,8 +297,7 @@ def residual_kind_for_terminal_code(
         case SourceExpressionTerminalCode.CARDINALITY_OVERFLOW:
             return SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW
         case (
-            SourceExpressionTerminalCode.NO_EXPRESSION
-            | SourceExpressionTerminalCode.MULTIPLE_VERB_GROUPS
+            SourceExpressionTerminalCode.MULTIPLE_VERB_GROUPS
             | SourceExpressionTerminalCode.MULTIPLE_EXPRESSIONS
             | SourceExpressionTerminalCode.UNSUPPORTED_SECTION_FORM
             | SourceExpressionTerminalCode.UNSUPPORTED_SCOPE
@@ -420,12 +403,12 @@ def _require_tuple(value: tuple[object, ...], field_name: str) -> None:
 
 def expression_draft_projection(
     draft: SourceExpressionSectionDraft,
+    *,
+    sentinel_continuation_span: tuple[int, int] | None = None,
 ) -> dict[str, JsonValue]:
     """Project every detached section fact with exact-type admission."""
     if type(draft) is not SourceExpressionSectionDraft:
-        raise TypeError(
-            f"expression draft must be exactly SourceExpressionSectionDraft, got {type(draft).__name__}"
-        )
+        raise TypeError(f"expression draft must be exactly SourceExpressionSectionDraft, got {type(draft).__name__}")
     if type(draft.form) is not SourceExpressionForm:
         raise TypeError("expression draft form must be exactly SourceExpressionForm")
     _require_span(draft.span, "expression draft span")
@@ -446,6 +429,13 @@ def expression_draft_projection(
         )
     if type(draft.last_separator_is_conjunction) is not bool:
         raise TypeError("expression draft conjunction flag must be exactly bool")
+    if sentinel_continuation_span is not None:
+        _require_span(
+            sentinel_continuation_span,
+            "expression sentinel_continuation_span",
+        )
+        if sentinel_continuation_span[0] < draft.span[0] or sentinel_continuation_span[1] > draft.span[1]:
+            raise SourceExpressionDenominatorError("expression sentinel continuation is outside the expression span")
     return {
         "form": draft.form.value,
         "span": [draft.span[0], draft.span[1]],
@@ -477,6 +467,14 @@ def expression_draft_projection(
         ],
         "renumber_base_span_end": draft.renumber_base_span_end,
         "last_separator_is_conjunction": draft.last_separator_is_conjunction,
+        "sentinel_continuation_span": (
+            [
+                sentinel_continuation_span[0],
+                sentinel_continuation_span[1],
+            ]
+            if sentinel_continuation_span is not None
+            else None
+        ),
     }
 
 
@@ -485,6 +483,7 @@ def expression_unit_identity(
     source_hash: str,
     action: SourceVerb,
     draft: SourceExpressionSectionDraft,
+    sentinel_continuation_span: tuple[int, int] | None,
 ) -> str:
     """Return the expression root from its identity-bearing primitives."""
     _require_source_hash(source_hash, "expression source hash")
@@ -496,7 +495,10 @@ def expression_unit_identity(
             "schema": SOURCE_EXPRESSION_DENOMINATOR_SCHEMA,
             "source_hash": source_hash,
             "action": action.value,
-            "expression": expression_draft_projection(draft),
+            "expression": expression_draft_projection(
+                draft,
+                sentinel_continuation_span=sentinel_continuation_span,
+            ),
         },
     )
 
@@ -513,9 +515,7 @@ def residual_unit_identity(
     """Return the residual root from its identity-bearing primitives."""
     _require_source_hash(source_hash, "residual source hash")
     if type(kind) is not SourceExpressionResidualKind:
-        raise TypeError(
-            f"residual kind must be exactly SourceExpressionResidualKind, got {type(kind).__name__}"
-        )
+        raise TypeError(f"residual kind must be exactly SourceExpressionResidualKind, got {type(kind).__name__}")
     _require_optional_action(action, "residual action")
     if span is not None:
         _require_span(span, "residual span")
@@ -548,8 +548,7 @@ def overflow_identity(
     _require_source_hash(source_hash, "overflow source hash")
     if type(category) is not SourceExpressionOverflowCategory:
         raise TypeError(
-            "overflow category must be exactly SourceExpressionOverflowCategory, "
-            f"got {type(category).__name__}"
+            f"overflow category must be exactly SourceExpressionOverflowCategory, got {type(category).__name__}"
         )
     _require_non_negative_int(omitted_count, "overflow omitted count")
     if omitted_count == 0:
@@ -576,6 +575,7 @@ class SourceExpressionUnit:
     action: SourceVerb
     draft: SourceExpressionSectionDraft
     source_order: int
+    sentinel_continuation_span: tuple[int, int] | None = None
     root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -587,8 +587,221 @@ class SourceExpressionUnit:
                 source_hash=self.source_hash,
                 action=self.action,
                 draft=self.draft,
+                sentinel_continuation_span=self.sentinel_continuation_span,
             ),
         )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class SourceExpressionOmittedNumberFact:
+    """One raw parser number retained only until an overflow commitment."""
+
+    number: str
+    suffix: str
+
+    def __post_init__(self) -> None:
+        if type(self.number) is not str or type(self.suffix) is not str:
+            raise TypeError("omitted expression number and suffix must be exactly str")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class SourceExpressionOmittedNumericIntervalFact:
+    """One raw parser interval retained only until an overflow commitment."""
+
+    start_number: int
+    end_number: int
+    chapter_label: str | None
+    expanded_member_start_index: int
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("start_number", self.start_number),
+            ("end_number", self.end_number),
+            ("expanded_member_start_index", self.expanded_member_start_index),
+        ):
+            if type(value) is not int:
+                raise TypeError(f"omitted expression interval {name} must be exactly int")
+        if self.chapter_label is not None and type(self.chapter_label) is not str:
+            raise TypeError("omitted expression interval chapter_label must be str or None")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class SourceExpressionOmittedScopeFact:
+    """One effective parser scope retained only until an overflow commitment."""
+
+    kind: SourceExpressionScopeKind
+    value: str | None
+
+    def __post_init__(self) -> None:
+        if type(self.kind) is not SourceExpressionScopeKind:
+            raise TypeError("omitted expression scope kind must be SourceExpressionScopeKind")
+        if self.value is not None and type(self.value) is not str:
+            raise TypeError("omitted expression scope value must be str or None")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class SourceExpressionOmittedSubReferenceFact:
+    """One raw parser subreference retained until an overflow commitment."""
+
+    momentti: int
+    momentti_suffix: str
+    item: str
+    subitem: str
+    facet: FacetKind | None
+    special: str
+    dotted_coordinate_parts: tuple[int, ...] | None
+
+    def __post_init__(self) -> None:
+        if type(self.momentti) is not int:
+            raise TypeError("omitted expression subreference momentti must be exactly int")
+        for name, value in (
+            ("momentti_suffix", self.momentti_suffix),
+            ("item", self.item),
+            ("subitem", self.subitem),
+            ("special", self.special),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"omitted expression subreference {name} must be exactly str")
+        if self.facet is not None and type(self.facet) is not FacetKind:
+            raise TypeError("omitted expression subreference facet must be FacetKind or None")
+        if self.dotted_coordinate_parts is not None:
+            if type(self.dotted_coordinate_parts) is not tuple:
+                raise TypeError("omitted expression dotted coordinate parts must be exactly tuple")
+            for index, part in enumerate(self.dotted_coordinate_parts):
+                if type(part) is not int:
+                    raise TypeError(f"omitted expression dotted coordinate parts[{index}] must be exactly int")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class SourceExpressionOmittedExpressionFacts:
+    """Complete typed parser facts streamed into an expression overflow."""
+
+    form: SourceExpressionForm
+    span: tuple[int, int]
+    witness_rule_id: str
+    numbers: tuple[SourceExpressionOmittedNumberFact, ...]
+    numeric_intervals: tuple[SourceExpressionOmittedNumericIntervalFact, ...]
+    chapter_scope: SourceExpressionOmittedScopeFact
+    part_scope: SourceExpressionOmittedScopeFact
+    subreferences: tuple[SourceExpressionOmittedSubReferenceFact, ...]
+    renumber_targets: tuple[SourceExpressionOmittedNumberFact, ...]
+    renumber_backref_subreferences: tuple[SourceExpressionOmittedSubReferenceFact, ...]
+    renumber_base_span_end: int | None
+    last_separator_is_conjunction: bool
+    sentinel_continuation_span: tuple[int, int] | None
+
+    def __post_init__(self) -> None:
+        if type(self.form) is not SourceExpressionForm:
+            raise TypeError("omitted expression form must be SourceExpressionForm")
+        _require_span(self.span, "omitted expression span")
+        if type(self.witness_rule_id) is not str:
+            raise TypeError("omitted expression witness_rule_id must be exactly str")
+        for name, values, expected in (
+            ("numbers", self.numbers, SourceExpressionOmittedNumberFact),
+            (
+                "numeric_intervals",
+                self.numeric_intervals,
+                SourceExpressionOmittedNumericIntervalFact,
+            ),
+            (
+                "subreferences",
+                self.subreferences,
+                SourceExpressionOmittedSubReferenceFact,
+            ),
+            (
+                "renumber_targets",
+                self.renumber_targets,
+                SourceExpressionOmittedNumberFact,
+            ),
+            (
+                "renumber_backref_subreferences",
+                self.renumber_backref_subreferences,
+                SourceExpressionOmittedSubReferenceFact,
+            ),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"omitted expression {name} must be exactly tuple")
+            for index, value in enumerate(values):
+                if type(value) is not expected:
+                    raise TypeError(f"omitted expression {name}[{index}] must be exactly {expected.__name__}")
+        if type(self.chapter_scope) is not SourceExpressionOmittedScopeFact:
+            raise TypeError("omitted expression chapter_scope has invalid type")
+        if type(self.part_scope) is not SourceExpressionOmittedScopeFact:
+            raise TypeError("omitted expression part_scope has invalid type")
+        if self.renumber_base_span_end is not None and (type(self.renumber_base_span_end) is not int):
+            raise TypeError("omitted expression renumber_base_span_end must be int or None")
+        if type(self.last_separator_is_conjunction) is not bool:
+            raise TypeError("omitted expression last_separator_is_conjunction must be exactly bool")
+        if self.sentinel_continuation_span is not None:
+            _require_span(
+                self.sentinel_continuation_span,
+                "omitted expression sentinel_continuation_span",
+            )
+            if self.sentinel_continuation_span[0] < self.span[0] or self.sentinel_continuation_span[1] > self.span[1]:
+                raise SourceExpressionDenominatorError("omitted expression sentinel continuation is outside its span")
+
+
+def _omitted_expression_projection(
+    facts: SourceExpressionOmittedExpressionFacts,
+) -> dict[str, JsonValue]:
+    """Project all overflowed parser facts without applying retention bounds."""
+    if type(facts) is not SourceExpressionOmittedExpressionFacts:
+        raise TypeError("omitted expression facts must be exactly SourceExpressionOmittedExpressionFacts")
+
+    def number(
+        value: SourceExpressionOmittedNumberFact,
+    ) -> dict[str, JsonValue]:
+        return {"number": value.number, "suffix": value.suffix}
+
+    def interval(
+        value: SourceExpressionOmittedNumericIntervalFact,
+    ) -> dict[str, JsonValue]:
+        return {
+            "start_number": value.start_number,
+            "end_number": value.end_number,
+            "chapter_label": value.chapter_label,
+            "expanded_member_start_index": value.expanded_member_start_index,
+        }
+
+    def scope(value: SourceExpressionOmittedScopeFact) -> dict[str, JsonValue]:
+        return {"kind": value.kind.value, "value": value.value}
+
+    def subreference(
+        value: SourceExpressionOmittedSubReferenceFact,
+    ) -> dict[str, JsonValue]:
+        return {
+            "momentti": value.momentti,
+            "momentti_suffix": value.momentti_suffix,
+            "item": value.item,
+            "subitem": value.subitem,
+            "facet": value.facet.value if value.facet is not None else None,
+            "special": value.special,
+            "dotted_coordinate": (
+                list(value.dotted_coordinate_parts) if value.dotted_coordinate_parts is not None else None
+            ),
+        }
+
+    continuation = facts.sentinel_continuation_span
+    return {
+        "form": facts.form.value,
+        "span": [facts.span[0], facts.span[1]],
+        "witness_rule_id": facts.witness_rule_id,
+        "numbers": [number(value) for value in facts.numbers],
+        "numeric_intervals": [interval(value) for value in facts.numeric_intervals],
+        "chapter_scope": scope(facts.chapter_scope),
+        "part_scope": scope(facts.part_scope),
+        "subreferences": [subreference(value) for value in facts.subreferences],
+        "renumber_targets": [number(value) for value in facts.renumber_targets],
+        "renumber_backref_subreferences": [subreference(value) for value in facts.renumber_backref_subreferences],
+        "renumber_base_span_end": facts.renumber_base_span_end,
+        "last_separator_is_conjunction": facts.last_separator_is_conjunction,
+        "sentinel_continuation_span": ([continuation[0], continuation[1]] if continuation is not None else None),
+    }
 
 
 @final
@@ -610,20 +823,15 @@ class SourceExpressionResidualUnit:
     def __post_init__(self) -> None:
         if type(self.kind) is not SourceExpressionResidualKind:
             raise TypeError(
-                "residual kind must be exactly SourceExpressionResidualKind, "
-                f"got {type(self.kind).__name__}"
+                f"residual kind must be exactly SourceExpressionResidualKind, got {type(self.kind).__name__}"
             )
         _require_optional_action(self.action, "residual action")
         if self.action is not None and self.kind not in _RESIDUAL_KINDS_WITH_ACTION:
-            raise SourceExpressionDenominatorError(
-                f"residual kind {self.kind.value!r} cannot carry an action"
-            )
+            raise SourceExpressionDenominatorError(f"residual kind {self.kind.value!r} cannot carry an action")
         if self.span is not None:
             _require_span(self.span, "residual span")
             if self.kind not in _RESIDUAL_KINDS_WITH_SPAN:
-                raise SourceExpressionDenominatorError(
-                    f"residual kind {self.kind.value!r} cannot carry a span"
-                )
+                raise SourceExpressionDenominatorError(f"residual kind {self.kind.value!r} cannot carry a span")
         if type(self.detail) is not str:
             raise TypeError(f"residual detail must be exactly str, got {type(self.detail).__name__}")
         if not self.detail:
@@ -635,19 +843,13 @@ class SourceExpressionResidualUnit:
         _require_digest(self.detail_digest, "residual detail digest")
         if self.detail_truncated:
             if len(self.detail) != MAX_RESIDUAL_DETAIL_CHARS:
-                raise SourceExpressionDenominatorError(
-                    "truncated residual detail must retain the full bounded prefix"
-                )
+                raise SourceExpressionDenominatorError("truncated residual detail must retain the full bounded prefix")
         elif self.detail_digest != residual_detail_digest(self.detail):
-            raise SourceExpressionDenominatorError(
-                "untruncated residual detail does not match its commitment"
-            )
+            raise SourceExpressionDenominatorError("untruncated residual detail does not match its commitment")
         _require_non_negative_int(self.first_source_order, "residual first source order")
         _require_non_negative_int(self.multiplicity, "residual multiplicity")
         if self.kind in PARSE_LEVEL_RESIDUAL_KINDS and self.multiplicity != 1:
-            raise SourceExpressionDenominatorError(
-                f"parse-level residual kind {self.kind.value!r} occurs at most once"
-            )
+            raise SourceExpressionDenominatorError(f"parse-level residual kind {self.kind.value!r} occurs at most once")
         object.__setattr__(
             self,
             "root",
@@ -694,9 +896,7 @@ def _overflow_for(
     for overflow in overflows:
         if overflow.category is category:
             if selected is not None:
-                raise SourceExpressionDenominatorError(
-                    f"overflow category {category.value!r} occurs more than once"
-                )
+                raise SourceExpressionDenominatorError(f"overflow category {category.value!r} occurs more than once")
             selected = overflow
     return selected
 
@@ -807,9 +1007,7 @@ class SourceExpressionDenominatorAccount:
                 raise TypeError(f"account actions[{index}] must be exactly SourceVerb")
         for index, overflow in enumerate(self.overflows):
             if type(overflow) is not SourceExpressionDenominatorOverflow:
-                raise TypeError(
-                    f"account overflows[{index}] must be exactly SourceExpressionDenominatorOverflow"
-                )
+                raise TypeError(f"account overflows[{index}] must be exactly SourceExpressionDenominatorOverflow")
             if overflow.source_hash != self.source_hash:
                 raise SourceExpressionDenominatorError(
                     f"account overflows[{index}] source hash differs from the account"
@@ -829,17 +1027,13 @@ class SourceExpressionDenominatorAccount:
                     f"account expressions[{index}] span exceeds the parser token count"
                 )
             if expression.source_order in orders:
-                raise SourceExpressionDenominatorError(
-                    f"account expressions[{index}] repeats a source order"
-                )
+                raise SourceExpressionDenominatorError(f"account expressions[{index}] repeats a source order")
             orders.add(expression.source_order)
         residual_roots: set[str] = set()
         kind_multiplicity: dict[SourceExpressionResidualKind, int] = {}
         for index, residual in enumerate(self.residuals):
             if type(residual) is not SourceExpressionResidualUnit:
-                raise TypeError(
-                    f"account residuals[{index}] must be exactly SourceExpressionResidualUnit"
-                )
+                raise TypeError(f"account residuals[{index}] must be exactly SourceExpressionResidualUnit")
             if residual.source_hash != self.source_hash:
                 raise SourceExpressionDenominatorError(
                     f"account residuals[{index}] source hash differs from the account"
@@ -849,18 +1043,12 @@ class SourceExpressionDenominatorAccount:
                     f"account residuals[{index}] span exceeds the parser token count"
                 )
             if residual.root in residual_roots:
-                raise SourceExpressionDenominatorError(
-                    f"account residuals[{index}] repeats a residual identity"
-                )
+                raise SourceExpressionDenominatorError(f"account residuals[{index}] repeats a residual identity")
             residual_roots.add(residual.root)
             if residual.first_source_order in orders:
-                raise SourceExpressionDenominatorError(
-                    f"account residuals[{index}] repeats a source order"
-                )
+                raise SourceExpressionDenominatorError(f"account residuals[{index}] repeats a source order")
             orders.add(residual.first_source_order)
-            kind_multiplicity[residual.kind] = (
-                kind_multiplicity.get(residual.kind, 0) + residual.multiplicity
-            )
+            kind_multiplicity[residual.kind] = kind_multiplicity.get(residual.kind, 0) + residual.multiplicity
         _validate_lane_relation(
             parser_lane=self.parser_lane,
             actions=self.actions,
@@ -868,9 +1056,7 @@ class SourceExpressionDenominatorAccount:
             overflows=self.overflows,
             kind_multiplicity=kind_multiplicity,
         )
-        action_count = len(self.actions) + _omitted_count(
-            self.overflows, SourceExpressionOverflowCategory.ACTIONS
-        )
+        action_count = len(self.actions) + _omitted_count(self.overflows, SourceExpressionOverflowCategory.ACTIONS)
         expression_count = len(self.expressions) + _omitted_count(
             self.overflows, SourceExpressionOverflowCategory.EXPRESSIONS
         )
@@ -911,9 +1097,7 @@ def _validate_lane_relation(
 ) -> None:
     """Enforce R7: the parser lane fixes the parse-level residual population."""
     declined = kind_multiplicity.get(SourceExpressionResidualKind.PARSER_DECLINED, 0)
-    not_attempted = kind_multiplicity.get(
-        SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED, 0
-    )
+    not_attempted = kind_multiplicity.get(SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED, 0)
     match parser_lane:
         case SourceExpressionParserLane.GRAMMAR_OWNED:
             if declined or not_attempted:
@@ -982,6 +1166,27 @@ class _OmittedLedger:
 
 
 @final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _BoundedResidualDetail:
+    """Named bounded residual detail and its full-text commitment."""
+
+    retained: str
+    truncated: bool
+    digest: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ResidualIdentityKey:
+    """Named aggregation identity for one residual event species."""
+
+    kind: SourceExpressionResidualKind
+    action: SourceVerb | None
+    span: tuple[int, int] | None
+    detail_digest: str
+
+
+@final
 @dataclass(slots=True, kw_only=True, match_args=False)
 class _ResidualDraft:
     """Phase-local mutable aggregation slot for one residual identity."""
@@ -996,15 +1201,23 @@ class _ResidualDraft:
     multiplicity: int
 
 
-def _bounded_detail(detail: str) -> tuple[str, bool, str]:
+def _bounded_detail(detail: str) -> _BoundedResidualDetail:
     if type(detail) is not str:
         raise TypeError(f"residual detail must be exactly str, got {type(detail).__name__}")
     if not detail:
         raise SourceExpressionDenominatorError("residual detail must be non-empty")
     digest = residual_detail_digest(detail)
     if len(detail) <= MAX_RESIDUAL_DETAIL_CHARS:
-        return detail, False, digest
-    return detail[:MAX_RESIDUAL_DETAIL_CHARS], True, digest
+        return _BoundedResidualDetail(
+            retained=detail,
+            truncated=False,
+            digest=digest,
+        )
+    return _BoundedResidualDetail(
+        retained=detail[:MAX_RESIDUAL_DETAIL_CHARS],
+        truncated=True,
+        digest=digest,
+    )
 
 
 class SourceExpressionDenominatorRecorder:
@@ -1023,10 +1236,7 @@ class SourceExpressionDenominatorRecorder:
         self._action_overflow = _OmittedLedger(SourceExpressionOverflowCategory.ACTIONS)
         self._expressions: list[SourceExpressionUnit] = []
         self._expression_overflow = _OmittedLedger(SourceExpressionOverflowCategory.EXPRESSIONS)
-        self._residuals: dict[
-            tuple[SourceExpressionResidualKind, SourceVerb | None, tuple[int, int] | None, str],
-            _ResidualDraft,
-        ] = {}
+        self._residuals: dict[_ResidualIdentityKey, _ResidualDraft] = {}
         self._ordinary_residual_count = 0
         self._residual_overflow = _OmittedLedger(SourceExpressionOverflowCategory.RESIDUALS)
         self._next_source_order = 0
@@ -1056,6 +1266,7 @@ class SourceExpressionDenominatorRecorder:
         draft: SourceExpressionSectionDraft,
         *,
         action: SourceVerb,
+        sentinel_continuation_span: tuple[int, int] | None = None,
     ) -> None:
         """Record one ``ParsedSection`` detached under its governing verb."""
         self._ensure_open()
@@ -1066,9 +1277,7 @@ class SourceExpressionDenominatorRecorder:
         if type(action) is not SourceVerb:
             raise TypeError(f"expression action must be exactly SourceVerb, got {type(action).__name__}")
         if draft.span[1] > self._parser_token_count:
-            raise SourceExpressionDenominatorError(
-                "expression span exceeds the recorder's parser token count"
-            )
+            raise SourceExpressionDenominatorError("expression span exceeds the recorder's parser token count")
         order = self._take_source_order()
         if len(self._expressions) < MAX_RETAINED_EXPRESSIONS:
             self._expressions.append(
@@ -1077,13 +1286,40 @@ class SourceExpressionDenominatorRecorder:
                     action=action,
                     draft=draft,
                     source_order=order,
+                    sentinel_continuation_span=sentinel_continuation_span,
                 )
             )
             return
         self._expression_overflow.commit(
             {
                 "action": action.value,
-                "expression": expression_draft_projection(draft),
+                "expression": expression_draft_projection(
+                    draft,
+                    sentinel_continuation_span=sentinel_continuation_span,
+                ),
+                "source_order": order,
+            }
+        )
+
+    def record_omitted_expression(
+        self,
+        facts: SourceExpressionOmittedExpressionFacts,
+        *,
+        action: SourceVerb,
+    ) -> None:
+        """Count and commit one expression withheld during typed detachment."""
+        self._ensure_open()
+        if type(facts) is not SourceExpressionOmittedExpressionFacts:
+            raise TypeError("omitted expression facts must be exactly SourceExpressionOmittedExpressionFacts")
+        if type(action) is not SourceVerb:
+            raise TypeError(f"omitted expression action must be exactly SourceVerb, got {type(action).__name__}")
+        if facts.span[1] > self._parser_token_count:
+            raise SourceExpressionDenominatorError("omitted expression span exceeds the recorder's parser token count")
+        order = self._take_source_order()
+        self._expression_overflow.commit(
+            {
+                "action": action.value,
+                "expression": _omitted_expression_projection(facts),
                 "source_order": order,
             }
         )
@@ -1109,35 +1345,34 @@ class SourceExpressionDenominatorRecorder:
         span: tuple[int, int] | None,
     ) -> None:
         if type(kind) is not SourceExpressionResidualKind:
-            raise TypeError(
-                f"residual kind must be exactly SourceExpressionResidualKind, got {type(kind).__name__}"
-            )
+            raise TypeError(f"residual kind must be exactly SourceExpressionResidualKind, got {type(kind).__name__}")
         _require_optional_action(action, "residual action")
         if span is not None:
             _require_span(span, "residual span")
             if span[1] > self._parser_token_count:
-                raise SourceExpressionDenominatorError(
-                    "residual span exceeds the recorder's parser token count"
-                )
-        bounded, truncated, digest = _bounded_detail(detail)
+                raise SourceExpressionDenominatorError("residual span exceeds the recorder's parser token count")
+        bounded = _bounded_detail(detail)
         order = self._take_source_order()
-        key = (kind, action, span, digest)
+        key = _ResidualIdentityKey(
+            kind=kind,
+            action=action,
+            span=span,
+            detail_digest=bounded.digest,
+        )
         existing = self._residuals.get(key)
         if existing is not None:
             existing.multiplicity += 1
             return
-        if kind in PARSE_LEVEL_RESIDUAL_KINDS or (
-            self._ordinary_residual_count < MAX_RETAINED_ORDINARY_RESIDUALS
-        ):
+        if kind in PARSE_LEVEL_RESIDUAL_KINDS or (self._ordinary_residual_count < MAX_RETAINED_ORDINARY_RESIDUALS):
             if kind not in PARSE_LEVEL_RESIDUAL_KINDS:
                 self._ordinary_residual_count += 1
             self._residuals[key] = _ResidualDraft(
                 kind=kind,
                 action=action,
                 span=span,
-                detail=bounded,
-                detail_truncated=truncated,
-                detail_digest=digest,
+                detail=bounded.retained,
+                detail_truncated=bounded.truncated,
+                detail_digest=bounded.digest,
                 first_source_order=order,
                 multiplicity=1,
             )
@@ -1147,7 +1382,7 @@ class SourceExpressionDenominatorRecorder:
                 "kind": kind.value,
                 "action": action.value if action is not None else None,
                 "span": [span[0], span[1]] if span is not None else None,
-                "detail_digest": digest,
+                "detail_digest": bounded.digest,
                 "source_order": order,
             }
         )
@@ -1166,9 +1401,7 @@ class SourceExpressionDenominatorRecorder:
         if parse_error is not None and type(parse_error) is not str:
             raise TypeError(f"parse error must be exactly str or None, got {type(parse_error).__name__}")
         if type(residual_kinds) is not tuple:
-            raise TypeError(
-                f"residual kinds must be exactly tuple, got {type(residual_kinds).__name__}"
-            )
+            raise TypeError(f"residual kinds must be exactly tuple, got {type(residual_kinds).__name__}")
         for index, residual_kind in enumerate(residual_kinds):
             if type(residual_kind) is not str:
                 raise TypeError(f"residual kinds[{index}] must be exactly str")
@@ -1267,11 +1500,16 @@ class SourceExpressionParseObserver:
         draft: SourceExpressionSectionDraft,
         *,
         action: SourceVerb,
+        sentinel_continuation_span: tuple[int, int] | None = None,
     ) -> None:
         """Record one detached ``ParsedSection`` under its governing verb."""
         if self._population is not None:
             self._population.record_section(draft, action=action)
-        self._denominator.record_expression(draft, action=action)
+        self._denominator.record_expression(
+            draft,
+            action=action,
+            sentinel_continuation_span=sentinel_continuation_span,
+        )
 
     def record_terminal(
         self,
@@ -1286,6 +1524,63 @@ class SourceExpressionParseObserver:
         if self._population is not None:
             self._population.record_terminal(code, detail, action=action, span=span)
         self._denominator.record_residual(kind, detail, action=action, span=span)
+
+    def record_no_expression(
+        self,
+        detail: str,
+        *,
+        action: SourceVerb | None,
+        span: tuple[int, int],
+    ) -> None:
+        """Own one empty verb group without changing request-shaped evidence."""
+        kind = residual_kind_for_terminal_code(SourceExpressionTerminalCode.NO_EXPRESSION)
+        self._denominator.record_residual(
+            kind,
+            detail,
+            action=action,
+            span=span,
+        )
+
+    def record_non_section_target(
+        self,
+        detail: str,
+        *,
+        action: SourceVerb | None,
+        span: tuple[int, int],
+    ) -> None:
+        """Bind the denominator span without changing the old request row."""
+        code = SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE
+        if self._population is not None:
+            self._population.record_terminal(
+                code,
+                detail,
+                action=action,
+            )
+        self._denominator.record_residual(
+            residual_kind_for_terminal_code(code),
+            detail,
+            action=action,
+            span=span,
+        )
+
+    def record_expression_detachment_overflow(
+        self,
+        detail: str,
+        *,
+        facts: SourceExpressionOmittedExpressionFacts,
+        action: SourceVerb,
+        span: tuple[int, int],
+    ) -> None:
+        """Count an omitted expression and retain its complete typed commitment."""
+        if self._population is not None:
+            self._population.record_cardinality_overflow(detail)
+        self._denominator.record_omitted_expression(facts, action=action)
+        self._denominator.record_residual(
+            SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW,
+            detail,
+            action=action,
+            span=span,
+        )
 
     def record_cardinality_overflow(
         self,

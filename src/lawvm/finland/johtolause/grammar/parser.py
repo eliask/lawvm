@@ -1824,14 +1824,10 @@ def _try_recognize_target(
         raise OutOfScope(str(exc)) from exc
     if parsed_ins is not None:
         if source_expression_recorder is not None:
-            from lawvm.finland.johtolause.source_expression_population import (
-                SourceExpressionTerminalCode,
-            )
-
-            source_expression_recorder.record_terminal(
-                SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+            source_expression_recorder.record_non_section_target(
                 detail="insertion target is outside the exact section profile",
                 action=verb,
+                span=(batch_start, scan.pos),
             )
         nodes = emit_insertion_nodes(parsed_ins)
         return _stamp_insertion_batch(nodes, batch_start, scan.pos), "insertion"
@@ -1840,14 +1836,10 @@ def _try_recognize_target(
     parsed_hp = recognize_trailing_heading_placement(scan, chapter, part)
     if parsed_hp is not None:
         if source_expression_recorder is not None:
-            from lawvm.finland.johtolause.source_expression_population import (
-                SourceExpressionTerminalCode,
-            )
-
-            source_expression_recorder.record_terminal(
-                SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+            source_expression_recorder.record_non_section_target(
                 detail="heading target is outside the exact section profile",
                 action=verb,
+                span=(batch_start, scan.pos),
             )
         return emit_headings_nodes(parsed_hp, chapter=chapter, part=part), "heading"
 
@@ -1889,14 +1881,10 @@ def _try_recognize_target(
             scan.goto(start)
         else:
             if source_expression_recorder is not None:
-                from lawvm.finland.johtolause.source_expression_population import (
-                    SourceExpressionTerminalCode,
-                )
-
-                source_expression_recorder.record_terminal(
-                    SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+                source_expression_recorder.record_non_section_target(
                     detail="container target is outside the exact section profile",
                     action=verb,
+                    span=(batch_start, scan.pos),
                 )
             return emit_containers_nodes(parsed_container, chapter=chapter, part=part), "container"
 
@@ -1927,14 +1915,10 @@ def _try_recognize_target(
         parsed_hp = recognize_heading_after_uusi(scan, chapter, part)
         if parsed_hp is not None:
             if source_expression_recorder is not None:
-                from lawvm.finland.johtolause.source_expression_population import (
-                    SourceExpressionTerminalCode,
-                )
-
-                source_expression_recorder.record_terminal(
-                    SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+                source_expression_recorder.record_non_section_target(
                     detail="heading target is outside the exact section profile",
                     action=verb,
+                    span=(batch_start, scan.pos),
                 )
             return emit_headings_nodes(parsed_hp, chapter=chapter, part=part), "heading"
         scan.goto(start)
@@ -2896,6 +2880,7 @@ def _parse_verb_group(
     just-parsed batch's anchor section context) so ``parse()`` can build and
     prepend the synthetic renumber group, mirroring the old parser.
     """
+    verb_group_start = scan.pos
     t = scan.peek()
     if t is None or t.cat != "VERB":
         raise OutOfScope("expected verb at verb-group start")
@@ -3017,6 +3002,12 @@ def _parse_verb_group(
         # left it (the post-sentinel un-modelled-target position ``parse()`` resumes
         # the verb-seeking skip from), exactly as before.
         scan.goto(empty_pos)
+        if source_expression_recorder is not None:
+            source_expression_recorder.record_no_expression(
+                "verb group produced no recognized target expression",
+                action=verb,
+                span=(verb_group_start, empty_pos),
+            )
         return _single_parsed_verb_group(verb, [], ctx)
     batch, kind = batch_kind
     # An authority-basis citation mis-read as the first target: ``muutetaan …

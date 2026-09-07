@@ -17,7 +17,8 @@ G2  the source hash is a well-formed sha256 hex digest and, when the parser
     input text is supplied, binds to it;
 G3  the parser token count is a non-negative int;
 G4  actions are exact ``SourceVerb`` members within the retained bound;
-G5  expression units: bound, source hash, draft validity, span range, root;
+G5  expression units: bound, source hash, exact non-negative source order,
+    draft validity, continuation span, span range, root;
 G6  residual units: bound, source hash, kind/action/span allowance, detail
     commitment, multiplicity, span range, identity distinctness, root;
 G7  overflows: source hash, category distinctness, omitted count, digest, root;
@@ -70,6 +71,8 @@ CHECK_MAX_RETAINED_EXPRESSIONS = 64
 CHECK_MAX_RETAINED_ORDINARY_RESIDUALS = 64
 CHECK_MAX_RETAINED_ACTIONS = 64
 CHECK_MAX_RESIDUAL_DETAIL_CHARS = 400
+CHECK_MAX_EXPRESSION_MEMBER_COUNT = 256
+CHECK_MAX_EXPRESSION_LABEL_CHARS = 200
 _PARSE_LEVEL_KINDS = frozenset(
     {
         SourceExpressionResidualKind.PARSER_DECLINED,
@@ -80,6 +83,7 @@ _PARSE_LEVEL_KINDS = frozenset(
 _GRAMMAR_SIDE_KINDS = frozenset(
     {
         SourceExpressionResidualKind.PARSER_DECLINED,
+        SourceExpressionResidualKind.NO_EXPRESSION,
         SourceExpressionResidualKind.NO_TYPED_ACTION,
         SourceExpressionResidualKind.NON_SECTION_TARGET,
         SourceExpressionResidualKind.CONTINUATION_CONSUMED,
@@ -88,6 +92,7 @@ _GRAMMAR_SIDE_KINDS = frozenset(
 )
 _KINDS_WITH_ACTION = frozenset(
     {
+        SourceExpressionResidualKind.NO_EXPRESSION,
         SourceExpressionResidualKind.NON_SECTION_TARGET,
         SourceExpressionResidualKind.CONTINUATION_CONSUMED,
         SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW,
@@ -95,6 +100,7 @@ _KINDS_WITH_ACTION = frozenset(
 )
 _KINDS_WITH_SPAN = frozenset(
     {
+        SourceExpressionResidualKind.NO_EXPRESSION,
         SourceExpressionResidualKind.NO_TYPED_ACTION,
         SourceExpressionResidualKind.NON_SECTION_TARGET,
         SourceExpressionResidualKind.CONTINUATION_CONSUMED,
@@ -121,6 +127,7 @@ class SourceExpressionDenominatorCheckCode(Enum):
     EXPRESSION_TYPE = "expression_type"
     EXPRESSION_BOUND_EXCEEDED = "expression_bound_exceeded"
     EXPRESSION_SOURCE_HASH_MISMATCH = "expression_source_hash_mismatch"
+    EXPRESSION_SOURCE_ORDER_INVALID = "expression_source_order_invalid"
     EXPRESSION_DRAFT_INVALID = "expression_draft_invalid"
     EXPRESSION_SPAN_OUT_OF_RANGE = "expression_span_out_of_range"
     EXPRESSION_ROOT_MISMATCH = "expression_root_mismatch"
@@ -250,10 +257,7 @@ def check_detail_digest(detail: str) -> str:
     """Second implementation of the streaming residual-detail commitment."""
     digest = hashlib.sha256()
     digest.update(b"lawvm:" + CHECK_DETAIL_DOMAIN.encode("utf-8") + b"\x00")
-    byte_length = sum(
-        len(detail[start : start + 4096].encode("utf-8"))
-        for start in range(0, len(detail), 4096)
-    )
+    byte_length = sum(len(detail[start : start + 4096].encode("utf-8")) for start in range(0, len(detail), 4096))
     digest.update(byte_length.to_bytes(8, "big"))
     for start in range(0, len(detail), 4096):
         digest.update(detail[start : start + 4096].encode("utf-8"))
@@ -274,13 +278,21 @@ def _text(value: object, name: str) -> str:
     return value
 
 
+def _bounded_text(value: object, name: str) -> str:
+    text = _text(value, name)
+    if len(text) > CHECK_MAX_EXPRESSION_LABEL_CHARS:
+        raise _ShapeRejection(f"{name} exceeds {CHECK_MAX_EXPRESSION_LABEL_CHARS} characters")
+    return text
+
+
 def _scope(value: object, name: str) -> dict[str, JsonValue]:
     if type(value) is not SourceExpressionScope:
         raise _ShapeRejection(f"{name} must be exactly SourceExpressionScope")
     if type(value.kind) is not SourceExpressionScopeKind:
         raise _ShapeRejection(f"{name}.kind must be exactly SourceExpressionScopeKind")
     if value.value is not None:
-        if type(value.value) is not str or not value.value:
+        scope_value = _bounded_text(value.value, f"{name}.value")
+        if not scope_value:
             raise _ShapeRejection(f"{name}.value must be non-empty str or None")
         if value.kind is SourceExpressionScopeKind.UNSPECIFIED:
             raise _ShapeRejection(f"{name} is unspecified but carries a value")
@@ -292,8 +304,8 @@ def _scope(value: object, name: str) -> dict[str, JsonValue]:
 def _number(value: object, name: str) -> dict[str, JsonValue]:
     if type(value) is not SourceExpressionNumber:
         raise _ShapeRejection(f"{name} must be exactly SourceExpressionNumber")
-    number = _text(value.number, f"{name}.number")
-    suffix = _text(value.suffix, f"{name}.suffix")
+    number = _bounded_text(value.number, f"{name}.number")
+    suffix = _bounded_text(value.suffix, f"{name}.suffix")
     if not number:
         raise _ShapeRejection(f"{name}.number must be non-empty")
     return {"number": number, "suffix": suffix}
@@ -306,13 +318,17 @@ def _interval(value: object, name: str) -> dict[str, JsonValue]:
     end = _non_negative_int(value.end_number, f"{name}.end_number")
     if start >= end:
         raise _ShapeRejection(f"{name} must be strictly increasing")
+    if end - start + 1 > CHECK_MAX_EXPRESSION_MEMBER_COUNT:
+        raise _ShapeRejection(f"{name} inclusive expansion exceeds {CHECK_MAX_EXPRESSION_MEMBER_COUNT} members")
     member_start = _non_negative_int(
         value.expanded_member_start_index,
         f"{name}.expanded_member_start_index",
     )
     chapter_label = value.chapter_label
-    if chapter_label is not None and (type(chapter_label) is not str or not chapter_label):
-        raise _ShapeRejection(f"{name}.chapter_label must be non-empty str or None")
+    if chapter_label is not None:
+        chapter_label = _bounded_text(chapter_label, f"{name}.chapter_label")
+        if not chapter_label:
+            raise _ShapeRejection(f"{name}.chapter_label must be non-empty str or None")
     return {
         "start_number": start,
         "end_number": end,
@@ -325,10 +341,13 @@ def _subreference(value: object, name: str) -> dict[str, JsonValue]:
     if type(value) is not SourceExpressionSubReference:
         raise _ShapeRejection(f"{name} must be exactly SourceExpressionSubReference")
     momentti = _non_negative_int(value.momentti, f"{name}.momentti")
-    momentti_suffix = _text(value.momentti_suffix, f"{name}.momentti_suffix")
-    item = _text(value.item, f"{name}.item")
-    subitem = _text(value.subitem, f"{name}.subitem")
-    special = _text(value.special, f"{name}.special")
+    momentti_suffix = _bounded_text(
+        value.momentti_suffix,
+        f"{name}.momentti_suffix",
+    )
+    item = _bounded_text(value.item, f"{name}.item")
+    subitem = _bounded_text(value.subitem, f"{name}.subitem")
+    special = _bounded_text(value.special, f"{name}.special")
     facet = value.facet
     if facet is not None and type(facet) is not FacetKind:
         raise _ShapeRejection(f"{name}.facet must be exactly FacetKind or None")
@@ -339,7 +358,21 @@ def _subreference(value: object, name: str) -> dict[str, JsonValue]:
         parts = value.dotted_coordinate.parts
         if type(parts) is not tuple:
             raise _ShapeRejection(f"{name}.dotted_coordinate.parts must be exactly tuple")
-        dotted = [_non_negative_int(part, f"{name}.dotted_coordinate.parts[{index}]") for index, part in enumerate(parts)]
+        if len(parts) < 2:
+            raise _ShapeRejection(f"{name}.dotted_coordinate.parts needs at least two components")
+        if len(parts) > CHECK_MAX_EXPRESSION_MEMBER_COUNT:
+            raise _ShapeRejection(
+                f"{name}.dotted_coordinate.parts exceeds {CHECK_MAX_EXPRESSION_MEMBER_COUNT} components"
+            )
+        dotted = []
+        for index, part in enumerate(parts):
+            admitted_part = _non_negative_int(
+                part,
+                f"{name}.dotted_coordinate.parts[{index}]",
+            )
+            if admitted_part == 0:
+                raise _ShapeRejection(f"{name}.dotted_coordinate.parts must be positive")
+            dotted.append(admitted_part)
     return {
         "momentti": momentti,
         "momentti_suffix": momentti_suffix,
@@ -357,8 +390,17 @@ def _tuple(value: object, name: str) -> tuple[object, ...]:
     return value
 
 
+def _bounded_member_tuple(value: object, name: str) -> tuple[object, ...]:
+    members = _tuple(value, name)
+    if len(members) > CHECK_MAX_EXPRESSION_MEMBER_COUNT:
+        raise _ShapeRejection(f"{name} exceeds {CHECK_MAX_EXPRESSION_MEMBER_COUNT} members")
+    return members
+
+
 def check_draft_projection(
     draft: SourceExpressionSectionDraft,
+    *,
+    sentinel_continuation_span: tuple[int, int] | None = None,
 ) -> dict[str, JsonValue]:
     """Second implementation of the expression draft projection with validity."""
     if type(draft) is not SourceExpressionSectionDraft:
@@ -367,17 +409,22 @@ def check_draft_projection(
         raise _ShapeRejection("draft.form must be exactly SourceExpressionForm")
     if not _is_span(draft.span):
         raise _ShapeRejection("draft.span must be a non-empty non-negative interval")
-    witness_rule_id = _text(draft.witness_rule_id, "draft.witness_rule_id")
+    witness_rule_id = _bounded_text(
+        draft.witness_rule_id,
+        "draft.witness_rule_id",
+    )
     if not witness_rule_id:
         raise _ShapeRejection("draft.witness_rule_id must be non-empty")
     numbers = [
         _number(number, f"draft.numbers[{index}]")
-        for index, number in enumerate(_tuple(draft.numbers, "draft.numbers"))
+        for index, number in enumerate(_bounded_member_tuple(draft.numbers, "draft.numbers"))
     ]
-    raw_intervals = _tuple(draft.numeric_intervals, "draft.numeric_intervals")
+    raw_intervals = _bounded_member_tuple(
+        draft.numeric_intervals,
+        "draft.numeric_intervals",
+    )
     intervals = [
-        _interval(interval, f"draft.numeric_intervals[{index}]")
-        for index, interval in enumerate(raw_intervals)
+        _interval(interval, f"draft.numeric_intervals[{index}]") for index, interval in enumerate(raw_intervals)
     ]
     labels = [number.number + number.suffix for number in draft.numbers]
     cursor = 0
@@ -396,16 +443,29 @@ def check_draft_projection(
         cursor = member_end
     subreferences = [
         _subreference(reference, f"draft.subreferences[{index}]")
-        for index, reference in enumerate(_tuple(draft.subreferences, "draft.subreferences"))
+        for index, reference in enumerate(
+            _bounded_member_tuple(
+                draft.subreferences,
+                "draft.subreferences",
+            )
+        )
     ]
     renumber_targets = [
         _number(number, f"draft.renumber_targets[{index}]")
-        for index, number in enumerate(_tuple(draft.renumber_targets, "draft.renumber_targets"))
+        for index, number in enumerate(
+            _bounded_member_tuple(
+                draft.renumber_targets,
+                "draft.renumber_targets",
+            )
+        )
     ]
     backrefs = [
         _subreference(reference, f"draft.renumber_backref_subreferences[{index}]")
         for index, reference in enumerate(
-            _tuple(draft.renumber_backref_subreferences, "draft.renumber_backref_subreferences")
+            _bounded_member_tuple(
+                draft.renumber_backref_subreferences,
+                "draft.renumber_backref_subreferences",
+            )
         )
     ]
     base_span_end = draft.renumber_base_span_end
@@ -430,6 +490,16 @@ def check_draft_projection(
             raise _ShapeRejection("draft renumber source/destination cardinality differs")
     if type(draft.last_separator_is_conjunction) is not bool:
         raise _ShapeRejection("draft.last_separator_is_conjunction must be exactly bool")
+    continuation: list[int] | None = None
+    if sentinel_continuation_span is not None:
+        if not _is_span(sentinel_continuation_span):
+            raise _ShapeRejection("sentinel_continuation_span must be a non-empty non-negative interval")
+        if sentinel_continuation_span[0] < draft.span[0] or sentinel_continuation_span[1] > draft.span[1]:
+            raise _ShapeRejection("sentinel_continuation_span is outside draft.span")
+        continuation = [
+            sentinel_continuation_span[0],
+            sentinel_continuation_span[1],
+        ]
     return {
         "form": draft.form.value,
         "span": [draft.span[0], draft.span[1]],
@@ -443,6 +513,7 @@ def check_draft_projection(
         "renumber_backref_subreferences": backrefs,
         "renumber_base_span_end": base_span_end,
         "last_separator_is_conjunction": draft.last_separator_is_conjunction,
+        "sentinel_continuation_span": continuation,
     }
 
 
@@ -451,6 +522,7 @@ def check_expression_root(
     source_hash: str,
     action: SourceVerb,
     draft: SourceExpressionSectionDraft,
+    sentinel_continuation_span: tuple[int, int] | None = None,
 ) -> str:
     """Second implementation of the expression root recipe."""
     return leaf_hash(
@@ -459,7 +531,10 @@ def check_expression_root(
             "schema": CHECK_SCHEMA,
             "source_hash": source_hash,
             "action": action.value,
-            "expression": check_draft_projection(draft),
+            "expression": check_draft_projection(
+                draft,
+                sentinel_continuation_span=sentinel_continuation_span,
+            ),
         },
     )
 
@@ -582,19 +657,25 @@ def _admit(
     expressions: list[SourceExpressionUnit] = []
     for index, expression in enumerate(account.expressions):
         if type(expression) is not SourceExpressionUnit:
-            findings.append(_finding(code.EXPRESSION_TYPE, f"account.expressions[{index}]", "not a SourceExpressionUnit"))
+            findings.append(
+                _finding(code.EXPRESSION_TYPE, f"account.expressions[{index}]", "not a SourceExpressionUnit")
+            )
         else:
             expressions.append(expression)
     residuals: list[SourceExpressionResidualUnit] = []
     for index, residual in enumerate(account.residuals):
         if type(residual) is not SourceExpressionResidualUnit:
-            findings.append(_finding(code.RESIDUAL_TYPE, f"account.residuals[{index}]", "not a SourceExpressionResidualUnit"))
+            findings.append(
+                _finding(code.RESIDUAL_TYPE, f"account.residuals[{index}]", "not a SourceExpressionResidualUnit")
+            )
         else:
             residuals.append(residual)
     overflows: list[SourceExpressionDenominatorOverflow] = []
     for index, overflow in enumerate(account.overflows):
         if type(overflow) is not SourceExpressionDenominatorOverflow:
-            findings.append(_finding(code.OVERFLOW_TYPE, f"account.overflows[{index}]", "not a SourceExpressionDenominatorOverflow"))
+            findings.append(
+                _finding(code.OVERFLOW_TYPE, f"account.overflows[{index}]", "not a SourceExpressionDenominatorOverflow")
+            )
         else:
             overflows.append(overflow)
     if findings:
@@ -685,11 +766,22 @@ def _guard_expressions(admitted: _AdmittedAccount) -> tuple[SourceExpressionDeno
         subject = f"account.expressions[{index}]"
         if expression.source_hash != account.source_hash:
             findings.append(_finding(code.EXPRESSION_SOURCE_HASH_MISMATCH, subject, "unit source hash differs"))
+        if type(expression.source_order) is not int or expression.source_order < 0:
+            findings.append(
+                _finding(
+                    code.EXPRESSION_SOURCE_ORDER_INVALID,
+                    subject,
+                    "source_order must be an exact non-negative int",
+                )
+            )
         if type(expression.action) is not SourceVerb:
             findings.append(_finding(code.EXPRESSION_DRAFT_INVALID, subject, "action is not a SourceVerb"))
             continue
         try:
-            check_draft_projection(expression.draft)
+            check_draft_projection(
+                expression.draft,
+                sentinel_continuation_span=(expression.sentinel_continuation_span),
+            )
         except _ShapeRejection as rejection:
             findings.append(_finding(code.EXPRESSION_DRAFT_INVALID, subject, rejection.detail))
             continue
@@ -701,9 +793,12 @@ def _guard_expressions(admitted: _AdmittedAccount) -> tuple[SourceExpressionDeno
             source_hash=expression.source_hash,
             action=expression.action,
             draft=expression.draft,
+            sentinel_continuation_span=expression.sentinel_continuation_span,
         )
         if expression.root != expected_root:
-            findings.append(_finding(code.EXPRESSION_ROOT_MISMATCH, subject, "stored root differs from recomputed root"))
+            findings.append(
+                _finding(code.EXPRESSION_ROOT_MISMATCH, subject, "stored root differs from recomputed root")
+            )
     return tuple(findings)
 
 
@@ -719,7 +814,11 @@ def _guard_residuals(admitted: _AdmittedAccount) -> tuple[SourceExpressionDenomi
                 f"retained {len(admitted.residuals)} > {_CHECK_MAX_RETAINED_RESIDUALS}",
             )
         )
-    ordinary = sum(1 for residual in admitted.residuals if residual.kind not in _PARSE_LEVEL_KINDS)
+    ordinary = sum(
+        1
+        for residual in admitted.residuals
+        if (type(residual.kind) is SourceExpressionResidualKind and residual.kind not in _PARSE_LEVEL_KINDS)
+    )
     if ordinary > CHECK_MAX_RETAINED_ORDINARY_RESIDUALS:
         findings.append(
             _finding(
@@ -735,7 +834,9 @@ def _guard_residuals(admitted: _AdmittedAccount) -> tuple[SourceExpressionDenomi
             findings.append(_finding(code.RESIDUAL_SOURCE_HASH_MISMATCH, subject, "unit source hash differs"))
         shape_ok = True
         if type(residual.kind) is not SourceExpressionResidualKind:
-            findings.append(_finding(code.RESIDUAL_SHAPE_INVALID, subject, "kind is not a SourceExpressionResidualKind"))
+            findings.append(
+                _finding(code.RESIDUAL_SHAPE_INVALID, subject, "kind is not a SourceExpressionResidualKind")
+            )
             continue
         if residual.action is not None and (
             type(residual.action) is not SourceVerb or residual.kind not in _KINDS_WITH_ACTION
@@ -747,8 +848,14 @@ def _guard_residuals(admitted: _AdmittedAccount) -> tuple[SourceExpressionDenomi
                 findings.append(_finding(code.RESIDUAL_SHAPE_INVALID, subject, "span not admitted for this kind"))
                 shape_ok = False
             elif type(account.parser_token_count) is int and residual.span[1] > account.parser_token_count:
-                findings.append(_finding(code.RESIDUAL_SPAN_OUT_OF_RANGE, subject, "span end exceeds parser token count"))
-        if type(residual.detail) is not str or not residual.detail or len(residual.detail) > CHECK_MAX_RESIDUAL_DETAIL_CHARS:
+                findings.append(
+                    _finding(code.RESIDUAL_SPAN_OUT_OF_RANGE, subject, "span end exceeds parser token count")
+                )
+        if (
+            type(residual.detail) is not str
+            or not residual.detail
+            or len(residual.detail) > CHECK_MAX_RESIDUAL_DETAIL_CHARS
+        ):
             findings.append(_finding(code.RESIDUAL_SHAPE_INVALID, subject, "detail is not bounded non-empty text"))
             shape_ok = False
         if type(residual.detail_truncated) is not bool:
@@ -761,20 +868,34 @@ def _guard_residuals(admitted: _AdmittedAccount) -> tuple[SourceExpressionDenomi
             if residual.detail_truncated:
                 if len(residual.detail) != CHECK_MAX_RESIDUAL_DETAIL_CHARS:
                     findings.append(
-                        _finding(code.RESIDUAL_DETAIL_COMMITMENT_MISMATCH, subject, "truncated detail is not the full bounded prefix")
+                        _finding(
+                            code.RESIDUAL_DETAIL_COMMITMENT_MISMATCH,
+                            subject,
+                            "truncated detail is not the full bounded prefix",
+                        )
                     )
                     shape_ok = False
             elif check_detail_digest(residual.detail) != residual.detail_digest:
-                findings.append(_finding(code.RESIDUAL_DETAIL_COMMITMENT_MISMATCH, subject, "detail does not digest to its commitment"))
+                findings.append(
+                    _finding(
+                        code.RESIDUAL_DETAIL_COMMITMENT_MISMATCH, subject, "detail does not digest to its commitment"
+                    )
+                )
                 shape_ok = False
         if type(residual.multiplicity) is not int or residual.multiplicity < 1:
-            findings.append(_finding(code.RESIDUAL_MULTIPLICITY_INVALID, subject, "multiplicity must be a positive int"))
+            findings.append(
+                _finding(code.RESIDUAL_MULTIPLICITY_INVALID, subject, "multiplicity must be a positive int")
+            )
             shape_ok = False
         elif residual.kind in _PARSE_LEVEL_KINDS and residual.multiplicity != 1:
-            findings.append(_finding(code.RESIDUAL_MULTIPLICITY_INVALID, subject, "parse-level residual occurs at most once"))
+            findings.append(
+                _finding(code.RESIDUAL_MULTIPLICITY_INVALID, subject, "parse-level residual occurs at most once")
+            )
             shape_ok = False
         if type(residual.first_source_order) is not int or residual.first_source_order < 0:
-            findings.append(_finding(code.RESIDUAL_SHAPE_INVALID, subject, "first_source_order must be a non-negative int"))
+            findings.append(
+                _finding(code.RESIDUAL_SHAPE_INVALID, subject, "first_source_order must be a non-negative int")
+            )
             shape_ok = False
         if not shape_ok or not _is_source_hash(residual.source_hash):
             continue
@@ -789,7 +910,9 @@ def _guard_residuals(admitted: _AdmittedAccount) -> tuple[SourceExpressionDenomi
         if residual.root != expected_root:
             findings.append(_finding(code.RESIDUAL_ROOT_MISMATCH, subject, "stored root differs from recomputed root"))
         if expected_root in seen_roots:
-            findings.append(_finding(code.RESIDUAL_IDENTITY_DUPLICATED, subject, "another unit carries the same identity"))
+            findings.append(
+                _finding(code.RESIDUAL_IDENTITY_DUPLICATED, subject, "another unit carries the same identity")
+            )
         seen_roots.add(expected_root)
     return tuple(findings)
 
@@ -804,10 +927,14 @@ def _guard_overflows(admitted: _AdmittedAccount) -> tuple[SourceExpressionDenomi
         if overflow.source_hash != account.source_hash:
             findings.append(_finding(code.OVERFLOW_SOURCE_HASH_MISMATCH, subject, "overflow source hash differs"))
         if type(overflow.category) is not SourceExpressionOverflowCategory:
-            findings.append(_finding(code.OVERFLOW_INVALID, subject, "category is not a SourceExpressionOverflowCategory"))
+            findings.append(
+                _finding(code.OVERFLOW_INVALID, subject, "category is not a SourceExpressionOverflowCategory")
+            )
             continue
         if overflow.category in seen:
-            findings.append(_finding(code.OVERFLOW_CATEGORY_DUPLICATED, subject, f"category {overflow.category.value!r} repeats"))
+            findings.append(
+                _finding(code.OVERFLOW_CATEGORY_DUPLICATED, subject, f"category {overflow.category.value!r} repeats")
+            )
         seen.add(overflow.category)
         valid = True
         if type(overflow.omitted_count) is not int or overflow.omitted_count < 1:
@@ -840,11 +967,15 @@ def _guard_source_orders(admitted: _AdmittedAccount) -> tuple[SourceExpressionDe
         for index, residual in enumerate(admitted.residuals)
     ]
     for subject, order in rows:
-        if type(order) is not int:
+        if type(order) is not int or order < 0:
             continue
         if order in seen:
             findings.append(
-                _finding(SourceExpressionDenominatorCheckCode.SOURCE_ORDER_DUPLICATED, subject, f"source order {order} repeats")
+                _finding(
+                    SourceExpressionDenominatorCheckCode.SOURCE_ORDER_DUPLICATED,
+                    subject,
+                    f"source order {order} repeats",
+                )
             )
         seen.add(order)
     return tuple(findings)
@@ -873,22 +1004,58 @@ def _guard_lane_relation(admitted: _AdmittedAccount) -> tuple[SourceExpressionDe
     match account.parser_lane:
         case SourceExpressionParserLane.GRAMMAR_OWNED:
             if declined or not_attempted:
-                return (_finding(code.PARSER_LANE_RELATION_VIOLATED, subject, "grammar-owned parse carries a decline or not-attempted residual"),)
+                return (
+                    _finding(
+                        code.PARSER_LANE_RELATION_VIOLATED,
+                        subject,
+                        "grammar-owned parse carries a decline or not-attempted residual",
+                    ),
+                )
         case SourceExpressionParserLane.LEGACY_REFERENCE_FALLBACK:
             if declined != 1 or not_attempted:
-                return (_finding(code.PARSER_LANE_RELATION_VIOLATED, subject, "legacy-fallback parse lacks exactly one parser-declined residual"),)
+                return (
+                    _finding(
+                        code.PARSER_LANE_RELATION_VIOLATED,
+                        subject,
+                        "legacy-fallback parse lacks exactly one parser-declined residual",
+                    ),
+                )
         case SourceExpressionParserLane.OLD_PARSER_FORCED:
             if not_attempted != 1 or declined:
-                return (_finding(code.PARSER_LANE_RELATION_VIOLATED, subject, "old-parser-forced parse lacks exactly one not-attempted residual"),)
+                return (
+                    _finding(
+                        code.PARSER_LANE_RELATION_VIOLATED,
+                        subject,
+                        "old-parser-forced parse lacks exactly one not-attempted residual",
+                    ),
+                )
             if admitted.actions or admitted.expressions:
-                return (_finding(code.PARSER_LANE_RELATION_VIOLATED, subject, "old-parser-forced parse carries grammar actions or expressions"),)
+                return (
+                    _finding(
+                        code.PARSER_LANE_RELATION_VIOLATED,
+                        subject,
+                        "old-parser-forced parse carries grammar actions or expressions",
+                    ),
+                )
             for kind in _GRAMMAR_SIDE_KINDS:
                 if kind_multiplicity.get(kind, 0):
-                    return (_finding(code.PARSER_LANE_RELATION_VIOLATED, subject, "old-parser-forced parse carries grammar-side residuals"),)
+                    return (
+                        _finding(
+                            code.PARSER_LANE_RELATION_VIOLATED,
+                            subject,
+                            "old-parser-forced parse carries grammar-side residuals",
+                        ),
+                    )
             if _omitted(admitted, SourceExpressionOverflowCategory.ACTIONS) or _omitted(
                 admitted, SourceExpressionOverflowCategory.EXPRESSIONS
             ):
-                return (_finding(code.PARSER_LANE_RELATION_VIOLATED, subject, "old-parser-forced parse carries action or expression overflow"),)
+                return (
+                    _finding(
+                        code.PARSER_LANE_RELATION_VIOLATED,
+                        subject,
+                        "old-parser-forced parse carries action or expression overflow",
+                    ),
+                )
         case _:
             assert_never(account.parser_lane)
     return ()
@@ -905,13 +1072,35 @@ def _guard_counts(admitted: _AdmittedAccount) -> tuple[SourceExpressionDenominat
     ) + _omitted(admitted, SourceExpressionOverflowCategory.RESIDUALS)
     unit_count = expression_count + residual_count
     if account.action_count != action_count:
-        findings.append(_finding(code.ACTION_COUNT_MISMATCH, "account.action_count", f"stored {account.action_count!r} != rebuilt {action_count}"))
+        findings.append(
+            _finding(
+                code.ACTION_COUNT_MISMATCH,
+                "account.action_count",
+                f"stored {account.action_count!r} != rebuilt {action_count}",
+            )
+        )
     if account.expression_count != expression_count:
-        findings.append(_finding(code.EXPRESSION_COUNT_MISMATCH, "account.expression_count", f"stored {account.expression_count!r} != rebuilt {expression_count}"))
+        findings.append(
+            _finding(
+                code.EXPRESSION_COUNT_MISMATCH,
+                "account.expression_count",
+                f"stored {account.expression_count!r} != rebuilt {expression_count}",
+            )
+        )
     if account.residual_count != residual_count:
-        findings.append(_finding(code.RESIDUAL_COUNT_MISMATCH, "account.residual_count", f"stored {account.residual_count!r} != rebuilt {residual_count}"))
+        findings.append(
+            _finding(
+                code.RESIDUAL_COUNT_MISMATCH,
+                "account.residual_count",
+                f"stored {account.residual_count!r} != rebuilt {residual_count}",
+            )
+        )
     if account.unit_count != unit_count:
-        findings.append(_finding(code.UNIT_COUNT_MISMATCH, "account.unit_count", f"stored {account.unit_count!r} != rebuilt {unit_count}"))
+        findings.append(
+            _finding(
+                code.UNIT_COUNT_MISMATCH, "account.unit_count", f"stored {account.unit_count!r} != rebuilt {unit_count}"
+            )
+        )
     return tuple(findings)
 
 
@@ -933,7 +1122,11 @@ def _guard_account_root(admitted: _AdmittedAccount) -> tuple[SourceExpressionDen
         stored_roots.append(tuple(roots))
     for count in (account.action_count, account.expression_count, account.residual_count, account.unit_count):
         if type(count) is not int or count < 0:
-            return (_finding(code.ACCOUNT_ROOT_MISMATCH, "account.account_root", "a stored count is not a non-negative int"),)
+            return (
+                _finding(
+                    code.ACCOUNT_ROOT_MISMATCH, "account.account_root", "a stored count is not a non-negative int"
+                ),
+            )
     expected = check_account_root(
         source_hash=account.source_hash,
         parser_token_count=account.parser_token_count,
@@ -948,7 +1141,11 @@ def _guard_account_root(admitted: _AdmittedAccount) -> tuple[SourceExpressionDen
         unit_count=account.unit_count,
     )
     if account.account_root != expected:
-        return (_finding(code.ACCOUNT_ROOT_MISMATCH, "account.account_root", "stored root does not commit the stored fields"),)
+        return (
+            _finding(
+                code.ACCOUNT_ROOT_MISMATCH, "account.account_root", "stored root does not commit the stored fields"
+            ),
+        )
     return ()
 
 

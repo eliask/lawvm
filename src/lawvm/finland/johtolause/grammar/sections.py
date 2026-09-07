@@ -59,6 +59,7 @@ from lawvm.finland.source_verb import SourceVerb
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionOmittedExpressionFacts,
         SourceExpressionParseObserver,
     )
     from lawvm.finland.johtolause.source_expression_population import (
@@ -1121,6 +1122,95 @@ def _source_expression_draft(
     )
 
 
+def _source_expression_omitted_facts(
+    parsed: ParsedSection,
+    chapter: str,
+    part: str,
+) -> "SourceExpressionOmittedExpressionFacts":
+    """Detach every parser fact without imposing the request-carrier bounds."""
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionOmittedExpressionFacts,
+        SourceExpressionOmittedNumberFact,
+        SourceExpressionOmittedNumericIntervalFact,
+        SourceExpressionOmittedScopeFact,
+        SourceExpressionOmittedSubReferenceFact,
+    )
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionForm,
+        SourceExpressionScopeKind,
+    )
+
+    def number(value: NumSuffix) -> SourceExpressionOmittedNumberFact:
+        return SourceExpressionOmittedNumberFact(
+            number=value[0],
+            suffix=value[1],
+        )
+
+    def scope(
+        explicit: str | None,
+        inherited: str,
+    ) -> SourceExpressionOmittedScopeFact:
+        if explicit:
+            return SourceExpressionOmittedScopeFact(
+                kind=SourceExpressionScopeKind.EXPLICIT,
+                value=explicit,
+            )
+        if inherited:
+            return SourceExpressionOmittedScopeFact(
+                kind=SourceExpressionScopeKind.INHERITED,
+                value=inherited,
+            )
+        return SourceExpressionOmittedScopeFact(
+            kind=SourceExpressionScopeKind.UNSPECIFIED,
+            value=None,
+        )
+
+    def subreference(value: SubRef) -> SourceExpressionOmittedSubReferenceFact:
+        coordinate = value.dotted_coordinate
+        return SourceExpressionOmittedSubReferenceFact(
+            momentti=value.momentti,
+            momentti_suffix=value.momentti_suffix,
+            item=value.item,
+            subitem=value.subitem,
+            facet=value.facet,
+            special=value.special,
+            dotted_coordinate_parts=(
+                tuple(coordinate.parts) if coordinate is not None else None
+            ),
+        )
+
+    witness_rule_id = {
+        SectionForm.SUFFIX: "fi.section_ref",
+        SectionForm.RENUMBER: "fi.section_renumber",
+        SectionForm.PYKALA_PREFIX: "fi.section_ref_pykala_prefix",
+    }[parsed.form]
+    return SourceExpressionOmittedExpressionFacts(
+        form=SourceExpressionForm(parsed.form.value),
+        span=(parsed.span.start, parsed.span.end),
+        witness_rule_id=witness_rule_id,
+        numbers=tuple(number(value) for value in parsed.nums),
+        numeric_intervals=tuple(
+            SourceExpressionOmittedNumericIntervalFact(
+                start_number=value.start_number,
+                end_number=value.end_number,
+                chapter_label=value.chapter_label,
+                expanded_member_start_index=value.expanded_member_start_index,
+            )
+            for value in parsed.numeric_intervals
+        ),
+        chapter_scope=scope(parsed.explicit_chapter, chapter),
+        part_scope=scope(parsed.explicit_part, part),
+        subreferences=tuple(subreference(value) for value in parsed.subs),
+        renumber_targets=tuple(number(value) for value in parsed.renumber_targets),
+        renumber_backref_subreferences=tuple(
+            subreference(value) for value in parsed.renumber_backref_subs
+        ),
+        renumber_base_span_end=parsed.renumber_base_span_end,
+        last_separator_is_conjunction=parsed.last_sep_is_conj,
+        sentinel_continuation_span=parsed.sentinel_continuation_span,
+    )
+
+
 def _record_source_expression_section(
     parsed: ParsedSection,
     chapter: str,
@@ -1149,10 +1239,19 @@ def _record_source_expression_section(
         else:
             try:
                 draft = _source_expression_draft(parsed, chapter, part)
-                source_expression_recorder.record_section(draft, action=action)
+                source_expression_recorder.record_section(
+                    draft,
+                    action=action,
+                    sentinel_continuation_span=parsed.sentinel_continuation_span,
+                )
             except SourceExpressionCardinalityOverflow as error:
-                source_expression_recorder.record_cardinality_overflow(
+                source_expression_recorder.record_expression_detachment_overflow(
                     "source-expression cardinality withheld: " + str(error),
+                    facts=_source_expression_omitted_facts(
+                        parsed,
+                        chapter,
+                        part,
+                    ),
                     action=action,
                     span=(parsed.span.start, parsed.span.end),
                 )

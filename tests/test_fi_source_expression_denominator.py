@@ -133,10 +133,7 @@ def test_r1_every_recognized_section_is_one_expression_unit() -> None:
 
     assert account.parser_lane is SourceExpressionParserLane.GRAMMAR_OWNED
     assert [action.value for action in account.actions] == ["kumota", "muuttaa"]
-    assert [
-        (unit.action, tuple(number.number for number in unit.draft.numbers))
-        for unit in account.expressions
-    ] == [
+    assert [(unit.action, tuple(number.number for number in unit.draft.numbers)) for unit in account.expressions] == [
         (SourceVerb.KUMOTA, ("5",)),
         (SourceVerb.MUUTTAA, ("6",)),
         (SourceVerb.MUUTTAA, ("7",)),
@@ -145,16 +142,110 @@ def test_r1_every_recognized_section_is_one_expression_unit() -> None:
     assert (account.expression_count, account.residual_count, account.unit_count) == (3, 0, 3)
 
 
-def test_r1_identical_residual_events_aggregate_with_multiplicity_not_dedup() -> None:
+def test_r1_insertion_residuals_retain_each_known_occurrence_span() -> None:
     account = _account(_INSERTION)
 
-    (residual,) = account.residuals
-    assert residual.kind is SourceExpressionResidualKind.NON_SECTION_TARGET
-    assert residual.action is SourceVerb.LISATA
-    assert residual.multiplicity == 2
+    assert [
+        (residual.kind, residual.action, residual.span, residual.multiplicity) for residual in account.residuals
+    ] == [
+        (
+            SourceExpressionResidualKind.NON_SECTION_TARGET,
+            SourceVerb.LISATA,
+            (1, 4),
+            1,
+        ),
+        (
+            SourceExpressionResidualKind.NON_SECTION_TARGET,
+            SourceVerb.LISATA,
+            (5, 8),
+            1,
+        ),
+    ]
     assert account.residual_count == 2
     assert account.unit_count == 2
     assert account.expression_count == 0
+
+
+def test_r1_empty_subsequent_verb_group_is_one_no_expression_residual() -> None:
+    text = "muutetaan 3 § ja kumotaan"
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(statute_id=_STATUTE_ID)
+    plain = parse_clause(text, statute_id=_STATUTE_ID)
+    requested = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+    account = plain.source_expression_denominator
+    assert type(account) is SourceExpressionDenominatorAccount
+    assert requested.source_expression_denominator == account
+    assert account.actions == (SourceVerb.MUUTTAA, SourceVerb.KUMOTA)
+    assert account.expression_count == 1
+    assert account.residual_count == 1
+    (residual,) = account.residuals
+    assert (
+        residual.kind,
+        residual.action,
+        residual.span,
+        residual.multiplicity,
+    ) == (
+        SourceExpressionResidualKind.NO_EXPRESSION,
+        SourceVerb.KUMOTA,
+        (4, 5),
+        1,
+    )
+    population = requested.source_expression_population
+    assert population is not None
+    assert SourceExpressionTerminalCode.NO_EXPRESSION not in {terminal.code for terminal in population.terminals}
+
+
+def test_r1_freedom_valid_two_group_clause_has_two_expressions_no_residual() -> None:
+    account = _account("muutetaan 3 § ja kumotaan 4 §")
+
+    assert account.actions == (SourceVerb.MUUTTAA, SourceVerb.KUMOTA)
+    assert account.expression_count == 2
+    assert account.residuals == ()
+
+
+def test_r1_detachment_overflow_counts_and_commits_the_omitted_expression() -> None:
+    def parse_with_last(last: int) -> SourceExpressionDenominatorAccount:
+        labels = (*range(1, 257), last)
+        return _account("muutetaan " + ", ".join(str(label) for label in labels) + " §")
+
+    baseline = parse_with_last(257)
+    changed = parse_with_last(258)
+    assert baseline.expression_count == changed.expression_count == 1
+    assert baseline.residual_count == changed.residual_count == 1
+    (overflow,) = baseline.overflows
+    (changed_overflow,) = changed.overflows
+    assert overflow.category is SourceExpressionOverflowCategory.EXPRESSIONS
+    assert overflow.omitted_count == 1
+    assert changed_overflow.omitted_count == 1
+    assert overflow.omitted_digest != changed_overflow.omitted_digest
+    assert baseline.account_root != changed.account_root
+    (residual,) = baseline.residuals
+    assert residual.kind is SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW
+    assert residual.span == (1, 515)
+    assert type(check_source_expression_denominator(baseline)) is SourceExpressionDenominatorAgreement
+
+
+def test_r1_detachment_overflow_keeps_dual_sink_denominator_parity() -> None:
+    text = "muutetaan " + ", ".join(map(str, range(1, 258))) + " §"
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(statute_id=_STATUTE_ID)
+    plain = parse_clause(text, statute_id=_STATUTE_ID)
+    requested = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+
+    assert plain.source_expression_denominator == requested.source_expression_denominator
+    population = requested.source_expression_population
+    assert population is not None
+    assert [terminal.code for terminal in population.terminals] == [
+        SourceExpressionTerminalCode.NO_EXPRESSION,
+        SourceExpressionTerminalCode.MULTIPLE_EXPRESSIONS,
+        SourceExpressionTerminalCode.CARDINALITY_OVERFLOW,
+    ]
 
 
 def test_r1_rejects_truncation_beyond_the_expression_bound_with_typed_overflow() -> None:
@@ -195,7 +286,9 @@ def test_r1_residual_units_beyond_the_ordinary_bound_overflow_but_parse_level_ki
             f"continuation-{index}",
             span=(index, index + 1),
         )
-    account = _finish(recorder, parser_lane="legacy_reference_fallback" if False else "grammar_owned", parse_error="lower_error: boom")
+    account = _finish(
+        recorder, parser_lane="legacy_reference_fallback" if False else "grammar_owned", parse_error="lower_error: boom"
+    )
 
     kinds = _residual_kinds(account)
     assert kinds[SourceExpressionResidualKind.PARSE_ERROR] == 1
@@ -234,8 +327,12 @@ def test_r1_action_population_is_bounded_with_typed_overflow() -> None:
 
 
 def test_r2_source_order_is_accounting_not_identity() -> None:
-    first = SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0)
-    second = SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=7)
+    first = SourceExpressionUnit(
+        source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0
+    )
+    second = SourceExpressionUnit(
+        source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=7
+    )
 
     assert first.root == second.root
     assert first != second
@@ -244,7 +341,9 @@ def test_r2_source_order_is_accounting_not_identity() -> None:
 def test_r2_expression_root_commits_hash_span_action_and_projection() -> None:
     base = SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0)
     variants = (
-        SourceExpressionUnit(source_hash=_OTHER_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0),
+        SourceExpressionUnit(
+            source_hash=_OTHER_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0
+        ),
         SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.KUMOTA, draft=_draft((1, 3), "3"), source_order=0),
         SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((2, 4), "3"), source_order=0),
         SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "4"), source_order=0),
@@ -273,6 +372,55 @@ def test_r2_range_and_enumeration_with_the_same_labels_have_distinct_roots() -> 
     assert [n.number for n in ranged.draft.numbers] == [n.number for n in enumerated.draft.numbers]
     assert ranged.draft.numeric_intervals != ()
     assert ranged.root != enumerated.root
+
+
+def test_r2_expression_root_commits_the_parser_continuation_span() -> None:
+    account = _account("kumotaan 29 §, sellaisena kuin se on laissa 732/2008")
+    (unit,) = account.expressions
+    assert unit.draft.span == (1, 5)
+    assert unit.sentinel_continuation_span == (3, 5)
+    without_continuation = replace(unit, sentinel_continuation_span=None)
+    changed_continuation = replace(
+        unit,
+        sentinel_continuation_span=(2, 5),
+    )
+
+    assert len({unit.root, without_continuation.root, changed_continuation.root}) == 3
+    rebuilt = replace(account, expressions=(without_continuation,))
+    assert type(check_source_expression_denominator(rebuilt)) is SourceExpressionDenominatorAgreement
+
+
+@pytest.mark.parametrize(
+    ("text", "detail", "spans"),
+    (
+        (
+            _INSERTION,
+            "insertion target is outside the exact section profile",
+            ((1, 4), (5, 8)),
+        ),
+        (
+            "lisätään uusi väliotsikko 3 §:n edelle",
+            "heading target is outside the exact section profile",
+            ((1, 6),),
+        ),
+        (
+            "muutetaan 3 luku",
+            "container target is outside the exact section profile",
+            ((1, 3),),
+        ),
+    ),
+)
+def test_r2_non_section_residual_roots_commit_known_parser_spans(
+    text: str,
+    detail: str,
+    spans: tuple[tuple[int, int], ...],
+) -> None:
+    account = _account(text)
+
+    assert tuple(residual.span for residual in account.residuals) == spans
+    assert {residual.detail for residual in account.residuals} == {detail}
+    assert len({residual.root for residual in account.residuals}) == len(spans)
+    assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
 
 
 def test_r2_residual_identity_commits_kind_action_span_detail_and_multiplicity() -> None:
@@ -450,7 +598,9 @@ def test_r3_unit_count_is_the_sum_of_expression_and_residual_events(text: str) -
 
 
 def test_r3_rejects_a_unit_from_another_source_and_out_of_range_spans() -> None:
-    foreign = SourceExpressionUnit(source_hash=_OTHER_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0)
+    foreign = SourceExpressionUnit(
+        source_hash=_OTHER_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0
+    )
     with pytest.raises(SourceExpressionDenominatorError, match="source hash differs"):
         SourceExpressionDenominatorAccount(
             source_hash=_HASH,
@@ -461,7 +611,9 @@ def test_r3_rejects_a_unit_from_another_source_and_out_of_range_spans() -> None:
             residuals=(),
             overflows=(),
         )
-    unit = SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 30), "3"), source_order=0)
+    unit = SourceExpressionUnit(
+        source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 30), "3"), source_order=0
+    )
     with pytest.raises(SourceExpressionDenominatorError, match="exceeds the parser token count"):
         SourceExpressionDenominatorAccount(
             source_hash=_HASH,
@@ -475,8 +627,12 @@ def test_r3_rejects_a_unit_from_another_source_and_out_of_range_spans() -> None:
 
 
 def test_r3_rejects_repeated_source_orders_and_repeated_residual_identity() -> None:
-    first = SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0)
-    second = SourceExpressionUnit(source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((4, 6), "4"), source_order=0)
+    first = SourceExpressionUnit(
+        source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((1, 3), "3"), source_order=0
+    )
+    second = SourceExpressionUnit(
+        source_hash=_HASH, action=SourceVerb.MUUTTAA, draft=_draft((4, 6), "4"), source_order=0
+    )
     with pytest.raises(SourceExpressionDenominatorError, match="repeats a source order"):
         SourceExpressionDenominatorAccount(
             source_hash=_HASH,
@@ -526,9 +682,10 @@ def test_r4_parse_clause_carries_the_account_without_any_request() -> None:
     result = parse_clause(_EXACT_REPLACE)
     assert result.source_expression_population is None
     assert type(result.source_expression_denominator) is SourceExpressionDenominatorAccount
-    assert result.source_expression_denominator.source_hash == hashlib.sha256(
-        result.parser_input_text.encode("utf-8")
-    ).hexdigest()
+    assert (
+        result.source_expression_denominator.source_hash
+        == hashlib.sha256(result.parser_input_text.encode("utf-8")).hexdigest()
+    )
 
 
 def test_r4_result_outside_the_maintained_parse_carries_typed_absence_never_none() -> None:
@@ -679,6 +836,7 @@ def test_r7_freedom_each_lane_admits_its_proper_population() -> None:
 def test_observer_maps_every_parser_facing_terminal_code_and_rejects_request_side_codes() -> None:
     mapped = {
         SourceExpressionTerminalCode.PARSER_DECLINED: SourceExpressionResidualKind.PARSER_DECLINED,
+        SourceExpressionTerminalCode.NO_EXPRESSION: SourceExpressionResidualKind.NO_EXPRESSION,
         SourceExpressionTerminalCode.UNSUPPORTED_ACTION: SourceExpressionResidualKind.NO_TYPED_ACTION,
         SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE: SourceExpressionResidualKind.NON_SECTION_TARGET,
         SourceExpressionTerminalCode.NON_PROFILE_CONTINUATION_CONSUMED: SourceExpressionResidualKind.CONTINUATION_CONSUMED,
@@ -702,7 +860,9 @@ def test_observer_forwards_every_event_unchanged_to_the_request_recorder() -> No
     for target in (direct, observer):
         target.record_verb_group(SourceVerb.MUUTTAA)
         target.record_non_profile_continuation("sentinel", action=SourceVerb.MUUTTAA, span=(7, 8))
-        target.record_terminal(SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE, "insertion", action=SourceVerb.MUUTTAA)
+        target.record_terminal(
+            SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE, "insertion", action=SourceVerb.MUUTTAA
+        )
         target.record_section(draft, action=SourceVerb.MUUTTAA)
         target.record_cardinality_overflow("withheld")
         target.record_parser_decline("declined")
@@ -753,11 +913,17 @@ def test_recorder_rejects_spans_outside_the_parser_token_stream() -> None:
 
 
 def test_api_residual_events_reach_the_account_with_multiplicity() -> None:
-    account = _finish(_recorder(), parse_error="resolve_error: RuntimeError: x", residual_kinds=("zeta", "alpha", "zeta"))
+    account = _finish(
+        _recorder(), parse_error="resolve_error: RuntimeError: x", residual_kinds=("zeta", "alpha", "zeta")
+    )
     kinds = _residual_kinds(account)
     assert kinds[SourceExpressionResidualKind.PARSE_ERROR] == 1
     assert kinds[SourceExpressionResidualKind.PARSE_RESULT_RESIDUAL] == 3
-    details = sorted((unit.detail, unit.multiplicity) for unit in account.residuals if unit.kind is SourceExpressionResidualKind.PARSE_RESULT_RESIDUAL)
+    details = sorted(
+        (unit.detail, unit.multiplicity)
+        for unit in account.residuals
+        if unit.kind is SourceExpressionResidualKind.PARSE_RESULT_RESIDUAL
+    )
     assert details == [("residual_kind=alpha", 1), ("residual_kind=zeta", 2)]
 
 
@@ -773,7 +939,10 @@ def test_parse_error_path_is_owned_by_the_account(monkeypatch: pytest.MonkeyPatc
     kinds = _residual_kinds(account)
     assert kinds[SourceExpressionResidualKind.PARSE_ERROR] == 1
     assert account.expression_count == 1
-    assert type(check_source_expression_denominator(account, parser_input_text=result.parser_input_text)) is SourceExpressionDenominatorAgreement
+    assert (
+        type(check_source_expression_denominator(account, parser_input_text=result.parser_input_text))
+        is SourceExpressionDenominatorAgreement
+    )
 
 
 def test_parse_clause_fails_loud_when_the_independent_checker_disagrees(
@@ -848,7 +1017,9 @@ def test_account_root_is_invariant_under_emission_order_permutation() -> None:
             lambda: recorder.record_expression(_draft((1, 3), "3"), action=SourceVerb.MUUTTAA),
             lambda: recorder.record_expression(_draft((5, 7), "4"), action=SourceVerb.MUUTTAA),
             lambda: recorder.record_residual(SourceExpressionResidualKind.CONTINUATION_CONSUMED, "a", span=(8, 9)),
-            lambda: recorder.record_residual(SourceExpressionResidualKind.NON_SECTION_TARGET, "b", action=SourceVerb.MUUTTAA),
+            lambda: recorder.record_residual(
+                SourceExpressionResidualKind.NON_SECTION_TARGET, "b", action=SourceVerb.MUUTTAA
+            ),
             lambda: recorder.record_residual(SourceExpressionResidualKind.CONTINUATION_CONSUMED, "a", span=(8, 9)),
         )
         for index in order:
@@ -869,9 +1040,10 @@ def test_action_order_is_semantic_and_committed() -> None:
             recorder.record_verb_group(action)
         return _finish(recorder)
 
-    assert build((SourceVerb.KUMOTA, SourceVerb.MUUTTAA)).account_root != build(
-        (SourceVerb.MUUTTAA, SourceVerb.KUMOTA)
-    ).account_root
+    assert (
+        build((SourceVerb.KUMOTA, SourceVerb.MUUTTAA)).account_root
+        != build((SourceVerb.MUUTTAA, SourceVerb.KUMOTA)).account_root
+    )
 
 
 def test_module_constants_are_the_declared_schema_ids() -> None:
@@ -889,4 +1061,37 @@ def test_module_constants_are_the_declared_schema_ids() -> None:
             category=SourceExpressionOverflowCategory.RESIDUALS,
             omitted_count=0,
             omitted_digest="sha256:" + "a" * 64,
+        )
+
+
+def test_residual_builder_uses_named_detail_and_identity_carriers() -> None:
+    bounded = denominator_module._bounded_detail("detail")
+    assert type(bounded) is denominator_module._BoundedResidualDetail
+    assert (
+        bounded.retained,
+        bounded.truncated,
+        bounded.digest,
+    ) == (
+        "detail",
+        False,
+        residual_detail_digest("detail"),
+    )
+    recorder = _recorder()
+    recorder.record_residual(
+        SourceExpressionResidualKind.CONTINUATION_CONSUMED,
+        "detail",
+    )
+    (identity,) = recorder._residuals
+    assert type(identity) is denominator_module._ResidualIdentityKey
+    assert identity.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+    assert identity.detail_digest == bounded.digest
+    positional_constructor = cast(
+        Any,
+        denominator_module._BoundedResidualDetail,
+    )
+    with pytest.raises(TypeError):
+        positional_constructor(
+            "detail",
+            False,
+            bounded.digest,
         )
