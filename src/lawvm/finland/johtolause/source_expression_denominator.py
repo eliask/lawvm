@@ -1465,9 +1465,10 @@ class SourceExpressionDenominatorRecorder:
 class SourceExpressionParseObserver:
     """The one observation seam the grammar parser and section emitter report to.
 
-    It always records the request-free denominator and forwards every event,
-    unchanged and in order, to the optional request-shaped population recorder
-    so the request-shaped observation stays byte-identical.
+    It always records the request-free denominator.  Events that existed on the
+    older optional request-shaped seam are forwarded unchanged and in order;
+    denominator-only facts use explicit forwarding controls so completing the
+    denominator cannot enlarge or reinterpret that request-shaped population.
     """
 
     def __init__(
@@ -1501,9 +1502,12 @@ class SourceExpressionParseObserver:
         *,
         action: SourceVerb,
         sentinel_continuation_span: tuple[int, int] | None = None,
+        forward_to_population: bool = True,
     ) -> None:
         """Record one detached ``ParsedSection`` under its governing verb."""
-        if self._population is not None:
+        if type(forward_to_population) is not bool:
+            raise TypeError("section population forwarding must be exactly bool")
+        if forward_to_population and self._population is not None:
             self._population.record_section(draft, action=action)
         self._denominator.record_expression(
             draft,
@@ -1545,21 +1549,22 @@ class SourceExpressionParseObserver:
         self,
         detail: str,
         *,
-        action: SourceVerb | None,
+        request_action: SourceVerb | None,
+        denominator_action: SourceVerb | None,
         span: tuple[int, int],
     ) -> None:
-        """Bind the denominator span without changing the old request row."""
+        """Bind known denominator context while preserving the old request row."""
         code = SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE
         if self._population is not None:
             self._population.record_terminal(
                 code,
                 detail,
-                action=action,
+                action=request_action,
             )
         self._denominator.record_residual(
             residual_kind_for_terminal_code(code),
             detail,
-            action=action,
+            action=denominator_action,
             span=span,
         )
 
@@ -1570,9 +1575,12 @@ class SourceExpressionParseObserver:
         facts: SourceExpressionOmittedExpressionFacts,
         action: SourceVerb,
         span: tuple[int, int],
+        forward_to_population: bool = True,
     ) -> None:
         """Count an omitted expression and retain its complete typed commitment."""
-        if self._population is not None:
+        if type(forward_to_population) is not bool:
+            raise TypeError("overflow population forwarding must be exactly bool")
+        if forward_to_population and self._population is not None:
             self._population.record_cardinality_overflow(detail)
         self._denominator.record_omitted_expression(facts, action=action)
         self._denominator.record_residual(
@@ -1620,4 +1628,41 @@ class SourceExpressionParseObserver:
             detail,
             action=action,
             span=span,
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SourceExpressionObservationContext:
+    """Transient context required by every canonical section-emission choke.
+
+    ``action`` is the governing parser fact, independently of any narrower
+    operational verb a retry supplies to a recognizer.  The forwarding flag
+    preserves the pre-existing optional request population on nested section
+    routes that the denominator newly accounts for.  This carrier is
+    non-authorizing and never survives the parse phase.
+    """
+
+    observer: SourceExpressionParseObserver | None
+    action: SourceVerb | None
+    forward_sections_to_population: bool
+
+    def __post_init__(self) -> None:
+        if self.observer is not None and type(self.observer) is not SourceExpressionParseObserver:
+            raise TypeError(
+                "observation context observer must be exactly "
+                "SourceExpressionParseObserver or None"
+            )
+        _require_optional_action(self.action, "observation context action")
+        if type(self.forward_sections_to_population) is not bool:
+            raise TypeError(
+                "observation context section forwarding must be exactly bool"
+            )
+
+    def denominator_only_sections(self) -> "SourceExpressionObservationContext":
+        """Retain governing facts without adding old request-shaped events."""
+        return SourceExpressionObservationContext(
+            observer=self.observer,
+            action=self.action,
+            forward_sections_to_population=False,
         )

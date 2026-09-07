@@ -109,6 +109,9 @@ from lawvm.finland.johtolause.grammar.tail import (
 )
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.provenance_span import _skip_prov_span
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionObservationContext,
+)
 from lawvm.finland.johtolause.surface_model import (
     ScopeKind,
     SurfaceClause,
@@ -1781,9 +1784,10 @@ def _try_recognize_target(
     batch_start: int,
     chapter: str,
     part: str,
-    verb: SourceVerb | None = None,
+    verb: SourceVerb | None,
     started_with_citation_span: bool = False,
-    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
+    *,
+    observation: SourceExpressionObservationContext,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Try the structural-target families at the cursor, in old-``_target`` order.
 
@@ -1823,10 +1827,12 @@ def _try_recognize_target(
         # whole clause rather than mis-read the authority list as a section ref.
         raise OutOfScope(str(exc)) from exc
     if parsed_ins is not None:
+        source_expression_recorder = observation.observer
         if source_expression_recorder is not None:
             source_expression_recorder.record_non_section_target(
                 detail="insertion target is outside the exact section profile",
-                action=verb,
+                request_action=verb,
+                denominator_action=observation.action,
                 span=(batch_start, scan.pos),
             )
         nodes = emit_insertion_nodes(parsed_ins)
@@ -1835,10 +1841,12 @@ def _try_recognize_target(
     scan.goto(start)
     parsed_hp = recognize_trailing_heading_placement(scan, chapter, part)
     if parsed_hp is not None:
+        source_expression_recorder = observation.observer
         if source_expression_recorder is not None:
             source_expression_recorder.record_non_section_target(
                 detail="heading target is outside the exact section profile",
-                action=verb,
+                request_action=verb,
+                denominator_action=observation.action,
                 span=(batch_start, scan.pos),
             )
         return emit_headings_nodes(parsed_hp, chapter=chapter, part=part), "heading"
@@ -1851,8 +1859,7 @@ def _try_recognize_target(
                 parsed,
                 chapter=chapter,
                 part=part,
-                source_expression_recorder=source_expression_recorder,
-                action=verb,
+                observation=observation,
             ),
             "section",
         )
@@ -1880,10 +1887,12 @@ def _try_recognize_target(
         if scoped and _container_truncates_section_descendant(scan):
             scan.goto(start)
         else:
+            source_expression_recorder = observation.observer
             if source_expression_recorder is not None:
                 source_expression_recorder.record_non_section_target(
                     detail="container target is outside the exact section profile",
-                    action=verb,
+                    request_action=verb,
+                    denominator_action=observation.action,
                     span=(batch_start, scan.pos),
                 )
             return emit_containers_nodes(parsed_container, chapter=chapter, part=part), "container"
@@ -1896,8 +1905,7 @@ def _try_recognize_target(
                 parsed,
                 chapter=chapter,
                 part=part,
-                source_expression_recorder=source_expression_recorder,
-                action=verb,
+                observation=observation,
             ),
             "section",
         )
@@ -1914,10 +1922,12 @@ def _try_recognize_target(
         scan.goto(after_uusi)
         parsed_hp = recognize_heading_after_uusi(scan, chapter, part)
         if parsed_hp is not None:
+            source_expression_recorder = observation.observer
             if source_expression_recorder is not None:
                 source_expression_recorder.record_non_section_target(
                     detail="heading target is outside the exact section profile",
-                    action=verb,
+                    request_action=verb,
+                    denominator_action=observation.action,
                     span=(batch_start, scan.pos),
                 )
             return emit_headings_nodes(parsed_hp, chapter=chapter, part=part), "heading"
@@ -1971,7 +1981,7 @@ def _recognize_one_target(
     verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
-    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
+    observation: SourceExpressionObservationContext,
 ) -> tuple[list[SurfaceNode], FamilyKind]:
     """Recognize a single target (any wired structural family); emit nodes.
 
@@ -2017,7 +2027,7 @@ def _recognize_one_target(
         part,
         verb,
         started_with_citation_span,
-        source_expression_recorder=source_expression_recorder,
+        observation=observation,
     )
     if result is not None:
         return result
@@ -2253,7 +2263,11 @@ def _consume_jolloin_move(
 
 
 def _try_exception(
-    scan: _Scan, chapter: str, part: str
+    scan: _Scan,
+    chapter: str,
+    part: str,
+    *,
+    observation: SourceExpressionObservationContext,
 ) -> list[SurfaceNode] | None:
     """Recognize a ``lukuun ottamatta (kuitenkaan)? <sec>`` exception arm.
 
@@ -2266,7 +2280,12 @@ def _try_exception(
     if parsed is None:
         scan.goto(saved)
         return None
-    return emit_exception_nodes(parsed, chapter, part)
+    return emit_exception_nodes(
+        parsed,
+        chapter,
+        part,
+        observation=observation.denominator_only_sections(),
+    )
 
 
 def _try_backref(scan: _Scan) -> list[SurfaceNode] | None:
@@ -2291,7 +2310,11 @@ def _try_backref(scan: _Scan) -> list[SurfaceNode] | None:
 
 
 def _try_part_backref(
-    scan: _Scan, chapter: str, part: str
+    scan: _Scan,
+    chapter: str,
+    part: str,
+    *,
+    observation: SourceExpressionObservationContext,
 ) -> list[SurfaceNode] | None:
     """Recognize a ``mainitun osan <section_ref | chapter_ref>`` resumption arm.
 
@@ -2308,11 +2331,20 @@ def _try_part_backref(
     if parsed is None:
         scan.goto(saved)
         return None
-    return emit_part_backref_nodes(parsed, chapter=chapter, part=part)
+    return emit_part_backref_nodes(
+        parsed,
+        chapter=chapter,
+        part=part,
+        observation=observation.denominator_only_sections(),
+    )
 
 
 def _try_chapter_backref(
-    scan: _Scan, chapter: str, part: str
+    scan: _Scan,
+    chapter: str,
+    part: str,
+    *,
+    observation: SourceExpressionObservationContext,
 ) -> list[SurfaceNode] | None:
     """Recognize a ``mainitun luvun <section_ref>`` resumption arm.
 
@@ -2329,7 +2361,12 @@ def _try_chapter_backref(
     if parsed is None:
         scan.goto(saved)
         return None
-    return emit_chapter_backref_nodes(parsed, chapter=chapter, part=part)
+    return emit_chapter_backref_nodes(
+        parsed,
+        chapter=chapter,
+        part=part,
+        observation=observation.denominator_only_sections(),
+    )
 
 
 def _try_postfix_insert(scan: _Scan, part: str) -> list[SurfaceNode] | None:
@@ -2788,7 +2825,7 @@ def _recognize_first_target_or_empty(
     verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
-    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
+    observation: SourceExpressionObservationContext,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Recognize a verb group's first target, or ``None`` for an empty group.
 
@@ -2809,7 +2846,7 @@ def _recognize_first_target_or_empty(
             scan,
             verb=verb,
             started_with_citation_span=started_with_citation_span,
-            source_expression_recorder=source_expression_recorder,
+            observation=observation,
         )
     except OutOfScope as exc:
         if str(exc) != "not a target at target position":
@@ -2823,7 +2860,7 @@ def _recognize_first_target_or_empty(
                 scan,
                 verb=verb,
                 started_with_citation_span=started_with_citation_span,
-                source_expression_recorder=source_expression_recorder,
+                observation=observation,
             )
         except OutOfScope as exc:
             if str(exc) != "not a target at target position":
@@ -2886,6 +2923,11 @@ def _parse_verb_group(
         raise OutOfScope("expected verb at verb-group start")
     verb = t.verb_code
     scan.advance()
+    observation = SourceExpressionObservationContext(
+        observer=source_expression_recorder,
+        action=verb,
+        forward_sections_to_population=True,
+    )
     if source_expression_recorder is not None:
         from lawvm.finland.johtolause.source_expression_population import (
             SourceExpressionTerminalCode,
@@ -2960,7 +3002,7 @@ def _parse_verb_group(
             scan,
             verb,
             started_with_citation_span=group_started_with_citation_span,
-            source_expression_recorder=source_expression_recorder,
+            observation=observation,
         )
     except OutOfScope:
         # The wired families declined this group's first target. Before propagating
@@ -3039,7 +3081,7 @@ def _parse_verb_group(
                     "",
                     "",
                     verb,
-                    source_expression_recorder=source_expression_recorder,
+                    observation=observation,
                 )
             except OutOfScope:
                 scan.goto(recovery_start)
@@ -3094,7 +3136,8 @@ def _parse_verb_group(
                         scan,
                         chapter,
                         part,
-                        source_expression_recorder=source_expression_recorder,
+                        verb=None,
+                        observation=observation,
                     )
                 except OutOfScope:
                     scan.goto(saved)
@@ -3121,7 +3164,7 @@ def _parse_verb_group(
                         chapter,
                         part,
                         verb,
-                        source_expression_recorder=source_expression_recorder,
+                        observation=observation,
                     )
                 except OutOfScope:
                     scan.goto(saved)
@@ -3154,7 +3197,7 @@ def _parse_verb_group(
                         chapter,
                         part,
                         verb,
-                        source_expression_recorder=source_expression_recorder,
+                        observation=observation,
                     )
                 except OutOfScope:
                     scan.goto(saved)
@@ -3511,7 +3554,12 @@ def _parse_verb_group(
         # A ``lukuun ottamatta (kuitenkaan)? <sec>`` exception carve-out: the
         # excepted section ref is re-stamped is_exception, inheriting the batch
         # chapter/part (faithful to the old ``_lukuun_ottamatta_exception``).
-        exc_nodes = _try_exception(scan, chapter, part)
+        exc_nodes = _try_exception(
+            scan,
+            chapter,
+            part,
+            observation=observation,
+        )
         if exc_nodes is not None:
             _record_non_profile_continuation(
                 source_expression_recorder,
@@ -3551,7 +3599,12 @@ def _parse_verb_group(
         # The old continuation tries them (in this order) under the same BACKREF
         # token after the pure backref-continuation declines. The resumed scope is
         # the threaded batch part / chapter; the inner ref carries its own witness.
-        pbr_nodes = _try_part_backref(scan, chapter, part)
+        pbr_nodes = _try_part_backref(
+            scan,
+            chapter,
+            part,
+            observation=observation,
+        )
         if pbr_nodes is not None:
             _record_non_profile_continuation(
                 source_expression_recorder,
@@ -3571,7 +3624,12 @@ def _parse_verb_group(
                 action=verb,
             )
             continue
-        cbr_nodes = _try_chapter_backref(scan, chapter, part)
+        cbr_nodes = _try_chapter_backref(
+            scan,
+            chapter,
+            part,
+            observation=observation,
+        )
         if cbr_nodes is not None:
             _record_non_profile_continuation(
                 source_expression_recorder,
@@ -3683,7 +3741,7 @@ def _parse_verb_group(
                 chapter,
                 part,
                 verb,
-                source_expression_recorder=source_expression_recorder,
+                observation=observation,
             )
         except OutOfScope:
             # An anaphoric-determiner insert arm (``sanottuun pykälään uusi 5
@@ -3765,7 +3823,7 @@ def _parse_verb_group(
                 part,
                 verb,
                 nodes,
-                source_expression_recorder=source_expression_recorder,
+                observation=observation,
             )
             if retry is not None:
                 more, more_kind = retry
@@ -3990,7 +4048,7 @@ def _retry_target_after_word_skip(
     verb: SourceVerb | None,
     prior_nodes: Sequence[SurfaceNode],
     *,
-    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
+    observation: SourceExpressionObservationContext,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Skip a leading inline statute-name WORD run, then re-attempt the target.
 
@@ -4085,7 +4143,8 @@ def _retry_target_after_word_skip(
             scan,
             chapter,
             part,
-            source_expression_recorder=source_expression_recorder,
+            verb=None,
+            observation=observation,
         )
     except OutOfScope:
         scan.goto(arm_start)

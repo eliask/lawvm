@@ -69,6 +69,9 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceNode,
     SurfaceWitness,
 )
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionObservationContext,
+)
 
 # ---------------------------------------------------------------------------
 # Atomic token matchers.
@@ -258,7 +261,11 @@ def recognize_chapter_backref(scan: _Scan) -> ParsedChapterBackref | None:
 
 
 def emit_chapter_backref_nodes(
-    parsed: ParsedChapterBackref, chapter: str = "", part: str = ""
+    parsed: ParsedChapterBackref,
+    chapter: str = "",
+    part: str = "",
+    *,
+    observation: SourceExpressionObservationContext | None = None,
 ) -> list[SurfaceNode]:
     """Emit the resumed section target(s) scoped to the named chapter.
 
@@ -268,7 +275,21 @@ def emit_chapter_backref_nodes(
     the resumed chapter — byte-identical to the old parser's delegation to
     ``_section_ref(s, verb, chapter, part=part)``.
     """
-    return emit_section_nodes(parsed.inner_section, chapter=chapter, part=part)
+    active_observation = (
+        observation
+        if observation is not None
+        else SourceExpressionObservationContext(
+            observer=None,
+            action=None,
+            forward_sections_to_population=False,
+        )
+    )
+    return emit_section_nodes(
+        parsed.inner_section,
+        chapter=chapter,
+        part=part,
+        observation=active_observation,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +363,11 @@ def recognize_part_backref(scan: _Scan, part: str = "") -> ParsedPartBackref | N
 
 
 def emit_part_backref_nodes(
-    parsed: ParsedPartBackref, chapter: str = "", part: str = ""
+    parsed: ParsedPartBackref,
+    chapter: str = "",
+    part: str = "",
+    *,
+    observation: SourceExpressionObservationContext | None = None,
 ) -> list[SurfaceNode]:
     """Emit the resumed target(s) scoped to the named part.
 
@@ -352,7 +377,21 @@ def emit_part_backref_nodes(
     ``_chapter_ref(... part=part)`` delegation.
     """
     if parsed.inner_section is not None:
-        return emit_section_nodes(parsed.inner_section, chapter=chapter, part=part)
+        active_observation = (
+            observation
+            if observation is not None
+            else SourceExpressionObservationContext(
+                observer=None,
+                action=None,
+                forward_sections_to_population=False,
+            )
+        )
+        return emit_section_nodes(
+            parsed.inner_section,
+            chapter=chapter,
+            part=part,
+            observation=active_observation,
+        )
     from lawvm.finland.johtolause.grammar.containers import emit_containers_nodes
 
     assert parsed.inner_chapter is not None

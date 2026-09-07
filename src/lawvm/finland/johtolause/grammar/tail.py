@@ -50,6 +50,9 @@ from lawvm.finland.johtolause.grammar.sections import (
     emit_section_nodes,
     recognize_section_ref,
 )
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionObservationContext,
+)
 from lawvm.finland.johtolause.surface_model import (
     SurfaceDescendantCoordination,
     SurfaceInsertion,
@@ -153,7 +156,11 @@ def _stamp_exception(node: SurfaceNode, witness: SurfaceWitness) -> SurfaceNode:
 
 
 def emit_exception_nodes(
-    parsed: ParsedException, chapter: str = "", part: str = ""
+    parsed: ParsedException,
+    chapter: str = "",
+    part: str = "",
+    *,
+    observation: SourceExpressionObservationContext | None = None,
 ) -> list[SurfaceNode]:
     """Emit the excepted section nodes, re-stamped with the exception witness.
 
@@ -162,7 +169,21 @@ def emit_exception_nodes(
     witness (spanning the whole ``lukuun ottamatta … §`` clause), exactly as the
     old ``_lukuun_ottamatta_exception`` does.
     """
-    inner = emit_section_nodes(parsed.section, chapter, part)
+    active_observation = (
+        observation
+        if observation is not None
+        else SourceExpressionObservationContext(
+            observer=None,
+            action=None,
+            forward_sections_to_population=False,
+        )
+    )
+    inner = emit_section_nodes(
+        parsed.section,
+        chapter,
+        part,
+        observation=active_observation,
+    )
     witness = SurfaceWitness(
         rule_id="fi.lukuun_ottamatta_exception",
         source_span=(parsed.span.start, parsed.span.end),

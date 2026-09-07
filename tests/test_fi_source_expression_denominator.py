@@ -5,6 +5,7 @@ test and a preserved-freedom test; parity against the pre-change parse output
 is pinned by ``tests/data/fi_source_expression_denominator_parity.json``.
 """
 
+import ast
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.clause_ast import ClauseAST
+from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.johtolause import source_expression_denominator as denominator_module
 from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
 from lawvm.finland.johtolause.grammar import parser as grammar_parser
@@ -58,6 +60,7 @@ from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionSectionDraft,
     SourceExpressionTerminalCode,
 )
+from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.source_verb import SourceVerb
 from tests.fixtures.fi_curated_cases import CURATED_CASES
 
@@ -1095,3 +1098,311 @@ def test_residual_builder_uses_named_detail_and_identity_carriers() -> None:
             False,
             bounded.digest,
         )
+
+
+# ---------------------------------------------------------------------------
+# Structural observation totality
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    (
+        "text",
+        "expression_count",
+        "nested_span",
+        "chapter_scope",
+        "part_scope",
+        "labels",
+        "request_expression_spans",
+        "continuation_span",
+    ),
+    (
+        (
+            "muutetaan 1-5 §, lukuun ottamatta 3 §:n 1 ja 2 momenttia",
+            2,
+            (8, 14),
+            (SourceExpressionScopeKind.UNSPECIFIED, None),
+            (SourceExpressionScopeKind.UNSPECIFIED, None),
+            ("3",),
+            ((1, 5),),
+            (6, 14),
+        ),
+        (
+            "muutetaan 2 luvun otsikko, mainitun luvun 1 §:n numero 144:ksi, "
+            "2 §:n numero 145:ksi",
+            2,
+            (7, 11),
+            (SourceExpressionScopeKind.INHERITED, "2"),
+            (SourceExpressionScopeKind.UNSPECIFIED, None),
+            ("1",),
+            ((12, 16),),
+            (7, 11),
+        ),
+        (
+            "muutetaan II A osan numero III:ksi, mainitun osan 1 luvun "
+            "1 §:n numero 136:ksi, 2 §:n numero 137:ksi, "
+            "3 §:n numero 138:ksi",
+            3,
+            (9, 15),
+            (SourceExpressionScopeKind.EXPLICIT, "1"),
+            (SourceExpressionScopeKind.INHERITED, "IIa"),
+            ("1",),
+            ((16, 20), (21, 25)),
+            (9, 15),
+        ),
+    ),
+    ids=("exception", "chapter-resumption", "part-resumption"),
+)
+def test_r1_nested_section_emissions_are_denominator_only_expressions(
+    text: str,
+    expression_count: int,
+    nested_span: tuple[int, int],
+    chapter_scope: tuple[SourceExpressionScopeKind, str | None],
+    part_scope: tuple[SourceExpressionScopeKind, str | None],
+    labels: tuple[str, ...],
+    request_expression_spans: tuple[tuple[int, int], ...],
+    continuation_span: tuple[int, int],
+) -> None:
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(
+        statute_id=_STATUTE_ID
+    )
+    plain = parse_clause(text, statute_id=_STATUTE_ID)
+    requested = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+    account = plain.source_expression_denominator
+    assert type(account) is SourceExpressionDenominatorAccount
+    assert account == requested.source_expression_denominator
+    assert account.parser_lane is SourceExpressionParserLane.GRAMMAR_OWNED
+    assert account.expression_count == expression_count
+    nested = next(unit for unit in account.expressions if unit.draft.span == nested_span)
+    assert nested.action is SourceVerb.MUUTTAA
+    assert (nested.draft.chapter_scope.kind, nested.draft.chapter_scope.value) == chapter_scope
+    assert (nested.draft.part_scope.kind, nested.draft.part_scope.value) == part_scope
+    assert tuple(number.number + number.suffix for number in nested.draft.numbers) == labels
+    if nested_span == (8, 14):
+        assert nested.draft.form is SourceExpressionForm.SUFFIX
+        assert tuple(reference.momentti for reference in nested.draft.subreferences) == (
+            1,
+            2,
+        )
+        assert nested.draft.renumber_targets == ()
+    else:
+        assert nested.draft.form is SourceExpressionForm.RENUMBER
+        assert nested.draft.subreferences == ()
+        assert tuple(
+            number.number for number in nested.draft.renumber_targets
+        ) == ("136" if part_scope[1] == "IIa" else "144",)
+    assert any(
+        residual.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+        and residual.action is SourceVerb.MUUTTAA
+        and residual.span == continuation_span
+        for residual in account.residuals
+    )
+    population = requested.source_expression_population
+    assert population is not None
+    assert tuple(expression.span for expression in population.observed_expressions) == request_expression_spans
+    assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
+    assert account.authorizes_mutation is False
+    assert account.replay_authorized is False
+
+
+@pytest.mark.parametrize(
+    ("module_name", "text", "nested_span", "replacement_label"),
+    (
+        (
+            "tail",
+            "muutetaan 1-5 §, lukuun ottamatta 3 §:n 1 ja 2 momenttia",
+            (8, 14),
+            "4",
+        ),
+        (
+            "backrefs",
+            "muutetaan 2 luvun otsikko, mainitun luvun 1 §:n numero 144:ksi, "
+            "2 §:n numero 145:ksi",
+            (7, 11),
+            "3",
+        ),
+        (
+            "backrefs",
+            "muutetaan II A osan numero III:ksi, mainitun osan 1 luvun "
+            "1 §:n numero 136:ksi, 2 §:n numero 137:ksi, "
+            "3 §:n numero 138:ksi",
+            (9, 15),
+            "4",
+        ),
+    ),
+    ids=("exception", "chapter-resumption", "part-resumption"),
+)
+def test_r2_nested_section_identity_changes_with_detached_label(
+    module_name: str,
+    text: str,
+    nested_span: tuple[int, int],
+    replacement_label: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland.johtolause.grammar import backrefs, tail
+
+    module = tail if module_name == "tail" else backrefs
+    original_emit = module.emit_section_nodes
+    baseline = _account(text)
+
+    def emit_with_changed_label(
+        parsed: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> list[Any]:
+        if (parsed.span.start, parsed.span.end) == nested_span:
+            parsed = replace(parsed, nums=((replacement_label, ""),))
+        return original_emit(parsed, *args, **kwargs)
+
+    monkeypatch.setattr(module, "emit_section_nodes", emit_with_changed_label)
+    changed = _account(text)
+    assert changed.source_hash == baseline.source_hash
+    assert changed.account_root != baseline.account_root
+    nested = next(unit for unit in changed.expressions if unit.draft.span == nested_span)
+    assert tuple(number.number for number in nested.draft.numbers) == (
+        replacement_label,
+    )
+    assert type(check_source_expression_denominator(changed)) is SourceExpressionDenominatorAgreement
+
+
+def test_r1_nearby_ordinary_sections_keep_one_expression_per_emission() -> None:
+    account = _account("muutetaan 3 § ja 4 §")
+
+    assert account.expression_count == 2
+    assert tuple(unit.draft.span for unit in account.expressions) == ((1, 3), (4, 6))
+    assert account.residuals == ()
+
+
+def test_r2_word_skip_retry_keeps_governing_action_denominator_only() -> None:
+    text = (
+        "lisätään 4 §:ään uusi 2 momentti ja päätökseen "
+        "uuden 4 a §:n seuraavasti:"
+    )
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(
+        statute_id=_STATUTE_ID
+    )
+    plain = parse_clause(text, statute_id=_STATUTE_ID)
+    requested = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+    account = plain.source_expression_denominator
+    assert type(account) is SourceExpressionDenominatorAccount
+    assert account == requested.source_expression_denominator
+    assert account.parser_lane is SourceExpressionParserLane.GRAMMAR_OWNED
+    target_rows = tuple(
+        residual
+        for residual in account.residuals
+        if residual.kind is SourceExpressionResidualKind.NON_SECTION_TARGET
+    )
+    assert tuple((row.action, row.span) for row in target_rows) == (
+        (SourceVerb.LISATA, (1, 6)),
+        (SourceVerb.LISATA, (8, 12)),
+    )
+    without_known_action = replace(target_rows[1], action=None)
+    assert without_known_action.root != target_rows[1].root
+    population = requested.source_expression_population
+    assert population is not None
+    request_target_actions = tuple(
+        terminal.action
+        for terminal in population.terminals
+        if terminal.code is SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE
+    )
+    assert request_target_actions == (SourceVerb.LISATA, None)
+    assert (
+        population.observation_root
+        == "sha256:3becad74021f6bb72413c37c4a17208111998757df4667828abaa0cf893d885f"
+    )
+    assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "retry_span"),
+    (
+        ("1981/227", (43, 47)),
+        ("1994/1134", (14, 18)),
+        ("1995/49", (48, 52)),
+    ),
+)
+def test_r2_archived_word_skip_retry_keeps_governing_action(
+    amendment_id: str,
+    retry_span: tuple[int, int],
+) -> None:
+    store = get_corpus_store(readonly=True)
+    try:
+        source = store.read_source(amendment_id)
+    finally:
+        store.close()
+    assert source is not None
+    text = " ".join(get_johtolause(source).split())
+    result = parse_clause(text)
+    account = result.source_expression_denominator
+    assert type(account) is SourceExpressionDenominatorAccount
+    row = next(
+        residual
+        for residual in account.residuals
+        if residual.kind is SourceExpressionResidualKind.NON_SECTION_TARGET
+        and residual.span == retry_span
+    )
+    assert row.action is SourceVerb.LISATA
+    assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
+
+
+def test_section_and_target_observation_population_has_structural_context() -> None:
+    production_paths = (
+        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/parser.py",
+        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/tail.py",
+        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/backrefs.py",
+    )
+    calls: dict[str, list[ast.Call]] = {
+        "emit_chapter_backref_nodes": [],
+        "emit_exception_nodes": [],
+        "emit_part_backref_nodes": [],
+        "emit_section_nodes": [],
+        "_recognize_one_target": [],
+    }
+    for path in production_paths:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            name = (
+                node.func.id
+                if isinstance(node.func, ast.Name)
+                else node.func.attr
+                if isinstance(node.func, ast.Attribute)
+                else ""
+            )
+            if name in calls:
+                calls[name].append(node)
+
+    assert {name: len(sites) for name, sites in calls.items()} == {
+        "emit_chapter_backref_nodes": 1,
+        "emit_exception_nodes": 1,
+        "emit_part_backref_nodes": 1,
+        "emit_section_nodes": 5,
+        "_recognize_one_target": 8,
+    }
+    for sites in calls.values():
+        for call in sites:
+            assert any(
+                keyword.arg == "observation" for keyword in call.keywords
+            )
+
+    sections_path = (
+        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/sections.py"
+    )
+    sections_tree = ast.parse(sections_path.read_text(encoding="utf-8"))
+    record_calls = [
+        node
+        for node in ast.walk(sections_tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_record_source_expression_section"
+    ]
+    assert len(record_calls) == 1

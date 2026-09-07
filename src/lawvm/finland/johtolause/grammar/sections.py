@@ -55,12 +55,11 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
 )
 from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
-from lawvm.finland.source_verb import SourceVerb
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionObservationContext,
         SourceExpressionOmittedExpressionFacts,
-        SourceExpressionParseObserver,
     )
     from lawvm.finland.johtolause.source_expression_population import (
         SourceExpressionSectionDraft,
@@ -1215,9 +1214,10 @@ def _record_source_expression_section(
     parsed: ParsedSection,
     chapter: str,
     part: str,
-    source_expression_recorder: "SourceExpressionParseObserver | None",
-    action: SourceVerb | None,
+    observation: "SourceExpressionObservationContext",
 ) -> None:
+    source_expression_recorder = observation.observer
+    action = observation.action
     if source_expression_recorder is not None:
         from lawvm.finland.johtolause.source_expression_population import (
             SourceExpressionCardinalityOverflow,
@@ -1243,6 +1243,9 @@ def _record_source_expression_section(
                     draft,
                     action=action,
                     sentinel_continuation_span=parsed.sentinel_continuation_span,
+                    forward_to_population=(
+                        observation.forward_sections_to_population
+                    ),
                 )
             except SourceExpressionCardinalityOverflow as error:
                 source_expression_recorder.record_expression_detachment_overflow(
@@ -1254,6 +1257,9 @@ def _record_source_expression_section(
                     ),
                     action=action,
                     span=(parsed.span.start, parsed.span.end),
+                    forward_to_population=(
+                        observation.forward_sections_to_population
+                    ),
                 )
 
 
@@ -1261,14 +1267,8 @@ def _emit_renumber(
     parsed: ParsedSection,
     chapter: str,
     part: str,
-    *,
-    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
-    action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Emit the renumber arm (faithful to _section_ref's NUMERO branch)."""
-    _record_source_expression_section(
-        parsed, chapter, part, source_expression_recorder, action
-    )
     explicit_ch = parsed.explicit_chapter
     explicit_pt = parsed.explicit_part
     ch = explicit_ch if explicit_ch is not None else chapter
@@ -1357,14 +1357,8 @@ def _emit_suffix(
     parsed: ParsedSection,
     chapter: str,
     part: str,
-    *,
-    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
-    action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Emit the suffix arm (faithful to the body of _section_ref)."""
-    _record_source_expression_section(
-        parsed, chapter, part, source_expression_recorder, action
-    )
     explicit_ch = parsed.explicit_chapter
     explicit_pt = parsed.explicit_part
     ch = explicit_ch if explicit_ch is not None else chapter
@@ -1458,36 +1452,28 @@ def emit_section_nodes(
     chapter: str = "",
     part: str = "",
     *,
-    source_expression_recorder: "SourceExpressionParseObserver | None" = None,
-    action: SourceVerb | None = None,
+    observation: "SourceExpressionObservationContext",
 ) -> list[SurfaceNode]:
     """Turn a recognized ``ParsedSection`` into frozen Surface* nodes.
 
     ``chapter`` / ``part`` are the inherited (non-explicit) context; in the
     slice-1 subset these are always empty (cross-verb-group inheritance is out
     of scope), but the parameters preserve the old parser's signature so the
-    emit logic stays faithful.
+    emit logic stays faithful.  The required observation context makes this
+    single dispatch boundary account for every emitted ``ParsedSection`` before
+    any form-specific surface construction.
     """
-    if parsed.form is SectionForm.RENUMBER:
-        return _emit_renumber(
-            parsed,
-            chapter,
-            part,
-            source_expression_recorder=source_expression_recorder,
-            action=action,
-        )
-    if parsed.form is SectionForm.PYKALA_PREFIX:
-        _record_source_expression_section(
-            parsed, chapter, part, source_expression_recorder, action
-        )
-        return _emit_pykala_prefix(parsed, chapter, part)
-    return _emit_suffix(
+    _record_source_expression_section(
         parsed,
         chapter,
         part,
-        source_expression_recorder=source_expression_recorder,
-        action=action,
+        observation,
     )
+    if parsed.form is SectionForm.RENUMBER:
+        return _emit_renumber(parsed, chapter, part)
+    if parsed.form is SectionForm.PYKALA_PREFIX:
+        return _emit_pykala_prefix(parsed, chapter, part)
+    return _emit_suffix(parsed, chapter, part)
 
 
 def _emit_pykala_prefix(parsed: ParsedSection, chapter: str, part: str) -> list[SurfaceNode]:
