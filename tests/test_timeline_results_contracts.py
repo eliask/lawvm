@@ -1890,6 +1890,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_require_reason_codes",
             "_require_text",
             "_require_sha256_root",
+            "_require_unresolved_constructor_field_presence",
             "_require_timeline_finish_bundle_frozen_consistency",
             "_require_timeline_frozen_output_product",
             "_require_timeline_issue_semantic_detail_kind",

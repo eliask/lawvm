@@ -1,10 +1,11 @@
 """Core-neutral checked-transition history input: carriers, CORE-1, CORE-2, PIT-1.
 
 The suite has finite freedom and rejection coverage for the closed grammar.
-Dedicated guard-removal witnesses qualify the named terminal-root, intrinsic-
-identity, and species cuts; they do not claim that every checker guard has an
-isolated removal witness.  Nothing here imports a frontend; the AST pin at the
-end proves the Core module does not either.
+Dedicated guard-removal witnesses qualify the named terminal-root and
+intrinsic-identity cuts.  The species witness qualifies intact public/helper
+rejection plus an explicit helper-bypass experiment; it does not claim exact
+source-cut removal.  Nothing here imports a frontend; the AST pin at the end
+proves the Core module does not either.
 """
 
 import ast
@@ -782,6 +783,175 @@ def test_core_checker_rejects_a_coherently_rooted_invalid_calendar_date() -> Non
     assert "YYYY-MM-DD" in result.detail
 
 
+@pytest.mark.parametrize("kind", _WITH_OCCURRENCE)
+def test_core_checker_rejects_coherently_rooted_missing_affecting_work(
+    kind: TimelineHistoryInputSourceTerminalKind,
+) -> None:
+    terminal = copy.copy(_unresolved(kind))
+    object.__setattr__(terminal, "affecting_work_id", None)
+    object.__setattr__(
+        terminal,
+        "terminal_root",
+        timeline_results._recompute_terminal_root(terminal),
+    )
+    account = _account(members=(terminal,), residuals=())
+    result = check_timeline_complete_history_input_account(account)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.ACTIVATION
+    assert result.path.endswith(".affecting_work_id")
+
+
+def test_core_checker_retains_valid_absent_affecting_work_for_account_residual() -> None:
+    terminal = _unresolved(
+        _K.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+        overrides={"affecting_work_id": None},
+    )
+    assert type(terminal.scope) is UnknownInfluenceScope
+    assert type(terminal.activation) is UnknownEffectiveInstant
+    account = _account(members=(), residuals=(terminal,))
+    result = check_timeline_complete_history_input_account(account)
+    assert type(result) is TimelineCompleteHistoryInputAgreement
+
+
+def _opposite_presence_value(
+    *,
+    field_name: str,
+    presence: timeline_results._TimelineUnresolvedFieldPresence,
+) -> str | int | None:
+    if presence is timeline_results._TimelineUnresolvedFieldPresence.REQUIRED:
+        return None
+    if presence is timeline_results._TimelineUnresolvedFieldPresence.ABSENT:
+        if field_name == "source_member_order":
+            return 17
+        if field_name == "outer_result_reason":
+            return "unexpected_outer_reason"
+        return _root(f"unexpected-{field_name}")
+    raise ValueError(f"optional field {field_name!r} has no invalid opposite presence")
+
+
+def test_shared_unresolved_kind_grammar_is_exhaustive_and_live_at_receiver() -> None:
+    shapes = timeline_results._TIMELINE_UNRESOLVED_KIND_CONSTRAINT_SHAPES
+    assert len(shapes) == len(_UNRESOLVED_KINDS) == 14
+    assert {shape.source_terminal_kind for shape in shapes} == set(_UNRESOLVED_KINDS)
+
+    checked = 0
+    for shape in shapes:
+        presence_fields = (
+            ("input_owner_ref", shape.input_owner_ref),
+            ("source_member_order", shape.source_member_order),
+            ("affecting_work_id", shape.affecting_work_id),
+            ("compiled_occurrence_root", shape.compiled_occurrence_root),
+            ("plan_member_ref", shape.plan_member_ref),
+            (
+                "checked_transition_outcome_root",
+                shape.checked_transition_outcome_root,
+            ),
+            ("outer_result_reason", shape.outer_result_reason),
+        )
+        mutations: list[tuple[str, object]] = [
+            (
+                field_name,
+                _opposite_presence_value(
+                    field_name=field_name,
+                    presence=presence,
+                ),
+            )
+            for field_name, presence in presence_fields
+            if presence is not timeline_results._TimelineUnresolvedFieldPresence.OPTIONAL
+        ]
+        mutations.extend(
+            (
+                (
+                    "scope",
+                    (
+                        UnknownInfluenceScope()
+                        if shape.scope
+                        is timeline_results._TimelineUnresolvedScopeShape.EXACT
+                        else ExactInfluenceScope(
+                            write_region=(("section", "9"),),
+                            dependency_paths=(),
+                        )
+                    ),
+                ),
+                (
+                    "activation",
+                    (
+                        UnknownEffectiveInstant()
+                        if shape.activation
+                        is timeline_results._TimelineUnresolvedActivationShape.KNOWN
+                        else KnownEffectiveInstant(value=_INSTANT)
+                    ),
+                ),
+            )
+        )
+        for field_name, value in mutations:
+            terminal = copy.copy(_unresolved(shape.source_terminal_kind))
+            object.__setattr__(terminal, field_name, value)
+            object.__setattr__(
+                terminal,
+                "terminal_root",
+                timeline_results._recompute_terminal_root(terminal),
+            )
+            if shape.source_terminal_kind in _RESIDUAL_STAGE:
+                account = _account(members=(), residuals=(terminal,))
+            else:
+                account = _account(members=(terminal,), residuals=())
+            result = check_timeline_complete_history_input_account(account)
+            assert type(result) is TimelineCompleteHistoryInputDisagreement, (
+                shape.source_terminal_kind,
+                field_name,
+            )
+            assert result.path.endswith(f".{field_name}"), (
+                shape.source_terminal_kind,
+                field_name,
+                result,
+            )
+            checked += 1
+    assert checked == 120
+
+
+def test_constructor_and_receiver_consume_every_shared_unresolved_shape_axis() -> None:
+    source = Path(timeline_results.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    constructor = next(
+        item
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        and node.name == "TimelineRequiredEffectUnresolvedInput"
+        for item in node.body
+        if isinstance(item, ast.FunctionDef) and item.name == "__post_init__"
+    )
+    receiver = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_check_unresolved_shape"
+    )
+    declared_axes = set(
+        timeline_results._TimelineUnresolvedKindConstraintShape.__slots__
+    ) - {"source_terminal_kind"}
+
+    def consumed_shape_axes(node: ast.AST) -> set[str]:
+        return {
+            child.attr
+            for child in ast.walk(node)
+            if isinstance(child, ast.Attribute)
+            and isinstance(child.value, ast.Name)
+            and child.value.id == "shape"
+        }
+
+    assert consumed_shape_axes(constructor) == declared_axes
+    assert consumed_shape_axes(receiver) == declared_axes
+    for node in (constructor, receiver):
+        assert not any(
+            isinstance(child, ast.Compare)
+            and any(
+                isinstance(part, ast.Name) and part.id == "kind"
+                for part in ast.walk(child)
+            )
+            for child in ast.walk(node)
+        )
+
+
 def test_core_checker_rejects_species_count_identity_root_and_anchor_corruption() -> None:
     account = _account()
     code = TimelineCompleteHistoryInputDisagreementCode
@@ -874,7 +1044,7 @@ def test_core_checker_rejects_species_count_identity_root_and_anchor_corruption(
         assert result.code is expected_code, (label, result)
 
 
-def test_core_checker_terminal_species_guard_has_an_isolated_wrong_species_witness() -> None:
+def test_core_public_and_terminal_helper_reject_foreign_species() -> None:
     account = _account()
     corrupted = _tampered(
         account,
@@ -884,6 +1054,16 @@ def test_core_checker_terminal_species_guard_has_an_isolated_wrong_species_witne
     result = check_timeline_complete_history_input_account(corrupted)
     assert type(result) is TimelineCompleteHistoryInputDisagreement
     assert result.code is TimelineCompleteHistoryInputDisagreementCode.SPECIES
+    with pytest.raises(timeline_results._TimelineHistoryInputCheckFailure) as failure:
+        timeline_results._check_terminal_closed_grammar(
+            object(),  # ty: ignore[invalid-argument-type]
+            "account.member_terminals[0]",
+        )
+    assert failure.value.code is TimelineCompleteHistoryInputDisagreementCode.SPECIES
+    assert failure.value.path == "account.member_terminals[0]"
+    # Explicitly bypass the helper's membership cut.  Attribute access then
+    # fails, demonstrating the post-cut path without claiming an exact
+    # source-level guard-removal witness.
     with pytest.raises(AttributeError):
         timeline_results._check_terminal_closed_grammar(
             object(),  # ty: ignore[invalid-argument-type]

@@ -4118,28 +4118,6 @@ _ACCOUNT_RESIDUAL_STAGE_KINDS = frozenset(
 _MEMBER_STAGE_KINDS = frozenset(
     kind for kind in _K if kind not in _ACCOUNT_RESIDUAL_STAGE_KINDS
 )
-# Per-kind presence table for unresolved terminals: a fact is present iff the
-# kind is in the set.  Presence is derived from the kind, never caller-chosen.
-_UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE = frozenset(
-    {
-        *_REPLACE_ATTEMPT_NEGATIVE_KINDS,
-        *_PLAN_CLOSURE_NEGATIVE_KINDS,
-        _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN,
-    }
-)
-_UNRESOLVED_KINDS_WITH_PLAN_MEMBER = _REPLACE_ATTEMPT_NEGATIVE_KINDS
-_UNRESOLVED_KINDS_WITH_TRANSITION_OUTCOME = _REPLACE_ATTEMPT_NEGATIVE_KINDS
-_UNRESOLVED_KINDS_WITH_OUTER_RESULT_REASON = frozenset(
-    {_K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN}
-)
-_UNRESOLVED_KINDS_WITH_EXACT_SCOPE = _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE
-_UNRESOLVED_KINDS_WITH_KNOWN_INSTANT = _REPLACE_ATTEMPT_NEGATIVE_KINDS
-_UNRESOLVED_KINDS_WITH_INPUT_OWNER = frozenset(
-    {*_UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE, _K.W2A_NON_POSITIVE_MEMBER}
-)
-_UNRESOLVED_KINDS_WITH_SOURCE_MEMBER_ORDER = _UNRESOLVED_KINDS_WITH_INPUT_OWNER
-
-
 def _require_canonical_path(
     value: tuple[tuple[str, str], ...],
     name: str,
@@ -4281,6 +4259,163 @@ class UnknownInfluenceScope:
 
 
 TimelineInfluenceScope = ExactInfluenceScope | UnknownInfluenceScope
+
+
+class _TimelineUnresolvedFieldPresence(Enum):
+    """Declared presence of one unresolved-terminal field."""
+
+    REQUIRED = "required"
+    OPTIONAL = "optional"
+    ABSENT = "absent"
+
+
+class _TimelineUnresolvedScopeShape(Enum):
+    """Declared scope variant for one unresolved-terminal kind."""
+
+    EXACT = "exact"
+    UNKNOWN = "unknown"
+
+
+class _TimelineUnresolvedActivationShape(Enum):
+    """Declared activation variant for one unresolved-terminal kind."""
+
+    KNOWN = "known"
+    UNKNOWN = "unknown"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _TimelineUnresolvedKindConstraintShape:
+    """Single declaration consumed by constructor and receiving grammars."""
+
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    input_owner_ref: _TimelineUnresolvedFieldPresence
+    source_member_order: _TimelineUnresolvedFieldPresence
+    affecting_work_id: _TimelineUnresolvedFieldPresence
+    compiled_occurrence_root: _TimelineUnresolvedFieldPresence
+    plan_member_ref: _TimelineUnresolvedFieldPresence
+    checked_transition_outcome_root: _TimelineUnresolvedFieldPresence
+    outer_result_reason: _TimelineUnresolvedFieldPresence
+    scope: _TimelineUnresolvedScopeShape
+    activation: _TimelineUnresolvedActivationShape
+
+
+_REQUIRED_UNRESOLVED_FIELD = _TimelineUnresolvedFieldPresence.REQUIRED
+_OPTIONAL_UNRESOLVED_FIELD = _TimelineUnresolvedFieldPresence.OPTIONAL
+_ABSENT_UNRESOLVED_FIELD = _TimelineUnresolvedFieldPresence.ABSENT
+_EXACT_UNRESOLVED_SCOPE = _TimelineUnresolvedScopeShape.EXACT
+_UNKNOWN_UNRESOLVED_SCOPE = _TimelineUnresolvedScopeShape.UNKNOWN
+_KNOWN_UNRESOLVED_ACTIVATION = _TimelineUnresolvedActivationShape.KNOWN
+_UNKNOWN_UNRESOLVED_ACTIVATION = _TimelineUnresolvedActivationShape.UNKNOWN
+
+_TIMELINE_UNRESOLVED_KIND_CONSTRAINT_SHAPES = (
+    *(
+        _TimelineUnresolvedKindConstraintShape(
+            source_terminal_kind=kind,
+            input_owner_ref=_REQUIRED_UNRESOLVED_FIELD,
+            source_member_order=_REQUIRED_UNRESOLVED_FIELD,
+            affecting_work_id=_REQUIRED_UNRESOLVED_FIELD,
+            compiled_occurrence_root=_REQUIRED_UNRESOLVED_FIELD,
+            plan_member_ref=_REQUIRED_UNRESOLVED_FIELD,
+            checked_transition_outcome_root=_REQUIRED_UNRESOLVED_FIELD,
+            outer_result_reason=_ABSENT_UNRESOLVED_FIELD,
+            scope=_EXACT_UNRESOLVED_SCOPE,
+            activation=_KNOWN_UNRESOLVED_ACTIVATION,
+        )
+        for kind in (
+            _K.REPLACE_ATTEMPT_REJECTED,
+            _K.REPLACE_ATTEMPT_WITHHELD,
+            _K.REPLACE_ATTEMPT_UNAVAILABLE,
+            _K.REPLACE_ATTEMPT_CONTRADICTED,
+        )
+    ),
+    *(
+        _TimelineUnresolvedKindConstraintShape(
+            source_terminal_kind=kind,
+            input_owner_ref=_REQUIRED_UNRESOLVED_FIELD,
+            source_member_order=_REQUIRED_UNRESOLVED_FIELD,
+            affecting_work_id=_REQUIRED_UNRESOLVED_FIELD,
+            compiled_occurrence_root=_REQUIRED_UNRESOLVED_FIELD,
+            plan_member_ref=_ABSENT_UNRESOLVED_FIELD,
+            checked_transition_outcome_root=_ABSENT_UNRESOLVED_FIELD,
+            outer_result_reason=_ABSENT_UNRESOLVED_FIELD,
+            scope=_EXACT_UNRESOLVED_SCOPE,
+            activation=_UNKNOWN_UNRESOLVED_ACTIVATION,
+        )
+        for kind in (
+            _K.UNAVAILABLE_FIXED_DATE_FACT,
+            _K.CONTRADICTED_FIXED_DATE_FACT,
+            _K.INVALID_BOUNDARY_INPUT,
+        )
+    ),
+    _TimelineUnresolvedKindConstraintShape(
+        source_terminal_kind=_K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN,
+        input_owner_ref=_REQUIRED_UNRESOLVED_FIELD,
+        source_member_order=_REQUIRED_UNRESOLVED_FIELD,
+        affecting_work_id=_REQUIRED_UNRESOLVED_FIELD,
+        compiled_occurrence_root=_REQUIRED_UNRESOLVED_FIELD,
+        plan_member_ref=_ABSENT_UNRESOLVED_FIELD,
+        checked_transition_outcome_root=_ABSENT_UNRESOLVED_FIELD,
+        outer_result_reason=_REQUIRED_UNRESOLVED_FIELD,
+        scope=_EXACT_UNRESOLVED_SCOPE,
+        activation=_UNKNOWN_UNRESOLVED_ACTIVATION,
+    ),
+    _TimelineUnresolvedKindConstraintShape(
+        source_terminal_kind=_K.W2A_NON_POSITIVE_MEMBER,
+        input_owner_ref=_REQUIRED_UNRESOLVED_FIELD,
+        source_member_order=_REQUIRED_UNRESOLVED_FIELD,
+        affecting_work_id=_OPTIONAL_UNRESOLVED_FIELD,
+        compiled_occurrence_root=_ABSENT_UNRESOLVED_FIELD,
+        plan_member_ref=_ABSENT_UNRESOLVED_FIELD,
+        checked_transition_outcome_root=_ABSENT_UNRESOLVED_FIELD,
+        outer_result_reason=_ABSENT_UNRESOLVED_FIELD,
+        scope=_UNKNOWN_UNRESOLVED_SCOPE,
+        activation=_UNKNOWN_UNRESOLVED_ACTIVATION,
+    ),
+    *(
+        _TimelineUnresolvedKindConstraintShape(
+            source_terminal_kind=kind,
+            input_owner_ref=_ABSENT_UNRESOLVED_FIELD,
+            source_member_order=_ABSENT_UNRESOLVED_FIELD,
+            affecting_work_id=_OPTIONAL_UNRESOLVED_FIELD,
+            compiled_occurrence_root=_ABSENT_UNRESOLVED_FIELD,
+            plan_member_ref=_ABSENT_UNRESOLVED_FIELD,
+            checked_transition_outcome_root=_ABSENT_UNRESOLVED_FIELD,
+            outer_result_reason=_ABSENT_UNRESOLVED_FIELD,
+            scope=_UNKNOWN_UNRESOLVED_SCOPE,
+            activation=_UNKNOWN_UNRESOLVED_ACTIVATION,
+        )
+        for kind in (
+            _K.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
+            _K.W2A_UPSTREAM_RESIDUAL,
+            _K.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+            _K.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
+            _K.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+        )
+    ),
+)
+
+
+def _timeline_unresolved_kind_constraint_shape(
+    kind: TimelineHistoryInputSourceTerminalKind,
+) -> _TimelineUnresolvedKindConstraintShape:
+    for shape in _TIMELINE_UNRESOLVED_KIND_CONSTRAINT_SHAPES:
+        if shape.source_terminal_kind is kind:
+            return shape
+    raise ValueError(f"unresolved terminal kind {kind.value!r} has no constraint shape")
+
+
+def _require_unresolved_constructor_field_presence(
+    *,
+    value: str | int | None,
+    presence: _TimelineUnresolvedFieldPresence,
+    name: str,
+    kind: TimelineHistoryInputSourceTerminalKind,
+) -> None:
+    if presence is _TimelineUnresolvedFieldPresence.REQUIRED and value is None:
+        raise ValueError(f"{name} is required for the kind {kind.value!r}")
+    if presence is _TimelineUnresolvedFieldPresence.ABSENT and value is not None:
+        raise ValueError(f"{name} must be absent for the kind {kind.value!r}")
 
 
 def _activation_wire(
@@ -4870,6 +5005,9 @@ class TimelineRequiredEffectUnresolvedInput:
         _require_reasons: Callable[[tuple[str, ...], str], tuple[str, ...]] = (
             _require_reason_codes
         ),
+        _require_presence: Callable[..., None] = (
+            _require_unresolved_constructor_field_presence
+        ),
         _project_scope: Callable[[TimelineInfluenceScope], dict[str, WireValue]] = (
             _scope_wire
         ),
@@ -4886,57 +5024,73 @@ class TimelineRequiredEffectUnresolvedInput:
             _UNRESOLVED_REQUIRED_EFFECT_KINDS,
             f"{name}.source_terminal_kind",
         )
+        shape = _timeline_unresolved_kind_constraint_shape(kind)
         _require_root(self.input_unit_ref, f"{name}.input_unit_ref")
         _require_root(self.upstream_unresolved_root, f"{name}.upstream_unresolved_root")
         _require_text(self.affected_work_id, f"{name}.affected_work_id")
         if self.affecting_work_id is not None:
             _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
-        for field_name, value, owners in (
-            ("input_owner_ref", self.input_owner_ref, _UNRESOLVED_KINDS_WITH_INPUT_OWNER),
-            (
-                "compiled_occurrence_root",
-                self.compiled_occurrence_root,
-                _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE,
-            ),
-            ("plan_member_ref", self.plan_member_ref, _UNRESOLVED_KINDS_WITH_PLAN_MEMBER),
+        _require_presence(
+            value=self.input_owner_ref,
+            presence=shape.input_owner_ref,
+            name=f"{name}.input_owner_ref",
+            kind=kind,
+        )
+        _require_presence(
+            value=self.source_member_order,
+            presence=shape.source_member_order,
+            name=f"{name}.source_member_order",
+            kind=kind,
+        )
+        _require_presence(
+            value=self.affecting_work_id,
+            presence=shape.affecting_work_id,
+            name=f"{name}.affecting_work_id",
+            kind=kind,
+        )
+        _require_presence(
+            value=self.compiled_occurrence_root,
+            presence=shape.compiled_occurrence_root,
+            name=f"{name}.compiled_occurrence_root",
+            kind=kind,
+        )
+        _require_presence(
+            value=self.plan_member_ref,
+            presence=shape.plan_member_ref,
+            name=f"{name}.plan_member_ref",
+            kind=kind,
+        )
+        _require_presence(
+            value=self.checked_transition_outcome_root,
+            presence=shape.checked_transition_outcome_root,
+            name=f"{name}.checked_transition_outcome_root",
+            kind=kind,
+        )
+        _require_presence(
+            value=self.outer_result_reason,
+            presence=shape.outer_result_reason,
+            name=f"{name}.outer_result_reason",
+            kind=kind,
+        )
+        for field_name, value in (
+            ("input_owner_ref", self.input_owner_ref),
+            ("compiled_occurrence_root", self.compiled_occurrence_root),
+            ("plan_member_ref", self.plan_member_ref),
             (
                 "checked_transition_outcome_root",
                 self.checked_transition_outcome_root,
-                _UNRESOLVED_KINDS_WITH_TRANSITION_OUTCOME,
             ),
         ):
-            if (value is not None) != (kind in owners):
-                raise ValueError(
-                    f"{name}.{field_name} presence does not follow the kind {kind.value!r}"
-                )
             if value is not None:
                 _require_root(value, f"{name}.{field_name}")
-        if (self.source_member_order is not None) != (
-            kind in _UNRESOLVED_KINDS_WITH_SOURCE_MEMBER_ORDER
-        ):
-            raise ValueError(
-                f"{name}.source_member_order presence does not follow the kind {kind.value!r}"
-            )
         if self.source_member_order is not None:
             _require_int(self.source_member_order, f"{name}.source_member_order")
-        if (self.outer_result_reason is not None) != (
-            kind in _UNRESOLVED_KINDS_WITH_OUTER_RESULT_REASON
-        ):
-            raise ValueError(
-                f"{name}.outer_result_reason presence does not follow the kind {kind.value!r}"
-            )
         if self.outer_result_reason is not None:
             _require_text(self.outer_result_reason, f"{name}.outer_result_reason")
-        if kind in _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE and (
-            self.affecting_work_id is None
-        ):
-            raise ValueError(
-                f"{name}.affecting_work_id is required for the kind {kind.value!r}"
-            )
         if type(self.scope) not in {ExactInfluenceScope, UnknownInfluenceScope}:
             raise TypeError(f"{name}.scope must be an exact closed scope variant")
         if (type(self.scope) is ExactInfluenceScope) != (
-            kind in _UNRESOLVED_KINDS_WITH_EXACT_SCOPE
+            shape.scope is _TimelineUnresolvedScopeShape.EXACT
         ):
             raise ValueError(
                 f"{name}.scope exactness does not follow the kind {kind.value!r}"
@@ -4944,7 +5098,7 @@ class TimelineRequiredEffectUnresolvedInput:
         if type(self.activation) not in {KnownEffectiveInstant, UnknownEffectiveInstant}:
             raise TypeError(f"{name}.activation must be an exact closed instant variant")
         if (type(self.activation) is KnownEffectiveInstant) != (
-            kind in _UNRESOLVED_KINDS_WITH_KNOWN_INSTANT
+            shape.activation is _TimelineUnresolvedActivationShape.KNOWN
         ):
             raise ValueError(
                 f"{name}.activation knowledge does not follow the kind {kind.value!r}"
@@ -6574,51 +6728,77 @@ def _check_unresolved_shape(
     terminal: TimelineRequiredEffectUnresolvedInput,
     path: str,
 ) -> None:
+    code = TimelineCompleteHistoryInputDisagreementCode
     kind = terminal.source_terminal_kind
-    expectations = (
-        ("input_owner_ref", terminal.input_owner_ref, _UNRESOLVED_KINDS_WITH_INPUT_OWNER),
-        (
-            "source_member_order",
-            terminal.source_member_order,
-            _UNRESOLVED_KINDS_WITH_SOURCE_MEMBER_ORDER,
-        ),
-        (
-            "compiled_occurrence_root",
-            terminal.compiled_occurrence_root,
-            _UNRESOLVED_KINDS_WITH_COMPILED_OCCURRENCE,
-        ),
-        ("plan_member_ref", terminal.plan_member_ref, _UNRESOLVED_KINDS_WITH_PLAN_MEMBER),
-        (
-            "checked_transition_outcome_root",
-            terminal.checked_transition_outcome_root,
-            _UNRESOLVED_KINDS_WITH_TRANSITION_OUTCOME,
-        ),
-        (
-            "outer_result_reason",
-            terminal.outer_result_reason,
-            _UNRESOLVED_KINDS_WITH_OUTER_RESULT_REASON,
-        ),
-    )
-    for field_name, value, owners in expectations:
-        if (value is not None) != (kind in owners):
+    shape = _timeline_unresolved_kind_constraint_shape(kind)
+
+    def check_presence(
+        *,
+        value: str | int | None,
+        presence: _TimelineUnresolvedFieldPresence,
+        field_name: str,
+    ) -> None:
+        if presence is _TimelineUnresolvedFieldPresence.REQUIRED and value is None:
             raise _check_failure(
-                TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+                code.ACTIVATION,
                 f"{path}.{field_name}",
-                f"presence does not follow the kind {kind.value!r}",
+                f"required presence does not follow the kind {kind.value!r}",
             )
+        if presence is _TimelineUnresolvedFieldPresence.ABSENT and value is not None:
+            raise _check_failure(
+                code.ACTIVATION,
+                f"{path}.{field_name}",
+                f"required absence does not follow the kind {kind.value!r}",
+            )
+
+    check_presence(
+        value=terminal.input_owner_ref,
+        presence=shape.input_owner_ref,
+        field_name="input_owner_ref",
+    )
+    check_presence(
+        value=terminal.source_member_order,
+        presence=shape.source_member_order,
+        field_name="source_member_order",
+    )
+    check_presence(
+        value=terminal.affecting_work_id,
+        presence=shape.affecting_work_id,
+        field_name="affecting_work_id",
+    )
+    check_presence(
+        value=terminal.compiled_occurrence_root,
+        presence=shape.compiled_occurrence_root,
+        field_name="compiled_occurrence_root",
+    )
+    check_presence(
+        value=terminal.plan_member_ref,
+        presence=shape.plan_member_ref,
+        field_name="plan_member_ref",
+    )
+    check_presence(
+        value=terminal.checked_transition_outcome_root,
+        presence=shape.checked_transition_outcome_root,
+        field_name="checked_transition_outcome_root",
+    )
+    check_presence(
+        value=terminal.outer_result_reason,
+        presence=shape.outer_result_reason,
+        field_name="outer_result_reason",
+    )
     if (type(terminal.scope) is ExactInfluenceScope) != (
-        kind in _UNRESOLVED_KINDS_WITH_EXACT_SCOPE
+        shape.scope is _TimelineUnresolvedScopeShape.EXACT
     ):
         raise _check_failure(
-            TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+            code.ACTIVATION,
             f"{path}.scope",
             f"scope exactness does not follow the kind {kind.value!r}",
         )
     if (type(terminal.activation) is KnownEffectiveInstant) != (
-        kind in _UNRESOLVED_KINDS_WITH_KNOWN_INSTANT
+        shape.activation is _TimelineUnresolvedActivationShape.KNOWN
     ):
         raise _check_failure(
-            TimelineCompleteHistoryInputDisagreementCode.ACTIVATION,
+            code.ACTIVATION,
             f"{path}.activation",
             f"activation knowledge does not follow the kind {kind.value!r}",
         )
