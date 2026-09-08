@@ -48,6 +48,7 @@ from lawvm.core.timeline_results import (
     TimelineCommittedVersionInput,
     TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
+    TimelineHistoryInputUnitKey,
     TimelineInvalidOrUnreadableInput,
     TimelineProvedExclusionInput,
     TimelineRequiredEffectInfluence,
@@ -632,7 +633,7 @@ def _expected_units(
     ingress: FinlandCheckedTransitionHistoryIngressInput,
     bodies: FinlandCheckedTransitionOutcomeBodies | None,
     sequence: _PrivateSequence | None,
-) -> dict[tuple[str, str, str | None], _ExpectedUnit]:
+) -> dict[TimelineHistoryInputUnitKey, _ExpectedUnit]:
     plan = ingress.checked_plan
     closed = plan.closed_input
     product = plan.product
@@ -652,10 +653,14 @@ def _expected_units(
     outer_reason: str | None = None
     if type(product) is PlanUnavailable or type(product) is PlanContradicted:
         outer_reason = product.account.result_reason.value
-    expected: dict[tuple[str, str, str | None], _ExpectedUnit] = {}
+    expected: dict[TimelineHistoryInputUnitKey, _ExpectedUnit] = {}
 
     def _add(unit: _ExpectedUnit) -> None:
-        key = (unit.kind.value, unit.input_unit_ref, unit.input_owner_ref)
+        key = TimelineHistoryInputUnitKey(
+            source_terminal_kind=unit.kind.value,
+            input_unit_ref=unit.input_unit_ref,
+            input_owner_ref=unit.input_owner_ref,
+        )
         if key in expected:
             raise _fail(_C.DENOMINATOR, "checked_plan.closed_input.input_crosswalk", "duplicate input unit")
         expected[key] = unit
@@ -1119,17 +1124,17 @@ def _check_ingress_or_raise(
     )
     if account.account_residual_terminal_count != expected_residual_total:
         raise _fail(_C.DENOMINATOR, "account.account_residual_terminal_count", "does not equal W2A residual + W2B closure + W2C account-only totals")
-    seen: set[tuple[str, str, str | None]] = set()
+    seen: set[TimelineHistoryInputUnitKey] = set()
     for stage_name, terminals, stage in (
         ("member_terminals", account.member_terminals, "member"),
         ("account_residual_terminals", account.account_residual_terminals, "account_residual"),
     ):
         for index, terminal in enumerate(terminals):
             path = f"account.{stage_name}[{index}]"
-            key = (
-                terminal.source_terminal_kind.value,
-                terminal.input_unit_ref,
-                _terminal_input_owner_ref(terminal),
+            key = TimelineHistoryInputUnitKey(
+                source_terminal_kind=terminal.source_terminal_kind.value,
+                input_unit_ref=terminal.input_unit_ref,
+                input_owner_ref=_terminal_input_owner_ref(terminal),
             )
             unit = expected.get(key)
             if unit is None:
