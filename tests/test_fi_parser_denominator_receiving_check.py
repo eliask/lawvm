@@ -919,11 +919,12 @@ def test_checker_does_not_reenter_a_listed_binding_on_each_guard_route(
 ) -> None:
     """Each guard's rejection route is observed and asserted by result.
 
-    The routes are the six guard forgeries plus agreement, so every
-    guard's rejecting branch is exercised under arming rather than only
-    the agreeing path. Branches outside this sample — relation species,
-    malformed XML, absent parse evidence, token span failures — are NOT
-    observed here.
+    The routes are the six listed guard forgeries plus agreement, rather
+    than only the agreeing path. ``_guard_authority`` is NOT in this
+    armed sample; it is exercised without tripwires by
+    ``test_authority_guard_is_load_bearing``. Branches outside the sample
+    — relation species, malformed XML, absent parse evidence, token span
+    failures — are not observed here either.
     """
 
     fixture = forge(_fixture())
@@ -1001,8 +1002,12 @@ def test_producer_reentry_tripwires_restore_every_listed_binding() -> None:
 def test_producer_reentry_tripwires_restore_when_arming_itself_fails() -> None:
     """A partly armed observation must not leak into later tests."""
 
-    api = importlib.import_module("lawvm.finland.johtolause.api")
-    before = api.parse_clause
+    before = {
+        (module_name, attribute): getattr(
+            importlib.import_module(module_name), attribute
+        )
+        for module_name, attribute in _PRODUCER_REENTRY_TRIPWIRES
+    }
 
     def failing_import(name: str) -> Any:
         if name == "lawvm.finland.process_pipeline":
@@ -1012,13 +1017,13 @@ def test_producer_reentry_tripwires_restore_when_arming_itself_fails() -> None:
     with pytest.raises(ModuleNotFoundError):
         with _producer_reentry_tripwires(import_module=failing_import):
             pass
-    assert api.parse_clause is before
-    assert (
-        api.prepare_clause_parser_evidence
-        is importlib.import_module(
-            "lawvm.finland.johtolause.api"
-        ).prepare_clause_parser_evidence
-    )
+    after = {
+        (module_name, attribute): getattr(
+            importlib.import_module(module_name), attribute
+        )
+        for module_name, attribute in _PRODUCER_REENTRY_TRIPWIRES
+    }
+    assert before == after
 
 
 def _limit_captured_leaf_reference() -> "Callable[[], object]":
@@ -1039,7 +1044,8 @@ def _limit_bound_method_of_an_instance() -> "Callable[[], object]":
     recorder = denominator.SourceExpressionDenominatorRecorder(
         source_hash="0" * 64, parser_token_count=0
     )
-    return lambda: recorder.finish(
+    finish = recorder.finish
+    return lambda: finish(
         parser_lane="grammar_owned", parse_error=None, residual_kinds=()
     )
 
@@ -1047,7 +1053,7 @@ def _limit_bound_method_of_an_instance() -> "Callable[[], object]":
 _INTERCEPTION_LIMIT_WITNESSES = (
     ("leaf_reference_captured_before_arming", _limit_captured_leaf_reference),
     ("partial_over_a_captured_reference", _limit_partial_over_a_captured_reference),
-    ("bound_method_of_an_existing_instance", _limit_bound_method_of_an_instance),
+    ("method_bound_before_arming", _limit_bound_method_of_an_instance),
 )
 
 
@@ -1077,50 +1083,68 @@ def test_interception_limits_are_recorded_as_executable_facts(
     assert fired == [], limit_name
 
 
-def _covered_late_module_lookup() -> object:
+def _covered_late_module_lookup() -> "Callable[[], object]":
     api = importlib.import_module("lawvm.finland.johtolause.api")
     carrier = api.ClauseParseResult
-    owner = carrier.__init__.__globals__[
-        "SourceExpressionDenominator" + "Recorder"
-    ]
-    return owner(source_hash="0" * 64, parser_token_count=0)
+
+    def reach() -> object:
+        owner = carrier.__init__.__globals__[
+            "SourceExpressionDenominator" + "Recorder"
+        ]
+        return owner(source_hash="0" * 64, parser_token_count=0)
+
+    return reach
 
 
-def _covered_captured_composite_reference() -> object:
+def _covered_composite_captured_before_arming() -> "Callable[[], object]":
     api = importlib.import_module("lawvm.finland.johtolause.api")
     captured = api.parse_clause
-    return captured(_TEXT)
+    return lambda: captured(_TEXT)
 
 
 _COVERED_LATE_LOOKUPS = (
-    ("module_globals_reached_through_a_carrier", _covered_late_module_lookup),
-    ("captured_reference_that_calls_a_listed_global", _covered_captured_composite_reference),
+    (
+        "module_globals_reached_through_a_carrier",
+        _covered_late_module_lookup,
+        "lawvm.finland.johtolause.api::SourceExpressionDenominatorRecorder",
+    ),
+    (
+        "composite_captured_before_arming",
+        _covered_composite_captured_before_arming,
+        "lawvm.finland.johtolause.api::prepare_clause_parser_evidence",
+    ),
 )
 
 
 @pytest.mark.parametrize(
-    ("reach_name", "reach"),
+    ("reach_name", "build_reach", "expected_owner"),
     _COVERED_LATE_LOOKUPS,
-    ids=[name for name, _ in _COVERED_LATE_LOOKUPS],
+    ids=[name for name, _, _ in _COVERED_LATE_LOOKUPS],
 )
 def test_late_module_lookups_are_observed(
     reach_name: str,
-    reach: "Callable[[], object]",
+    build_reach: "Callable[[], Callable[[], object]]",
+    expected_owner: str,
 ) -> None:
     """Reaches that resolve a listed binding at call time are observed.
 
-    Both were producer routes before the binding inventory was extended:
-    the first reads the API module globals through a carrier's function
-    object, the second captures a composite entry point whose body looks
-    up a listed global when called. Neither is evidence that unlisted or
-    already-captured routes are observed — see
+    Both are built BEFORE arming, so neither captures a tripwire. The
+    first reads the API module globals through a carrier's function
+    object and is covered by the recorder alias added to the binding
+    inventory. The second captures a composite entry point whose body
+    looks up an internal global when called; that global was already
+    listed, so the inventory extension is not credited with it.
+
+    Neither shows that unlisted or already-captured leaf routes are
+    observed — see
     ``test_interception_limits_are_recorded_as_executable_facts``.
     """
 
+    reach = build_reach()
     with _producer_reentry_tripwires() as fired:
         with pytest.raises(AssertionError):
             reach()
-    assert len(fired) == 1, reach_name
+    assert fired == [expected_owner], reach_name
 
 
 _LATE_LOOKUP_ALERT_RESULTS = (
@@ -1162,8 +1186,7 @@ _LATE_LOOKUP_ALERT_RESULTS = (
         "\n\ndef synthetic_reach() -> object:\n"
         '    return sys.modules["lawvm.finland.johtolause.api"].__dict__[\n'
         '        "parse" + "_clause"\n'
-        "    ]("
-        '"m")\n',
+        '    ]("m")\n',
         set(),
         (),
         ("modules", "sys"),
@@ -1216,8 +1239,9 @@ def test_source_alerts_report_their_actual_result_on_late_lookups(
 def test_checker_source_names_no_producer_owner() -> None:
     """Source-change alert: today's checker names no owner.
 
-    This is not the independence evidence. That is
-    ``test_checker_does_not_reenter_producers_while_checking``.
+    This is not the independence evidence. Independent source and
+    dependency review carries the prerequisite; this result and the
+    runtime observations are supplementary regression evidence.
     """
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
