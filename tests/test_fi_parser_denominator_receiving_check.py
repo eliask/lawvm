@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 import contextlib
 import copy
 import dataclasses
+import functools
 import importlib
 import os
 from pathlib import Path
@@ -693,14 +694,16 @@ def _mentioned_identifiers(source: str) -> frozenset[str]:
 
     This is an ALERT, not an admission boundary. It collects the node
     kinds listed below; a candidate can reach an owner without appearing
-    here, so a clean result is NOT evidence of independence. The property
-    itself is observed by ``_producer_reentry_tripwires``, which sees the
-    call however it is spelled.
+    here, so a clean result is NOT evidence of independence. Neither this
+    alert nor ``_producer_reentry_tripwires`` carries the prerequisite:
+    independent source and dependency review does.
 
     Known uncollected reaches, kept here so the limit is not rediscovered
-    as a surprise: an attribute retrieved through a package re-export or a
-    parent package object, and a name derived at runtime. Widening this
-    list preserves regressions; it does not make the alert complete.
+    as a surprise: a name derived at runtime, and an attribute retrieved
+    from an object rather than written as a literal attribute. Literal
+    attribute spellings ARE collected, including through a package
+    re-export. Widening this list preserves regressions; it does not make
+    the alert complete.
     """
 
     mentioned: set[str] = set()
@@ -746,8 +749,10 @@ def _bound_producer_modules(source: str) -> tuple[str, ...]:
     binds carriers, not the module, and stays free: that is how the
     checker legitimately takes typed values out of a module that also
     owns a producer. Refused are ``import M``, ``from P import M`` where
-    ``P.M`` is a producer module or one of its parent packages, and any
-    star import.
+    ``P.M`` is a producer module or one of the two parent packages
+    ``lawvm.finland`` and ``lawvm.finland.johtolause``, and any star
+    import. ``lawvm`` itself is not refused, so this does not cover every
+    ancestor.
 
     A relative import is compared by its trailing segments because this
     alert reads one file without resolving its package context. That is a
@@ -789,8 +794,13 @@ def _runtime_module_access_sites(source: str) -> tuple[str, ...]:
 _PRODUCER_REENTRY_TRIPWIRES = (
     ("lawvm.finland.johtolause.api", "parse_clause"),
     ("lawvm.finland.johtolause.api", "prepare_clause_parser_evidence"),
+    ("lawvm.finland.johtolause.api", "parse_to_ops"),
+    ("lawvm.finland.johtolause.api", "SourceExpressionDenominatorRecorder"),
+    ("lawvm.finland.johtolause.api", "SourceExpressionParseObserver"),
     ("lawvm.finland.johtolause", "parse_clause"),
+    ("lawvm.finland.johtolause", "extract_legal_ops"),
     ("lawvm.finland.metadata", "get_johtolause_source_selection"),
+    ("lawvm.finland.metadata", "get_johtolause_source_selection_from_tree"),
     ("lawvm.finland.process_pipeline", "process_muutoslaki"),
     ("lawvm.finland.process_pipeline", "process_muutoslaki_resolved"),
     (
@@ -810,62 +820,76 @@ _PRODUCER_REENTRY_TRIPWIRES = (
         "SourceExpressionParseObserver",
     ),
 )
+"""Module attribute bindings this observation replaces.
+
+Hand-maintained and NOT an inventory of the producers' public interface.
+Extended after the pass-5 review to add the tree selector, the token
+parser, the package's extraction entry point, and the recorder/observer
+aliases the API module already holds. Known still-uncovered routes are
+recorded by ``_INTERCEPTION_LIMIT_WITNESSES``. Any change here is an
+inventory change requiring review; it does not enlarge what an empty log
+proves.
+"""
 
 
 @contextlib.contextmanager
-def _producer_reentry_tripwires() -> Iterator[list[str]]:
-    """Replace each producer entry point with a recording tripwire.
+def _producer_reentry_tripwires(
+    *,
+    import_module: "Callable[[str], Any]" = importlib.import_module,
+) -> Iterator[list[str]]:
+    """Replace the listed producer bindings with recording tripwires.
 
-    This OBSERVES the property the pin is for — the checker does not
-    re-enter a producer while checking — instead of deciding it from
-    spelling. A tripwire fires however the call was written: an aliased
-    import, a package re-export, a pattern-matched attribute, an
-    ``operator.attrgetter``, ``sys.modules``, or ``builtins.__import__``.
+    An empty log records that no INSTALLED tripwire was invoked during
+    the exercised calls. It is supplementary regression evidence, not a
+    proof of independence: the prerequisite is carried by independent
+    source and dependency review.
 
-    Its limit is coverage, not spelling: it reports the paths the caller
-    actually exercises and says nothing about unexercised ones. That is a
-    different and more tractable limit than deciding reachability from
-    source, which is why it carries the proposition and the source-change
-    alert does not.
+    The observation is bounded three ways, each with a witness in
+    ``_INTERCEPTION_LIMIT_WITNESSES``: by the paths the caller
+    exercises, by which bindings and callable routes are intercepted,
+    and by whether the interception is still installed. A reference
+    captured before arming, an existing instance's bound method, an
+    unlisted entry point, and module re-execution are not observed.
 
-    The re-export in ``lawvm.finland.johtolause`` is armed alongside its
-    defining module because a package alias is a real second route to the
-    same producer.
+    The re-export in ``lawvm.finland.johtolause`` is armed beside its
+    defining module because a package alias is a real second route to
+    the same producer.
     """
 
     fired: list[str] = []
     saved: list[tuple[object, str, object]] = []
-    armed = [*_PRODUCER_REENTRY_TRIPWIRES]
-    # A module-level import in the checker would hold its own reference,
-    # so arm the checker's namespace for any owner name it ever binds.
-    armed.extend(
-        (checker.__name__, owner)
-        for owner in sorted(_CHECKER_RESERVED_OWNER_NAMES)
-        if hasattr(checker, owner)
-    )
-    for module_name, attribute in armed:
-        module = importlib.import_module(module_name)
-        original = getattr(module, attribute)
-
-        def tripwire(
-            *arguments: object,
-            _owner: str = f"{module_name}::{attribute}",
-            **keywords: object,
-        ) -> object:
-            fired.append(_owner)
-            raise AssertionError(f"checker re-entered {_owner}")
-
-        saved.append((module, attribute, original))
-        setattr(module, attribute, tripwire)
     try:
+        armed = [*_PRODUCER_REENTRY_TRIPWIRES]
+        # A module-level import in the checker would hold its own
+        # reference, so arm the checker namespace for any owner name it
+        # binds.
+        armed.extend(
+            (checker.__name__, owner)
+            for owner in sorted(_CHECKER_RESERVED_OWNER_NAMES)
+            if hasattr(checker, owner)
+        )
+        for module_name, attribute in armed:
+            module = import_module(module_name)
+            original = getattr(module, attribute)
+
+            def tripwire(
+                *arguments: object,
+                _owner: str = f"{module_name}::{attribute}",
+                **keywords: object,
+            ) -> object:
+                fired.append(_owner)
+                raise AssertionError(f"checker re-entered {_owner}")
+
+            saved.append((module, attribute, original))
+            setattr(module, attribute, tripwire)
         yield fired
     finally:
         for module, attribute, original in reversed(saved):
             setattr(module, attribute, original)
 
 
-def test_checker_does_not_reenter_producers_while_checking() -> None:
-    """The checker completes with every producer entry point armed."""
+def test_checker_does_not_reenter_a_listed_binding_while_checking() -> None:
+    """The checker completes with the listed bindings armed."""
 
     fixture = _fixture()
     with _producer_reentry_tripwires() as fired:
@@ -874,8 +898,46 @@ def test_checker_does_not_reenter_producers_while_checking() -> None:
     assert type(result) is FinlandParserDenominatorReceivingAgreement
 
 
-def test_checker_does_not_reenter_producers_on_nonpositive_paths() -> None:
-    """Disagreement and withheld routes must not re-enter either."""
+_OBSERVED_ROUTES = (
+    ("agreeing", lambda f: f, None),
+    *(
+        (guard_name, forge, expected_code)
+        for guard_name, forge, expected_code in _GUARD_FORGERIES
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("route_name", "forge", "expected_code"),
+    _OBSERVED_ROUTES,
+    ids=[name for name, _, _ in _OBSERVED_ROUTES],
+)
+def test_checker_does_not_reenter_a_listed_binding_on_each_guard_route(
+    route_name: str,
+    forge: "Callable[[_Fixture], _Fixture]",
+    expected_code: Code | None,
+) -> None:
+    """Each guard's rejection route is observed and asserted by result.
+
+    The routes are the six guard forgeries plus agreement, so every
+    guard's rejecting branch is exercised under arming rather than only
+    the agreeing path. Branches outside this sample — relation species,
+    malformed XML, absent parse evidence, token span failures — are NOT
+    observed here.
+    """
+
+    fixture = forge(_fixture())
+    with _producer_reentry_tripwires() as fired:
+        result = _check(fixture)
+    assert fired == [], route_name
+    if expected_code is None:
+        assert type(result) is FinlandParserDenominatorReceivingAgreement
+    else:
+        assert expected_code in _codes(result), route_name
+
+
+def test_checker_does_not_reenter_a_listed_binding_on_withheld_facts() -> None:
+    """Genuine withheld and unavailable selection facts are observed too."""
 
     withheld = FinlandOperativeClauseSelection(
         selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
@@ -890,19 +952,12 @@ def test_checker_does_not_reenter_producers_on_nonpositive_paths() -> None:
     fixtures = [
         _fixture(raw_source_bytes=_WITHHELD_XML, selection=withheld),
         _fixture(selection=unavailable),
-        _fixture(affecting_work_id="2026/99"),
-        _fixture(text=_OTHER_TEXT),
     ]
-    disagreeing = _fixture()
-    swapped = dict(disagreeing.check_arguments)
-    swapped["acquired_clause_text"] = _OTHER_TEXT
     with _producer_reentry_tripwires() as fired:
-        for fixture in fixtures:
-            _check(fixture)
-        check_finland_parser_denominator_receiving(
-            disagreeing.relation, **swapped
-        )
+        results = [_check(fixture) for fixture in fixtures]
     assert fired == []
+    for result in results:
+        assert type(result) is FinlandParserDenominatorReceivingAgreement
 
 
 @pytest.mark.parametrize(
@@ -910,7 +965,7 @@ def test_checker_does_not_reenter_producers_on_nonpositive_paths() -> None:
     _PRODUCER_REENTRY_TRIPWIRES,
     ids=[f"{m}::{a}" for m, a in _PRODUCER_REENTRY_TRIPWIRES],
 )
-def test_producer_reentry_tripwires_fire_when_a_producer_is_called(
+def test_producer_reentry_tripwires_fire_when_a_listed_binding_is_called(
     module_name: str,
     attribute: str,
 ) -> None:
@@ -923,7 +978,7 @@ def test_producer_reentry_tripwires_fire_when_a_producer_is_called(
     assert fired == [f"{module_name}::{attribute}"]
 
 
-def test_producer_reentry_tripwires_restore_every_entry_point() -> None:
+def test_producer_reentry_tripwires_restore_every_listed_binding() -> None:
     """An observation that leaked a tripwire would poison later tests."""
 
     before = {
@@ -943,65 +998,219 @@ def test_producer_reentry_tripwires_restore_every_entry_point() -> None:
     assert before == after
 
 
-def _reach_by_match_class() -> object:
-    import lawvm.finland.johtolause as package
+def test_producer_reentry_tripwires_restore_when_arming_itself_fails() -> None:
+    """A partly armed observation must not leak into later tests."""
 
-    match package:
-        case object(parse_clause=reached):
-            return reached(_TEXT)
-    raise AssertionError("pattern did not match")
+    api = importlib.import_module("lawvm.finland.johtolause.api")
+    before = api.parse_clause
 
+    def failing_import(name: str) -> Any:
+        if name == "lawvm.finland.process_pipeline":
+            raise ModuleNotFoundError("synthetic arming failure")
+        return importlib.import_module(name)
 
-def _reach_by_parent_package_attribute() -> object:
-    import lawvm.finland.johtolause as package
-
-    return getattr(package.api, "parse" + "_clause")(_TEXT)
-
-
-def _reach_by_builtins_import() -> object:
-    import builtins
-
-    module = getattr(builtins, "__im" + "port__")(
-        "lawvm.finland.johtolause.api", fromlist=["*"]
+    with pytest.raises(ModuleNotFoundError):
+        with _producer_reentry_tripwires(import_module=failing_import):
+            pass
+    assert api.parse_clause is before
+    assert (
+        api.prepare_clause_parser_evidence
+        is importlib.import_module(
+            "lawvm.finland.johtolause.api"
+        ).prepare_clause_parser_evidence
     )
-    return getattr(module, "parse" + "_clause")(_TEXT)
 
 
-def _reach_by_module_table() -> object:
-    return sys.modules["lawvm.finland.johtolause.api"].__dict__[
-        "parse" + "_clause"
-    ](_TEXT)
+def _limit_captured_leaf_reference() -> "Callable[[], object]":
+    api = importlib.import_module("lawvm.finland.johtolause.api")
+    captured = api.prepare_clause_parser_evidence
+    return lambda: captured(_TEXT)
 
 
-_ALERT_BLIND_REACHES = (
-    ("match_class_attribute", _reach_by_match_class),
-    ("parent_package_attribute", _reach_by_parent_package_attribute),
-    ("builtins_import", _reach_by_builtins_import),
-    ("interpreter_module_table", _reach_by_module_table),
+def _limit_partial_over_a_captured_reference() -> "Callable[[], object]":
+    api = importlib.import_module("lawvm.finland.johtolause.api")
+    return functools.partial(api.prepare_clause_parser_evidence, _TEXT)
+
+
+def _limit_bound_method_of_an_instance() -> "Callable[[], object]":
+    denominator = importlib.import_module(
+        "lawvm.finland.johtolause.source_expression_denominator"
+    )
+    recorder = denominator.SourceExpressionDenominatorRecorder(
+        source_hash="0" * 64, parser_token_count=0
+    )
+    return lambda: recorder.finish(
+        parser_lane="grammar_owned", parse_error=None, residual_kinds=()
+    )
+
+
+_INTERCEPTION_LIMIT_WITNESSES = (
+    ("leaf_reference_captured_before_arming", _limit_captured_leaf_reference),
+    ("partial_over_a_captured_reference", _limit_partial_over_a_captured_reference),
+    ("bound_method_of_an_existing_instance", _limit_bound_method_of_an_instance),
+)
+
+
+@pytest.mark.parametrize(
+    ("limit_name", "build_reach"),
+    _INTERCEPTION_LIMIT_WITNESSES,
+    ids=[name for name, _ in _INTERCEPTION_LIMIT_WITNESSES],
+)
+def test_interception_limits_are_recorded_as_executable_facts(
+    limit_name: str,
+    build_reach: "Callable[[], Callable[[], object]]",
+) -> None:
+    """Producer routes this observation does NOT see, pinned as facts.
+
+    Each reaches a real producer with nothing fired, because replacing a
+    module attribute does not reach a reference already captured or a
+    method already bound. They are recorded so the limit is a checked
+    fact rather than a claim, and so that strengthening the mechanism has
+    a witness to flip. They are the concrete reason independent source
+    and dependency review, not this log, carries the prerequisite.
+    """
+
+    reach = build_reach()
+    with _producer_reentry_tripwires() as fired:
+        produced = reach()
+    assert produced is not None, limit_name
+    assert fired == [], limit_name
+
+
+def _covered_late_module_lookup() -> object:
+    api = importlib.import_module("lawvm.finland.johtolause.api")
+    carrier = api.ClauseParseResult
+    owner = carrier.__init__.__globals__[
+        "SourceExpressionDenominator" + "Recorder"
+    ]
+    return owner(source_hash="0" * 64, parser_token_count=0)
+
+
+def _covered_captured_composite_reference() -> object:
+    api = importlib.import_module("lawvm.finland.johtolause.api")
+    captured = api.parse_clause
+    return captured(_TEXT)
+
+
+_COVERED_LATE_LOOKUPS = (
+    ("module_globals_reached_through_a_carrier", _covered_late_module_lookup),
+    ("captured_reference_that_calls_a_listed_global", _covered_captured_composite_reference),
 )
 
 
 @pytest.mark.parametrize(
     ("reach_name", "reach"),
-    _ALERT_BLIND_REACHES,
-    ids=[name for name, _ in _ALERT_BLIND_REACHES],
+    _COVERED_LATE_LOOKUPS,
+    ids=[name for name, _ in _COVERED_LATE_LOOKUPS],
 )
-def test_runtime_tripwires_catch_reaches_the_source_alert_misses(
+def test_late_module_lookups_are_observed(
     reach_name: str,
     reach: "Callable[[], object]",
 ) -> None:
-    """The observation carries the proposition the alert cannot.
+    """Reaches that resolve a listed binding at call time are observed.
 
-    Each of these reaches the real parser. Written into a candidate
-    checker they would leave the source alert clean, which is why the
-    alert is not the independence evidence. The tripwire fires on every
-    one, because it watches the entry point rather than the spelling.
+    Both were producer routes before the binding inventory was extended:
+    the first reads the API module globals through a carrier's function
+    object, the second captures a composite entry point whose body looks
+    up a listed global when called. Neither is evidence that unlisted or
+    already-captured routes are observed — see
+    ``test_interception_limits_are_recorded_as_executable_facts``.
     """
 
     with _producer_reentry_tripwires() as fired:
         with pytest.raises(AssertionError):
             reach()
     assert len(fired) == 1, reach_name
+
+
+_LATE_LOOKUP_ALERT_RESULTS = (
+    (
+        "match_class_attribute",
+        "\n\nimport lawvm.finland.johtolause as _package\n"
+        "\n\ndef synthetic_reach() -> object:\n"
+        "    match _package:\n"
+        "        case object(parse_clause=reached):\n"
+        "            return reached('m')\n"
+        "    raise AssertionError('pattern did not match')\n",
+        {"parse_clause"},
+        ("import lawvm.finland.johtolause",),
+        (),
+    ),
+    (
+        "parent_package_attribute",
+        "\n\nimport lawvm.finland.johtolause as _package\n"
+        "\n\ndef synthetic_reach() -> object:\n"
+        '    return getattr(_package.api, "parse" + "_clause")("m")\n',
+        set(),
+        ("import lawvm.finland.johtolause",),
+        (),
+    ),
+    (
+        "builtins_import",
+        "\n\nimport builtins as _builtins\n"
+        "\n\ndef synthetic_reach() -> object:\n"
+        '    module = getattr(_builtins, "__im" + "port__")(\n'
+        '        "lawvm.finland.johtolause.api", fromlist=["*"]\n'
+        "    )\n"
+        '    return getattr(module, "parse" + "_clause")("m")\n',
+        set(),
+        (),
+        ("builtins",),
+    ),
+    (
+        "interpreter_module_table",
+        "\n\ndef synthetic_reach() -> object:\n"
+        '    return sys.modules["lawvm.finland.johtolause.api"].__dict__[\n'
+        '        "parse" + "_clause"\n'
+        "    ]("
+        '"m")\n',
+        set(),
+        (),
+        ("modules", "sys"),
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    (
+        "reach_name",
+        "addition",
+        "expected_owner_mentions",
+        "expected_module_binds",
+        "expected_runtime_names",
+    ),
+    _LATE_LOOKUP_ALERT_RESULTS,
+    ids=[row[0] for row in _LATE_LOOKUP_ALERT_RESULTS],
+)
+def test_source_alerts_report_their_actual_result_on_late_lookups(
+    reach_name: str,
+    addition: str,
+    expected_owner_mentions: set[str],
+    expected_module_binds: tuple[str, ...],
+    expected_runtime_names: tuple[str, ...],
+) -> None:
+    """Record what each alert actually reports, not what it ought to.
+
+    Each addition reaches the parser through a late lookup. Every one is
+    flagged by at least one alert today, so none demonstrates a blind
+    spot; asserting the exact per-alert result keeps that honest if the
+    alerts change. All three alerts are run, because a claim about one
+    alert's blindness cannot be made without the other two.
+    """
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = source + addition
+    assert (
+        _mentioned_identifiers(candidate) & _CHECKER_RESERVED_OWNER_NAMES
+        == expected_owner_mentions
+    ), reach_name
+    assert _bound_producer_modules(candidate) == expected_module_binds
+    assert _runtime_module_access_sites(candidate) == expected_runtime_names
+    assert (
+        expected_owner_mentions
+        or expected_module_binds
+        or expected_runtime_names
+    ), reach_name
 
 
 def test_checker_source_names_no_producer_owner() -> None:
@@ -1024,8 +1233,8 @@ def test_checker_binds_no_producer_module_object() -> None:
     assert _bound_producer_modules(source) == ()
 
 
-def test_checker_obtains_no_module_object_at_runtime() -> None:
-    """The obvious runtime-module-access spellings stay absent."""
+def test_checker_source_names_no_runtime_module_access() -> None:
+    """Source-change alert: the listed runtime spellings stay absent."""
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
     assert _runtime_module_access_sites(source) == ()
@@ -1265,17 +1474,17 @@ _COMPUTED_LOOKUP_ESCAPES = (
     _COMPUTED_LOOKUP_ESCAPES,
     ids=[name for name, _, _ in _COMPUTED_LOOKUP_ESCAPES],
 )
-def test_computed_lookup_escapes_are_closed_at_the_module_object(
+def test_computed_lookup_cases_are_flagged_by_the_module_alert(
     escape_name: str,
     addition: str,
     expected_binds: tuple[str, ...],
 ) -> None:
     """A computed-string reach names no owner but is still flagged.
 
-    Each candidate reaches a producer through a string the mention alert
-    cannot see; each is flagged instead by the module object it binds.
-    Other computed reaches are NOT flagged here — see
-    ``test_runtime_tripwires_catch_reaches_the_source_alert_misses``.
+    Each of these finite cases reaches a producer through a string the
+    mention alert cannot see, and each is flagged instead by the module
+    object it binds. This covers the enumerated cases only; it is not a
+    claim that computed reaches in general are flagged.
     """
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
@@ -1286,7 +1495,7 @@ def test_computed_lookup_escapes_are_closed_at_the_module_object(
     assert _bound_producer_modules(candidate) == expected_binds
 
 
-def test_fully_computed_reach_is_flagged_at_runtime_module_access() -> None:
+def test_fully_computed_case_is_flagged_by_the_runtime_alert() -> None:
     """Naming neither the owner nor the module still leaves a site."""
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
