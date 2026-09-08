@@ -1,8 +1,10 @@
 """Core-neutral checked-transition history input: carriers, CORE-1, CORE-2, PIT-1.
 
-Every relation is exercised with one mutation per arm and the exact species
-asserted.  Nothing here imports a frontend; the AST pin at the end proves the
-Core module does not either.
+The suite has finite freedom and rejection coverage for the closed grammar.
+Dedicated guard-removal witnesses qualify the named terminal-root, intrinsic-
+identity, and species cuts; they do not claim that every checker guard has an
+isolated removal witness.  Nothing here imports a frontend; the AST pin at the
+end proves the Core module does not either.
 """
 
 import ast
@@ -600,6 +602,186 @@ def _unresolved_index(account: TimelineCheckedTransitionHistoryInputAccount) -> 
     )
 
 
+def _reseal_account_after_member_mutation(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    """Recompute enclosing commitments without reconstructing supplied members."""
+
+    members = account.member_terminals
+    residuals = account.account_residual_terminals
+    contribution_roots = tuple(
+        terminal.contribution_occurrence_root
+        for terminal in members
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+    influences = tuple(
+        sorted(
+            (
+                derive_timeline_required_effect_influence(terminal)
+                for terminal in (*members, *residuals)
+                if type(terminal) is TimelineRequiredEffectUnresolvedInput
+            ),
+            key=lambda influence: influence.history_input_terminal_root,
+        )
+    )
+    influence_account = TimelineRequiredEffectInfluenceAccount(
+        affected_work_id=account.affected_work_id,
+        influences=influences,
+    )
+    member_root = timeline_identity_hash(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "member",
+            "count": len(members),
+            "terminal_roots": [terminal.terminal_root for terminal in members],
+        }
+    )
+    residual_root = timeline_identity_hash(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "account_residual",
+            "count": len(residuals),
+            "terminal_roots": [terminal.terminal_root for terminal in residuals],
+        }
+    )
+    resealed = copy.copy(account)
+    object.__setattr__(resealed, "contribution_occurrence_roots", contribution_roots)
+    object.__setattr__(resealed, "influence_account", influence_account)
+    object.__setattr__(resealed, "influence_count", influence_account.influence_count)
+    object.__setattr__(resealed, "member_terminal_population_root", member_root)
+    object.__setattr__(
+        resealed,
+        "account_residual_terminal_population_root",
+        residual_root,
+    )
+    object.__setattr__(
+        resealed,
+        "history_input_account_root",
+        timeline_identity_hash(
+            {
+                "schema": resealed.schema,
+                "profile_id": resealed.profile_id,
+                "affecting_work_id": resealed.affecting_work_id,
+                "affected_work_id": resealed.affected_work_id,
+                "member_terminal_count": resealed.member_terminal_count,
+                "account_residual_terminal_count": resealed.account_residual_terminal_count,
+                "committed_version_terminal_count": (
+                    resealed.committed_version_terminal_count
+                ),
+                "benign_no_write_terminal_count": resealed.benign_no_write_terminal_count,
+                "proved_exclusion_terminal_count": resealed.proved_exclusion_terminal_count,
+                "unresolved_required_effect_terminal_count": (
+                    resealed.unresolved_required_effect_terminal_count
+                ),
+                "invalid_or_unreadable_terminal_count": (
+                    resealed.invalid_or_unreadable_terminal_count
+                ),
+                "member_terminal_population_root": member_root,
+                "account_residual_terminal_population_root": residual_root,
+                "contribution_occurrence_roots": list(contribution_roots),
+                "influence_account_root": influence_account.influence_account_root,
+                "source_account_roots_root": resealed.source_account_roots.roots_root,
+            }
+        ),
+    )
+    return resealed
+
+
+def test_core_checker_rejects_a_false_nested_influence_count_at_the_public_receiver() -> None:
+    account = _account()
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+    influence_account = copy.copy(account.influence_account)
+    object.__setattr__(influence_account, "influence_count", 999)
+    corrupted = _tampered(account, "influence_account", influence_account)
+    result = check_timeline_complete_history_input_account(corrupted)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.COUNT
+    assert result.path == "account.influence_account.influence_count"
+
+
+def test_core_checker_rejects_a_wrong_present_field_species_at_the_public_receiver() -> None:
+    account = _account()
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+    corrupted = _tampered(account, "influence_account", object())
+    result = check_timeline_complete_history_input_account(corrupted)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.SPECIES
+    assert result.path == "account.influence_account"
+
+
+def test_core_checker_rejects_a_coherently_rooted_wrong_landed_target() -> None:
+    account = _account()
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+    index = _committed_index(account)
+    terminal = account.member_terminals[index]
+    assert type(terminal) is TimelineCommittedVersionInput
+    forged = copy.copy(terminal)
+    object.__setattr__(forged, "resolved_target_path", (("section", "999"),))
+    object.__setattr__(
+        forged,
+        "contribution_occurrence_root",
+        timeline_results._recompute_contribution_occurrence_root(forged),
+    )
+    object.__setattr__(
+        forged,
+        "terminal_root",
+        timeline_results._recompute_terminal_root(forged),
+    )
+    members = list(account.member_terminals)
+    members[index] = forged
+    corrupted = _tampered(account, "member_terminals", tuple(members))
+    corrupted = _reseal_account_after_member_mutation(corrupted)
+    result = check_timeline_complete_history_input_account(corrupted)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.RELATION
+    assert result.path.endswith(".landed_section")
+
+
+def test_core_checker_rejects_a_coherently_rooted_invalid_calendar_date() -> None:
+    account = _account()
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+    index = _committed_index(account)
+    terminal = account.member_terminals[index]
+    assert type(terminal) is TimelineCommittedVersionInput
+    forged = copy.copy(terminal)
+    object.__setattr__(forged, "transition_instant", "2026-99-99")
+    object.__setattr__(
+        forged,
+        "contribution_occurrence_root",
+        timeline_results._recompute_contribution_occurrence_root(forged),
+    )
+    facts = copy.copy(forged.candidate_facts)
+    object.__setattr__(facts, "effective", "2026-99-99")
+    object.__setattr__(
+        facts,
+        "facts_root",
+        timeline_results._recompute_candidate_facts_root(facts),
+    )
+    object.__setattr__(forged, "candidate_facts", facts)
+    object.__setattr__(
+        forged,
+        "terminal_root",
+        timeline_results._recompute_terminal_root(forged),
+    )
+    members = list(account.member_terminals)
+    members[index] = forged
+    corrupted = _tampered(account, "member_terminals", tuple(members))
+    corrupted = _reseal_account_after_member_mutation(corrupted)
+    result = check_timeline_complete_history_input_account(corrupted)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.RELATION
+    assert result.path.startswith("account.member_terminals[")
+    assert "YYYY-MM-DD" in result.detail
+
+
 def test_core_checker_rejects_species_count_identity_root_and_anchor_corruption() -> None:
     account = _account()
     code = TimelineCompleteHistoryInputDisagreementCode
@@ -664,7 +846,7 @@ def test_core_checker_rejects_species_count_identity_root_and_anchor_corruption(
         (
             "activation",
             _tampered_member(account, unresolved, "activation", UnknownEffectiveInstant()),
-            code.ROOT,
+            code.ACTIVATION,
         ),
         (
             "influence",
@@ -683,13 +865,33 @@ def test_core_checker_rejects_species_count_identity_root_and_anchor_corruption(
         (
             "postcondition",
             _tampered_member(account, committed, "returned_afterstate_root", _root("other")),
-            code.ROOT,
+            code.RELATION,
         ),
     )
     for label, corrupted, expected_code in cases:
         result = check_timeline_complete_history_input_account(corrupted)  # ty: ignore[invalid-argument-type]
         assert type(result) is TimelineCompleteHistoryInputDisagreement, label
         assert result.code is expected_code, (label, result)
+
+
+def test_core_checker_terminal_species_guard_has_an_isolated_wrong_species_witness() -> None:
+    account = _account()
+    corrupted = _tampered(
+        account,
+        "member_terminals",
+        (object(), *account.member_terminals[1:]),
+    )
+    result = check_timeline_complete_history_input_account(corrupted)
+    assert type(result) is TimelineCompleteHistoryInputDisagreement
+    assert result.code is TimelineCompleteHistoryInputDisagreementCode.SPECIES
+    with pytest.raises(AttributeError):
+        timeline_results._check_terminal_closed_grammar(
+            object(),  # ty: ignore[invalid-argument-type]
+            "account.member_terminals[0]",
+            _terminal_types=frozenset(
+                (*timeline_results._HISTORY_INPUT_TERMINAL_TYPES, object)
+            ),
+        )
 
 
 def test_core_checker_identity_recomputation_catches_a_rerooted_forge() -> None:
@@ -705,9 +907,16 @@ def test_core_checker_identity_recomputation_catches_a_rerooted_forge() -> None:
     members = list(account.member_terminals)
     members[committed] = forged_terminal
     corrupted = _tampered(account, "member_terminals", tuple(members))
+    corrupted = _reseal_account_after_member_mutation(corrupted)
     result = check_timeline_complete_history_input_account(corrupted)
     assert type(result) is TimelineCompleteHistoryInputDisagreement
     assert result.code is TimelineCompleteHistoryInputDisagreementCode.IDENTITY
+    timeline_results._check_complete_history_input_account_or_raise(
+        corrupted,
+        _recompute_contribution_occurrence_root=(
+            lambda terminal: terminal.contribution_occurrence_root
+        ),
+    )
 
 
 def test_core_checker_candidate_facts_recomputation_is_independent() -> None:
@@ -862,10 +1071,18 @@ def test_core_checker_guard_removal_meta(
     # Only an explicit substitution at the private checker cut removes the
     # guard.  The public CORE-1 entry point exposes no checker-replacement
     # parameter.
-    timeline_results._check_complete_history_input_account_or_raise(
-        corrupted,
-        **{helper: neutralized},
-    )
+    if helper == "_recompute_contribution_occurrence_root":
+        timeline_results._check_complete_history_input_account_or_raise(
+            corrupted,
+            _recompute_contribution_occurrence_root=neutralized,
+        )
+    elif helper == "_recompute_terminal_root":
+        timeline_results._check_complete_history_input_account_or_raise(
+            corrupted,
+            _recompute_terminal_root=neutralized,
+        )
+    else:
+        raise AssertionError(f"unhandled recomputation guard {helper}")
 
 
 # --- CORE-2 producer derivation ---------------------------------------------------

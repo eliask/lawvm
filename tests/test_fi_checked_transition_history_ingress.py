@@ -197,8 +197,8 @@ def frame_from_capture(
     assert len(matching) == 1, installs
     install = matching[0]
     checkpoint = HistoryIngressProcessCheckpointExpectation(
-        pre_w2c_state_root=context.before_state_root,
-        pre_w2c_revision=context.initial_state_revision,
+        pre_w2c_state_root=install.pre_root,
+        pre_w2c_revision=install.pre_revision,
         post_w2c_state_root=install.post_root,
         post_w2c_revision=install.post_revision,
     )
@@ -237,9 +237,9 @@ def reseal_frame(
 ) -> IngressFrame:
     """Reseal the checked plan on ``state`` and frame it.
 
-    The default checkpoint is the expected process pair computed by the test
-    outside the graph: the folded root at ``revision + 1`` when the consumer
-    installs a changed fold, else the unchanged pre pair.
+    The default checkpoint is a synthetic-fixture convenience derived from
+    this resealed result.  It does not independently qualify process capture;
+    checkpoint tests pass both already-recorded process pairs explicitly.
     """
 
     handoff = checked_handoff or capture.seal_kwargs["checked_handoff"]

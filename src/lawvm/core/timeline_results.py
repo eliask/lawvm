@@ -4750,9 +4750,10 @@ class TimelineBenignNoWriteInput:
 class TimelineProvedExclusionInput:
     """One checked history-domain or applicability exclusion (zero versions).
 
-    A proved exclusion is the only first-profile nonblocking zero-output
-    terminal; it carries an affected-work anchor but no activation and no
-    scope because nothing is required of the affected work.
+    A proved exclusion is one of the two first-profile nonblocking zero-output
+    terminal families, beside independently proved benign no-write.  It
+    carries an affected-work anchor but no activation and no scope because
+    nothing is required of the affected work.
     ``exclusion_relation_root`` is retained evidence; ``terminal_root`` is
     derived.
     """
@@ -6107,6 +6108,468 @@ def _recompute_influence_root(
     )
 
 
+def _check_scope_and_activation_closed_grammar(
+    *,
+    scope: TimelineInfluenceScope,
+    activation: TimelineEffectiveInstantActivation,
+    path: str,
+    _require_path: Callable[
+        [tuple[tuple[str, str], ...], str],
+        tuple[tuple[str, str], ...],
+    ] = _require_canonical_path,
+    _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+) -> None:
+    """Validate supplied scope and instant variants before projecting either."""
+
+    code = TimelineCompleteHistoryInputDisagreementCode
+    try:
+        if type(scope) is ExactInfluenceScope:
+            _require_path(scope.write_region, f"{path}.scope.write_region")
+            if type(scope.dependency_paths) is not tuple:
+                raise TypeError(f"{path}.scope.dependency_paths must be an exact tuple")
+            for index, dependency_path in enumerate(scope.dependency_paths):
+                if type(dependency_path) is not str or not dependency_path.strip():
+                    raise TypeError(
+                        f"{path}.scope.dependency_paths[{index}] must be non-blank text"
+                    )
+        elif type(scope) is not UnknownInfluenceScope:
+            raise _check_failure(
+                code.SPECIES,
+                f"{path}.scope",
+                "scope is outside the closed exact-or-unknown union",
+            )
+        if type(activation) is KnownEffectiveInstant:
+            _require_date(activation.value, f"{path}.activation.value")
+        elif type(activation) is not UnknownEffectiveInstant:
+            raise _check_failure(
+                code.SPECIES,
+                f"{path}.activation",
+                "activation is outside the closed known-or-unknown union",
+            )
+    except _TimelineHistoryInputCheckFailure:
+        raise
+    except (TypeError, ValueError) as error:
+        raise _check_failure(code.ACTIVATION, path, str(error)) from error
+
+
+def _check_terminal_closed_grammar(
+    terminal: TimelineHistoryInputTerminal,
+    path: str,
+    _require_text_value: Callable[..., str] = _require_text,
+    _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    _require_kind_value: Callable[
+        [
+            TimelineHistoryInputSourceTerminalKind,
+            frozenset[TimelineHistoryInputSourceTerminalKind],
+            str,
+        ],
+        TimelineHistoryInputSourceTerminalKind,
+    ] = _require_kind,
+    _require_path: Callable[
+        [tuple[tuple[str, str], ...], str],
+        tuple[tuple[str, str], ...],
+    ] = _require_canonical_path,
+    _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+    _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+    _require_hash: Callable[[JsonValue, str], str] = _require_content_hash,
+    _require_reasons: Callable[[tuple[str, ...], str], tuple[str, ...]] = (
+        _require_reason_codes
+    ),
+    _check_scope_and_activation: Callable[..., None] = (
+        _check_scope_and_activation_closed_grammar
+    ),
+    _terminal_types: frozenset[type] = _HISTORY_INPUT_TERMINAL_TYPES,
+    _committed_kinds: frozenset[TimelineHistoryInputSourceTerminalKind] = (
+        _COMMITTED_VERSION_KINDS
+    ),
+    _benign_kinds: frozenset[TimelineHistoryInputSourceTerminalKind] = (
+        _BENIGN_NO_WRITE_KINDS
+    ),
+    _exclusion_kinds: frozenset[TimelineHistoryInputSourceTerminalKind] = (
+        _PROVED_EXCLUSION_KINDS
+    ),
+    _unresolved_kinds: frozenset[TimelineHistoryInputSourceTerminalKind] = (
+        _UNRESOLVED_REQUIRED_EFFECT_KINDS
+    ),
+    _contribution_variant_kind: str = _CONTRIBUTION_VARIANT_KIND,
+    _snapshot_ownership: str = _CONTRIBUTION_SNAPSHOT_OWNERSHIP,
+) -> None:
+    """Validate one supplied terminal's primitive domains and local relations."""
+
+    code = TimelineCompleteHistoryInputDisagreementCode
+    species = type(terminal)
+    if species not in _terminal_types:
+        raise _check_failure(code.SPECIES, path, "terminal is outside the closed union")
+    if type(terminal) is TimelineInvalidOrUnreadableInput:
+        raise _check_failure(
+            code.CARDINALITY,
+            path,
+            "the invalid-or-unreadable terminal arm is uninhabited in this profile",
+        )
+    try:
+        _require_text_value(terminal.profile_id, f"{path}.profile_id")
+        if type(terminal.source_terminal_kind) is not TimelineHistoryInputSourceTerminalKind:
+            raise _check_failure(
+                code.SPECIES,
+                f"{path}.source_terminal_kind",
+                "source terminal kind is not exact",
+            )
+        _require_root(terminal.input_unit_ref, f"{path}.input_unit_ref")
+        _require_root(terminal.terminal_root, f"{path}.terminal_root")
+        if type(terminal) is TimelineCommittedVersionInput:
+            _require_kind_value(
+                terminal.source_terminal_kind,
+                _committed_kinds,
+                f"{path}.source_terminal_kind",
+            )
+            for field_name, value in (
+                ("input_owner_ref", terminal.input_owner_ref),
+                ("compiled_occurrence_root", terminal.compiled_occurrence_root),
+                ("plan_value_root", terminal.plan_value_root),
+                ("plan_member_ref", terminal.plan_member_ref),
+                (
+                    "checked_transition_outcome_root",
+                    terminal.checked_transition_outcome_root,
+                ),
+                ("transition_check_root", terminal.transition_check_root),
+                ("disposition_root", terminal.disposition_root),
+                ("checked_postcondition_root", terminal.checked_postcondition_root),
+                ("returned_afterstate_root", terminal.returned_afterstate_root),
+                ("landed_section_root", terminal.landed_section_root),
+                (
+                    "contribution_occurrence_root",
+                    terminal.contribution_occurrence_root,
+                ),
+            ):
+                _require_root(value, f"{path}.{field_name}")
+            _require_text_value(terminal.affecting_work_id, f"{path}.affecting_work_id")
+            _require_text_value(terminal.affected_work_id, f"{path}.affected_work_id")
+            _require_path(
+                terminal.resolved_target_path,
+                f"{path}.resolved_target_path",
+            )
+            _require_date(terminal.transition_instant, f"{path}.transition_instant")
+            _require_int(terminal.state_revision, f"{path}.state_revision")
+            _require_int(
+                terminal.source_member_order,
+                f"{path}.source_member_order",
+            )
+            if type(terminal.landed_section) is not ImmutableIRStateSnapshot:
+                raise _check_failure(
+                    code.SPECIES,
+                    f"{path}.landed_section",
+                    "landed section is not an exact immutable snapshot",
+                )
+            landed_root = terminal.landed_section.recompute_root()
+            if terminal.landed_section.snapshot_root != landed_root:
+                raise _check_failure(
+                    code.ROOT,
+                    f"{path}.landed_section.snapshot_root",
+                    "snapshot root does not recompute",
+                )
+            if terminal.landed_section_root != landed_root:
+                raise _check_failure(
+                    code.ROOT,
+                    f"{path}.landed_section_root",
+                    "does not equal the supplied snapshot root",
+                )
+            landed = terminal.landed_section.to_ir_node()
+            target_kind, target_label = terminal.resolved_target_path[-1]
+            landed_label = landed.label if landed.label is not None else ""
+            if landed.kind.value != target_kind or landed_label != target_label:
+                raise _check_failure(
+                    code.RELATION,
+                    f"{path}.landed_section",
+                    "landed section is not the node named by the supplied target",
+                )
+            if terminal.checked_postcondition_root != terminal.returned_afterstate_root:
+                raise _check_failure(
+                    code.RELATION,
+                    f"{path}.checked_postcondition_root",
+                    "postcondition does not equal the returned afterstate",
+                )
+            facts = terminal.candidate_facts
+            if type(facts) is not TimelineContributionCandidateFacts:
+                raise _check_failure(
+                    code.SPECIES,
+                    f"{path}.candidate_facts",
+                    "candidate facts are not exactly typed",
+                )
+            if (
+                facts.authorizes_mutation
+                or facts.replay_authorized
+                or facts.grants_execution_permit
+                or facts.executes_operations
+            ):
+                raise _check_failure(
+                    code.PERMISSION,
+                    f"{path}.candidate_facts",
+                    "candidate facts claim a permission",
+                )
+            _require_date(facts.effective, f"{path}.candidate_facts.effective")
+            if type(facts.enacted) is not str or facts.enacted != "":
+                raise ValueError(f"{path}.candidate_facts.enacted must be exactly empty")
+            if type(facts.expires) is not str or facts.expires != "":
+                raise ValueError(f"{path}.candidate_facts.expires must be exactly empty")
+            if type(facts.variant_kind) is not str or (
+                facts.variant_kind != _contribution_variant_kind
+            ):
+                raise ValueError(
+                    f"{path}.candidate_facts.variant_kind must be fixed permanent"
+                )
+            if (
+                type(facts.source_representation)
+                is not TimelineContributionSourceRepresentation
+                or facts.source_representation
+                is not TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE
+            ):
+                raise _check_failure(
+                    code.SPECIES,
+                    f"{path}.candidate_facts.source_representation",
+                    "source representation is not the exact admitted variant",
+                )
+            _require_int(
+                facts.operation_sequence,
+                f"{path}.candidate_facts.operation_sequence",
+            )
+            if type(facts.applicability_count) is not int or facts.applicability_count != 0:
+                raise ValueError(
+                    f"{path}.candidate_facts.applicability_count must be fixed zero"
+                )
+            _require_hash(
+                facts.content_hash,
+                f"{path}.candidate_facts.content_hash",
+            )
+            if type(facts.snapshot_ownership) is not str or (
+                facts.snapshot_ownership != _snapshot_ownership
+            ):
+                raise ValueError(
+                    f"{path}.candidate_facts.snapshot_ownership must be complete_subtree"
+                )
+            _require_root(facts.facts_root, f"{path}.candidate_facts.facts_root")
+            return
+        if type(terminal) is TimelineBenignNoWriteInput:
+            _require_kind_value(
+                terminal.source_terminal_kind,
+                _benign_kinds,
+                f"{path}.source_terminal_kind",
+            )
+            for field_name, value in (
+                ("input_owner_ref", terminal.input_owner_ref),
+                ("compiled_occurrence_root", terminal.compiled_occurrence_root),
+                ("plan_value_root", terminal.plan_value_root),
+                ("plan_member_ref", terminal.plan_member_ref),
+                (
+                    "checked_transition_outcome_root",
+                    terminal.checked_transition_outcome_root,
+                ),
+                ("transition_check_root", terminal.transition_check_root),
+                ("disposition_root", terminal.disposition_root),
+                ("idempotence_account_root", terminal.idempotence_account_root),
+            ):
+                _require_root(value, f"{path}.{field_name}")
+            _require_text_value(terminal.affecting_work_id, f"{path}.affecting_work_id")
+            _require_text_value(terminal.affected_work_id, f"{path}.affected_work_id")
+            _require_path(
+                terminal.resolved_target_path,
+                f"{path}.resolved_target_path",
+            )
+            _require_date(terminal.transition_instant, f"{path}.transition_instant")
+            _require_int(terminal.state_revision, f"{path}.state_revision")
+            _require_int(
+                terminal.source_member_order,
+                f"{path}.source_member_order",
+            )
+            return
+        if type(terminal) is TimelineProvedExclusionInput:
+            _require_kind_value(
+                terminal.source_terminal_kind,
+                _exclusion_kinds,
+                f"{path}.source_terminal_kind",
+            )
+            for field_name, value in (
+                ("input_owner_ref", terminal.input_owner_ref),
+                ("compiled_occurrence_root", terminal.compiled_occurrence_root),
+                ("exclusion_relation_root", terminal.exclusion_relation_root),
+            ):
+                _require_root(value, f"{path}.{field_name}")
+            _require_text_value(terminal.affecting_work_id, f"{path}.affecting_work_id")
+            _require_text_value(terminal.affected_work_id, f"{path}.affected_work_id")
+            _require_int(
+                terminal.source_member_order,
+                f"{path}.source_member_order",
+            )
+            return
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+            _require_kind_value(
+                terminal.source_terminal_kind,
+                _unresolved_kinds,
+                f"{path}.source_terminal_kind",
+            )
+            _require_text_value(terminal.affected_work_id, f"{path}.affected_work_id")
+            if terminal.affecting_work_id is not None:
+                _require_text_value(
+                    terminal.affecting_work_id,
+                    f"{path}.affecting_work_id",
+                )
+            for field_name, value in (
+                ("input_owner_ref", terminal.input_owner_ref),
+                ("compiled_occurrence_root", terminal.compiled_occurrence_root),
+                ("plan_member_ref", terminal.plan_member_ref),
+                (
+                    "checked_transition_outcome_root",
+                    terminal.checked_transition_outcome_root,
+                ),
+            ):
+                if value is not None:
+                    _require_root(value, f"{path}.{field_name}")
+            if terminal.source_member_order is not None:
+                _require_int(
+                    terminal.source_member_order,
+                    f"{path}.source_member_order",
+                )
+            if terminal.outer_result_reason is not None:
+                _require_text_value(
+                    terminal.outer_result_reason,
+                    f"{path}.outer_result_reason",
+                )
+            _require_root(
+                terminal.upstream_unresolved_root,
+                f"{path}.upstream_unresolved_root",
+            )
+            _check_scope_and_activation(
+                scope=terminal.scope,
+                activation=terminal.activation,
+                path=path,
+            )
+            _require_reasons(terminal.reason_codes, f"{path}.reason_codes")
+            _check_unresolved_shape(terminal, path)
+            return
+        raise _check_failure(code.SPECIES, path, "terminal species is not admitted")
+    except _TimelineHistoryInputCheckFailure:
+        raise
+    except (TypeError, ValueError) as error:
+        raise _check_failure(code.RELATION, path, str(error)) from error
+
+
+def _check_influence_closed_grammar(
+    influence: TimelineRequiredEffectInfluence,
+    path: str,
+    _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    _require_kind_value: Callable[
+        [
+            TimelineHistoryInputSourceTerminalKind,
+            frozenset[TimelineHistoryInputSourceTerminalKind],
+            str,
+        ],
+        TimelineHistoryInputSourceTerminalKind,
+    ] = _require_kind,
+    _require_text_value: Callable[..., str] = _require_text,
+    _check_scope_and_activation: Callable[..., None] = (
+        _check_scope_and_activation_closed_grammar
+    ),
+    _require_reasons: Callable[[tuple[str, ...], str], tuple[str, ...]] = (
+        _require_reason_codes
+    ),
+    _unresolved_kinds: frozenset[TimelineHistoryInputSourceTerminalKind] = (
+        _UNRESOLVED_REQUIRED_EFFECT_KINDS
+    ),
+) -> None:
+    """Validate one supplied influence before comparing its terminal projection."""
+
+    code = TimelineCompleteHistoryInputDisagreementCode
+    if type(influence) is not TimelineRequiredEffectInfluence:
+        raise _check_failure(code.SPECIES, path, "influence is not exactly typed")
+    try:
+        if (
+            influence.authorizes_mutation
+            or influence.replay_authorized
+            or influence.grants_execution_permit
+            or influence.executes_operations
+        ):
+            raise _check_failure(code.PERMISSION, path, "influence claims a permission")
+        _require_root(
+            influence.history_input_terminal_root,
+            f"{path}.history_input_terminal_root",
+        )
+        _require_kind_value(
+            influence.source_terminal_kind,
+            _unresolved_kinds,
+            f"{path}.source_terminal_kind",
+        )
+        _require_text_value(influence.affected_work_id, f"{path}.affected_work_id")
+        if influence.affecting_work_id is not None:
+            _require_text_value(
+                influence.affecting_work_id,
+                f"{path}.affecting_work_id",
+            )
+        for field_name, value in (
+            ("compiled_occurrence_root", influence.compiled_occurrence_root),
+            ("plan_member_ref", influence.plan_member_ref),
+            (
+                "checked_transition_outcome_root",
+                influence.checked_transition_outcome_root,
+            ),
+        ):
+            if value is not None:
+                _require_root(value, f"{path}.{field_name}")
+        _require_root(
+            influence.upstream_unresolved_root,
+            f"{path}.upstream_unresolved_root",
+        )
+        _check_scope_and_activation(
+            scope=influence.scope,
+            activation=influence.activation,
+            path=path,
+        )
+        _require_reasons(influence.reason_codes, f"{path}.reason_codes")
+        if (
+            type(influence.discharge) is not TimelineInfluenceDischarge
+            or influence.discharge is not TimelineInfluenceDischarge.UNDISCHARGED
+        ):
+            raise ValueError(f"{path}.discharge must be fixed UNDISCHARGED")
+        _require_root(influence.influence_root, f"{path}.influence_root")
+    except _TimelineHistoryInputCheckFailure:
+        raise
+    except (TypeError, ValueError) as error:
+        raise _check_failure(code.RELATION, path, str(error)) from error
+
+
+def _check_source_account_roots_closed_grammar(
+    roots: TimelineCheckedTransitionSourceAccountRoots,
+    _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+) -> None:
+    """Validate supplied source-account roots before rebuilding their commitment."""
+
+    code = TimelineCompleteHistoryInputDisagreementCode
+    path = "account.source_account_roots"
+    if type(roots) is not TimelineCheckedTransitionSourceAccountRoots:
+        raise _check_failure(code.SPECIES, path, "roots are not exactly typed")
+    try:
+        for field_name, value in (
+            ("checked_input_account_root", roots.checked_input_account_root),
+            ("checked_closure_root", roots.checked_closure_root),
+            ("checked_plan_account_root", roots.checked_plan_account_root),
+        ):
+            _require_root(value, f"{path}.{field_name}")
+        for field_name, value in (
+            ("plan_value_root", roots.plan_value_root),
+            ("checked_transition_root", roots.checked_transition_root),
+            ("checked_disposition_root", roots.checked_disposition_root),
+        ):
+            if value is not None:
+                _require_root(value, f"{path}.{field_name}")
+        _require_root(roots.roots_root, f"{path}.roots_root")
+        if (roots.checked_transition_root is None) != (
+            roots.checked_disposition_root is None
+        ):
+            raise ValueError("transition and disposition roots must be present together")
+        if roots.checked_transition_root is not None and roots.plan_value_root is None:
+            raise ValueError("a transition root requires a produced plan value")
+    except (TypeError, ValueError) as error:
+        raise _check_failure(code.RELATION, path, str(error)) from error
+
+
 def _check_unresolved_shape(
     terminal: TimelineRequiredEffectUnresolvedInput,
     path: str,
@@ -6164,6 +6627,20 @@ def _check_unresolved_shape(
 def _check_complete_history_input_account_or_raise(
     account: TimelineCheckedTransitionHistoryInputAccount,
     *,
+    _require_text_value: Callable[..., str] = _require_text,
+    _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+    _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    _check_source_roots: Callable[
+        [TimelineCheckedTransitionSourceAccountRoots],
+        None,
+    ] = _check_source_account_roots_closed_grammar,
+    _check_influence: Callable[
+        [TimelineRequiredEffectInfluence, str],
+        None,
+    ] = _check_influence_closed_grammar,
+    _check_terminal: Callable[[TimelineHistoryInputTerminal, str], None] = (
+        _check_terminal_closed_grammar
+    ),
     _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
     _recompute_terminal_root: Callable[[TimelineHistoryInputTerminal], str] = (
@@ -6182,15 +6659,26 @@ def _check_complete_history_input_account_or_raise(
     code = TimelineCompleteHistoryInputDisagreementCode
     if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
         raise _check_failure(code.SPECIES, "account", "account is not the exact Core species")
+    try:
+        _require_text_value(account.schema, "account.schema")
+        _require_text_value(account.profile_id, "account.profile_id")
+        _require_text_value(account.affecting_work_id, "account.affecting_work_id")
+        _require_text_value(account.affected_work_id, "account.affected_work_id")
+    except (TypeError, ValueError) as error:
+        raise _check_failure(code.RELATION, "account", str(error)) from error
     if account.schema != TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA:
         raise _check_failure(code.SPECIES, "account.schema", "schema is not supported")
-    if type(account.source_account_roots) is not TimelineCheckedTransitionSourceAccountRoots:
+    _check_source_roots(account.source_account_roots)
+    influence_account = account.influence_account
+    if type(influence_account) is not TimelineRequiredEffectInfluenceAccount:
         raise _check_failure(
-            code.SPECIES, "account.source_account_roots", "roots are not exactly typed"
+            code.SPECIES,
+            "account.influence_account",
+            "influence account is not exactly typed",
         )
     for carrier, path in (
         (account, "account"),
-        (account.influence_account, "account.influence_account"),
+        (influence_account, "account.influence_account"),
     ):
         if (
             carrier.authorizes_mutation
@@ -6199,6 +6687,54 @@ def _check_complete_history_input_account_or_raise(
             or carrier.executes_operations
         ):
             raise _check_failure(code.PERMISSION, path, "carrier claims a permission")
+    try:
+        _require_text_value(
+            influence_account.affected_work_id,
+            "account.influence_account.affected_work_id",
+        )
+        if type(influence_account.influences) is not tuple:
+            raise TypeError("account.influence_account.influences must be an exact tuple")
+        _require_int(
+            influence_account.influence_count,
+            "account.influence_account.influence_count",
+        )
+        _require_root(
+            influence_account.influence_account_root,
+            "account.influence_account.influence_account_root",
+        )
+    except (TypeError, ValueError) as error:
+        raise _check_failure(
+            code.RELATION,
+            "account.influence_account",
+            str(error),
+        ) from error
+    if influence_account.influence_count != len(influence_account.influences):
+        raise _check_failure(
+            code.COUNT,
+            "account.influence_account.influence_count",
+            "retained count does not equal the supplied influence population",
+        )
+    supplied_influence_terminal_roots: list[str] = []
+    for index, influence in enumerate(influence_account.influences):
+        influence_path = f"account.influence_account.influences[{index}]"
+        _check_influence(influence, influence_path)
+        supplied_influence_terminal_roots.append(influence.history_input_terminal_root)
+        if influence.affected_work_id != influence_account.affected_work_id:
+            raise _check_failure(
+                code.ANCHOR,
+                f"{influence_path}.affected_work_id",
+                "influence does not anchor its supplied account",
+            )
+    if (
+        supplied_influence_terminal_roots != sorted(supplied_influence_terminal_roots)
+        or len(supplied_influence_terminal_roots)
+        != len(set(supplied_influence_terminal_roots))
+    ):
+        raise _check_failure(
+            code.IDENTITY,
+            "account.influence_account.influences",
+            "influences are not unique in canonical terminal-root order",
+        )
     counts = {
         "committed": 0,
         "benign": 0,
@@ -6226,6 +6762,7 @@ def _check_complete_history_input_account_or_raise(
             species = type(terminal)
             if species not in _HISTORY_INPUT_TERMINAL_TYPES:
                 raise _check_failure(code.SPECIES, path, "terminal is outside the closed union")
+            _check_terminal(terminal, path)
             if (
                 terminal.authorizes_mutation
                 or terminal.replay_authorized
@@ -6334,7 +6871,6 @@ def _check_complete_history_input_account_or_raise(
                 counts["exclusion"] += 1
             elif type(terminal) is TimelineRequiredEffectUnresolvedInput:
                 counts["unresolved"] += 1
-                _check_unresolved_shape(terminal, path)
                 expected_influences.append(
                     TimelineRequiredEffectInfluence(
                         history_input_terminal_root=terminal.terminal_root,
@@ -6404,29 +6940,46 @@ def _check_complete_history_input_account_or_raise(
             "account.invalid_or_unreadable_terminal_count",
             "first-profile accounts have no invalid-or-unreadable terminal",
         )
+    if type(account.contribution_occurrence_roots) is not tuple:
+        raise _check_failure(
+            code.SPECIES,
+            "account.contribution_occurrence_roots",
+            "must be an exact tuple",
+        )
+    for index, contribution_root in enumerate(account.contribution_occurrence_roots):
+        try:
+            _require_root(
+                contribution_root,
+                f"account.contribution_occurrence_roots[{index}]",
+            )
+        except (TypeError, ValueError) as error:
+            raise _check_failure(
+                code.RELATION,
+                f"account.contribution_occurrence_roots[{index}]",
+                str(error),
+            ) from error
     if tuple(contribution_roots) != account.contribution_occurrence_roots:
         raise _check_failure(
             code.IDENTITY,
             "account.contribution_occurrence_roots",
             "contribution occurrence roots do not recompute",
         )
-    influence_account = account.influence_account
-    if type(influence_account) is not TimelineRequiredEffectInfluenceAccount:
-        raise _check_failure(code.SPECIES, "account.influence_account", "not exact")
     expected_ordered = tuple(
         sorted(expected_influences, key=lambda item: item.history_input_terminal_root)
     )
     if influence_account.affected_work_id != account.affected_work_id:
         raise _check_failure(code.ANCHOR, "account.influence_account", "affected work differs")
+    if influence_account.influence_count != len(expected_ordered):
+        raise _check_failure(
+            code.COUNT,
+            "account.influence_account.influence_count",
+            "retained count does not equal the reconstructed influence population",
+        )
     if len(influence_account.influences) != len(expected_ordered):
         raise _check_failure(code.COUNT, "account.influence_account", "influence count differs")
     for index, (actual, expected) in enumerate(
         zip(influence_account.influences, expected_ordered, strict=True)
     ):
-        if type(actual) is not TimelineRequiredEffectInfluence:
-            raise _check_failure(
-                code.SPECIES, f"account.influence_account.influences[{index}]", "not exact"
-            )
         if actual != expected:
             raise _check_failure(
                 code.RELATION,

@@ -51,6 +51,7 @@ from lawvm.core.timeline_results import (
     TimelineInvalidOrUnreadableInput,
     TimelineProvedExclusionInput,
     TimelineRequiredEffectInfluence,
+    TimelineRequiredEffectInfluenceAccount,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
     UnknownInfluenceScope,
@@ -1060,6 +1061,31 @@ def _check_ingress_or_raise(
         raise _fail(_C.SPECIES, "ingress", "must be the exact ingress input")
     if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
         raise _fail(_C.SPECIES, "account", "must be the exact Core-neutral account")
+    influence_account = account.influence_account
+    if type(influence_account) is not TimelineRequiredEffectInfluenceAccount:
+        raise _fail(
+            _C.SPECIES,
+            "account.influence_account",
+            "must be the exact Core influence-account species",
+        )
+    if type(influence_account.influences) is not tuple or any(
+        type(influence) is not TimelineRequiredEffectInfluence
+        for influence in influence_account.influences
+    ):
+        raise _fail(
+            _C.SPECIES,
+            "account.influence_account.influences",
+            "must be an exact tuple of exact influence species",
+        )
+    if (
+        type(influence_account.influence_count) is not int
+        or influence_account.influence_count != len(influence_account.influences)
+    ):
+        raise _fail(
+            _C.INFLUENCE,
+            "account.influence_account.influence_count",
+            "retained count does not equal the supplied influence population",
+        )
     bodies = ingress.transition_bodies
     product = ingress.checked_plan.product
     requires = type(product) is Produced and bool(product.plan.members)

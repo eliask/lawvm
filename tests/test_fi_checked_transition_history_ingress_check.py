@@ -1,14 +1,19 @@
 """Finland receiving checker: FI-1..FI-6, the two revision domains, no-execution.
 
-Every FI row has a freedom case (agreement on a real or resealed frame), a
-rejection case (one mutation), and at least one guard-removal meta proving
-the guard is live.  Frames are built by the adapter test module's helpers.
+The FI rows have finite freedom and rejection cases.  The committed removal
+metas qualify the checkpoint, landed-content, and accepted-subcheck cuts only;
+they do not claim an isolated removal witness for every guard.  Frames are
+built by the adapter test module's helpers.
 """
 
 import ast
 import copy
 import dataclasses
+import sys
+from collections import Counter
 from pathlib import Path
+from types import FrameType
+from typing import Callable
 
 import pytest
 
@@ -19,16 +24,19 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_results import (
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCommittedVersionInput,
+    TimelineCompleteHistoryInputAgreement,
     TimelineHistoryInputSourceTerminalKind,
     TimelineRequiredEffectInfluenceAccount,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
     UnknownInfluenceScope,
+    check_timeline_complete_history_input_account,
 )
 from lawvm.finland.checked_transition_history_ingress import (
     FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID,
     FinlandCheckedTransitionHistoryIngressInput,
     HistoryIngressProcessCheckpointExpectation,
+    adapt_finland_checked_transitions_to_history_input,
 )
 from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandCheckedTransitionHistoryIngressAgreement,
@@ -36,6 +44,9 @@ from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandCheckedTransitionHistoryIngressDisagreement,
     FinlandCheckedTransitionHistoryIngressDisagreementCode,
     check_finland_checked_transition_history_ingress,
+)
+from lawvm.finland.exact_replace_idempotence_check import (
+    resolve_finland_exact_legal_path,
 )
 from lawvm.finland.structural_replace_transition_consumer import (
     FinlandStructuralReplaceConsumerAccount,
@@ -379,17 +390,31 @@ def test_fi4_wrong_checkpoint_pairs_disagree(
 
 
 def test_fi4_coherently_rerooted_graph_disagrees_with_the_process_checkpoint(
-    primary_frame: IngressFrame,
+    primary_route: tuple[_RouteCapture, tuple[ProcessInstall, ...]],
 ) -> None:
-    rerooted = reseal_frame(primary_frame.capture, rerooted_base(primary_frame.state))
-    assert type(_check(rerooted)) is FinlandCheckedTransitionHistoryIngressAgreement
-    foreign = FinlandCheckedTransitionHistoryIngressInput(
-        checked_handoff=rerooted.ingress.checked_handoff,
-        checked_plan=rerooted.ingress.checked_plan,
-        transition_bodies=rerooted.ingress.transition_bodies,
-        checkpoint=primary_frame.ingress.checkpoint,
+    capture, installs = primary_route
+    context = capture.consumer_kwargs["transition_context"]
+    matching = tuple(
+        install for install in installs if install.pre_root == context.before_state_root
     )
-    _assert_disagreement(_check_with(rerooted, ingress=foreign), _C.CHECKPOINT, "checkpoint.pre")
+    assert len(matching) == 1
+    recorded = matching[0]
+    recorded_pre = (recorded.pre_root, recorded.pre_revision)
+    recorded_post = (recorded.post_root, recorded.post_revision)
+    checkpoint = HistoryIngressProcessCheckpointExpectation(
+        pre_w2c_state_root=recorded_pre[0],
+        pre_w2c_revision=recorded_pre[1],
+        post_w2c_state_root=recorded_post[0],
+        post_w2c_revision=recorded_post[1],
+    )
+    # Both actual process pairs are fixed before the candidate graph exists.
+    candidate_state = rerooted_base(capture.seal_kwargs["immediate_state"])
+    rerooted = reseal_frame(
+        capture,
+        candidate_state,
+        checkpoint=checkpoint,
+    )
+    _assert_disagreement(_check(rerooted), _C.CHECKPOINT, "checkpoint.pre")
 
 
 def test_fi4_blocked_population_installs_nothing_even_with_a_private_applied_member(
@@ -509,6 +534,21 @@ def test_fi6_benign_proof_root_and_negative_influences_are_joined(
     # ... and a coherent wrong write region reaches the FI-6 influence join.
     account = _rebuilt_account(mixed, members=(committed, moved_scope))
     _assert_disagreement(_check_with(mixed, account=account), _C.INFLUENCE, "account.member_terminals[1].scope")
+
+
+def test_fi6_nested_influence_count_is_checked_independently(
+    primary_frame: IngressFrame,
+) -> None:
+    assert type(_check(primary_frame)) is FinlandCheckedTransitionHistoryIngressAgreement
+    influence_account = copy.copy(primary_frame.account.influence_account)
+    object.__setattr__(influence_account, "influence_count", 999)
+    account = copy.copy(primary_frame.account)
+    object.__setattr__(account, "influence_account", influence_account)
+    _assert_disagreement(
+        _check_with(primary_frame, account=account),
+        _C.INFLUENCE,
+        "account.influence_account.influence_count",
+    )
 
 
 # --- accepted subcheckers are joined to the exact subject ----------------------
@@ -638,6 +678,212 @@ def test_guard_removal_meta_subcheck_join_is_live(
 # --- no-execution pins ---------------------------------------------------------------
 
 
+_RUNTIME_READ_ONLY_RESOLVERS = frozenset(
+    {
+        ("lawvm.core.tree_ops", "_as_path"),
+        ("lawvm.core.tree_ops", "_resolve_from_path"),
+        ("lawvm.core.tree_ops", "resolve"),
+        ("lawvm.core.tree_ops", "resolve_required"),
+        (
+            "lawvm.finland.exact_replace_idempotence_check",
+            "resolve_finland_exact_legal_path",
+        ),
+    }
+)
+_RUNTIME_ACCEPTED_RESOLVER_ROUTES = (
+    (
+        (
+            "lawvm.finland.exact_replace_idempotence_check",
+            "check_finland_exact_replace_live_witness",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_check",
+            "_check_computation_or_raise",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_consumer_check",
+            "_rederive_transition_agreement",
+        ),
+        ("lawvm.finland.checked_transition_history_ingress_check", "_check_subchecks"),
+    ),
+    (
+        (
+            "lawvm.finland.structural_replace_transition_consumer_check",
+            "_check_disposition",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_consumer_check",
+            "_check_consumer_or_raise",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_consumer_check",
+            "check_finland_structural_replace_consumer_result",
+        ),
+        ("lawvm.finland.checked_transition_history_ingress_check", "_check_subchecks"),
+    ),
+)
+_RUNTIME_FORBIDDEN_CALLS = frozenset(
+    {
+        ("lawvm.finland.exact_prestate_binding", "bind_finland_exact_prestate"),
+        ("lawvm.finland.phase_local_admission", "_admit_bound_attempt"),
+        (
+            "lawvm.finland.structural_replace_transition",
+            "_build_finland_structural_replace_transition",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition",
+            "seal_finland_structural_replace_transition_population",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_consumer",
+            "consume_finland_structural_replace_transition_outcomes",
+        ),
+        ("lawvm.core.tree_ops", "replace_at"),
+        ("lawvm.core.tree_ops", "replace_at_witnessed"),
+        ("lawvm.finland.process_pipeline", "process_muutoslaki"),
+        ("lawvm.finland.process_pipeline", "process_muutoslaki_resolved"),
+        ("lawvm.finland.apply_resolved_op", "apply_resolved_op"),
+        ("lawvm.core.timeline", "compile_timelines_ex"),
+        ("lawvm.core.timeline", "materialize_pit_ex"),
+        ("lawvm.core.timeline", "_replay_origin"),
+        ("lawvm.core.timeline", "_seed_payload_descendants"),
+    }
+)
+
+
+def _contains_accepted_resolver_route(
+    ancestors: tuple[tuple[str, str], ...],
+) -> bool:
+    for route in _RUNTIME_ACCEPTED_RESOLVER_ROUTES:
+        route_index = 0
+        for ancestor in ancestors:
+            if ancestor == route[route_index]:
+                route_index += 1
+                if route_index == len(route):
+                    return True
+    return False
+
+
+def _trace_nonexecution_stage(
+    action: Callable[[], object],
+) -> tuple[object, Counter[tuple[str, str]], tuple[str, ...]]:
+    calls: Counter[tuple[str, str]] = Counter()
+    violations: list[str] = []
+
+    def profile(frame: FrameType, event: str, _arg: object) -> None:
+        if event != "call":
+            return
+        module = frame.f_globals.get("__name__")
+        if type(module) is not str or not module.startswith("lawvm."):
+            return
+        key = (module, frame.f_code.co_qualname)
+        short_key = (module, frame.f_code.co_name)
+        if (
+            short_key in _RUNTIME_FORBIDDEN_CALLS
+            or (
+                module == "lawvm.finland.statute"
+                and frame.f_code.co_qualname == "ReplayState.with_ir"
+            )
+            or (
+                module == "lawvm.core.timeline_occurrence"
+                and frame.f_code.co_qualname.startswith("TimelineMapWorkspace.")
+            )
+        ):
+            calls[short_key] += 1
+            violations.append(f"forbidden runtime call: {module}::{frame.f_code.co_qualname}")
+        if short_key not in _RUNTIME_READ_ONLY_RESOLVERS:
+            return
+        calls[short_key] += 1
+        ancestors: list[tuple[str, str]] = []
+        parent = frame.f_back
+        while parent is not None:
+            parent_module = parent.f_globals.get("__name__")
+            if type(parent_module) is str and parent_module.startswith("lawvm."):
+                ancestors.append((parent_module, parent.f_code.co_qualname))
+            parent = parent.f_back
+        if not _contains_accepted_resolver_route(tuple(ancestors)):
+            violations.append(f"resolver outside accepted checker route: {key[0]}::{key[1]}")
+
+    sys.setprofile(profile)
+    try:
+        result = action()
+    finally:
+        sys.setprofile(None)
+    return result, calls, tuple(violations)
+
+
+def test_runtime_trace_qualifies_nonexecution_and_only_the_accepted_resolver_route(
+    primary_frame: IngressFrame,
+) -> None:
+    # The fixture bodies and ordinary upstream transition are complete before
+    # profiling begins; only adaptation and the two receiving checks are traced.
+    account, adapter_calls, adapter_violations = _trace_nonexecution_stage(
+        lambda: adapt_finland_checked_transitions_to_history_input(
+            primary_frame.ingress
+        )
+    )
+    assert type(account) is TimelineCheckedTransitionHistoryInputAccount
+    fi_result, fi_calls, fi_violations = _trace_nonexecution_stage(
+        lambda: check_finland_checked_transition_history_ingress(
+            ingress=primary_frame.ingress,
+            account=account,
+        )
+    )
+    assert type(fi_result) is FinlandCheckedTransitionHistoryIngressAgreement
+    core_result, core_calls, core_violations = _trace_nonexecution_stage(
+        lambda: check_timeline_complete_history_input_account(account)
+    )
+    assert type(core_result) is TimelineCompleteHistoryInputAgreement
+    assert adapter_calls == Counter()
+    assert adapter_violations == ()
+    assert fi_calls == Counter(
+        {
+            ("lawvm.core.tree_ops", "_as_path"): 32,
+            ("lawvm.core.tree_ops", "_resolve_from_path"): 64,
+            ("lawvm.core.tree_ops", "resolve"): 24,
+            ("lawvm.core.tree_ops", "resolve_required"): 8,
+            (
+                "lawvm.finland.exact_replace_idempotence_check",
+                "resolve_finland_exact_legal_path",
+            ): 4,
+        }
+    )
+    assert fi_violations == ()
+    assert core_calls == Counter()
+    assert core_violations == ()
+
+    committed = next(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+
+    def adaptation_with_unaccepted_navigation() -> object:
+        resolve_finland_exact_legal_path(
+            primary_frame.state,
+            committed.resolved_target_path,
+        )
+        return adapt_finland_checked_transitions_to_history_input(
+            primary_frame.ingress
+        )
+
+    unexpected_account, unexpected_calls, unexpected_violations = (
+        _trace_nonexecution_stage(adaptation_with_unaccepted_navigation)
+    )
+    assert type(unexpected_account) is TimelineCheckedTransitionHistoryInputAccount
+    assert unexpected_calls[
+        (
+            "lawvm.finland.exact_replace_idempotence_check",
+            "resolve_finland_exact_legal_path",
+        )
+    ] == 1
+    assert unexpected_violations == (
+        "resolver outside accepted checker route: "
+        "lawvm.finland.exact_replace_idempotence_check::"
+        "resolve_finland_exact_legal_path",
+    )
+
+
 _FORBIDDEN_NAMES = frozenset(
     {
         "compile_timelines_ex",
@@ -653,6 +899,8 @@ _FORBIDDEN_NAMES = frozenset(
         "lo_ops",
         "seal_finland_e2_shadow_history",
         "bind_finland_exact_prestate",
+        "_admit_bound_attempt",
+        "_build_finland_structural_replace_transition",
         "seal_finland_structural_replace_transition_population",
         "consume_finland_structural_replace_transition_outcomes",
         "replace_at_witnessed",
@@ -716,6 +964,42 @@ def test_history_ingress_modules_do_not_execute_resolve_write_or_reflect(filenam
             assert node.attr not in {"__dict__", "__dataclass_fields__", "__match_args__"}, path
     if filename.endswith("_check.py"):
         assert "adapt_finland_checked_transitions_to_history_input" not in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("module", "forbidden_name"),
+    (
+        ("lawvm.finland.exact_prestate_binding", "bind_finland_exact_prestate"),
+        ("lawvm.finland.phase_local_admission", "_admit_bound_attempt"),
+        (
+            "lawvm.finland.structural_replace_transition",
+            "_build_finland_structural_replace_transition",
+        ),
+    ),
+)
+def test_nonexecution_syntax_pin_rejects_each_live_owner_by_its_current_name(
+    monkeypatch: pytest.MonkeyPatch,
+    module: str,
+    forbidden_name: str,
+) -> None:
+    copied_source = (
+        f"from {module} import {forbidden_name}\n"
+        "def copied(*args, **kwargs):\n"
+        f"    return {forbidden_name}(*args, **kwargs)\n"
+    )
+    real_read_text = Path.read_text
+    target = Path("src/lawvm/finland/checked_transition_history_ingress_check.py")
+
+    def copied_read_text(path: Path, **kwargs: str) -> str:
+        if path == target:
+            return copied_source
+        return real_read_text(path, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", copied_read_text)
+    with pytest.raises(AssertionError):
+        test_history_ingress_modules_do_not_execute_resolve_write_or_reflect(
+            target.name
+        )
 
 
 def test_checker_profile_and_disagreement_vocabulary_are_closed() -> None:
