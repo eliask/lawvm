@@ -1422,7 +1422,9 @@ def test_process_path_route_mismatch_is_profile_invalid(
         rows[0].account.disposition
         is FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID
     )
-    assert calls == {"selector": 0, "builder": 0}
+    # Process receiving owns one request-independent structural selection;
+    # the mismatched optional request still cannot enter its formula builder.
+    assert calls == {"selector": 1, "builder": 0}
     assert receipts == []
     assert audits == []
     assert mutations == []
@@ -1651,7 +1653,7 @@ def test_default_route_does_not_pass_source_expression_request_to_parser(
     assert observed is not None
 
 
-def test_default_route_does_not_run_selection_or_builder(
+def test_default_route_obtains_selection_without_formula_builder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     corpus, context = _parent_context()
@@ -1680,7 +1682,7 @@ def test_default_route_does_not_run_selection_or_builder(
     )
     observed = _process_with_request(corpus=corpus, context=context)
     assert observed is not None
-    assert calls == {"selector": 0, "builder": 0}
+    assert calls == {"selector": 1, "builder": 0}
 
 
 def test_production_path_calls_the_existing_formula_builder(

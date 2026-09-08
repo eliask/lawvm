@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 125,
-    "live": 1634,
+    "live": 1636,
     "test_only_live": 104
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 311,
-    "in_scope": 549
+    "cold": 313,
+    "in_scope": 551
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -396,6 +396,8 @@
     "lawvm.finland.ordinary_apply_subject_crosswalk",
     "lawvm.finland.ordinary_candidate_population",
     "lawvm.finland.parameter_update",
+    "lawvm.finland.parser_denominator_receiving",
+    "lawvm.finland.parser_denominator_receiving_check",
     "lawvm.finland.pathology_failed_op_projector",
     "lawvm.finland.payload_realization_binding",
     "lawvm.finland.pdf_blob_guard",
@@ -997,6 +999,8 @@
     "lawvm.finland.ordinary_candidate_population": false,
     "lawvm.finland.ordinary_operation_account": true,
     "lawvm.finland.parameter_update": false,
+    "lawvm.finland.parser_denominator_receiving": false,
+    "lawvm.finland.parser_denominator_receiving_check": false,
     "lawvm.finland.parser_facade": true,
     "lawvm.finland.pathology_failed_op_projector": false,
     "lawvm.finland.payload_normalize": true,

@@ -152,11 +152,28 @@ from lawvm.finland.frontend_compile import (
     normalize_and_compile_ops,
 )
 from lawvm.finland.johtolause import parse_clause
+from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAbsence,
+    SourceExpressionDenominatorAccount,
+)
+from lawvm.finland.johtolause.source_expression_denominator_check import (
+    check_source_expression_denominator,
+)
 from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_FULL,
     PARSE_TOTALITY_SAMPLED,
 )
+from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
+from lawvm.finland.parser_denominator_receiving import (
+    FinlandParserDenominatorAccountCheckUnavailable,
+    build_finland_parser_denominator_receiving_relation,
+)
+from lawvm.finland.parser_denominator_receiving_check import (
+    FinlandParserDenominatorReceivingResult,
+    check_finland_parser_denominator_receiving,
+)
 from lawvm.finland.process_acquisition import (
     FiSourceWitnessProjection,
     ProcessAcquisitionContext,
@@ -1579,6 +1596,10 @@ def process_muutoslaki(
 @validation_traversal_boundary
 def process_muutoslaki_resolved(
     process_call: ResolvedProcessAmendmentCall,
+    *,
+    parser_denominator_receiving_results_out: (
+        list[FinlandParserDenominatorReceivingResult] | None
+    ) = None,
 ) -> PhaseResult[ReplayState]:
     """Process one amendment statute end-to-end.
 
@@ -1590,6 +1611,13 @@ def process_muutoslaki_resolved(
       serving permit.
     """
 
+    if (
+        parser_denominator_receiving_results_out is not None
+        and type(parser_denominator_receiving_results_out) is not list
+    ):
+        raise TypeError(
+            "parser_denominator_receiving_results_out must be exactly list"
+        )
     amendment_id = process_call.amendment_id
     amendment_edge_kind = process_call.amendment_edge_kind
     state = process_call.state
@@ -1600,6 +1628,16 @@ def process_muutoslaki_resolved(
     parent_id = process_call.parent_id
     source_formula_request = process_call.source_formula_occurrence_request
     source_formula_sink = process_call.source_formula_occurrence_sink
+    if (
+        parser_denominator_receiving_results_out is not None
+        and source_formula_sink is not None
+        and parser_denominator_receiving_results_out
+        is source_formula_sink.output
+    ):
+        raise ValueError(
+            "FI_PARSER_DENOMINATOR_RECEIVING_SINK_ALIAS: "
+            "receiving results require an independent process-local list"
+        )
     if source_formula_request is not None and source_formula_sink is not None:
         validate_finland_source_formula_occurrence_request(source_formula_request)
         source_formula_sink.seed(source_formula_request)
@@ -2709,6 +2747,11 @@ def process_muutoslaki_resolved(
         acquired.source_formula_observer_failure
     )
     source_model = acquired.source_model
+    acquired_source_bytes = source_model.source_bytes
+    if type(acquired_source_bytes) is not bytes:
+        raise TypeError(
+            "acquired Finland source model must retain exact source bytes"
+        )
     if source_witness_projections_out is not None:
         source_witness_projections_out.append(
             acquired.source_witness_projection
@@ -2967,10 +3010,80 @@ def process_muutoslaki_resolved(
         parent_id=parent_id,
         amendment_id=amendment_id,
     )
+    received_denominator = (
+        canonical_parse_result.source_expression_denominator
+    )
+    if type(received_denominator) is SourceExpressionDenominatorAccount:
+        emitted_denominator_check = check_source_expression_denominator(
+            received_denominator,
+            parser_input_text=johto,
+        )
+    elif type(received_denominator) is SourceExpressionDenominatorAbsence:
+        emitted_denominator_check = (
+            FinlandParserDenominatorAccountCheckUnavailable
+            .RECEIVED_TYPED_ABSENCE
+        )
+    else:
+        raise TypeError(
+            "parse-result denominator is outside the accepted closed union"
+        )
+    parser_evidence = canonical_parse_result.parser_evidence
+    if type(parser_evidence) is ClauseParserEvidenceTape:
+        normalized_parser_text: str | None = parser_evidence.parser_text
+        parser_tokens = parser_evidence.parser_tokens
+        normalization_rule_ids = parser_evidence.normalization_rule_ids
+    else:
+        normalized_parser_text = None
+        parser_tokens = None
+        normalization_rule_ids = None
+    parser_denominator_receiving_relation = (
+        build_finland_parser_denominator_receiving_relation(
+            raw_source_bytes=acquired_source_bytes,
+            acquired_clause_text=johto,
+            acquisition_raw_clause_text=(
+                acquisition.decision.chosen_operative_text
+            ),
+            acquisition_preamble_text=acquisition.preamble_text,
+            acquisition_selected_lane=acquisition.decision.selected_lane,
+            selection=acquired.operative_clause_selection,
+            received_denominator=received_denominator,
+            parse_result=canonical_parse_result,
+            emitted_account_check=emitted_denominator_check,
+            affecting_work_id=amendment_id,
+            affected_work_id=parent_id,
+        )
+    )
+    parser_denominator_receiving_result = (
+        check_finland_parser_denominator_receiving(
+            parser_denominator_receiving_relation,
+            raw_source_bytes=acquired_source_bytes,
+            acquired_clause_text=johto,
+            acquisition_raw_clause_text=(
+                acquisition.decision.chosen_operative_text
+            ),
+            acquisition_preamble_text=acquisition.preamble_text,
+            acquisition_selected_lane=acquisition.decision.selected_lane,
+            selection=acquired.operative_clause_selection,
+            received_denominator=received_denominator,
+            parser_input_text=canonical_parse_result.parser_input_text,
+            normalized_parser_text=normalized_parser_text,
+            parser_tokens=parser_tokens,
+            normalization_rule_ids=normalization_rule_ids,
+            emitted_account_check=emitted_denominator_check,
+            affecting_work_id=amendment_id,
+            affected_work_id=parent_id,
+        )
+    )
+    if parser_denominator_receiving_results_out is not None:
+        parser_denominator_receiving_results_out.append(
+            parser_denominator_receiving_result
+        )
     if (
         source_formula_request_for_route is not None
         and source_formula_sink is not None
         and source_formula_observer_failure is None
+        and type(acquired.operative_clause_selection)
+        is FinlandOperativeClauseSelection
     ):
         observe_finland_source_formula_occurrence_into_sink(
             request=source_formula_request_for_route,
@@ -2999,6 +3112,8 @@ def process_muutoslaki_resolved(
         if (
             formula_account_for_route.disposition
             is FinlandPhysicalOccurrenceDisposition.VERIFIED
+            and type(acquired.operative_clause_selection)
+            is FinlandOperativeClauseSelection
         ):
             from lawvm.finland.amendment_member_effect import (
                 member_effect_compile_inputs_from_formula_products,

@@ -1472,6 +1472,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # parse_clause call, and its independent reconstruction checker.
         "test_fi_source_expression_denominator.py",
         "test_fi_source_expression_denominator_check.py",
+        # Process-edge binding of that denominator to the acquired clause,
+        # acquisition selection, and independently supplied work pair.
+        "test_fi_parser_denominator_receiving.py",
+        "test_fi_parser_denominator_receiving_check.py",
         "test_fi_johtolause_api.py",
         "test_fi_lower_*.py",
         "test_fi_normalize.py",

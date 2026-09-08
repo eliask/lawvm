@@ -30,6 +30,9 @@ from lawvm.finland.metadata import (
     FinlandOperativeClauseSelection,
     get_johtolause_source_selection,
 )
+from lawvm.finland.parser_denominator_receiving import (
+    FinlandParserDenominatorSelectionUnavailable,
+)
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaObserverFailure,
     validate_finland_source_formula_occurrence_request,
@@ -375,8 +378,11 @@ class ProcessAcquisitionResult:
     acquisition: AmendmentAcquisitionResult
     used_preamble_body_fallback: bool
     sec1_text: str
+    operative_clause_selection: (
+        FinlandOperativeClauseSelection
+        | FinlandParserDenominatorSelectionUnavailable
+    )
     source_anchor: "SourceAnchor | None" = None
-    operative_clause_selection: FinlandOperativeClauseSelection | None = None
     source_formula_observer_failure: FinlandSourceFormulaObserverFailure | None = None
 
 
@@ -418,13 +424,22 @@ class ProcessAcquisitionContext:
         )
         muutos_tree = etree.fromstring(xml_bytes)
         source_formula_observer_failure: FinlandSourceFormulaObserverFailure | None = None
-        operative_clause_selection: FinlandOperativeClauseSelection | None = None
-        if self.source_formula_occurrence_request is not None:
-            try:
-                operative_clause_selection = get_johtolause_source_selection(
-                    xml_bytes
+        try:
+            operative_clause_selection = get_johtolause_source_selection(
+                xml_bytes
+            )
+        # This is the maintained acquisition/selector boundary.  Ordinary
+        # processing retains a typed non-positive relation instead of changing
+        # control flow; the explicit request lane keeps its existing observer
+        # failure projection below.
+        # lawvm-failloud: selector failures remain typed and observable.
+        except Exception as error:
+            operative_clause_selection = (
+                FinlandParserDenominatorSelectionUnavailable.from_exception(
+                    error
                 )
-            except Exception as error:
+            )
+            if self.source_formula_occurrence_request is not None:
                 source_formula_observer_failure = (
                     FinlandSourceFormulaObserverFailure.from_exception(
                         boundary="selector",
