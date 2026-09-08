@@ -15,6 +15,7 @@ from typing import ClassVar, final
 
 from lxml import etree
 
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.source_expression_denominator import (
     SourceExpressionDenominatorAbsence,
@@ -630,7 +631,7 @@ def _guard_selection(
             ),
         )
     try:
-        root = etree.fromstring(raw_source_bytes)
+        root = parse_corpus_xml(raw_source_bytes)
         source_profile = _selection_source_profile(
             root,
             acquisition_preamble_text=acquisition_preamble_text,
