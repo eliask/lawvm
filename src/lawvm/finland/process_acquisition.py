@@ -35,6 +35,7 @@ from lawvm.finland.parser_denominator_receiving import (
 )
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaObserverFailure,
+    bounded_exception_type_and_message,
     validate_finland_source_formula_occurrence_request,
 )
 from lawvm.finland.corrigendum import (
@@ -434,16 +435,21 @@ class ProcessAcquisitionContext:
         # failure projection below.
         # lawvm-failloud: selector failures remain typed and observable.
         except Exception as error:
+            exception_type, exception_message = (
+                bounded_exception_type_and_message(error)
+            )
             operative_clause_selection = (
-                FinlandParserDenominatorSelectionUnavailable.from_exception(
-                    error
+                FinlandParserDenominatorSelectionUnavailable.from_diagnostic(
+                    exception_type=exception_type,
+                    detail=exception_message,
                 )
             )
             if self.source_formula_occurrence_request is not None:
                 source_formula_observer_failure = (
-                    FinlandSourceFormulaObserverFailure.from_exception(
+                    FinlandSourceFormulaObserverFailure(
                         boundary="selector",
-                        error=error,
+                        exception_type=exception_type,
+                        exception_message=exception_message,
                     )
                 )
         payload_tree: etree._Element | None = None

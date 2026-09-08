@@ -169,6 +169,7 @@ from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
 from lawvm.finland.parser_denominator_receiving import (
     FinlandParserDenominatorAccountCheckUnavailable,
     build_finland_parser_denominator_receiving_relation,
+    retain_finland_parser_denominator_emitted_account_check,
 )
 from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingResult,
@@ -3014,9 +3015,13 @@ def process_muutoslaki_resolved(
         canonical_parse_result.source_expression_denominator
     )
     if type(received_denominator) is SourceExpressionDenominatorAccount:
-        emitted_denominator_check = check_source_expression_denominator(
-            received_denominator,
-            parser_input_text=johto,
+        emitted_denominator_check = (
+            retain_finland_parser_denominator_emitted_account_check(
+                check_source_expression_denominator(
+                    received_denominator,
+                    parser_input_text=johto,
+                )
+            )
         )
     elif type(received_denominator) is SourceExpressionDenominatorAbsence:
         emitted_denominator_check = (

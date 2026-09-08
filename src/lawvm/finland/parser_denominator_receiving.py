@@ -74,7 +74,6 @@ FINLAND_PARSER_DENOMINATOR_RECEIVING_SELECTOR_ID = (
 _PARSE_FACTS_DOMAIN = "fi.parser_denominator_receiving.parse_facts.v1"
 _TOKEN_SPAN_DOMAIN = "fi.parser_denominator_receiving.token_spans.v1"
 _RELATION_DOMAIN = "fi.parser_denominator_receiving.relation.v1"
-_MAX_TEXT_CHARS = 100_000
 _MAX_DETAIL_CHARS = 400
 _HEX_DIGITS = frozenset("0123456789abcdef")
 
@@ -84,12 +83,14 @@ def _require_text(
     *,
     field_name: str,
     allow_empty: bool = False,
-    maximum: int = _MAX_TEXT_CHARS,
+    maximum: int | None = None,
 ) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
-    if (not allow_empty and not value) or len(value) > maximum:
-        raise ValueError(f"{field_name} must be bounded text")
+    if not allow_empty and not value:
+        raise ValueError(f"{field_name} must be non-empty text")
+    if maximum is not None and len(value) > maximum:
+        raise ValueError(f"{field_name} must be at most {maximum} characters")
     return value
 
 
@@ -188,7 +189,23 @@ class FinlandParserDenominatorSelectionUnavailable:
         # non-positive selector result.
         # lawvm-failloud: the exception species remains available.
         except BaseException:
-            detail = "<exception formatting failed>"
+            detail = ""
+        return cls.from_diagnostic(
+            exception_type=exception_type,
+            detail=detail,
+        )
+
+    @classmethod
+    def from_diagnostic(
+        cls,
+        *,
+        exception_type: str,
+        detail: str,
+    ) -> "FinlandParserDenominatorSelectionUnavailable":
+        """Project one already-formatted selector diagnostic."""
+
+        if type(exception_type) is not str or not exception_type.strip():
+            exception_type = BaseException.__name__
         if type(detail) is not str or not detail.strip():
             detail = "<no exception message>"
         return cls(
@@ -282,12 +299,10 @@ class FinlandParserDenominatorTokenSpan:
             self.text,
             field_name="parser token text",
             allow_empty=True,
-            maximum=2_000,
         )
         _require_text(
             self.category,
             field_name="parser token category",
-            maximum=200,
         )
         if type(self.char_start) is not int or type(self.char_end) is not int:
             raise TypeError("parser token character offsets must be exact ints")
@@ -337,7 +352,6 @@ class FinlandParserDenominatorParseFacts:
             _require_text(
                 rule_id,
                 field_name=f"normalization_rule_ids[{index}]",
-                maximum=300,
             )
         if type(self.received_kind) is not FinlandParserDenominatorReceivedKind:
             raise TypeError("received denominator kind must be exactly typed")
@@ -420,6 +434,8 @@ class FinlandParserDenominatorAccountCheckUnavailable(Enum):
     """Typed account-check disposition for a parse-result denominator absence."""
 
     RECEIVED_TYPED_ABSENCE = "received_typed_absence"
+    EMITTED_RESULT_MISSING = "emitted_result_missing"
+    EMITTED_RESULT_SCALAR = "emitted_result_scalar"
 
 
 type FinlandParserDenominatorReceived = (
@@ -431,6 +447,42 @@ type FinlandParserDenominatorEmittedAccountCheck = (
     | SourceExpressionDenominatorDisagreement
     | FinlandParserDenominatorAccountCheckUnavailable
 )
+type FinlandParserDenominatorObservedAccountCheckReturn = (
+    FinlandParserDenominatorEmittedAccountCheck
+    | None
+    | bool
+    | int
+    | float
+    | complex
+    | str
+    | bytes
+)
+
+
+def retain_finland_parser_denominator_emitted_account_check(
+    result: FinlandParserDenominatorObservedAccountCheckReturn,
+) -> FinlandParserDenominatorEmittedAccountCheck:
+    """Narrow one checker return into the closed receiving channel."""
+
+    if type(result) is SourceExpressionDenominatorAgreement:
+        return result
+    if type(result) is SourceExpressionDenominatorDisagreement:
+        return result
+    if type(result) is FinlandParserDenominatorAccountCheckUnavailable:
+        return result
+    if result is None:
+        return (
+            FinlandParserDenominatorAccountCheckUnavailable
+            .EMITTED_RESULT_MISSING
+        )
+    if type(result) in (bool, int, float, complex, str, bytes):
+        return (
+            FinlandParserDenominatorAccountCheckUnavailable
+            .EMITTED_RESULT_SCALAR
+        )
+    raise TypeError(
+        "emitted account checker returned an unsupported non-scalar result"
+    )
 
 
 def snapshot_finland_parser_denominator_parse_result(
@@ -709,7 +761,6 @@ class FinlandParserDenominatorReceivingRelation:
             self.acquisition_selected_lane,
             field_name="receiving acquisition_selected_lane",
             allow_empty=True,
-            maximum=200,
         )
         finland_parser_denominator_selection_disposition(self.selection)
         if type(self.received_denominator) not in (
@@ -726,12 +777,10 @@ class FinlandParserDenominatorReceivingRelation:
         _require_text(
             self.affecting_work_id,
             field_name="receiving affecting_work_id",
-            maximum=200,
         )
         _require_text(
             self.affected_work_id,
             field_name="receiving affected_work_id",
-            maximum=200,
         )
         object.__setattr__(
             self,

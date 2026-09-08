@@ -76,6 +76,19 @@ _WITHHELD_XML = b"""\
 </akomaNtoso>
 """
 Code = FinlandParserDenominatorReceivingDisagreementCode
+_CHECKER_FORBIDDEN_CALLS = frozenset(
+    {
+        "SourceExpressionDenominatorRecorder",
+        "SourceExpressionParseObserver",
+        "build_finland_parser_denominator_receiving_relation",
+        "get_johtolause_source_selection",
+        "parse_clause",
+        "prepare_clause_parser_evidence",
+        "process_muutoslaki",
+        "process_muutoslaki_resolved",
+        "snapshot_finland_parser_denominator_parse_result",
+    }
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -627,17 +640,8 @@ print(relation.relation_root)
     assert len(set(outputs)) == 1
 
 
-def test_checker_ast_cannot_reenter_producers_or_process() -> None:
-    tree = ast.parse(Path(checker.__file__).read_text(encoding="utf-8"))
-    forbidden_calls = {
-        "build_finland_parser_denominator_receiving_relation",
-        "get_johtolause_source_selection",
-        "parse_clause",
-        "prepare_clause_parser_evidence",
-        "process_muutoslaki",
-        "process_muutoslaki_resolved",
-        "snapshot_finland_parser_denominator_parse_result",
-    }
+def _called_symbols(source: str) -> set[str]:
+    tree = ast.parse(source)
     calls = {
         (
             node.func.id
@@ -649,7 +653,31 @@ def test_checker_ast_cannot_reenter_producers_or_process() -> None:
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
     }
-    assert calls.isdisjoint(forbidden_calls)
+    return calls
+
+
+def test_checker_ast_cannot_reenter_producers_or_process() -> None:
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    assert _called_symbols(source).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
+
+
+@pytest.mark.parametrize(
+    "forbidden_call",
+    sorted(_CHECKER_FORBIDDEN_CALLS),
+)
+def test_checker_ast_pin_recognizes_each_named_owner(
+    forbidden_call: str,
+) -> None:
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = (
+        source
+        + "\n\ndef synthetic_independence_escape() -> None:\n"
+        + f"    {forbidden_call}()\n"
+    )
+    assert (
+        _called_symbols(candidate) & _CHECKER_FORBIDDEN_CALLS
+        == {forbidden_call}
+    )
 
 
 def test_new_modules_have_no_decision_or_operation_symbols() -> None:

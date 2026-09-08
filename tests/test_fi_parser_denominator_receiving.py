@@ -3,12 +3,15 @@
 import copy
 import dataclasses
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 import pytest
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import PhaseResult
+from lawvm.core.source_read_result import SourceReadProduced
+from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import StageResult
 from lawvm.finland import process_acquisition, process_pipeline
 from lawvm.finland.apply_events import ApplyMutationEvent
@@ -23,6 +26,7 @@ from lawvm.finland.johtolause.source_expression_denominator import (
 )
 from lawvm.finland.johtolause.source_expression_denominator_check import (
     SourceExpressionDenominatorAgreement,
+    SourceExpressionDenominatorDisagreement,
 )
 from lawvm.finland.metadata import (
     FinlandOperativeClauseSelection,
@@ -30,8 +34,12 @@ from lawvm.finland.metadata import (
 )
 from lawvm.finland.ops import FailedOp, ResolvedOp
 from lawvm.finland.parser_denominator_receiving import (
+    FinlandParserDenominatorAccountCheckUnavailable,
+    FinlandParserDenominatorParseFacts,
     FinlandParserDenominatorSelectionDisposition,
     FinlandParserDenominatorSelectionUnavailable,
+    retain_finland_parser_denominator_emitted_account_check,
+    snapshot_finland_parser_denominator_parse_result,
 )
 from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
@@ -187,6 +195,85 @@ def test_request_free_real_process_joins_selected_clause_account_and_work_pair(
     assert selection.block_xml_path
 
 
+def test_parse_snapshot_preserves_input_at_the_previous_text_boundary() -> None:
+    prefix = "muutetaan"
+    suffix = "3 §"
+    text = prefix + " " * (100_000 - len(prefix) - len(suffix)) + suffix
+    assert len(text) == 100_000
+    parsed = parse_clause(text)
+    facts = snapshot_finland_parser_denominator_parse_result(parsed)
+    assert type(facts) is FinlandParserDenominatorParseFacts
+    assert facts.parser_input_text == text
+    assert facts.normalized_parser_text == "muutetaan 3 §"
+
+
+def test_long_parser_input_preserves_ordinary_process_and_total_receiving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus = get_corpus()
+    original_read = corpus.read_source_staged
+    original_bytes = corpus.read_source("2026/87")
+    assert original_bytes is not None
+    changed_bytes = original_bytes.replace(
+        b"muutetaan",
+        b"muutetaan" + b" " * 100_001,
+        1,
+    )
+    assert changed_bytes != original_bytes
+
+    def read_with_long_parser_input(source_id: str):
+        staged = original_read(source_id)
+        if source_id != "2026/87":
+            return staged
+        assert type(staged.value) is SourceReadProduced
+        assert len(staged.evidence.witnesses) == 1
+        witness = staged.evidence.witnesses[0]
+        assert type(witness) is SourceWitness
+        assert type(witness.digest) is DigestWitness
+        changed_witness = dataclasses.replace(
+            witness,
+            digest=dataclasses.replace(
+                witness.digest,
+                digest=hashlib.sha256(changed_bytes).hexdigest(),
+            ),
+        )
+        return dataclasses.replace(
+            staged,
+            value=SourceReadProduced(data=changed_bytes),
+            account=dataclasses.replace(
+                staged.account,
+                evidence=dataclasses.replace(
+                    staged.evidence,
+                    witnesses=(changed_witness,),
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(
+        corpus,
+        "read_source_staged",
+        read_with_long_parser_input,
+    )
+    run = _run_process("2026/87", "2023/127")
+    assert type(run.surface.result) is PhaseResult
+    assert len(run.receiving) == 1
+    joined = run.receiving[0]
+    assert type(joined) is FinlandParserDenominatorReceivingAgreement
+    assert (
+        joined.selection_disposition
+        is FinlandParserDenominatorSelectionDisposition.SELECTED
+    )
+    parse_facts = joined.relation.parse_facts
+    assert type(parse_facts) is FinlandParserDenominatorParseFacts
+    assert len(parse_facts.parser_input_text) == 100_128
+    assert (
+        parse_facts.parser_input_text
+        == joined.relation.acquired_clause_text
+    )
+    assert len(parse_facts.normalized_parser_text) < 100_000
+    assert parse_facts.normalized_parser_text.startswith("muutetaan ")
+
+
 @pytest.mark.parametrize(
     ("amendment_id", "parent_id"),
     (("2026/87", "2023/127"), ("2026/100", "2024/716")),
@@ -300,11 +387,87 @@ def test_selector_failure_is_typed_nonpositive_and_preserves_request_observer(
         assert (
             joined.relation.selection.exception_type == "RuntimeError"
         )
+        assert (
+            joined.relation.selection.detail
+            == "synthetic selector boundary failure"
+        )
     assert request_free.formula_results == ()
     assert len(requested.formula_results) == 1
     assert (
         "synthetic selector boundary failure"
         in requested.formula_results[0].account.detail
+    )
+
+
+class _StatefulSelectorError(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__()
+        self.format_count = 0
+
+    def __str__(self) -> str:
+        self.format_count += 1
+        return f"selector error {self.format_count}"
+
+
+def test_selector_failure_is_formatted_once_for_both_observers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = _StatefulSelectorError()
+
+    def fail_selector(_raw: bytes) -> FinlandOperativeClauseSelection:
+        raise error
+
+    monkeypatch.setattr(
+        process_acquisition,
+        "get_johtolause_source_selection",
+        fail_selector,
+    )
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        request_present=True,
+    )
+    joined = run.receiving[0]
+    assert type(joined) is FinlandParserDenominatorReceivingAgreement
+    selection = joined.relation.selection
+    assert type(selection) is FinlandParserDenominatorSelectionUnavailable
+    assert error.format_count == 1
+    assert selection.detail == "selector error 1"
+    assert run.formula_results[0].account.detail == (
+        "FI_SOURCE_FORMULA_SELECTOR_FAILURE: "
+        "_StatefulSelectorError: selector error 1"
+    )
+
+
+class _HostileSelectorFormattingError(RuntimeError):
+    def __str__(self) -> str:
+        raise ValueError("hostile selector formatting")
+
+
+def test_hostile_selector_formatting_preserves_both_typed_observers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_selector(_raw: bytes) -> FinlandOperativeClauseSelection:
+        raise _HostileSelectorFormattingError()
+
+    monkeypatch.setattr(
+        process_acquisition,
+        "get_johtolause_source_selection",
+        fail_selector,
+    )
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        request_present=True,
+    )
+    joined = run.receiving[0]
+    assert type(joined) is FinlandParserDenominatorReceivingAgreement
+    selection = joined.relation.selection
+    assert type(selection) is FinlandParserDenominatorSelectionUnavailable
+    assert selection.detail == "<no exception message>"
+    assert run.formula_results[0].account.detail == (
+        "FI_SOURCE_FORMULA_SELECTOR_FAILURE: "
+        "_HostileSelectorFormattingError: <no exception message>"
     )
 
 
@@ -525,6 +688,94 @@ def test_substituted_emitted_account_checker_result_is_detected(
     assert _codes(result) == (
         FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK,
     )
+
+
+@pytest.mark.parametrize(
+    ("replacement", "expected_disposition"),
+    (
+        (
+            None,
+            FinlandParserDenominatorAccountCheckUnavailable
+            .EMITTED_RESULT_MISSING,
+        ),
+        (
+            True,
+            FinlandParserDenominatorAccountCheckUnavailable
+            .EMITTED_RESULT_SCALAR,
+        ),
+    ),
+)
+def test_missing_or_scalar_emitted_check_uses_typed_receiving_failure(
+    replacement: object,
+    expected_disposition: FinlandParserDenominatorAccountCheckUnavailable,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = _run_process("2026/87", "2023/127")
+
+    def substitute_check(*_args: Any, **_kwargs: Any) -> object:
+        return replacement
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_source_expression_denominator",
+        substitute_check,
+    )
+    run = _run_process("2026/87", "2023/127")
+    assert run.surface == baseline.surface
+    assert len(run.receiving) == 1
+    result = run.receiving[0]
+    assert _codes(result) == (
+        FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK,
+    )
+    assert type(result) is FinlandParserDenominatorReceivingDisagreement
+    assert result.relation is not None
+    assert result.relation.emitted_account_check is expected_disposition
+
+
+def test_typed_emitted_check_disagreement_remains_in_receiving_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = _run_process("2026/87", "2023/127")
+    original_check = process_pipeline.check_source_expression_denominator
+    emitted: list[SourceExpressionDenominatorDisagreement] = []
+
+    def substitute_check(
+        account: SourceExpressionDenominatorAccount,
+        *,
+        parser_input_text: str,
+    ) -> SourceExpressionDenominatorDisagreement:
+        result = original_check(
+            account,
+            parser_input_text=parser_input_text + " mismatch",
+        )
+        assert type(result) is SourceExpressionDenominatorDisagreement
+        emitted.append(result)
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_source_expression_denominator",
+        substitute_check,
+    )
+    run = _run_process("2026/87", "2023/127")
+    assert run.surface == baseline.surface
+    result = run.receiving[0]
+    assert _codes(result) == (
+        FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK,
+    )
+    assert type(result) is FinlandParserDenominatorReceivingDisagreement
+    assert result.relation is not None
+    assert result.relation.emitted_account_check is emitted[0]
+
+
+def test_emitted_check_postcondition_rejects_non_scalar_objects() -> None:
+    with pytest.raises(
+        TypeError,
+        match="unsupported non-scalar result",
+    ):
+        retain_finland_parser_denominator_emitted_account_check(
+            object(),  # ty: ignore[invalid-argument-type]
+        )
 
 
 def test_receiving_capture_requires_an_exact_list() -> None:
