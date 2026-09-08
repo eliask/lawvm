@@ -79,6 +79,7 @@ from lawvm.finland.checked_transition_history_ingress import (
     FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID,
     FinlandCheckedTransitionHistoryIngressInput,
     FinlandCheckedTransitionOutcomeBodies,
+    FinlandPlanOccurrenceIdentity,
 )
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
@@ -286,6 +287,15 @@ def _fail(
 
 
 _C = FinlandCheckedTransitionHistoryIngressDisagreementCode
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _IndexedExpectedMember:
+    """One produced plan member with the index that selects its W2C outcome."""
+
+    member_index: int
+    member: FinlandActualEnactedFixedDatePlanMember
 
 
 @final
@@ -574,14 +584,14 @@ def _check_private_sequence_and_checkpoints(
 
 def _compiled_occurrence(
     ingress: FinlandCheckedTransitionHistoryIngressInput,
-    key: tuple[str, str],
+    key: FinlandPlanOccurrenceIdentity,
 ) -> FinlandCompiledExactSectionReplaceOccurrence:
     matches = tuple(
         terminal.occurrence
         for terminal in ingress.checked_handoff.account.member_terminals
         if type(terminal) is CompiledExactSectionReplace
-        and terminal.occurrence.occurrence_id == key[0]
-        and terminal.occurrence.construction.replace_action_root == key[1]
+        and terminal.occurrence.occurrence_id == key.occurrence_id
+        and terminal.occurrence.construction.replace_action_root == key.replace_action_root
     )
     if len(matches) != 1:
         raise _fail(_C.JOIN, "checked_handoff", "positive occurrence does not join exactly one compiled occurrence")
@@ -638,18 +648,30 @@ def _expected_units(
     closed = plan.closed_input
     product = plan.product
     request = ingress.checked_handoff.account.source_population.request
-    relations: dict[tuple[str, str], FinlandActualEnactedFixedDateOccurrenceRelation] = {}
+    relations: dict[
+        FinlandPlanOccurrenceIdentity, FinlandActualEnactedFixedDateOccurrenceRelation
+    ] = {}
     for relation in closed.relations:
-        key = (relation.terminal.occurrence_id, relation.terminal.replace_action_root)
+        key = FinlandPlanOccurrenceIdentity(
+            occurrence_id=relation.terminal.occurrence_id,
+            replace_action_root=relation.terminal.replace_action_root,
+        )
         if key in relations:
             raise _fail(_C.DENOMINATOR, "checked_plan.closed_input.relations", "duplicate relation")
         relations[key] = relation
-    members: dict[tuple[str, str], tuple[int, FinlandActualEnactedFixedDatePlanMember]] = {}
+    members: dict[
+        FinlandPlanOccurrenceIdentity, _IndexedExpectedMember
+    ] = {}
     plan_value_root: str | None = None
     if type(product) is Produced:
         plan_value_root = product.plan.plan_value_root
         for index, member in enumerate(product.plan.members):
-            members[(member.occurrence_id, member.replace_action_root)] = (index, member)
+            members[
+                FinlandPlanOccurrenceIdentity(
+                    occurrence_id=member.occurrence_id,
+                    replace_action_root=member.replace_action_root,
+                )
+            ] = _IndexedExpectedMember(member_index=index, member=member)
     outer_reason: str | None = None
     if type(product) is PlanUnavailable or type(product) is PlanContradicted:
         outer_reason = product.account.result_reason.value
@@ -704,7 +726,10 @@ def _expected_units(
         if owner is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE:
             if row.owner_ref is None or row.source_member_order is None:
                 raise _fail(_C.DENOMINATOR, "input_crosswalk", "positive row lacks owner or order")
-            key = (row.input_ref, row.owner_ref)
+            key = FinlandPlanOccurrenceIdentity(
+                occurrence_id=row.input_ref,
+                replace_action_root=row.owner_ref,
+            )
             relation = relations.get(key)
             if relation is None:
                 raise _fail(_C.JOIN, "input_crosswalk", "positive row has no relation")
@@ -746,7 +771,7 @@ def _expected_units(
                     continue
                 if bodies is None or sequence is None or plan_value_root is None:
                     raise _fail(_C.JOIN, "transition_bodies", "produced member lacks W2C bodies")
-                index, member = planned
+                index, member = planned.member_index, planned.member
                 joined_members += 1
                 computations = bodies.checked_population.population.computations
                 dispositions = bodies.consumer_result.dispositions

@@ -275,15 +275,55 @@ def produced_plan_requires_transition_bodies(
     return type(product) is Produced and bool(product.plan.members)
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandPlanOccurrenceIdentity:
+    """Joins one compiled occurrence, its W2B relation and its plan member.
+
+    Both fields are independent identity values and both participate in the
+    join; their order carries meaning, so this is a named carrier rather than
+    a positional pair (``AGENTS.md`` 1.9, ``PY-110``).
+    """
+
+    occurrence_id: str
+    replace_action_root: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _IndexedPlanMember:
+    """One produced plan member with the index that selects its W2C outcome."""
+
+    member_index: int
+    member: FinlandActualEnactedFixedDatePlanMember
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _JoinedOutcome:
+    """The checked disposition and computation of one plan member."""
+
+    disposition: FinlandStructuralReplaceDisposition
+    computation: FinlandStructuralReplaceTransitionComputation
+
+
 def _compiled_occurrences_by_identity(
     checked_handoff: FinlandCheckedCompiledExactSectionReplace,
-) -> dict[tuple[str, str], FinlandCompiledExactSectionReplaceOccurrence]:
-    occurrences: dict[tuple[str, str], FinlandCompiledExactSectionReplaceOccurrence] = {}
+) -> dict[FinlandPlanOccurrenceIdentity, FinlandCompiledExactSectionReplaceOccurrence]:
+    occurrences: dict[
+        FinlandPlanOccurrenceIdentity, FinlandCompiledExactSectionReplaceOccurrence
+    ] = {}
     for terminal in checked_handoff.account.member_terminals:
         if type(terminal) is not CompiledExactSectionReplace:
             continue
         occurrence = terminal.occurrence
-        key = (occurrence.occurrence_id, occurrence.construction.replace_action_root)
+        key = FinlandPlanOccurrenceIdentity(
+            occurrence_id=occurrence.occurrence_id,
+            replace_action_root=occurrence.construction.replace_action_root,
+        )
         if key in occurrences:
             raise ValueError("checked W2A account carries a duplicate positive occurrence")
         occurrences[key] = occurrence
@@ -292,10 +332,15 @@ def _compiled_occurrences_by_identity(
 
 def _relations_by_identity(
     checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
-) -> dict[tuple[str, str], FinlandActualEnactedFixedDateOccurrenceRelation]:
-    relations: dict[tuple[str, str], FinlandActualEnactedFixedDateOccurrenceRelation] = {}
+) -> dict[FinlandPlanOccurrenceIdentity, FinlandActualEnactedFixedDateOccurrenceRelation]:
+    relations: dict[
+        FinlandPlanOccurrenceIdentity, FinlandActualEnactedFixedDateOccurrenceRelation
+    ] = {}
     for relation in checked_plan.closed_input.relations:
-        key = (relation.terminal.occurrence_id, relation.terminal.replace_action_root)
+        key = FinlandPlanOccurrenceIdentity(
+            occurrence_id=relation.terminal.occurrence_id,
+            replace_action_root=relation.terminal.replace_action_root,
+        )
         if key in relations:
             raise ValueError("checked W2B closed input carries a duplicate relation")
         relations[key] = relation
@@ -304,16 +349,19 @@ def _relations_by_identity(
 
 def _plan_members_by_identity(
     checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
-) -> dict[tuple[str, str], tuple[int, FinlandActualEnactedFixedDatePlanMember]]:
+) -> dict[FinlandPlanOccurrenceIdentity, _IndexedPlanMember]:
     product = checked_plan.product
     if type(product) is not Produced:
         return {}
-    members: dict[tuple[str, str], tuple[int, FinlandActualEnactedFixedDatePlanMember]] = {}
+    members: dict[FinlandPlanOccurrenceIdentity, _IndexedPlanMember] = {}
     for index, member in enumerate(product.plan.members):
-        key = (member.occurrence_id, member.replace_action_root)
+        key = FinlandPlanOccurrenceIdentity(
+            occurrence_id=member.occurrence_id,
+            replace_action_root=member.replace_action_root,
+        )
         if key in members:
             raise ValueError("checked W2B plan carries a duplicate member")
-        members[key] = (index, member)
+        members[key] = _IndexedPlanMember(member_index=index, member=member)
     return members
 
 
@@ -397,7 +445,7 @@ def _disposition_for_member(
     bodies: FinlandCheckedTransitionOutcomeBodies,
     member_index: int,
     member: FinlandActualEnactedFixedDatePlanMember,
-) -> tuple[FinlandStructuralReplaceDisposition, FinlandStructuralReplaceTransitionComputation]:
+) -> _JoinedOutcome:
     dispositions = bodies.consumer_result.dispositions
     computations = bodies.checked_population.population.computations
     if member_index >= len(dispositions) or member_index >= len(computations):
@@ -408,7 +456,7 @@ def _disposition_for_member(
         raise ValueError("W2C disposition does not join the produced plan member")
     if computation.subject != disposition.subject:
         raise ValueError("W2C computation does not join its disposition subject")
-    return disposition, computation
+    return _JoinedOutcome(disposition=disposition, computation=computation)
 
 
 def _check_landed_content(
@@ -813,7 +861,10 @@ def adapt_finland_checked_transitions_to_history_input(
         if owner is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE:
             if row.owner_ref is None:
                 raise ValueError("positive crosswalk row lacks its action root")
-            key = (row.input_ref, row.owner_ref)
+            key = FinlandPlanOccurrenceIdentity(
+                occurrence_id=row.input_ref,
+                replace_action_root=row.owner_ref,
+            )
             relation = relations.get(key)
             occurrence = occurrences.get(key)
             if relation is None or occurrence is None:
@@ -833,10 +884,12 @@ def adapt_finland_checked_transitions_to_history_input(
                     continue
                 if bodies is None or plan_value_root is None:
                     raise ValueError("produced plan member lacks the W2C bodies")
-                member_index, member = planned
-                disposition, computation = _disposition_for_member(
-                    bodies, member_index, member
+                member = planned.member
+                joined = _disposition_for_member(
+                    bodies, planned.member_index, member
                 )
+                disposition = joined.disposition
+                computation = joined.computation
                 joined_members += 1
                 if type(disposition) is ReplaceSuccessorInput:
                     member_terminals.append(
