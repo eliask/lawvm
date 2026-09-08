@@ -1,6 +1,7 @@
 """Independent-checker and field-freedom tests for process receiving."""
 
 import ast
+from collections.abc import Callable
 import copy
 import dataclasses
 import os
@@ -640,39 +641,112 @@ print(relation.relation_root)
     assert len(set(outputs)) == 1
 
 
-def _import_bindings(tree: ast.Module) -> dict[str, str]:
-    """Map each locally bound import name back to the symbol it names.
+_SCOPE_STATEMENTS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
-    The checker already binds an accepted checker under a local alias, so a
-    forbidden owner reached through ``import ... as`` is the module's own
-    idiom rather than a contrived escape.  Resolution is exactly the import
-    statements; no other rebinding is analyzed.
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ImportScope:
+    """One lexical scope's import bindings, kept apart by species.
+
+    ``symbols`` are ``from M import X [as y]`` bindings, where the bound
+    name denotes the symbol ``X``.  ``modules`` are ``import M [as y]``
+    bindings, where the bound name denotes a module and only its attribute
+    names can reach an owner.
+
+    This is the whole admitted grammar: import statements resolved in the
+    scope that binds them.  Assignment aliases, star imports, conditional
+    rebinding and dynamic lookup are NOT resolved, and no claim is made
+    that they are unreachable.
     """
 
-    bindings: dict[str, str] = {}
-    for node in ast.walk(tree):
+    symbols: dict[str, str]
+    modules: dict[str, str]
+
+    def resolve_name(self, name: str) -> str:
+        if name in self.symbols:
+            return self.symbols[name]
+        if name in self.modules:
+            return self.modules[name].rsplit(".", 1)[-1]
+        return name
+
+    def shadowed_by(self, inner: "_ImportScope") -> "_ImportScope":
+        symbols = {
+            name: symbol
+            for name, symbol in self.symbols.items()
+            if name not in inner.modules
+        }
+        modules = {
+            name: module
+            for name, module in self.modules.items()
+            if name not in inner.symbols
+        }
+        return _ImportScope(
+            symbols={**symbols, **inner.symbols},
+            modules={**modules, **inner.modules},
+        )
+
+
+def _own_import_scope(body: list[ast.stmt]) -> _ImportScope:
+    """Collect only the imports this scope itself binds."""
+
+    symbols: dict[str, str] = {}
+    modules: dict[str, str] = {}
+    pending: list[ast.AST] = list(body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, _SCOPE_STATEMENTS):
+            continue
         if isinstance(node, ast.ImportFrom):
             for imported in node.names:
-                bindings[imported.asname or imported.name] = imported.name
+                symbols[imported.asname or imported.name] = imported.name
         elif isinstance(node, ast.Import):
             for imported in node.names:
-                bindings[imported.asname or imported.name] = (
-                    imported.name.rsplit(".", 1)[-1]
-                )
-    return bindings
+                modules[imported.asname or imported.name] = imported.name
+        else:
+            pending.extend(ast.iter_child_nodes(node))
+    return _ImportScope(symbols=symbols, modules=modules)
+
+
+def _collect_scope_calls(
+    body: list[ast.stmt],
+    enclosing: _ImportScope,
+    calls: set[str],
+    *,
+    is_class_body: bool = False,
+) -> None:
+    """Resolve calls written directly in one scope, then recurse."""
+
+    scope = enclosing.shadowed_by(_own_import_scope(body))
+    # A method does not see the bindings of the class body that contains it.
+    function_base = enclosing if is_class_body else scope
+    pending: list[ast.AST] = list(body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _collect_scope_calls(node.body, function_base, calls)
+            pending.extend(node.decorator_list)
+            continue
+        if isinstance(node, ast.ClassDef):
+            _collect_scope_calls(node.body, scope, calls, is_class_body=True)
+            pending.extend(node.decorator_list)
+            continue
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                calls.add(scope.resolve_name(node.func.id))
+            elif isinstance(node.func, ast.Attribute):
+                calls.add(node.func.attr)
+        pending.extend(ast.iter_child_nodes(node))
 
 
 def _called_symbols(source: str) -> set[str]:
-    tree = ast.parse(source)
-    bindings = _import_bindings(tree)
+    """Resolve every call in one candidate source to the owner it reaches."""
+
     calls: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        if isinstance(node.func, ast.Name):
-            calls.add(bindings.get(node.func.id, node.func.id))
-        elif isinstance(node.func, ast.Attribute):
-            calls.add(node.func.attr)
+    _collect_scope_calls(
+        ast.parse(source).body,
+        _ImportScope(symbols={}, modules={}),
+        calls,
+    )
     return calls
 
 
@@ -681,45 +755,78 @@ def test_checker_ast_cannot_reenter_producers_or_process() -> None:
     assert _called_symbols(source).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
 
 
+def _module_scope_direct(owner: str) -> str:
+    return f"\n\ndef synthetic_escape() -> None:\n    {owner}()\n"
+
+
+def _module_scope_aliased(owner: str) -> str:
+    return (
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased_owner\n"
+        "\n\ndef synthetic_escape() -> None:\n    _aliased_owner()\n"
+    )
+
+
+def _module_scope_attribute(owner: str) -> str:
+    return (
+        "\n\nimport lawvm.synthetic as _owner_module\n"
+        f"\n\ndef synthetic_escape() -> None:\n    _owner_module.{owner}()\n"
+    )
+
+
+def _function_scope_aliased(owner: str) -> str:
+    return (
+        "\n\ndef synthetic_escape() -> None:\n"
+        f"    from lawvm.synthetic import {owner} as _local\n"
+        "    _local()\n"
+    )
+
+
+def _function_scope_attribute(owner: str) -> str:
+    return (
+        "\n\ndef synthetic_escape() -> None:\n"
+        "    import lawvm.synthetic as _local_module\n"
+        f"    _local_module.{owner}()\n"
+    )
+
+
+def _method_scope_aliased(owner: str) -> str:
+    return (
+        "\n\nclass SyntheticEscape:\n"
+        "    def escape(self) -> None:\n"
+        f"        from lawvm.synthetic import {owner} as _local\n"
+        "        _local()\n"
+    )
+
+
+_PIN_REACHING_SHAPES = (
+    ("module_direct", _module_scope_direct),
+    ("module_aliased", _module_scope_aliased),
+    ("module_attribute", _module_scope_attribute),
+    ("function_aliased", _function_scope_aliased),
+    ("function_attribute", _function_scope_attribute),
+    ("method_aliased", _method_scope_aliased),
+)
+
+
+@pytest.mark.parametrize("forbidden_call", sorted(_CHECKER_FORBIDDEN_CALLS))
 @pytest.mark.parametrize(
-    "forbidden_call",
-    sorted(_CHECKER_FORBIDDEN_CALLS),
+    ("shape_name", "shape"),
+    _PIN_REACHING_SHAPES,
+    ids=[name for name, _ in _PIN_REACHING_SHAPES],
 )
 def test_checker_ast_pin_recognizes_each_named_owner(
     forbidden_call: str,
+    shape_name: str,
+    shape: Callable[[str], str],
 ) -> None:
-    source = Path(checker.__file__).read_text(encoding="utf-8")
-    candidate = (
-        source
-        + "\n\ndef synthetic_independence_escape() -> None:\n"
-        + f"    {forbidden_call}()\n"
-    )
-    assert (
-        _called_symbols(candidate) & _CHECKER_FORBIDDEN_CALLS
-        == {forbidden_call}
-    )
-
-
-@pytest.mark.parametrize(
-    "forbidden_call",
-    sorted(_CHECKER_FORBIDDEN_CALLS),
-)
-def test_checker_ast_pin_resolves_aliased_owner_imports(
-    forbidden_call: str,
-) -> None:
-    """An aliased import must not carry a forbidden owner past the pin."""
+    """Every named owner is rejected through every admitted call shape."""
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
-    candidate = (
-        source
-        + f"\n\nfrom lawvm.synthetic import {forbidden_call} as _aliased_owner\n"
-        + "\n\ndef synthetic_aliased_escape() -> None:\n"
-        + "    _aliased_owner()\n"
-    )
     assert (
-        _called_symbols(candidate) & _CHECKER_FORBIDDEN_CALLS
+        _called_symbols(source + shape(forbidden_call))
+        & _CHECKER_FORBIDDEN_CALLS
         == {forbidden_call}
-    )
+    ), shape_name
 
 
 def test_checker_ast_pin_keeps_local_helper_names_free() -> None:
@@ -731,6 +838,55 @@ def test_checker_ast_pin_keeps_local_helper_names_free() -> None:
         + "\n\nfrom lawvm.synthetic import unrelated_helper as parse_clause\n"
         + "\n\ndef synthetic_local_helper() -> None:\n"
         + "    parse_clause()\n"
+    )
+    assert _called_symbols(candidate).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
+
+
+def test_checker_ast_pin_keeps_reused_local_names_scope_independent() -> None:
+    """A later scope's binding must not mask an earlier scope's owner call.
+
+    Both functions bind the same local name to different symbols. Resolving
+    imports in one module-wide map let the second definition relabel the
+    first, so a genuine producer call passed the pin.
+    """
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = (
+        source
+        + "\n\ndef review_producer_call():\n"
+        + "    from lawvm.finland.johtolause.api import parse_clause as _local\n"
+        + '    return _local("muutetaan 3 §")\n'
+        + "\n\ndef review_local_hash():\n"
+        + "    from lawvm.finland.johtolause.source_expression_denominator"
+        + " import (\n"
+        + "        residual_detail_digest as _local,\n"
+        + "    )\n"
+        + '    return _local("diagnostic")\n'
+    )
+    assert (
+        _called_symbols(candidate) & _CHECKER_FORBIDDEN_CALLS
+        == {"parse_clause"}
+    )
+
+
+def test_checker_ast_pin_keeps_function_local_type_imports_free() -> None:
+    """A function-local type import must not relabel a module-global call.
+
+    The checker calls the accepted account checker under a module-level
+    alias. A helper that binds an unrelated owner to that same local name
+    inside its own scope reaches no producer and must stay free.
+    """
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = (
+        source
+        + "\n\ndef review_is_recording_workspace(candidate: object) -> bool:\n"
+        + "    from lawvm.finland.johtolause.source_expression_denominator"
+        + " import (\n"
+        + "        SourceExpressionDenominatorRecorder"
+        + " as _check_received_denominator,\n"
+        + "    )\n"
+        + "    return type(candidate) is _check_received_denominator\n"
     )
     assert _called_symbols(candidate).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
 
