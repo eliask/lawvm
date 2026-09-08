@@ -77,7 +77,7 @@ _WITHHELD_XML = b"""\
 </akomaNtoso>
 """
 Code = FinlandParserDenominatorReceivingDisagreementCode
-_CHECKER_FORBIDDEN_CALLS = frozenset(
+_CHECKER_RESERVED_OWNER_NAMES = frozenset(
     {
         "SourceExpressionDenominatorRecorder",
         "SourceExpressionParseObserver",
@@ -641,139 +641,89 @@ print(relation.relation_root)
     assert len(set(outputs)) == 1
 
 
-_SCOPE_STATEMENTS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_DYNAMIC_LOOKUP_NAMES = frozenset(
+    {"getattr", "importlib", "import_module", "eval", "exec", "__import__"}
+)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class _ImportScope:
-    """One lexical scope's import bindings, kept apart by species.
+def _mentioned_identifiers(source: str) -> frozenset[str]:
+    """Every identifier one candidate source mentions.
 
-    ``symbols`` are ``from M import X [as y]`` bindings, where the bound
-    name denotes the symbol ``X``.  ``modules`` are ``import M [as y]``
-    bindings, where the bound name denotes a module and only its attribute
-    names can reach an owner.
+    A top-level owner cannot be reached without naming it somewhere: in an
+    import, as a bare name, or as an attribute. Matching mentions rather
+    than call expressions is what makes this pin total over the static
+    grammar. It needs no enumeration of call forms — a decorator, a
+    ``metaclass=`` keyword, a default argument, an annotation, a class
+    base and an ordinary call are all covered by the same rule — and no
+    enumeration of binding forms, since an assignment alias still has to
+    name the owner once to bind it.
 
-    This is the whole admitted grammar: import statements resolved in the
-    scope that binds them.  Assignment aliases, star imports, conditional
-    rebinding and dynamic lookup are NOT resolved, and no claim is made
-    that they are unreachable.
+    The rule is therefore stronger than "does not call": the checker must
+    not NAME any owner, even to compare a type against it. Reaching an
+    owner without naming it requires dynamic lookup, which
+    ``_dynamic_lookup_sites`` reports separately and which this pin does
+    not claim to resolve.
     """
 
-    symbols: dict[str, str]
-    modules: dict[str, str]
-
-    def resolve_name(self, name: str) -> str:
-        if name in self.symbols:
-            return self.symbols[name]
-        if name in self.modules:
-            return self.modules[name].rsplit(".", 1)[-1]
-        return name
-
-    def shadowed_by(self, inner: "_ImportScope") -> "_ImportScope":
-        symbols = {
-            name: symbol
-            for name, symbol in self.symbols.items()
-            if name not in inner.modules
-        }
-        modules = {
-            name: module
-            for name, module in self.modules.items()
-            if name not in inner.symbols
-        }
-        return _ImportScope(
-            symbols={**symbols, **inner.symbols},
-            modules={**modules, **inner.modules},
-        )
+    mentioned: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Name):
+            mentioned.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            mentioned.add(node.attr)
+        elif isinstance(node, ast.alias):
+            mentioned.update(node.name.split("."))
+            if node.asname is not None:
+                mentioned.add(node.asname)
+        elif isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ):
+            mentioned.add(node.name)
+        elif isinstance(node, ast.arg):
+            mentioned.add(node.arg)
+        elif isinstance(node, ast.keyword) and node.arg is not None:
+            mentioned.add(node.arg)
+    return frozenset(mentioned)
 
 
-def _own_import_scope(body: list[ast.stmt]) -> _ImportScope:
-    """Collect only the imports this scope itself binds."""
+def _dynamic_lookup_sites(source: str) -> tuple[str, ...]:
+    """Name every construct that could reach an owner without naming it."""
 
-    symbols: dict[str, str] = {}
-    modules: dict[str, str] = {}
-    pending: list[ast.AST] = list(body)
-    while pending:
-        node = pending.pop()
-        if isinstance(node, _SCOPE_STATEMENTS):
-            continue
-        if isinstance(node, ast.ImportFrom):
-            for imported in node.names:
-                symbols[imported.asname or imported.name] = imported.name
-        elif isinstance(node, ast.Import):
-            for imported in node.names:
-                modules[imported.asname or imported.name] = imported.name
-        else:
-            pending.extend(ast.iter_child_nodes(node))
-    return _ImportScope(symbols=symbols, modules=modules)
-
-
-def _collect_scope_calls(
-    body: list[ast.stmt],
-    enclosing: _ImportScope,
-    calls: set[str],
-    *,
-    is_class_body: bool = False,
-) -> None:
-    """Resolve calls written directly in one scope, then recurse."""
-
-    scope = enclosing.shadowed_by(_own_import_scope(body))
-    # A method does not see the bindings of the class body that contains it.
-    function_base = enclosing if is_class_body else scope
-    pending: list[ast.AST] = list(body)
-    while pending:
-        node = pending.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            _collect_scope_calls(node.body, function_base, calls)
-            pending.extend(node.decorator_list)
-            continue
-        if isinstance(node, ast.ClassDef):
-            _collect_scope_calls(node.body, scope, calls, is_class_body=True)
-            pending.extend(node.decorator_list)
-            continue
-        if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name):
-                calls.add(scope.resolve_name(node.func.id))
-            elif isinstance(node.func, ast.Attribute):
-                calls.add(node.func.attr)
-        pending.extend(ast.iter_child_nodes(node))
-
-
-def _called_symbols(source: str) -> set[str]:
-    """Resolve every call in one candidate source to the owner it reaches."""
-
-    calls: set[str] = set()
-    _collect_scope_calls(
-        ast.parse(source).body,
-        _ImportScope(symbols={}, modules={}),
-        calls,
-    )
-    return calls
+    found = _mentioned_identifiers(source) & _DYNAMIC_LOOKUP_NAMES
+    return tuple(sorted(found))
 
 
 def test_checker_ast_cannot_reenter_producers_or_process() -> None:
     source = Path(checker.__file__).read_text(encoding="utf-8")
-    assert _called_symbols(source).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
+    assert _mentioned_identifiers(source).isdisjoint(_CHECKER_RESERVED_OWNER_NAMES)
 
 
-def _module_scope_direct(owner: str) -> str:
+def test_checker_source_has_no_dynamic_lookup_escape() -> None:
+    """The one way past a mention-based pin must be absent, not assumed."""
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    assert _dynamic_lookup_sites(source) == ()
+
+
+def _module_direct_call(owner: str) -> str:
     return f"\n\ndef synthetic_escape() -> None:\n    {owner}()\n"
 
 
-def _module_scope_aliased(owner: str) -> str:
+def _module_aliased_import(owner: str) -> str:
     return (
-        f"\n\nfrom lawvm.synthetic import {owner} as _aliased_owner\n"
-        "\n\ndef synthetic_escape() -> None:\n    _aliased_owner()\n"
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased\n"
+        "\n\ndef synthetic_escape() -> None:\n    _aliased()\n"
     )
 
 
-def _module_scope_attribute(owner: str) -> str:
+def _module_attribute_call(owner: str) -> str:
     return (
         "\n\nimport lawvm.synthetic as _owner_module\n"
         f"\n\ndef synthetic_escape() -> None:\n    _owner_module.{owner}()\n"
     )
 
 
-def _function_scope_aliased(owner: str) -> str:
+def _function_local_import(owner: str) -> str:
     return (
         "\n\ndef synthetic_escape() -> None:\n"
         f"    from lawvm.synthetic import {owner} as _local\n"
@@ -781,15 +731,7 @@ def _function_scope_aliased(owner: str) -> str:
     )
 
 
-def _function_scope_attribute(owner: str) -> str:
-    return (
-        "\n\ndef synthetic_escape() -> None:\n"
-        "    import lawvm.synthetic as _local_module\n"
-        f"    _local_module.{owner}()\n"
-    )
-
-
-def _method_scope_aliased(owner: str) -> str:
+def _method_local_import(owner: str) -> str:
     return (
         "\n\nclass SyntheticEscape:\n"
         "    def escape(self) -> None:\n"
@@ -798,97 +740,174 @@ def _method_scope_aliased(owner: str) -> str:
     )
 
 
+def _class_body_import(owner: str) -> str:
+    return (
+        "\n\nclass SyntheticEscape:\n"
+        f"    from lawvm.synthetic import {owner} as _local\n"
+        "    values = [_local() for _ in (0,)]\n"
+    )
+
+
+def _argument_default(owner: str) -> str:
+    return (
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased\n"
+        "\n\ndef synthetic_escape(value=_aliased()) -> object:\n"
+        "    return value\n"
+    )
+
+
+def _annotation_expression(owner: str) -> str:
+    return (
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased\n"
+        "\n\ndef synthetic_escape() -> _aliased():\n    return None\n"
+    )
+
+
+def _decorator_reference(owner: str) -> str:
+    return (
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased\n"
+        "\n\n@_aliased\ndef synthetic_escape() -> None:\n    return None\n"
+    )
+
+
+def _class_base_expression(owner: str) -> str:
+    return (
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased\n"
+        "\n\nclass SyntheticEscape(type(_aliased())):\n    pass\n"
+    )
+
+
+def _metaclass_keyword(owner: str) -> str:
+    return (
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased\n"
+        "\n\nclass SyntheticEscape(metaclass=_aliased):\n    pass\n"
+    )
+
+
+def _assignment_alias_hop(owner: str) -> str:
+    return (
+        f"\n\nfrom lawvm.synthetic import {owner} as _aliased\n"
+        "_hop = _aliased\n"
+        "\n\ndef synthetic_escape() -> None:\n    _hop()\n"
+    )
+
+
+def _conditional_import(owner: str) -> str:
+    return (
+        "\n\ndef synthetic_escape() -> None:\n"
+        "    if True:\n"
+        f"        from lawvm.synthetic import {owner} as _local\n"
+        "        _local()\n"
+    )
+
+
 _PIN_REACHING_SHAPES = (
-    ("module_direct", _module_scope_direct),
-    ("module_aliased", _module_scope_aliased),
-    ("module_attribute", _module_scope_attribute),
-    ("function_aliased", _function_scope_aliased),
-    ("function_attribute", _function_scope_attribute),
-    ("method_aliased", _method_scope_aliased),
+    ("module_direct_call", _module_direct_call),
+    ("module_aliased_import", _module_aliased_import),
+    ("module_attribute_call", _module_attribute_call),
+    ("function_local_import", _function_local_import),
+    ("method_local_import", _method_local_import),
+    ("class_body_import", _class_body_import),
+    ("argument_default", _argument_default),
+    ("annotation_expression", _annotation_expression),
+    ("decorator_reference", _decorator_reference),
+    ("class_base_expression", _class_base_expression),
+    ("metaclass_keyword", _metaclass_keyword),
+    ("assignment_alias_hop", _assignment_alias_hop),
+    ("conditional_import", _conditional_import),
 )
 
 
-@pytest.mark.parametrize("forbidden_call", sorted(_CHECKER_FORBIDDEN_CALLS))
+@pytest.mark.parametrize(
+    "reserved_owner", sorted(_CHECKER_RESERVED_OWNER_NAMES)
+)
 @pytest.mark.parametrize(
     ("shape_name", "shape"),
     _PIN_REACHING_SHAPES,
     ids=[name for name, _ in _PIN_REACHING_SHAPES],
 )
 def test_checker_ast_pin_recognizes_each_named_owner(
-    forbidden_call: str,
+    reserved_owner: str,
     shape_name: str,
     shape: Callable[[str], str],
 ) -> None:
-    """Every named owner is rejected through every admitted call shape."""
+    """Every owner is rejected through every shape that can reach it."""
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
     assert (
-        _called_symbols(source + shape(forbidden_call))
-        & _CHECKER_FORBIDDEN_CALLS
-        == {forbidden_call}
+        _mentioned_identifiers(source + shape(reserved_owner))
+        & _CHECKER_RESERVED_OWNER_NAMES
+        == {reserved_owner}
     ), shape_name
 
 
-def test_checker_ast_pin_keeps_local_helper_names_free() -> None:
-    """Resolution must not turn an unrelated local call into a violation."""
+_PIN_PRESERVED_FREEDOMS = (
+    (
+        "ordinary_attribute_call",
+        "\n\ndef synthetic_helper(text: str) -> str:\n"
+        "    return text.strip()\n",
+    ),
+    (
+        "module_attribute_call",
+        "\n\nimport json as _local_json\n"
+        "\n\ndef synthetic_helper(value: object) -> str:\n"
+        "    return _local_json.dumps(value)\n",
+    ),
+    (
+        "unrelated_imported_helper",
+        "\n\nfrom lawvm.synthetic import unrelated_helper as _helper\n"
+        "\n\ndef synthetic_helper() -> object:\n    return _helper()\n",
+    ),
+    (
+        "reused_local_name_in_two_scopes",
+        "\n\ndef synthetic_first() -> object:\n"
+        "    from lawvm.synthetic import first_helper as _local\n"
+        "    return _local()\n"
+        "\n\ndef synthetic_second() -> object:\n"
+        "    from lawvm.synthetic import second_helper as _local\n"
+        "    return _local()\n",
+    ),
+    (
+        "accepted_checker_call_under_its_alias",
+        "\n\ndef synthetic_reconstruction(account: object) -> object:\n"
+        "    return _check_received_denominator(\n"
+        "        account, parser_input_text=\"muutetaan 3 §\"\n"
+        "    )\n",
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("freedom_name", "addition"),
+    _PIN_PRESERVED_FREEDOMS,
+    ids=[name for name, _ in _PIN_PRESERVED_FREEDOMS],
+)
+def test_checker_ast_pin_preserves_owned_helper_freedom(
+    freedom_name: str,
+    addition: str,
+) -> None:
+    """Checker-owned code that names no owner must stay free."""
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    assert _mentioned_identifiers(source + addition).isdisjoint(
+        _CHECKER_RESERVED_OWNER_NAMES
+    ), freedom_name
+
+
+def test_checker_ast_pin_reports_dynamic_lookup_rather_than_resolving_it() -> None:
+    """The declared escape is named as a site, not silently admitted."""
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
     candidate = (
         source
-        + "\n\nfrom lawvm.synthetic import unrelated_helper as parse_clause\n"
-        + "\n\ndef synthetic_local_helper() -> None:\n"
-        + "    parse_clause()\n"
+        + "\n\nimport lawvm.synthetic as _owner_module\n"
+        + "\n\ndef synthetic_dynamic_escape() -> None:\n"
+        + '    getattr(_owner_module, "parse" + "_clause")()\n'
     )
-    assert _called_symbols(candidate).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
-
-
-def test_checker_ast_pin_keeps_reused_local_names_scope_independent() -> None:
-    """A later scope's binding must not mask an earlier scope's owner call.
-
-    Both functions bind the same local name to different symbols. Resolving
-    imports in one module-wide map let the second definition relabel the
-    first, so a genuine producer call passed the pin.
-    """
-
-    source = Path(checker.__file__).read_text(encoding="utf-8")
-    candidate = (
-        source
-        + "\n\ndef review_producer_call():\n"
-        + "    from lawvm.finland.johtolause.api import parse_clause as _local\n"
-        + '    return _local("muutetaan 3 §")\n'
-        + "\n\ndef review_local_hash():\n"
-        + "    from lawvm.finland.johtolause.source_expression_denominator"
-        + " import (\n"
-        + "        residual_detail_digest as _local,\n"
-        + "    )\n"
-        + '    return _local("diagnostic")\n'
+    assert _mentioned_identifiers(candidate).isdisjoint(
+        _CHECKER_RESERVED_OWNER_NAMES
     )
-    assert (
-        _called_symbols(candidate) & _CHECKER_FORBIDDEN_CALLS
-        == {"parse_clause"}
-    )
-
-
-def test_checker_ast_pin_keeps_function_local_type_imports_free() -> None:
-    """A function-local type import must not relabel a module-global call.
-
-    The checker calls the accepted account checker under a module-level
-    alias. A helper that binds an unrelated owner to that same local name
-    inside its own scope reaches no producer and must stay free.
-    """
-
-    source = Path(checker.__file__).read_text(encoding="utf-8")
-    candidate = (
-        source
-        + "\n\ndef review_is_recording_workspace(candidate: object) -> bool:\n"
-        + "    from lawvm.finland.johtolause.source_expression_denominator"
-        + " import (\n"
-        + "        SourceExpressionDenominatorRecorder"
-        + " as _check_received_denominator,\n"
-        + "    )\n"
-        + "    return type(candidate) is _check_received_denominator\n"
-    )
-    assert _called_symbols(candidate).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
+    assert _dynamic_lookup_sites(candidate) == ("getattr",)
 
 
 def test_new_modules_have_no_decision_or_operation_symbols() -> None:
