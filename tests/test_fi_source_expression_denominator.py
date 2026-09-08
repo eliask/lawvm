@@ -6,6 +6,7 @@ is pinned by ``tests/data/fi_source_expression_denominator_parity.json``.
 """
 
 import ast
+import copy
 import hashlib
 import json
 import os
@@ -1105,6 +1106,73 @@ def test_residual_builder_uses_named_detail_and_identity_carriers() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _call_name(node: ast.Call) -> str:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr
+    return ""
+
+
+def _top_level_function(tree: ast.Module, name: str) -> ast.FunctionDef:
+    matches = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == name
+    ]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def _assert_structural_guard_rejects(
+    path: Path,
+    source: str,
+) -> None:
+    original_read_text = Path.read_text
+
+    def substituted_read_text(
+        candidate: Path,
+        *args: Any,
+        **kwargs: Any,
+    ) -> str:
+        if candidate == path:
+            return source
+        return original_read_text(candidate, *args, **kwargs)
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(Path, "read_text", substituted_read_text)
+    try:
+        with pytest.raises(AssertionError):
+            test_section_and_target_observation_population_has_structural_context()
+    finally:
+        patch.undo()
+    test_section_and_target_observation_population_has_structural_context()
+
+
+def _assert_structural_guard_accepts(
+    path: Path,
+    source: str,
+) -> None:
+    original_read_text = Path.read_text
+
+    def substituted_read_text(
+        candidate: Path,
+        *args: Any,
+        **kwargs: Any,
+    ) -> str:
+        if candidate == path:
+            return source
+        return original_read_text(candidate, *args, **kwargs)
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(Path, "read_text", substituted_read_text)
+    try:
+        test_section_and_target_observation_population_has_structural_context()
+    finally:
+        patch.undo()
+    test_section_and_target_observation_population_has_structural_context()
+
+
 @pytest.mark.parametrize(
     (
         "text",
@@ -1207,6 +1275,262 @@ def test_r1_nested_section_emissions_are_denominator_only_expressions(
     assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
     assert account.authorizes_mutation is False
     assert account.replay_authorized is False
+
+
+@pytest.mark.parametrize(
+    (
+        "text",
+        "expected_population_digest",
+        "expected_population_root",
+        "expected_request_expression_spans",
+        "nested_span",
+        "sentinel_span",
+        "expected_terminals",
+    ),
+    (
+        (
+            "muutetaan 1-5 §, lukuun ottamatta 3 §, "
+            "sellaisena kuin se on laissa 732/2008",
+            "17e394581f934bb7e0765c6ac819ca9ee0fd0080a641efd0875859965b5c2158",
+            "sha256:03a1fd335f7ca688c3831f7da639462e3a533bcdddb06752919d766f39189137",
+            ((1, 5),),
+            (8, 12),
+            (10, 12),
+            (
+                (
+                    "non_profile_continuation_consumed",
+                    "muuttaa",
+                    (6, 12),
+                    "exception continuation emitted outside the exact profile",
+                ),
+                (
+                    "unsupported_target_shape",
+                    "muuttaa",
+                    (1, 5),
+                    "exact source-expression profile rejected: numeric intervals "
+                    "are not admitted; conjunction marker does not match profile "
+                    "cardinality; labels=('1', '2', '3', '4', '5')",
+                ),
+                (
+                    "member_correspondence_ambiguous",
+                    "muuttaa",
+                    (1, 5),
+                    "expected_member_count=2; observed_member_count=5",
+                ),
+                (
+                    "non_profile_surface_output",
+                    None,
+                    None,
+                    "grammar-owned SurfaceClause is not exactly one whole-section "
+                    "exact REPLACE profile",
+                ),
+            ),
+        ),
+        (
+            "muutetaan 1-5 §, lukuun ottamatta 3 §:n 1 momenttia, "
+            "sellaisena kuin se on laissa 732/2008",
+            "ef4134d1fe31c91fa77f6a220b3e5432aeac2b96bc897c0014a5bea1a9045708",
+            "sha256:32d322a4ef58aa2e9179db45da2120ad164e762994bcb934afcb2d73b3f96d77",
+            ((1, 5),),
+            (8, 14),
+            (12, 14),
+            (
+                (
+                    "non_profile_continuation_consumed",
+                    "muuttaa",
+                    (6, 14),
+                    "exception continuation emitted outside the exact profile",
+                ),
+                (
+                    "unsupported_target_shape",
+                    "muuttaa",
+                    (1, 5),
+                    "exact source-expression profile rejected: numeric intervals "
+                    "are not admitted; conjunction marker does not match profile "
+                    "cardinality; labels=('1', '2', '3', '4', '5')",
+                ),
+                (
+                    "member_correspondence_ambiguous",
+                    "muuttaa",
+                    (1, 5),
+                    "expected_member_count=2; observed_member_count=5",
+                ),
+                (
+                    "non_profile_surface_output",
+                    None,
+                    None,
+                    "grammar-owned SurfaceClause is not exactly one whole-section "
+                    "exact REPLACE profile",
+                ),
+            ),
+        ),
+        (
+            "muutetaan 2 luvun otsikko, mainitun luvun 1 §, "
+            "sellaisena kuin se on laissa 732/2008",
+            "6ce0f1867182571df7cf425b8285822a5eab1c54d29673cc16e4e147c1b7881a",
+            "sha256:3806451ef59a55b56f41b84aac46dc316c7b69cbfe77dc3c23ec2cba4211aafe",
+            (),
+            (7, 11),
+            (9, 11),
+            (
+                (
+                    "unsupported_target_shape",
+                    "muuttaa",
+                    None,
+                    "container target is outside the exact section profile",
+                ),
+                (
+                    "non_profile_continuation_consumed",
+                    "muuttaa",
+                    (7, 11),
+                    "chapter back-reference continuation emitted outside the "
+                    "exact profile",
+                ),
+                (
+                    "no_expression",
+                    None,
+                    None,
+                    "no ParsedSection reached the requested emitter",
+                ),
+                (
+                    "multiple_expressions",
+                    None,
+                    None,
+                    "expression_count=0",
+                ),
+            ),
+        ),
+    ),
+    ids=("exception-section", "exception-subsection", "chapter-resumption"),
+)
+def test_nested_sentinel_denominator_events_do_not_change_request_population(
+    text: str,
+    expected_population_digest: str,
+    expected_population_root: str,
+    expected_request_expression_spans: tuple[tuple[int, int], ...],
+    nested_span: tuple[int, int],
+    sentinel_span: tuple[int, int],
+    expected_terminals: tuple[
+        tuple[str, str | None, tuple[int, int] | None, str],
+        ...,
+    ],
+) -> None:
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(
+        statute_id=_STATUTE_ID
+    )
+    result = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+    population = result.source_expression_population
+    assert population is not None
+    assert _digest_repr(population) == expected_population_digest
+    assert population.observation_root == expected_population_root
+    assert population.observed_actions == (SourceVerb.MUUTTAA,)
+    assert tuple(
+        expression.span for expression in population.observed_expressions
+    ) == expected_request_expression_spans
+    assert tuple(
+        (
+            terminal.code.value,
+            terminal.action.value if terminal.action is not None else None,
+            terminal.span,
+            terminal.detail,
+        )
+        for terminal in population.terminals
+    ) == expected_terminals
+
+    account = result.source_expression_denominator
+    assert type(account) is SourceExpressionDenominatorAccount
+    nested = next(
+        expression
+        for expression in account.expressions
+        if expression.draft.span == nested_span
+    )
+    assert nested.action is SourceVerb.MUUTTAA
+    assert nested.sentinel_continuation_span == sentinel_span
+    assert any(
+        residual.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+        and residual.action is SourceVerb.MUUTTAA
+        and residual.span == sentinel_span
+        and residual.detail
+        == "sentinel continuation consumed without a surface node"
+        for residual in account.residuals
+    )
+
+
+def test_ordinary_sentinel_continuation_keeps_request_forwarding() -> None:
+    text = "kumotaan 29 §, sellaisena kuin se on laissa 732/2008"
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(
+        statute_id=_STATUTE_ID
+    )
+    result = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+    population = result.source_expression_population
+    assert population is not None
+    assert (
+        _digest_repr(population)
+        == "f894dc0b9c104d625a11c0affdd66808b47ab4a476aa55d78eae6ab004716805"
+    )
+    assert (
+        population.observation_root
+        == "sha256:c418d7e389a5af9f622c730dc48a81805c5e38756b6bd7ffcfbf4e163852fee9"
+    )
+    assert (
+        population.terminals[0].code,
+        population.terminals[0].action,
+        population.terminals[0].span,
+        population.terminals[0].detail,
+    ) == (
+        SourceExpressionTerminalCode.NON_PROFILE_CONTINUATION_CONSUMED,
+        SourceVerb.KUMOTA,
+        (3, 5),
+        "sentinel continuation consumed without a surface node",
+    )
+
+
+def test_archived_ordinary_continuations_keep_request_population() -> None:
+    text = next(
+        str(case["text"])
+        for case in CURATED_CASES
+        if case.get("name")
+        == "provenance_skip trailing comma preserves following targets"
+    )
+    store = get_corpus_store(readonly=True)
+    try:
+        source = store.read_source("1968/493")
+    finally:
+        store.close()
+    assert source is not None
+    archived_segment = text.removeprefix("muutetaan ").removesuffix(
+        ", seuraavasti:"
+    )
+    assert archived_segment in " ".join(
+        get_johtolause(source).split()
+    )
+
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(
+        statute_id=_STATUTE_ID
+    )
+    result = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+    population = result.source_expression_population
+    assert population is not None
+    assert (
+        _digest_repr(population)
+        == "9e8378d0d965fa79df218685570c5894ed778740952fe11d33165fff710ade13"
+    )
+    assert (
+        population.observation_root
+        == "sha256:07ce950b752f5c8184c4945e36f8aa26de65e64977005693d37549ad7246dfde"
+    )
 
 
 @pytest.mark.parametrize(
@@ -1354,55 +1678,256 @@ def test_r2_archived_word_skip_retry_keeps_governing_action(
 
 
 def test_section_and_target_observation_population_has_structural_context() -> None:
-    production_paths = (
-        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/parser.py",
-        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/tail.py",
-        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/backrefs.py",
+    """Qualify the direct source structure of the section dispatch boundary.
+
+    The census discovers every Python module below the maintained grammar
+    package.  It pins the current target/section dispatch population, requires
+    the observation argument at every such direct call, requires the recording
+    call to be the dispatch's first executable statement, and confines every
+    section-local ``_emit_*`` leaf reference and return to that dispatch.
+
+    This source-shape guard does not claim protection against arbitrary runtime
+    replacement or dynamically computed reflective calls, and it does not
+    independently prove which source strings the recognizers accept.
+    """
+    grammar_root = (
+        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar"
     )
-    calls: dict[str, list[ast.Call]] = {
-        "emit_chapter_backref_nodes": [],
-        "emit_exception_nodes": [],
-        "emit_part_backref_nodes": [],
+    production_paths = tuple(sorted(grammar_root.rglob("*.py")))
+    assert production_paths
+    trees = {
+        path: ast.parse(path.read_text(encoding="utf-8"))
+        for path in production_paths
+    }
+    calls: dict[str, list[tuple[Path, tuple[str, ...], ast.Call]]] = {
         "emit_section_nodes": [],
         "_recognize_one_target": [],
+        "_record_source_expression_section": [],
     }
-    for path in production_paths:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            name = (
-                node.func.id
-                if isinstance(node.func, ast.Name)
-                else node.func.attr
-                if isinstance(node.func, ast.Attribute)
-                else ""
-            )
-            if name in calls:
-                calls[name].append(node)
 
-    assert {name: len(sites) for name, sites in calls.items()} == {
-        "emit_chapter_backref_nodes": 1,
-        "emit_exception_nodes": 1,
-        "emit_part_backref_nodes": 1,
+    class CallCensus(ast.NodeVisitor):
+        def __init__(self, path: Path) -> None:
+            self.path = path
+            self.owners: list[str] = []
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self.owners.append(node.name)
+            self.generic_visit(node)
+            self.owners.pop()
+
+        def visit_Call(self, node: ast.Call) -> None:
+            name = _call_name(node)
+            if name in calls:
+                calls[name].append((self.path, tuple(self.owners), node))
+            self.generic_visit(node)
+
+    for path, tree in trees.items():
+        CallCensus(path).visit(tree)
+
+    assert {
+        name: len(sites)
+        for name, sites in calls.items()
+        if name != "_record_source_expression_section"
+    } == {
         "emit_section_nodes": 5,
         "_recognize_one_target": 8,
     }
-    for sites in calls.values():
-        for call in sites:
+    for name in ("emit_section_nodes", "_recognize_one_target"):
+        for _, _, call in calls[name]:
             assert any(
                 keyword.arg == "observation" for keyword in call.keywords
             )
 
+    sections_path = grammar_root / "sections.py"
+    sections_tree = trees[sections_path]
+    dispatch = _top_level_function(sections_tree, "emit_section_nodes")
+    executable_body = list(dispatch.body)
+    if (
+        executable_body
+        and isinstance(executable_body[0], ast.Expr)
+        and isinstance(executable_body[0].value, ast.Constant)
+        and isinstance(executable_body[0].value.value, str)
+    ):
+        executable_body.pop(0)
+    assert executable_body
+    first_statement = executable_body[0]
+    assert isinstance(first_statement, ast.Expr)
+    assert isinstance(first_statement.value, ast.Call)
+    assert _call_name(first_statement.value) == "_record_source_expression_section"
+
+    record_calls = calls["_record_source_expression_section"]
+    assert len(record_calls) == 1
+    record_path, record_owners, record_call = record_calls[0]
+    assert record_path == sections_path
+    assert record_owners == ("emit_section_nodes",)
+    assert record_call is first_statement.value
+
+    leaf_names = {
+        node.name
+        for node in sections_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("_emit_")
+    }
+    assert leaf_names
+    dispatch_leaf_calls = [
+        _call_name(node)
+        for node in ast.walk(dispatch)
+        if isinstance(node, ast.Call) and _call_name(node) in leaf_names
+    ]
+    assert sorted(dispatch_leaf_calls) == sorted(leaf_names)
+    dispatch_returns = [
+        node
+        for node in ast.walk(dispatch)
+        if isinstance(node, ast.Return)
+    ]
+    assert dispatch_returns
+    assert all(
+        isinstance(node.value, ast.Call)
+        and _call_name(node.value) in leaf_names
+        for node in dispatch_returns
+    )
+
+    leaf_references: list[tuple[Path, tuple[str, ...], str]] = []
+
+    class LeafReferenceCensus(ast.NodeVisitor):
+        def __init__(self, path: Path) -> None:
+            self.path = path
+            self.owners: list[str] = []
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self.owners.append(node.name)
+            self.generic_visit(node)
+            self.owners.pop()
+
+        def visit_Name(self, node: ast.Name) -> None:
+            if isinstance(node.ctx, ast.Load) and node.id in leaf_names:
+                leaf_references.append(
+                    (self.path, tuple(self.owners), node.id)
+                )
+
+        def visit_Attribute(self, node: ast.Attribute) -> None:
+            if isinstance(node.ctx, ast.Load) and node.attr in leaf_names:
+                leaf_references.append(
+                    (self.path, tuple(self.owners), node.attr)
+                )
+            self.generic_visit(node)
+
+        def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+            for alias in node.names:
+                if alias.name in leaf_names:
+                    leaf_references.append(
+                        (self.path, tuple(self.owners), alias.name)
+                    )
+
+    for path, tree in trees.items():
+        LeafReferenceCensus(path).visit(tree)
+    assert leaf_references
+    assert all(
+        path == sections_path and owners == ("emit_section_nodes",)
+        for path, owners, _ in leaf_references
+    )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        "emit_site_in_subref",
+        "recognizer_site_in_subref",
+        "leaf_site_in_subref",
+        "early_leaf_return",
+        "recording_moved_to_unused_helper",
+    ),
+)
+def test_structural_guard_rejects_dispatch_boundary_bypasses(
+    mutation: str,
+) -> None:
+    grammar_root = (
+        _REPO_ROOT / "src/lawvm/finland/johtolause/grammar"
+    )
+    sections_path = grammar_root / "sections.py"
+    subref_path = grammar_root / "subref.py"
+    if mutation == "emit_site_in_subref":
+        path = subref_path
+        source = path.read_text(encoding="utf-8") + (
+            "\n\ndef _new_section_site(parsed, observation):\n"
+            "    return emit_section_nodes(parsed, observation=observation)\n"
+        )
+    elif mutation == "recognizer_site_in_subref":
+        path = subref_path
+        source = path.read_text(encoding="utf-8") + (
+            "\n\ndef _new_target_site(scan, observation):\n"
+            "    return _recognize_one_target(scan, observation=observation)\n"
+        )
+    elif mutation == "leaf_site_in_subref":
+        path = subref_path
+        source = path.read_text(encoding="utf-8") + (
+            "\n\ndef _new_leaf_site(parsed):\n"
+            "    return _emit_suffix(parsed, '', '')\n"
+        )
+    else:
+        path = sections_path
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        dispatch = _top_level_function(tree, "emit_section_nodes")
+        if mutation == "early_leaf_return":
+            dispatch.body.insert(
+                1,
+                ast.parse(
+                    "if parsed.form is SectionForm.SUFFIX:\n"
+                    "    return _emit_suffix(parsed, chapter, part)"
+                ).body[0],
+            )
+        else:
+            record_statement = dispatch.body.pop(1)
+            unused = ast.parse(
+                "def _unused_record(parsed, chapter, part, observation):\n"
+                "    pass"
+            ).body[0]
+            assert isinstance(unused, ast.FunctionDef)
+            unused.body = [copy.deepcopy(record_statement)]
+            tree.body.append(unused)
+        source = ast.unparse(ast.fix_missing_locations(tree))
+    _assert_structural_guard_rejects(path, source)
+
+
+@pytest.mark.parametrize(
+    "freedom",
+    (
+        "new_leaf_from_dispatch",
+        "private_helper_rename",
+        "post_record_branch_reorder",
+    ),
+)
+def test_structural_guard_preserves_nearby_transport_freedoms(
+    freedom: str,
+) -> None:
     sections_path = (
         _REPO_ROOT / "src/lawvm/finland/johtolause/grammar/sections.py"
     )
-    sections_tree = ast.parse(sections_path.read_text(encoding="utf-8"))
-    record_calls = [
-        node
-        for node in ast.walk(sections_tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "_record_source_expression_section"
-    ]
-    assert len(record_calls) == 1
+    source = sections_path.read_text(encoding="utf-8")
+    if freedom == "private_helper_rename":
+        source = source.replace(
+            "_maybe_wrap_scope_block",
+            "_wrap_scope_block",
+        )
+    else:
+        tree = ast.parse(source)
+        dispatch = _top_level_function(tree, "emit_section_nodes")
+        if freedom == "new_leaf_from_dispatch":
+            extra_leaf = ast.parse(
+                "def _emit_reserved(parsed, chapter, part):\n"
+                "    return []"
+            ).body[0]
+            dispatch.body.insert(
+                -1,
+                ast.parse(
+                    "if parsed.form is None:\n"
+                    "    return _emit_reserved(parsed, chapter, part)"
+                ).body[0],
+            )
+            tree.body.append(extra_leaf)
+        else:
+            dispatch.body[2], dispatch.body[3] = (
+                dispatch.body[3],
+                dispatch.body[2],
+            )
+        source = ast.unparse(ast.fix_missing_locations(tree))
+    _assert_structural_guard_accepts(sections_path, source)

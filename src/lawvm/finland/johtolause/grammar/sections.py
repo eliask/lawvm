@@ -1229,6 +1229,9 @@ def _record_source_expression_section(
                 "sentinel continuation consumed without a surface node",
                 action=action,
                 span=parsed.sentinel_continuation_span,
+                forward_to_population=(
+                    observation.forward_sections_to_population
+                ),
             )
         if action is None:
             source_expression_recorder.record_terminal(

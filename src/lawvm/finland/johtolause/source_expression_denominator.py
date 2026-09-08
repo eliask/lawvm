@@ -1619,9 +1619,12 @@ class SourceExpressionParseObserver:
         *,
         action: SourceVerb | None = None,
         span: tuple[int, int] | None = None,
+        forward_to_population: bool = True,
     ) -> None:
-        """Record source the parser consumed without a section expression."""
-        if self._population is not None:
+        """Record consumed source, optionally outside the old request stream."""
+        if type(forward_to_population) is not bool:
+            raise TypeError("continuation population forwarding must be exactly bool")
+        if forward_to_population and self._population is not None:
             self._population.record_non_profile_continuation(detail, action=action, span=span)
         self._denominator.record_residual(
             SourceExpressionResidualKind.CONTINUATION_CONSUMED,
