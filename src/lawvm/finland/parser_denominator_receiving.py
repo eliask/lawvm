@@ -168,34 +168,6 @@ class FinlandParserDenominatorSelectionUnavailable:
         )
 
     @classmethod
-    def from_exception(
-        cls,
-        error: BaseException,
-    ) -> "FinlandParserDenominatorSelectionUnavailable":
-        """Bound hostile selector diagnostics without losing the typed result."""
-
-        try:
-            exception_type = type(error).__name__
-        # The acquisition boundary must preserve selector unavailability even
-        # when an exceptional type supplies hostile introspection.
-        # lawvm-failloud: the typed selector failure remains observable.
-        except BaseException:
-            exception_type = BaseException.__name__
-        if type(exception_type) is not str or not exception_type:
-            exception_type = BaseException.__name__
-        try:
-            detail = error.__str__()
-        # Exception formatting is diagnostic-only and cannot suppress the
-        # non-positive selector result.
-        # lawvm-failloud: the exception species remains available.
-        except BaseException:
-            detail = ""
-        return cls.from_diagnostic(
-            exception_type=exception_type,
-            detail=detail,
-        )
-
-    @classmethod
     def from_diagnostic(
         cls,
         *,

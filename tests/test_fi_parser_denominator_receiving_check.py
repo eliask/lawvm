@@ -640,19 +640,39 @@ print(relation.relation_root)
     assert len(set(outputs)) == 1
 
 
+def _import_bindings(tree: ast.Module) -> dict[str, str]:
+    """Map each locally bound import name back to the symbol it names.
+
+    The checker already binds an accepted checker under a local alias, so a
+    forbidden owner reached through ``import ... as`` is the module's own
+    idiom rather than a contrived escape.  Resolution is exactly the import
+    statements; no other rebinding is analyzed.
+    """
+
+    bindings: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for imported in node.names:
+                bindings[imported.asname or imported.name] = imported.name
+        elif isinstance(node, ast.Import):
+            for imported in node.names:
+                bindings[imported.asname or imported.name] = (
+                    imported.name.rsplit(".", 1)[-1]
+                )
+    return bindings
+
+
 def _called_symbols(source: str) -> set[str]:
     tree = ast.parse(source)
-    calls = {
-        (
-            node.func.id
-            if isinstance(node.func, ast.Name)
-            else node.func.attr
-            if isinstance(node.func, ast.Attribute)
-            else ""
-        )
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-    }
+    bindings = _import_bindings(tree)
+    calls: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name):
+            calls.add(bindings.get(node.func.id, node.func.id))
+        elif isinstance(node.func, ast.Attribute):
+            calls.add(node.func.attr)
     return calls
 
 
@@ -678,6 +698,41 @@ def test_checker_ast_pin_recognizes_each_named_owner(
         _called_symbols(candidate) & _CHECKER_FORBIDDEN_CALLS
         == {forbidden_call}
     )
+
+
+@pytest.mark.parametrize(
+    "forbidden_call",
+    sorted(_CHECKER_FORBIDDEN_CALLS),
+)
+def test_checker_ast_pin_resolves_aliased_owner_imports(
+    forbidden_call: str,
+) -> None:
+    """An aliased import must not carry a forbidden owner past the pin."""
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = (
+        source
+        + f"\n\nfrom lawvm.synthetic import {forbidden_call} as _aliased_owner\n"
+        + "\n\ndef synthetic_aliased_escape() -> None:\n"
+        + "    _aliased_owner()\n"
+    )
+    assert (
+        _called_symbols(candidate) & _CHECKER_FORBIDDEN_CALLS
+        == {forbidden_call}
+    )
+
+
+def test_checker_ast_pin_keeps_local_helper_names_free() -> None:
+    """Resolution must not turn an unrelated local call into a violation."""
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = (
+        source
+        + "\n\nfrom lawvm.synthetic import unrelated_helper as parse_clause\n"
+        + "\n\ndef synthetic_local_helper() -> None:\n"
+        + "    parse_clause()\n"
+    )
+    assert _called_symbols(candidate).isdisjoint(_CHECKER_FORBIDDEN_CALLS)
 
 
 def test_new_modules_have_no_decision_or_operation_symbols() -> None:
