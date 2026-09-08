@@ -641,8 +641,26 @@ print(relation.relation_root)
     assert len(set(outputs)) == 1
 
 
-_DYNAMIC_LOOKUP_NAMES = frozenset(
-    {"getattr", "importlib", "import_module", "eval", "exec", "__import__"}
+_PRODUCER_OWNING_MODULES = frozenset(
+    {
+        "lawvm.finland.johtolause.api",
+        "lawvm.finland.johtolause.source_expression_denominator",
+        "lawvm.finland.metadata",
+        "lawvm.finland.parser_denominator_receiving",
+        "lawvm.finland.process_pipeline",
+    }
+)
+_RUNTIME_MODULE_ACCESS_NAMES = frozenset(
+    {
+        "__import__",
+        "compile",
+        "eval",
+        "exec",
+        "import_module",
+        "importlib",
+        "modules",
+        "sys",
+    }
 )
 
 
@@ -659,10 +677,14 @@ def _mentioned_identifiers(source: str) -> frozenset[str]:
     name the owner once to bind it.
 
     The rule is therefore stronger than "does not call": the checker must
-    not NAME any owner, even to compare a type against it. Reaching an
-    owner without naming it requires dynamic lookup, which
-    ``_dynamic_lookup_sites`` reports separately and which this pin does
-    not claim to resolve.
+    not NAME any owner, even to compare a type against it.
+
+    Reaching an owner without naming it means looking it up from a
+    computed string, which needs a producer module OBJECT to look in. A
+    module object is obtained either by an import statement, closed by
+    ``_bound_producer_modules``, or at runtime, closed by
+    ``_runtime_module_access_sites``. Those three together are what make
+    the pin total rather than a list of call shapes.
     """
 
     mentioned: set[str] = set()
@@ -686,10 +708,50 @@ def _mentioned_identifiers(source: str) -> frozenset[str]:
     return frozenset(mentioned)
 
 
-def _dynamic_lookup_sites(source: str) -> tuple[str, ...]:
-    """Name every construct that could reach an owner without naming it."""
+def _bound_producer_modules(source: str) -> tuple[str, ...]:
+    """Every producer module the source binds as a module OBJECT.
 
-    found = _mentioned_identifiers(source) & _DYNAMIC_LOOKUP_NAMES
+    A computed-string lookup — ``getattr``, ``vars``, ``globals``,
+    ``operator.attrgetter``, an indexed module dictionary — reaches an
+    owner only through a module object holding it. Enumerating the lookup
+    helpers would be open-ended; enumerating the five producer-owning
+    modules is finite, so this closes the escape at the object rather than
+    at the spelling.
+
+    ``from M import <carrier>`` binds carriers, not the module, and stays
+    free: that is how the checker legitimately takes typed values from a
+    module that also owns a producer. What is refused is ``import M``,
+    ``from P import M`` where ``P.M`` is a producer module, and any star
+    import, which publishes producer names into the candidate namespace.
+    """
+
+    bound: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            for imported in node.names:
+                if imported.name in _PRODUCER_OWNING_MODULES:
+                    bound.add(f"import {imported.name}")
+        elif isinstance(node, ast.ImportFrom):
+            if any(imported.name == "*" for imported in node.names):
+                bound.add(f"star import from {node.module}")
+            for imported in node.names:
+                qualified = f"{node.module}.{imported.name}"
+                if node.module and qualified in _PRODUCER_OWNING_MODULES:
+                    bound.add(f"from {node.module} import {imported.name}")
+    return tuple(sorted(bound))
+
+
+def _runtime_module_access_sites(source: str) -> tuple[str, ...]:
+    """Every construct that could obtain a module object at runtime.
+
+    A candidate that imports nothing forbidden and names no owner can
+    still load the producer module from a computed string. The ways to
+    obtain a module object at runtime are finite — the import machinery,
+    the interpreter's own module table, and arbitrary code execution — so
+    this closes the residue the other two rules leave.
+    """
+
+    found = _mentioned_identifiers(source) & _RUNTIME_MODULE_ACCESS_NAMES
     return tuple(sorted(found))
 
 
@@ -698,11 +760,18 @@ def test_checker_ast_cannot_reenter_producers_or_process() -> None:
     assert _mentioned_identifiers(source).isdisjoint(_CHECKER_RESERVED_OWNER_NAMES)
 
 
-def test_checker_source_has_no_dynamic_lookup_escape() -> None:
-    """The one way past a mention-based pin must be absent, not assumed."""
+def test_checker_binds_no_producer_module_object() -> None:
+    """A statically imported producer module object must be absent."""
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
-    assert _dynamic_lookup_sites(source) == ()
+    assert _bound_producer_modules(source) == ()
+
+
+def test_checker_obtains_no_module_object_at_runtime() -> None:
+    """The last way past the pin must be closed, not assumed."""
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    assert _runtime_module_access_sites(source) == ()
 
 
 def _module_direct_call(owner: str) -> str:
@@ -894,20 +963,106 @@ def test_checker_ast_pin_preserves_owned_helper_freedom(
     ), freedom_name
 
 
-def test_checker_ast_pin_reports_dynamic_lookup_rather_than_resolving_it() -> None:
-    """The declared escape is named as a site, not silently admitted."""
+_COMPUTED_LOOKUP_ESCAPES = (
+    (
+        "getattr_on_module_object",
+        "\n\nimport lawvm.finland.johtolause.api\n"
+        "\n\ndef synthetic_escape() -> None:\n"
+        '    getattr(lawvm.finland.johtolause.api, "parse" + "_clause")()\n',
+        ("import lawvm.finland.johtolause.api",),
+    ),
+    (
+        "vars_on_aliased_module",
+        "\n\nimport lawvm.finland.johtolause.api as _api\n"
+        "\n\ndef synthetic_escape() -> None:\n"
+        '    vars(_api)["parse" + "_clause"]()\n',
+        ("import lawvm.finland.johtolause.api",),
+    ),
+    (
+        "attrgetter_on_aliased_module",
+        "\n\nimport operator\n"
+        "\n\nimport lawvm.finland.johtolause.api as _api\n"
+        "\n\ndef synthetic_escape() -> None:\n"
+        '    operator.attrgetter("parse" + "_clause")(_api)()\n',
+        ("import lawvm.finland.johtolause.api",),
+    ),
+    (
+        "globals_after_star_import",
+        "\n\nfrom lawvm.finland.johtolause.api import *\n"
+        "\n\ndef synthetic_escape() -> None:\n"
+        '    globals()["parse" + "_clause"]()\n',
+        ("star import from lawvm.finland.johtolause.api",),
+    ),
+    (
+        "submodule_bound_by_from_import",
+        "\n\nfrom lawvm.finland.johtolause import api\n"
+        "\n\ndef synthetic_escape() -> None:\n"
+        '    vars(api)["parse" + "_clause"]()\n',
+        ("from lawvm.finland.johtolause import api",),
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("escape_name", "addition", "expected_binds"),
+    _COMPUTED_LOOKUP_ESCAPES,
+    ids=[name for name, _, _ in _COMPUTED_LOOKUP_ESCAPES],
+)
+def test_computed_lookup_escapes_are_closed_at_the_module_object(
+    escape_name: str,
+    addition: str,
+    expected_binds: tuple[str, ...],
+) -> None:
+    """A computed-string reach names no owner but must still be refused.
+
+    Each candidate reaches a producer through a string the mention rule
+    cannot see. None is caught by naming; every one is caught by the
+    module object it needs.
+    """
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = source + addition
+    assert _mentioned_identifiers(candidate).isdisjoint(
+        _CHECKER_RESERVED_OWNER_NAMES
+    ), escape_name
+    assert _bound_producer_modules(candidate) == expected_binds
+
+
+def test_fully_computed_reach_is_closed_at_runtime_module_access() -> None:
+    """Naming neither the owner nor the module still leaves a site."""
 
     source = Path(checker.__file__).read_text(encoding="utf-8")
     candidate = (
         source
-        + "\n\nimport lawvm.synthetic as _owner_module\n"
-        + "\n\ndef synthetic_dynamic_escape() -> None:\n"
-        + '    getattr(_owner_module, "parse" + "_clause")()\n'
+        + "\n\ndef synthetic_escape() -> None:\n"
+        + '    module = importlib.import_module("lawvm.finland" + ".johtolause.api")\n'
+        + '    getattr(module, "parse" + "_clause")()\n'
     )
     assert _mentioned_identifiers(candidate).isdisjoint(
         _CHECKER_RESERVED_OWNER_NAMES
     )
-    assert _dynamic_lookup_sites(candidate) == ("getattr",)
+    assert _bound_producer_modules(candidate) == ()
+    assert _runtime_module_access_sites(candidate) == (
+        "import_module",
+        "importlib",
+    )
+
+
+def test_carrier_from_import_of_a_producer_module_stays_free() -> None:
+    """Taking a typed value from a producer module is not binding it."""
+
+    source = Path(checker.__file__).read_text(encoding="utf-8")
+    candidate = (
+        source
+        + "\n\nfrom lawvm.finland.metadata import (\n"
+        + "    FinlandOperativeClauseSelectionStatus as _status,\n"
+        + ")\n"
+        + "\n\ndef synthetic_helper() -> object:\n    return _status\n"
+    )
+    assert _bound_producer_modules(candidate) == ()
+    assert _mentioned_identifiers(candidate).isdisjoint(
+        _CHECKER_RESERVED_OWNER_NAMES
+    )
 
 
 def test_new_modules_have_no_decision_or_operation_symbols() -> None:
