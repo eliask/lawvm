@@ -1778,6 +1778,9 @@ def test_committed_origin_refuses_malformed_text_and_roots(
         ("resolved_target_path", ((" section ", "3"),), TypeError),
         ("transition_instant", "2026-1-1", ValueError),
         ("transition_instant", "2026-13-01", ValueError),
+        # 10 characters and parses, but as an ISO week date meaning
+        # 2025-12-29; the producing terminal round-trips and refuses it.
+        ("transition_instant", "2026-W01-1", ValueError),
         ("state_revision", -1, ValueError),
         ("state_revision", True, ValueError),
     ],

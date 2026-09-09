@@ -1347,14 +1347,21 @@ class CommittedContributionWriteOrigin:
             self.resolved_target_path, f"{name}.resolved_target_path"
         )
         _require_origin_text(self.transition_instant, f"{name}.transition_instant")
-        if len(self.transition_instant) != 10:
-            raise ValueError(f"{name}.transition_instant must be an exact YYYY-MM-DD date")
+        # Round-trip, not just parse.  ``date.fromisoformat`` also accepts the
+        # 10-character ISO week form: ``2026-W01-1`` parses to 2025-12-29, a
+        # different day than its literal reading suggests.  The producing
+        # terminal round-trips, so accepting it here would let a directly
+        # constructed origin hold an instant the terminal would have refused.
         try:
-            dt.date.fromisoformat(self.transition_instant)
+            parsed = dt.date.fromisoformat(self.transition_instant)
         except ValueError as exc:
             raise ValueError(
                 f"{name}.transition_instant must be an exact YYYY-MM-DD date"
             ) from exc
+        if parsed.isoformat() != self.transition_instant:
+            raise ValueError(
+                f"{name}.transition_instant must be an exact YYYY-MM-DD date"
+            )
         if type(self.state_revision) is not int or self.state_revision < 0:
             raise ValueError(f"{name}.state_revision must be a non-negative int")
         _require_origin_root(
