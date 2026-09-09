@@ -1824,6 +1824,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_applicability_row",
             "_applicability_projection",
             "_build_output_subject_validator",
+            "_require_operation_shaped_origin_for_frozen_projection",
             "_build_reconciliation_receipts",
             "_build_timeline_base_seed_account",
             "_build_timeline_compilation_input_account",

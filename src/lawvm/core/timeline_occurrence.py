@@ -3958,6 +3958,10 @@ def _intrinsic_final_version_projection(
     _project_source: Callable[[OperationSource], JsonValue] = (
         _intrinsic_version_source_occurrence_projection
     ),
+    _require_operation_origin: Callable[
+        [ProvisionWriteOrigin | CommittedContributionWriteOrigin | None],
+        ProvisionWriteOrigin | None,
+    ] = _require_operation_shaped_origin_for_frozen_projection,
     _schema: str = _INTRINSIC_FINAL_VERSION_SCHEMA,
 ) -> JsonValue:
     """Project intrinsic final value while retaining applicability sequence."""
@@ -3988,7 +3992,7 @@ def _intrinsic_final_version_projection(
         origin_destination,
         origin_effective,
     ) = _project_origin(
-        _require_operation_shaped_origin_for_frozen_projection(version.replay_origin)
+        _require_operation_origin(version.replay_origin)
     )
     return {
         "schema": _schema,
@@ -5006,6 +5010,10 @@ def _full_provision_version_projection(
     _project_source: Callable[[OperationSource], JsonValue] = (
         _timeline_input_source_projection
     ),
+    _require_operation_origin: Callable[
+        [ProvisionWriteOrigin | CommittedContributionWriteOrigin | None],
+        ProvisionWriteOrigin | None,
+    ] = _require_operation_shaped_origin_for_frozen_projection,
 ) -> JsonValue:
     """Incumbent complete serving-history carrier projection.
 
@@ -5044,7 +5052,7 @@ def _full_provision_version_projection(
         origin_destination,
         origin_effective,
     ) = _project_origin(
-        _require_operation_shaped_origin_for_frozen_projection(version.replay_origin)
+        _require_operation_origin(version.replay_origin)
     )
     return {
         "effective": version.effective,
