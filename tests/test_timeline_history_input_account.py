@@ -10,6 +10,7 @@ proves the Core module does not either.
 
 import ast
 import copy
+import dataclasses
 import hashlib
 import os
 import subprocess
@@ -19,7 +20,11 @@ from pathlib import Path
 import pytest
 
 import lawvm.core.timeline_results as timeline_results
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
+    IRNode,
+    ProvisionVersion,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_identity import timeline_identity_hash
@@ -34,6 +39,7 @@ from lawvm.core.timeline_results import (
     TimelineHistoryInputTerminal,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCheckedTransitionSourceAccountRoots,
+    TimelineCommittedContributionOriginDerivation,
     TimelineCommittedContributionProducerDerivation,
     TimelineCommittedVersionInput,
     TimelineCompleteHistoryInputAgreement,
@@ -58,6 +64,7 @@ from lawvm.core.timeline_results import (
     classify_timeline_required_effect_influence_account,
     derive_committed_contribution_version_producer,
     derive_committed_contribution_version_producers,
+    derive_committed_contribution_write_origin,
     derive_timeline_required_effect_influence,
 )
 
@@ -1473,3 +1480,345 @@ def test_core_history_input_region_imports_no_frontend() -> None:
         "check_timeline_complete_history_input_account",
     ):
         assert hasattr(timeline_results, name), name
+
+
+# --- CORE-3: producer to origin ----------------------------------------------
+
+
+def _origin_derivation(
+    terminal: TimelineCommittedVersionInput | None = None,
+) -> TimelineCommittedContributionOriginDerivation:
+    subject = _committed() if terminal is None else terminal
+    return derive_committed_contribution_write_origin(
+        subject,
+        derive_committed_contribution_version_producer(subject),
+    )
+
+
+def test_core3_projects_exactly_the_specified_origin_fields() -> None:
+    terminal = _committed()
+    producer = derive_committed_contribution_version_producer(terminal)
+    derivation = derive_committed_contribution_write_origin(terminal, producer)
+
+    origin = derivation.origin
+    assert type(origin) is CommittedContributionWriteOrigin
+    assert origin.compiled_occurrence_root == terminal.compiled_occurrence_root
+    assert origin.plan_value_root == terminal.plan_value_root
+    assert origin.plan_member_ref == terminal.plan_member_ref
+    assert (
+        origin.checked_transition_outcome_root
+        == terminal.checked_transition_outcome_root
+    )
+    assert origin.affecting_work_id == terminal.affecting_work_id
+    assert origin.affected_work_id == terminal.affected_work_id
+    assert origin.resolved_target_path == terminal.resolved_target_path
+    assert origin.transition_instant == terminal.transition_instant
+    assert origin.state_revision == terminal.state_revision
+    assert origin.contribution_producer_root == producer.producer.producer_root
+    assert derivation.terminal_root == terminal.terminal_root
+    assert derivation.producer_root == producer.producer.producer_root
+
+
+def test_core3_carries_no_execution_or_operation_surface() -> None:
+    origin = _origin_derivation().origin
+    for proposition in (
+        "authorizes_mutation",
+        "replay_authorized",
+        "grants_execution_permit",
+        "executes_operations",
+    ):
+        assert getattr(origin, proposition) is False, proposition
+    for absent in (
+        "op_id",
+        "action",
+        "operation",
+        "executor",
+        "confidence",
+        "bind",
+        "resolve",
+        "_retarget_for_compilation",
+        "from_operation",
+        "_seal",
+    ):
+        assert not hasattr(origin, absent), absent
+
+
+def test_core3_origin_root_commits_to_every_semantic_field() -> None:
+    baseline = _origin_derivation().origin
+    assert baseline.origin_root == _origin_derivation().origin.origin_root
+
+    # Each §5.1 semantic field must move the root.  A field that does not is a
+    # field a caller could alter without the decoder noticing.
+    for field_name, replacement in (
+        ("compiled_occurrence_root", _root("occ-other")),
+        ("plan_value_root", _root("plan-other")),
+        ("plan_member_ref", _root("member-other")),
+        ("checked_transition_outcome_root", _root("outcome-other")),
+        ("affecting_work_id", "2026/999"),
+        ("affected_work_id", "2023/999"),
+        ("transition_instant", "2026-02-01"),
+        ("state_revision", 7),
+    ):
+        altered = _origin_derivation(_committed(**{field_name: replacement})).origin
+        assert altered.origin_root != baseline.origin_root, field_name
+
+    # The target path is carried jointly with the landed node, so it can only
+    # be varied together with the snapshot the terminal's own join requires.
+    # ``landed_section`` is not projected into the origin, so a changed root
+    # here is attributable to the path.
+    repathed = _origin_derivation(
+        _committed(
+            resolved_target_path=(("section", "4"),),
+            landed_section=_snapshot(_section("4")),
+        )
+    ).origin
+    assert repathed.origin_root != baseline.origin_root
+
+
+def test_core3_omits_the_evidence_roots_that_may_disagree() -> None:
+    # transition_check_root and disposition_root are retained evidence that may
+    # disagree; the origin commits to the checked relation, not to them.
+    baseline = _origin_derivation().origin
+    altered = _origin_derivation(
+        _committed(
+            transition_check_root=_root("check-other"),
+            disposition_root=_root("disposition-other"),
+        )
+    ).origin
+    assert altered.origin_root == baseline.origin_root
+    assert not hasattr(altered, "transition_check_root")
+    assert not hasattr(altered, "disposition_root")
+
+
+def test_core3_refuses_a_producer_derived_from_another_terminal() -> None:
+    terminal = _committed()
+    other = _committed(
+        input_unit_ref=_root("occ-9"),
+        compiled_occurrence_root=_root("occ-9"),
+        plan_member_ref=_root("member-9"),
+    )
+    foreign = derive_committed_contribution_version_producer(other)
+    assert foreign.producer.producer_root != (
+        derive_committed_contribution_version_producer(terminal).producer.producer_root
+    )
+    with pytest.raises(ValueError, match="does not belong to this committed terminal"):
+        derive_committed_contribution_write_origin(terminal, foreign)
+
+
+@pytest.mark.parametrize(
+    "terminal, producer",
+    [
+        (_benign(), None),
+        (object(), None),
+        (None, None),
+    ],
+)
+def test_core3_refuses_a_non_committed_terminal(
+    terminal: object,
+    producer: object,
+) -> None:
+    subject = _committed()
+    with pytest.raises(TypeError, match="exact TimelineCommittedVersionInput"):
+        derive_committed_contribution_write_origin(
+            terminal,  # ty: ignore[invalid-argument-type]
+            derive_committed_contribution_version_producer(subject),
+        )
+
+
+@pytest.mark.parametrize("producer", [object(), None, "producer"])
+def test_core3_refuses_a_non_producer_derivation(producer: object) -> None:
+    with pytest.raises(
+        TypeError, match="exact TimelineCommittedContributionProducerDerivation"
+    ):
+        derive_committed_contribution_write_origin(
+            _committed(),
+            producer,  # ty: ignore[invalid-argument-type]
+        )
+
+
+def test_core3_derivation_refuses_an_origin_with_a_foreign_producer_root() -> None:
+    derivation = _origin_derivation()
+    with pytest.raises(ValueError, match="does not carry the derived producer root"):
+        TimelineCommittedContributionOriginDerivation(
+            terminal_root=derivation.terminal_root,
+            producer_root=_root("producer-other"),
+            origin=derivation.origin,
+        )
+
+
+def test_core3_derivation_root_is_derived_and_immutable() -> None:
+    derivation = _origin_derivation()
+    assert derivation.derivation_root.startswith("sha256:")
+    assert derivation.derivation_root == _origin_derivation().derivation_root
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        derivation.derivation_root = _root("x")  # ty: ignore[invalid-assignment]
+    for proposition in (
+        "authorizes_mutation",
+        "replay_authorized",
+        "grants_execution_permit",
+        "executes_operations",
+    ):
+        assert getattr(derivation, proposition) is False, proposition
+
+
+def test_core3_derivation_is_not_a_declared_producer_population() -> None:
+    # CORE-3 must not admit a nonempty contribution arm; that remains CORE-4
+    # and the workspace's business, and the account still requires emptiness.
+    derivation = _origin_derivation()
+    assert isinstance(derivation.origin, CommittedContributionWriteOrigin)
+    population = TimelineDeclaredProducerPopulation(
+        base=(),
+        operation=(),
+        temporal_event=(),
+        migration=(),
+        committed_contribution=(),
+    )
+    assert population.committed_contribution == ()
+
+
+# --- the closed origin union on ProvisionVersion ------------------------------
+
+
+def test_provision_version_admits_both_exact_origin_species() -> None:
+    committed = _origin_derivation().origin
+    assert (
+        type(ProvisionVersion(effective="2026-01-01", replay_origin=committed).replay_origin)
+        is CommittedContributionWriteOrigin
+    )
+    assert ProvisionVersion(effective="2026-01-01", replay_origin=None).replay_origin is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [object(), "origin", 3, (), {"kind": "committed_contribution"}],
+)
+def test_provision_version_refuses_an_unknown_origin_shape(value: object) -> None:
+    # There is no operation-decoder fallback: an unknown shape is refused, not
+    # retried as an operation origin.
+    with pytest.raises(TypeError, match="must be exactly"):
+        ProvisionVersion(
+            effective="2026-01-01",
+            replay_origin=value,  # ty: ignore[invalid-argument-type]
+        )
+
+
+def test_committed_origin_refuses_a_subclass_of_itself() -> None:
+    # Exact-type membership, not isinstance: a subclass is a different species
+    # and must not be admitted as this one.
+    origin = _origin_derivation().origin
+    values = {
+        name: getattr(origin, name)
+        for name in (
+            "compiled_occurrence_root",
+            "plan_value_root",
+            "plan_member_ref",
+            "checked_transition_outcome_root",
+            "affecting_work_id",
+            "affected_work_id",
+            "resolved_target_path",
+            "transition_instant",
+            "state_revision",
+            "contribution_producer_root",
+        )
+    }
+
+    class _Subclass(CommittedContributionWriteOrigin):
+        pass
+
+    with pytest.raises(TypeError, match="must be exactly"):
+        ProvisionVersion(effective="2026-01-01", replay_origin=_Subclass(**values))
+
+
+@pytest.mark.parametrize(
+    "field_name, value",
+    [
+        ("compiled_occurrence_root", "not-a-root"),
+        ("compiled_occurrence_root", ""),
+        ("plan_value_root", "sha256:short"),
+        ("plan_member_ref", " padded "),
+        ("plan_member_ref", ""),
+        ("affecting_work_id", ""),
+        ("affected_work_id", "  "),
+        ("contribution_producer_root", "sha1:" + "a" * 40),
+    ],
+)
+def test_committed_origin_refuses_malformed_text_and_roots(
+    field_name: str,
+    value: object,
+) -> None:
+    origin = _origin_derivation().origin
+    values = {
+        name: getattr(origin, name)
+        for name in (
+            "compiled_occurrence_root",
+            "plan_value_root",
+            "plan_member_ref",
+            "checked_transition_outcome_root",
+            "affecting_work_id",
+            "affected_work_id",
+            "resolved_target_path",
+            "transition_instant",
+            "state_revision",
+            "contribution_producer_root",
+        )
+    }
+    values[field_name] = value
+    with pytest.raises(TypeError):
+        CommittedContributionWriteOrigin(**values)  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(
+    "field_name, value, exception",
+    [
+        ("resolved_target_path", (), ValueError),
+        ("resolved_target_path", ("section",), TypeError),
+        ("resolved_target_path", (("section",),), TypeError),
+        ("resolved_target_path", ((" section ", "3"),), TypeError),
+        ("transition_instant", "2026-1-1", ValueError),
+        ("transition_instant", "2026-13-01", ValueError),
+        ("state_revision", -1, ValueError),
+        ("state_revision", True, ValueError),
+    ],
+)
+def test_committed_origin_refuses_malformed_path_date_and_revision(
+    field_name: str,
+    value: object,
+    exception: type[Exception],
+) -> None:
+    origin = _origin_derivation().origin
+    values = {
+        name: getattr(origin, name)
+        for name in (
+            "compiled_occurrence_root",
+            "plan_value_root",
+            "plan_member_ref",
+            "checked_transition_outcome_root",
+            "affecting_work_id",
+            "affected_work_id",
+            "resolved_target_path",
+            "transition_instant",
+            "state_revision",
+            "contribution_producer_root",
+        )
+    }
+    values[field_name] = value
+    with pytest.raises(exception):
+        CommittedContributionWriteOrigin(**values)  # ty: ignore[invalid-argument-type]
+
+
+def test_committed_origin_root_is_not_caller_supplied() -> None:
+    origin = _origin_derivation().origin
+    with pytest.raises(TypeError):
+        CommittedContributionWriteOrigin(  # ty: ignore[unknown-argument]
+            compiled_occurrence_root=origin.compiled_occurrence_root,
+            plan_value_root=origin.plan_value_root,
+            plan_member_ref=origin.plan_member_ref,
+            checked_transition_outcome_root=origin.checked_transition_outcome_root,
+            affecting_work_id=origin.affecting_work_id,
+            affected_work_id=origin.affected_work_id,
+            resolved_target_path=origin.resolved_target_path,
+            transition_instant=origin.transition_instant,
+            state_revision=origin.state_revision,
+            contribution_producer_root=origin.contribution_producer_root,
+            origin_root=_root("forged"),
+        )

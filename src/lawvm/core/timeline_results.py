@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
     TIMELINE_SNAPSHOT_OWNERSHIP_VALUES,
+    CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
     LegalAddress,
@@ -4030,6 +4031,9 @@ _TIMELINE_COMPLETE_HISTORY_INPUT_CHECK_SCHEMA = (
 _TIMELINE_COMMITTED_CONTRIBUTION_PRODUCER_DERIVATION_SCHEMA = (
     "timeline.committed_contribution_producer_derivation.internal.v1"
 )
+_TIMELINE_COMMITTED_CONTRIBUTION_ORIGIN_DERIVATION_SCHEMA = (
+    "timeline.committed_contribution_origin_derivation.internal.v1"
+)
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
 )
@@ -7400,6 +7404,119 @@ def derive_committed_contribution_version_producers(
     if len(derivations) != account.committed_version_terminal_count:
         raise ValueError("producer count does not equal the committed terminal count")
     return tuple(derivations)
+
+
+# --- CORE-3: producer to origin ----------------------------------------------
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedContributionOriginDerivation:
+    """One private terminal-and-producer-to-origin derivation (CORE-3).
+
+    ``origin`` is a real ``CommittedContributionWriteOrigin`` projected from
+    §5.1 fields of the exact checked terminal plus the already derived
+    producer root.  It is not attached to any ``ProvisionVersion``, declared
+    in any producer population, or written to any workspace; CORE-4 owns the
+    candidate.  ``derivation_root`` is derived.
+    """
+
+    terminal_root: str
+    producer_root: str
+    origin: CommittedContributionWriteOrigin
+    derivation_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_ORIGIN_DERIVATION_SCHEMA,
+    ) -> None:
+        name = "TimelineCommittedContributionOriginDerivation"
+        _require_root(self.terminal_root, f"{name}.terminal_root")
+        _require_root(self.producer_root, f"{name}.producer_root")
+        if type(self.origin) is not CommittedContributionWriteOrigin:
+            raise TypeError(
+                f"{name}.origin must be an exact CommittedContributionWriteOrigin"
+            )
+        if self.origin.contribution_producer_root != self.producer_root:
+            raise ValueError(f"{name}.origin does not carry the derived producer root")
+        object.__setattr__(
+            self,
+            "derivation_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "terminal_root": self.terminal_root,
+                    "producer_root": self.producer_root,
+                    "origin_root": self.origin.origin_root,
+                }
+            ),
+        )
+
+
+def _derive_committed_contribution_write_origin(
+    terminal: TimelineCommittedVersionInput,
+    producer_derivation: TimelineCommittedContributionProducerDerivation,
+    _origin_type: type[CommittedContributionWriteOrigin] = (
+        CommittedContributionWriteOrigin
+    ),
+) -> TimelineCommittedContributionOriginDerivation:
+    """Definition-time-bound CORE-3 implementation."""
+
+    if type(terminal) is not TimelineCommittedVersionInput:
+        raise TypeError("origin derivation requires an exact TimelineCommittedVersionInput")
+    if type(producer_derivation) is not TimelineCommittedContributionProducerDerivation:
+        raise TypeError(
+            "origin derivation requires an exact "
+            "TimelineCommittedContributionProducerDerivation"
+        )
+    # The producer must be the one derived from THIS terminal.  Without this
+    # join a caller could pair a terminal with another unit's producer and mint
+    # an origin that misattributes the contribution.
+    if (
+        producer_derivation.contribution_occurrence_root
+        != terminal.contribution_occurrence_root
+    ):
+        raise ValueError("producer derivation does not belong to this committed terminal")
+    return TimelineCommittedContributionOriginDerivation(
+        terminal_root=terminal.terminal_root,
+        producer_root=producer_derivation.producer.producer_root,
+        origin=_origin_type(
+            compiled_occurrence_root=terminal.compiled_occurrence_root,
+            plan_value_root=terminal.plan_value_root,
+            plan_member_ref=terminal.plan_member_ref,
+            checked_transition_outcome_root=terminal.checked_transition_outcome_root,
+            affecting_work_id=terminal.affecting_work_id,
+            affected_work_id=terminal.affected_work_id,
+            resolved_target_path=terminal.resolved_target_path,
+            transition_instant=terminal.transition_instant,
+            state_revision=terminal.state_revision,
+            contribution_producer_root=producer_derivation.producer.producer_root,
+        ),
+    )
+
+
+def derive_committed_contribution_write_origin(
+    terminal: TimelineCommittedVersionInput,
+    producer_derivation: TimelineCommittedContributionProducerDerivation,
+) -> TimelineCommittedContributionOriginDerivation:
+    """CORE-3: project only §5.1 fields into one exact committed origin.
+
+    The relation reads the checked terminal and the already derived producer.
+    It calls no operation-origin factory, performs no descendant retarget, and
+    exposes no constructor substitution.  Evidence roots the terminal carries
+    for disagreement (``transition_check_root``, ``disposition_root``) are
+    deliberately NOT projected: the origin commits to the checked relation,
+    not to the evidence that may disagree about it.
+    """
+
+    return _derive_committed_contribution_write_origin(terminal, producer_derivation)
 
 
 # --- PIT-1 pure relation: known/unknown activation ---------------------------

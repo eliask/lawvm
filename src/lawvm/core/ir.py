@@ -3,7 +3,7 @@
 import datetime as dt
 import re
 from dataclasses import dataclass, field
-from typing import Literal, override
+from typing import ClassVar, Literal, final, override
 from collections.abc import Callable, Mapping, Sequence
 
 from typing import TYPE_CHECKING
@@ -14,6 +14,7 @@ from lawvm.core.insert_order import InsertOrder
 from lawvm.core.provenance import OperationSource
 from lawvm.core.scope_confidence import ScopeConfidence, coerce_scope_confidence
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
@@ -1241,6 +1242,148 @@ class ProvisionWriteOrigin:
                     )
 
 
+COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC = (
+    "lawvm.timeline.committed_contribution_write_origin.internal.v1"
+)
+
+
+def _require_origin_root(value: object, name: str) -> str:
+    """Require an exact sha256 content identifier."""
+
+    if type(value) is not str or not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+        raise TypeError(f"{name} must be a sha256 content identifier")
+    return value
+
+
+def _require_origin_text(value: object, name: str) -> str:
+    """Require exact non-blank text carrying no leading or trailing space."""
+
+    if type(value) is not str or not value.strip() or value != value.strip():
+        raise TypeError(f"{name} must be exact non-blank canonical text")
+    return value
+
+
+def _require_origin_path(
+    value: object,
+    name: str,
+) -> tuple[tuple[str, str], ...]:
+    """Require the exact canonical ``(kind, label)`` path representation.
+
+    This mirrors the Core terminal's canonical-path rule.  It is restated
+    here rather than imported because ``timeline_results`` depends on this
+    module; the shared positional pair is the open representation residual
+    recorded for the Core representation owner, and this carrier deliberately
+    preserves the checked path unchanged rather than pre-empting that ruling.
+    """
+
+    if type(value) is not tuple or not value:
+        raise ValueError(f"{name} must be a non-empty exact path tuple")
+    for index, step in enumerate(value):
+        if type(step) is not tuple or len(step) != 2:
+            raise TypeError(f"{name}[{index}] must be an exact (kind, label) pair")
+        kind, label = step
+        if type(kind) is not str or not kind.strip() or kind != kind.strip():
+            raise TypeError(f"{name}[{index}] kind must be non-blank canonical text")
+        if type(label) is not str or label != label.strip():
+            raise TypeError(f"{name}[{index}] label must be canonical text")
+    return value
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class CommittedContributionWriteOrigin:
+    """Exact typed origin of one committed-contribution timeline write.
+
+    This is the closed non-executable second origin species.  It records
+    which checked transition produced a version, and it is provenance only:
+    it carries no operation, ``op_id``, action, executor, callable,
+    confidence, mutable payload, policy flag, or permission, and it exposes
+    no bind, resolve, or retarget method.  Nothing here authorizes replay,
+    mutation, or execution; the class propositions below state that
+    negatively so a consumer can check it rather than assume it.
+
+    ``source`` is absent on a committed contribution, so ``affecting_work_id``
+    is the honest source-grouping key.  It is a semantic field of the origin,
+    not a projection of a nearby operation source.
+
+    ``origin_root`` is derived, never supplied: it commits to every preceding
+    semantic field together with the codec version, so a decoder recomputes
+    it and a stale or edited projection fails closed.
+    """
+
+    compiled_occurrence_root: str
+    plan_value_root: str
+    plan_member_ref: str
+    checked_transition_outcome_root: str
+    affecting_work_id: str
+    affected_work_id: str
+    resolved_target_path: tuple[tuple[str, str], ...]
+    transition_instant: str
+    state_revision: int
+    contribution_producer_root: str
+    origin_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        name = "CommittedContributionWriteOrigin"
+        _require_origin_root(
+            self.compiled_occurrence_root, f"{name}.compiled_occurrence_root"
+        )
+        _require_origin_root(self.plan_value_root, f"{name}.plan_value_root")
+        _require_origin_text(self.plan_member_ref, f"{name}.plan_member_ref")
+        _require_origin_root(
+            self.checked_transition_outcome_root,
+            f"{name}.checked_transition_outcome_root",
+        )
+        _require_origin_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        _require_origin_text(self.affected_work_id, f"{name}.affected_work_id")
+        _require_origin_path(
+            self.resolved_target_path, f"{name}.resolved_target_path"
+        )
+        _require_origin_text(self.transition_instant, f"{name}.transition_instant")
+        if len(self.transition_instant) != 10:
+            raise ValueError(f"{name}.transition_instant must be an exact YYYY-MM-DD date")
+        try:
+            dt.date.fromisoformat(self.transition_instant)
+        except ValueError as exc:
+            raise ValueError(
+                f"{name}.transition_instant must be an exact YYYY-MM-DD date"
+            ) from exc
+        if type(self.state_revision) is not int or self.state_revision < 0:
+            raise ValueError(f"{name}.state_revision must be a non-negative int")
+        _require_origin_root(
+            self.contribution_producer_root, f"{name}.contribution_producer_root"
+        )
+        object.__setattr__(
+            self,
+            "origin_root",
+            timeline_identity_hash(
+                {
+                    "codec": COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC,
+                    "kind": "committed_contribution",
+                    "compiled_occurrence_root": self.compiled_occurrence_root,
+                    "plan_value_root": self.plan_value_root,
+                    "plan_member_ref": self.plan_member_ref,
+                    "checked_transition_outcome_root": (
+                        self.checked_transition_outcome_root
+                    ),
+                    "affecting_work_id": self.affecting_work_id,
+                    "affected_work_id": self.affected_work_id,
+                    "resolved_target_path": [
+                        [kind, label] for kind, label in self.resolved_target_path
+                    ],
+                    "transition_instant": self.transition_instant,
+                    "state_revision": self.state_revision,
+                    "contribution_producer_root": self.contribution_producer_root,
+                }
+            ),
+        )
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class ProvisionVersion:
     """A single version of a provision in the temporal graph."""
@@ -1259,7 +1402,7 @@ class ProvisionVersion:
     # or a tuple while stored mutation is impossible (§1.9 immutable carriers).
     applicability: Sequence[ScopePredicate] = ()
     content_hash: str = ""
-    replay_origin: ProvisionWriteOrigin | None = None
+    replay_origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None = None
     snapshot_ownership: str = "unresolved"
 
     def __post_init__(self) -> None:
@@ -1282,9 +1425,17 @@ class ProvisionVersion:
         if self.operation_sequence < 0:
             raise ValueError("ProvisionVersion.operation_sequence must be non-negative")
         object.__setattr__(self, "applicability", tuple(self.applicability))
-        if self.replay_origin is not None and type(self.replay_origin) is not ProvisionWriteOrigin:
+        # Closed disjoint origin species.  An exact-type membership test, not
+        # an isinstance check: a subclass of either species must not be
+        # admitted as that species, and an unknown or ambiguous shape has no
+        # fallback arm — it is refused rather than decoded as an operation.
+        if self.replay_origin is not None and type(self.replay_origin) not in (
+            ProvisionWriteOrigin,
+            CommittedContributionWriteOrigin,
+        ):
             raise TypeError(
-                "ProvisionVersion.replay_origin must be ProvisionWriteOrigin or None"
+                "ProvisionVersion.replay_origin must be exactly "
+                "ProvisionWriteOrigin, CommittedContributionWriteOrigin, or None"
             )
         if self.snapshot_ownership not in TIMELINE_SNAPSHOT_OWNERSHIP_VALUES:
             raise ValueError(

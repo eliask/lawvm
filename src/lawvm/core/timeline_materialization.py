@@ -14,11 +14,13 @@ from lawvm.core.duplicate_child_classification import (
     timeline_issue_kind_for_duplicate_classification,
 )
 from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
     LegalAddress,
     LegalOperation,
     ProvisionVersion,
+    ProvisionWriteOrigin,
     build_legal_operation_without_scope_confidence,
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_to_text
@@ -160,6 +162,25 @@ class MaterializationSelectionProjection:
             "active_versions",
             MappingProxyType(dict(self.active_versions)),
         )
+
+
+def _operation_origin_or_none(
+    origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None,
+) -> ProvisionWriteOrigin | None:
+    """Narrow the closed origin union to the operation species, or nothing.
+
+    Operation replay and its projections are defined over accepted operation
+    occurrences.  A ``CommittedContributionWriteOrigin`` is the other species
+    in the union: it identifies a checked transition and carries no ``op_id``,
+    action, or target, so it can neither authorize an operation absence nor
+    witness a tombstone.  Mapping it to ``None`` routes it into each caller's
+    existing missing-origin refusal, which fails closed.
+
+    This is an exact-type test, not ``isinstance``: a subclass of either
+    species is a different species and gets no operation authority here.
+    """
+
+    return origin if type(origin) is ProvisionWriteOrigin else None
 
 
 def is_strip_node(node: IRNode) -> bool:
@@ -2263,7 +2284,12 @@ def admit_replay_bound_absences(
         # ownership semantics and remain outside this admission seam.
         if version.content is not None:
             continue
-        origin = version.replay_origin
+        # A committed-contribution origin is a different, non-executable
+        # species: it identifies a checked transition, never an accepted
+        # operation occurrence, so it can never authorize an operation
+        # absence.  Narrowing it away here routes it into the refusal below
+        # rather than reading any operation field off it.
+        origin = _operation_origin_or_none(version.replay_origin)
         source_statute = version.source.statute_id if version.source is not None else ""
         issue_kind: str | None = None
         issue_message: str | None = None
@@ -2277,8 +2303,9 @@ def admit_replay_bound_absences(
             _issue(
                 "selected_absence_missing_replay_origin",
                 "materialize_pit_ex: withheld selected absence because the version "
-                f"at {address} has no non-empty exact write-origin op_id; preserve "
-                "the prior/base node and stamp the compile-timelines write binding",
+                f"at {address} carries no exact operation write-origin with a "
+                "non-empty op_id; preserve the prior/base node and stamp the "
+                "compile-timelines write binding",
             )
         elif admission_context is None:
             _issue(
@@ -2549,7 +2576,9 @@ def collect_tombstones(
             and not content_is_repeal_placeholder(version.content)
         ):
             continue  # selected version has substantive content despite active being None
-        origin = version.replay_origin
+        # Only an operation origin can witness a REPEAL tombstone; a committed
+        # contribution is a different species and never projects one.
+        origin = _operation_origin_or_none(version.replay_origin)
         if version.content is None and (
             origin is None
             or not origin.op_id
