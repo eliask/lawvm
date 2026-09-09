@@ -15,7 +15,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/core/timeline_selection.py",
-  "kernel_source_sha256": "cf6d38d9054a3aa0f3d01c6ddd77e5542e4f8b30e5d198857941993755fed354",
+  "kernel_source_sha256": "acbc72d5e6ba1174f7b6b8c35201a0031216c43cd2dcca481f1d7c1c8636826e",
   "manual_frontier_rows": [
     "fi_he_missing_receipt_or_coverage"
   ],
@@ -29,7 +29,7 @@
       ],
       "meaning": "select the earliest same-source operation sequence instead of the latest",
       "mutant_id": "fi_he_precedence_reversal",
-      "source_sha256": "9c562e20636d743cf69d55489cbac1a829aabfddb3e79516048892b089e25e1f",
+      "source_sha256": "7d1954e40f2eb14e73337f45db1b8229210da94d6c5c79af8ab1c575009a0a3a",
       "uniquely_killed": true,
       "witnesses": [
         {

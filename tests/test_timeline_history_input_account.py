@@ -28,6 +28,7 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
     ProvisionWriteOrigin,
+    version_source_grouping_key,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
@@ -1584,12 +1585,16 @@ def test_core3_origin_root_commits_to_every_semantic_field() -> None:
         altered = dataclasses.replace(baseline, **{field_name: replacement})
         assert altered.origin_root != baseline.origin_root, field_name
 
-    # Codec version is part of the preimage: changing only the codec moves the root.
+    # Pin the EXACT production preimage by positive equality.  Asserting only
+    # that a mutated-codec dict hashes differently is vacuous: it also holds
+    # when production omits the codec entirely, since the two dicts differ in
+    # shape either way.  Equality fails if the codec, the kind tag, any field
+    # name, or the path encoding changes.
     from lawvm.core.ir import COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC
 
-    mutated_codec_root = timeline_identity_hash(
+    expected_preimage_root = timeline_identity_hash(
         {
-            "codec": COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC + ".mutated",
+            "codec": COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC,
             "kind": "committed_contribution",
             "compiled_occurrence_root": baseline.compiled_occurrence_root,
             "plan_value_root": baseline.plan_value_root,
@@ -1607,7 +1612,7 @@ def test_core3_origin_root_commits_to_every_semantic_field() -> None:
             "contribution_producer_root": baseline.contribution_producer_root,
         }
     )
-    assert mutated_codec_root != baseline.origin_root
+    assert baseline.origin_root == expected_preimage_root
 
 
 def test_core3_omits_the_evidence_roots_that_may_disagree() -> None:
@@ -2114,8 +2119,147 @@ def test_contribution_origin_never_witnesses_repeal_tombstone_or_operation_absen
     )
     address = LegalAddress(path=(("section", "3"),))
     assert TimelineAbsenceWriteBinding.from_version(address, absence) is None
+
+    # The tombstone arm needs an ADVERSARIAL witness.  A contribution normally
+    # carries source=None, and collect_tombstones independently refuses a
+    # sourceless version -- so a sourceless witness passes even with the
+    # origin veto deleted, proving nothing about the origin.  Give this one a
+    # source and a REPEAL-shaped address so the only thing standing between it
+    # and a tombstone is the operation-origin check itself.
+    sourced_absence = ProvisionVersion(
+        effective="2026-01-01",
+        content=None,
+        content_hash=irnode_content_hash(None),
+        replay_origin=origin,
+        source=OperationSource(statute_id="2026/87", effective="2026-01-01"),
+    )
+    assert (
+        collect_tombstones(
+            active={address: None},
+            active_versions={address: sourced_absence},
+        )
+        == ()
+    )
+
     tombstones = collect_tombstones(
         active={address: None},
         active_versions={address: absence},
     )
     assert tombstones == ()
+
+
+# --- source grouping reaches the production rank filter ----------------------
+
+
+def _contribution_version(
+    affecting: str,
+    *,
+    sequence: int,
+    effective: str = "2026-01-01",
+    text: str = "content",
+    source: object = None,
+) -> ProvisionVersion:
+    """One permanent section-3 version carrying a real contribution origin."""
+
+    terminal = _committed(
+        affecting_work_id=affecting,
+        input_unit_ref=_root(f"occ-{affecting}"),
+        compiled_occurrence_root=_root(f"occ-{affecting}"),
+        landed_section=_snapshot(_section("3", text)),
+    )
+    origin = derive_committed_contribution_write_origin(
+        terminal, derive_committed_contribution_version_producer(terminal)
+    ).origin
+    return ProvisionVersion(
+        effective=effective,
+        enacted=effective,
+        content=_section("3", text),
+        operation_sequence=sequence,
+        replay_origin=origin,
+        source=source,  # ty: ignore[invalid-argument-type]
+    )
+
+
+def test_unequal_sequence_contributions_from_distinct_works_are_not_one_rank_group() -> None:
+    """The production selector must not merge distinct affecting works.
+
+    Both versions carry ``source=None``.  An inline empty-source grouping key
+    puts them in one rank bucket, drops the lower sequence before any equality
+    check runs, and returns the survivor as a clean selection in either input
+    order.  That is a silent wrong answer, not a refusal.
+    """
+
+    a = _contribution_version("2026/87", sequence=0, text="from-a")
+    b = _contribution_version("2026/999", sequence=1, text="from-b")
+
+    for versions in ((a, b), (b, a)):
+        result = select_active_version_ex(
+            ProvisionTimeline(
+                address=LegalAddress(path=(("section", "3"),)),
+                versions=list(versions),
+            ),
+            as_of="2026-06-01",
+        )
+        assert result.selection_status != "selected", (
+            "distinct affecting works were ranked as one empty-source group "
+            "and silently resolved to a single version: "
+            f"{result.selection_status}"
+        )
+
+
+def test_contribution_and_operation_sharing_a_work_use_one_grouping_key() -> None:
+    contribution = _contribution_version("2026/87", sequence=0, text="from-contribution")
+    assert version_source_grouping_key(contribution) == "2026/87"
+
+    operation = ProvisionVersion(
+        effective="2026-01-01",
+        enacted="2026-01-01",
+        content=_section("3", "from-operation"),
+        operation_sequence=1,
+        source=OperationSource(statute_id="2026/87"),
+    )
+    assert version_source_grouping_key(operation) == "2026/87"
+    assert version_source_grouping_key(contribution) == version_source_grouping_key(
+        operation
+    )
+
+
+def test_absent_origin_and_absent_source_still_group_empty() -> None:
+    plain = ProvisionVersion(effective="2026-01-01", content=_section("3"))
+    assert version_source_grouping_key(plain) == ""
+
+
+def test_no_version_level_source_grouping_is_re_derived_inline() -> None:
+    """Structural ratchet: one owner for version-level source grouping.
+
+    This defect class has recurred twice — first the helper was origin-aware
+    while an inline expression was not, then a second module's helper was
+    missed.  Fixing the named site again would not prevent a third
+    recurrence, so pin the ownership instead of the symptom.
+    """
+
+    import re
+
+    inline = re.compile(
+        r"version\.source\.statute_id\s+if\s+version\.source|"
+        r"\bversion\.source\.statute_id\s+if\b"
+    )
+    offenders: list[str] = []
+    for name in (
+        "timeline_selection.py",
+        "timeline_invariants.py",
+        "timeline_materialization.py",
+        "timeline.py",
+    ):
+        path = Path(timeline_results.__file__).with_name(name)
+        for number, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if inline.search(line):
+                offenders.append(f"{name}:{number}: {line.strip()}")
+    assert not offenders, (
+        "version-level source grouping must call "
+        "lawvm.core.ir::version_source_grouping_key, not re-derive it inline; "
+        "a contribution carries source=None and would collapse into the "
+        "empty-source group:\n" + "\n".join(offenders)
+    )

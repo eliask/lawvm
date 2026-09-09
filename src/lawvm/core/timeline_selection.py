@@ -573,7 +573,11 @@ def _latest_candidates(versions: list[ProvisionVersion]) -> list[ProvisionVersio
     ]
     max_sequence_by_source: dict[str, int] = {}
     for version in latest_date_versions:
-        source_statute = version.source.statute_id if version.source is not None else ""
+        # Canonical owner, not a local re-derivation: a contribution carries
+        # source=None, so an inline empty-source key here would merge distinct
+        # affecting works into one rank group and drop one of them before any
+        # later equality check could see them.
+        source_statute = version_source_grouping_key(version)
         max_sequence_by_source[source_statute] = max(
             max_sequence_by_source.get(source_statute, -1),
             version.operation_sequence,
@@ -582,9 +586,7 @@ def _latest_candidates(versions: list[ProvisionVersion]) -> list[ProvisionVersio
         version
         for version in latest_date_versions
         if version.operation_sequence
-        == max_sequence_by_source[
-            version.source.statute_id if version.source is not None else ""
-        ]
+        == max_sequence_by_source[version_source_grouping_key(version)]
     ]
 
 

@@ -45,6 +45,7 @@ from lawvm.core.ir import (
     LegalAddress,
     OperationSource,
     ProvisionVersion,
+    version_source_grouping_key,
 )
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.ir_helpers import irnode_to_text
@@ -86,7 +87,7 @@ class _PermanentVersionIdentityKey(NamedTuple):
 
 def _permanent_version_identity_key(version: ProvisionVersion) -> _PermanentVersionIdentityKey:
     """Identity for duplicate-row detection at one timeline address."""
-    source_id = version.source.statute_id if version.source is not None else ""
+    source_id = version_source_grouping_key(version)
     if version.content_hash:
         content_key = version.content_hash
     elif version.content is not None:
@@ -1106,7 +1107,7 @@ def _is_section_descendant_address(address: LegalAddress) -> bool:
 
 
 def _source_statute_id(version: ProvisionVersion) -> str:
-    return version.source.statute_id if version.source is not None else ""
+    return version_source_grouping_key(version)
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

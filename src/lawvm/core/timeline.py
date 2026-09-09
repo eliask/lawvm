@@ -33,6 +33,7 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     build_legal_operation_without_scope_confidence,
     operation_write_origin_or_none,
+    version_source_grouping_key,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -2782,7 +2783,7 @@ def compile_timelines(
         if version.expires and version.effective == version.expires:
             _record_empty_same_day_interval(
                 address=timeline.address,
-                source_statute=version.source.statute_id if version.source and version.source.statute_id else "",
+                source_statute=version_source_grouping_key(version),
                 effective=version.effective,
             )
         _land_produced_version(

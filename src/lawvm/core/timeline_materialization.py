@@ -21,6 +21,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     build_legal_operation_without_scope_confidence,
     operation_write_origin_or_none,
+    version_source_grouping_key,
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_to_text
 from lawvm.core.mutation_boundary import TreePath
@@ -2141,8 +2142,8 @@ def project_materialization_selection_states(
             version.enacted,
             1 if is_native else 0,
         )
-        current_source_statute = current_version.source.statute_id if current_version.source is not None else ""
-        incoming_source_statute = version.source.statute_id if version.source is not None else ""
+        current_source_statute = version_source_grouping_key(current_version)
+        incoming_source_statute = version_source_grouping_key(version)
         source_leaf_changed = (
             bool(state.address.path)
             and bool(migrated_address.path)
@@ -2270,7 +2271,7 @@ def admit_replay_bound_absences(
         # absence.  Narrowing it away here routes it into the refusal below
         # rather than reading any operation field off it.
         origin = operation_write_origin_or_none(version.replay_origin)
-        source_statute = version.source.statute_id if version.source is not None else ""
+        source_statute = version_source_grouping_key(version)
         issue_kind: str | None = None
         issue_message: str | None = None
 
