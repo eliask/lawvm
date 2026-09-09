@@ -1476,6 +1476,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # acquisition selection, and independently supplied work pair.
         "test_fi_parser_denominator_receiving.py",
         "test_fi_parser_denominator_receiving_check.py",
+        # Request-free five-way exact whole-section eligibility and its
+        # producer-owned source subject/checker.
+        "test_fi_parser_denominator_eligibility.py",
+        "test_fi_parser_denominator_eligibility_check.py",
         "test_fi_johtolause_api.py",
         "test_fi_lower_*.py",
         "test_fi_normalize.py",

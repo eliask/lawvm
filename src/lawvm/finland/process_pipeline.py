@@ -166,12 +166,20 @@ from lawvm.finland.johtolause.totality import (
 )
 from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
+from lawvm.finland.parser_denominator_eligibility import (
+    classify_finland_parser_denominator_eligibility,
+)
+from lawvm.finland.parser_denominator_eligibility_check import (
+    FinlandParserDenominatorEligibilityObserver,
+    check_finland_parser_denominator_eligibility,
+)
 from lawvm.finland.parser_denominator_receiving import (
     FinlandParserDenominatorAccountCheckUnavailable,
     build_finland_parser_denominator_receiving_relation,
     retain_finland_parser_denominator_emitted_account_check,
 )
 from lawvm.finland.parser_denominator_receiving_check import (
+    FinlandParserDenominatorReceivingAgreement,
     FinlandParserDenominatorReceivingResult,
     check_finland_parser_denominator_receiving,
 )
@@ -1601,6 +1609,9 @@ def process_muutoslaki_resolved(
     parser_denominator_receiving_results_out: (
         list[FinlandParserDenominatorReceivingResult] | None
     ) = None,
+    parser_denominator_eligibility_observer: (
+        FinlandParserDenominatorEligibilityObserver | None
+    ) = None,
 ) -> PhaseResult[ReplayState]:
     """Process one amendment statute end-to-end.
 
@@ -1618,6 +1629,15 @@ def process_muutoslaki_resolved(
     ):
         raise TypeError(
             "parser_denominator_receiving_results_out must be exactly list"
+        )
+    if (
+        parser_denominator_eligibility_observer is not None
+        and type(parser_denominator_eligibility_observer)
+        is not FinlandParserDenominatorEligibilityObserver
+    ):
+        raise TypeError(
+            "parser_denominator_eligibility_observer must be exactly "
+            "FinlandParserDenominatorEligibilityObserver"
         )
     amendment_id = process_call.amendment_id
     amendment_edge_kind = process_call.amendment_edge_kind
@@ -3083,6 +3103,63 @@ def process_muutoslaki_resolved(
         parser_denominator_receiving_results_out.append(
             parser_denominator_receiving_result
         )
+    # This is additive preparation for the later maintained cutover.  The
+    # accepted receiving agreement is the sole eligibility admission point;
+    # disagreement neither falls back to a request nor changes ordinary
+    # processing.  The checked result is observational here and activates no
+    # source-formula, operation, history, or replay route.  It leaves through
+    # the dedicated observer, which retains an immutable sequence and rebinds
+    # it, so this append shares no storage with any sink of this call.
+    if (
+        type(parser_denominator_receiving_result)
+        is FinlandParserDenominatorReceivingAgreement
+    ):
+        accepted_denominator = (
+            parser_denominator_receiving_result.relation.received_denominator
+        )
+        if type(accepted_denominator) is not SourceExpressionDenominatorAccount:
+            raise TypeError(
+                "accepted parser-denominator receiving result requires an account"
+            )
+        parser_denominator_eligibility_account = (
+            classify_finland_parser_denominator_eligibility(
+                accepted_denominator,
+                receiving_relation_root=(
+                    parser_denominator_receiving_result.relation_root
+                ),
+                selection_disposition=(
+                    parser_denominator_receiving_result.selection_disposition
+                ),
+                affecting_work_id=(
+                    parser_denominator_receiving_result.affecting_work_id
+                ),
+                affected_work_id=(
+                    parser_denominator_receiving_result.affected_work_id
+                ),
+            )
+        )
+        parser_denominator_eligibility_result = (
+            check_finland_parser_denominator_eligibility(
+                parser_denominator_eligibility_account,
+                denominator=accepted_denominator,
+                receiving_relation_root=(
+                    parser_denominator_receiving_result.relation_root
+                ),
+                selection_disposition=(
+                    parser_denominator_receiving_result.selection_disposition
+                ),
+                affecting_work_id=(
+                    parser_denominator_receiving_result.affecting_work_id
+                ),
+                affected_work_id=(
+                    parser_denominator_receiving_result.affected_work_id
+                ),
+            )
+        )
+        if parser_denominator_eligibility_observer is not None:
+            parser_denominator_eligibility_observer.record(
+                parser_denominator_eligibility_result
+            )
     if (
         source_formula_request_for_route is not None
         and source_formula_sink is not None

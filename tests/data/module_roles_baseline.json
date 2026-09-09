@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 313,
-    "in_scope": 551
+    "cold": 315,
+    "in_scope": 553
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -396,6 +396,8 @@
     "lawvm.finland.ordinary_apply_subject_crosswalk",
     "lawvm.finland.ordinary_candidate_population",
     "lawvm.finland.parameter_update",
+    "lawvm.finland.parser_denominator_eligibility",
+    "lawvm.finland.parser_denominator_eligibility_check",
     "lawvm.finland.parser_denominator_receiving",
     "lawvm.finland.parser_denominator_receiving_check",
     "lawvm.finland.pathology_failed_op_projector",
@@ -999,6 +1001,8 @@
     "lawvm.finland.ordinary_candidate_population": false,
     "lawvm.finland.ordinary_operation_account": true,
     "lawvm.finland.parameter_update": false,
+    "lawvm.finland.parser_denominator_eligibility": false,
+    "lawvm.finland.parser_denominator_eligibility_check": false,
     "lawvm.finland.parser_denominator_receiving": false,
     "lawvm.finland.parser_denominator_receiving_check": false,
     "lawvm.finland.parser_facade": true,
