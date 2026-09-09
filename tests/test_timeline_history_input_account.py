@@ -37,6 +37,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_addresses import _retarget_version_content
 from lawvm.core.timeline_frozen_detachment import detach_timeline_frozen_provision_version
 from lawvm.core.timeline_identity import timeline_identity_hash
+from lawvm.core.timeline_invariants import check_all_timeline_invariants_typed
 from lawvm.core.timeline_materialization import collect_tombstones
 from lawvm.core.timeline_occurrence import (
     CommittedContributionVersionProducer,
@@ -2223,6 +2224,52 @@ def test_contribution_and_operation_sharing_a_work_use_one_grouping_key() -> Non
         operation
     )
 
+    # Equal helper keys are not the proposition that matters.  Assert the
+    # BEHAVIOUR: sharing one affecting work means one rank group, so the
+    # higher source-local sequence wins in either input order.  Without this
+    # the test passes even with the defective rank filter restored.
+    for versions in ((contribution, operation), (operation, contribution)):
+        result = select_active_version_ex(
+            ProvisionTimeline(
+                address=LegalAddress(path=(("section", "3"),)),
+                versions=list(versions),
+            ),
+            as_of="2026-06-01",
+        )
+        assert result.selection_status == "selected", result.selection_status
+        assert result.version is not None
+        assert result.version.operation_sequence == 1
+
+
+def test_cross_work_overlap_is_reported_by_the_typed_invariant_checker() -> None:
+    """The invariant checker must see the ambiguity the selector now preserves.
+
+    Two contributions from different affecting works, both ``source=None``,
+    at unequal sequences.  An inline empty-source key in the overlap checker
+    drops the lower sequence, leaving a singleton that skips conflict
+    checking, so a genuine cross-work overlap is silently unreported.
+    """
+
+    a = _contribution_version("2026/87", sequence=0, text="from-a")
+    b = _contribution_version("2026/999", sequence=1, text="from-b")
+
+    for versions in ((a, b), (b, a)):
+        timeline = ProvisionTimeline(
+            address=LegalAddress(path=(("section", "3"),)),
+            versions=list(versions),
+        )
+        typed = check_all_timeline_invariants_typed(
+            _section("3"),
+            {timeline.address: timeline},
+            "2026-06-01",
+            families=("temporal_overlap",),
+        )
+        kinds = {violation.kind for violation in typed}
+        assert "overlapping_permanent" in kinds, (
+            "cross-work permanent overlap went unreported; distinct affecting "
+            f"works were merged into one rank group. kinds={sorted(kinds)}"
+        )
+
 
 def test_absent_origin_and_absent_source_still_group_empty() -> None:
     plain = ProvisionVersion(effective="2026-01-01", content=_section("3"))
@@ -2232,34 +2279,91 @@ def test_absent_origin_and_absent_source_still_group_empty() -> None:
 def test_no_version_level_source_grouping_is_re_derived_inline() -> None:
     """Structural ratchet: one owner for version-level source grouping.
 
-    This defect class has recurred twice — first the helper was origin-aware
-    while an inline expression was not, then a second module's helper was
-    missed.  Fixing the named site again would not prevent a third
-    recurrence, so pin the ownership instead of the symptom.
+    This defect class has recurred repeatedly — an origin-aware helper beside
+    a non-aware inline expression, then a second module's helper missed, then
+    two MULTILINE derivations that a line-oriented scan could not see.  A
+    regex over lines is not enough: it caught one spelling and missed
+    multiline, renamed-variable, and plain-``if`` forms of the same defect.
+
+    So this walks the AST instead, which is layout- and name-independent for
+    the spellings it does cover.  It is a bounded syntactic check, NOT proof
+    of repository-wide ownership: it detects adjacent ``.source.statute_id``
+    reads in three named modules outside the exempted sites.  It cannot see a
+    derivation that never spells that chain — binding ``src = version.source``
+    first, or reaching the field through ``getattr`` — so alias and data-flow
+    coverage remain a stated limit.  The allowlist is keyed by enclosing
+    function, so a NEW grouping read added inside an already-exempt function
+    would pass; tightening that granularity is recorded as a hardening
+    residual.
+
+    ``timeline.py`` is deliberately NOT scanned: it reads
+    ``operation.source.statute_id`` legitimately in many places, and operation
+    provenance is a different contract that must not be swept into version
+    grouping.
     """
 
-    import re
+    # (module, enclosing function) -> why a direct read is correct there.
+    # Not "these are not grouping": the first entry IS source-local grouping,
+    # at its canonical typed owner rather than as an independent version-level
+    # re-derivation, which is the distinction that actually matters.  The rest
+    # are presentation or operation-seal validation.  Adding to this list is a
+    # deliberate act that needs a reason, which is the point.
+    allowed: dict[tuple[str, str], str] = {
+        (
+            "timeline_selection.py",
+            "source_statute",
+        ): (
+            "this IS the canonical candidate-state accessor; it reads the "
+            "state's own OperationSource and falls back to the contribution "
+            "affecting work itself"
+        ),
+        (
+            "timeline_invariants.py",
+            "check_temporary_overlay_consistency",
+        ): "renders a human-readable source hint in a violation message",
+        (
+            "timeline_invariants.py",
+            "check_all_timeline_invariants_typed",
+        ): "renders a human-readable source hint in a violation message",
+        (
+            "timeline_materialization.py",
+            "admit_replay_bound_absences",
+        ): (
+            "compares a version's source against the SEALED OPERATION's "
+            "source; operation provenance, and a contribution origin is "
+            "already narrowed away before this point"
+        ),
+    }
 
-    inline = re.compile(
-        r"version\.source\.statute_id\s+if\s+version\.source|"
-        r"\bversion\.source\.statute_id\s+if\b"
-    )
     offenders: list[str] = []
     for name in (
         "timeline_selection.py",
         "timeline_invariants.py",
         "timeline_materialization.py",
-        "timeline.py",
     ):
         path = Path(timeline_results.__file__).with_name(name)
-        for number, line in enumerate(
-            path.read_text(encoding="utf-8").splitlines(), start=1
-        ):
-            if inline.search(line):
-                offenders.append(f"{name}:{number}: {line.strip()}")
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        enclosing: dict[ast.AST, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                for child in ast.walk(node):
+                    enclosing.setdefault(child, node.name)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr == "statute_id"
+                and isinstance(node.value, ast.Attribute)
+                and node.value.attr == "source"
+            ):
+                where = enclosing.get(node, "<module>")
+                if (name, where) in allowed:
+                    continue
+                offenders.append(f"{name}::{where}")
+
     assert not offenders, (
         "version-level source grouping must call "
-        "lawvm.core.ir::version_source_grouping_key, not re-derive it inline; "
-        "a contribution carries source=None and would collapse into the "
-        "empty-source group:\n" + "\n".join(offenders)
+        "lawvm.core.ir::version_source_grouping_key, not read "
+        ".source.statute_id directly; a contribution carries source=None and "
+        "would collapse into the empty-source group. Offending sites: "
+        + ", ".join(sorted(set(offenders)))
     )

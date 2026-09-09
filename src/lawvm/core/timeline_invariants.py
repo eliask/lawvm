@@ -123,11 +123,11 @@ def _collect_permanent_overlap_violations(timelines: Timelines) -> list[Timeline
                 for enacted, enacted_group in enacted_groups.items():
                     max_sequence_by_source: dict[str, int] = {}
                     for version in enacted_group:
-                        source_id = (
-                            version.source.statute_id
-                            if version.source is not None
-                            else ""
-                        )
+                        # Canonical owner: an inline empty-source key here
+                        # merges distinct affecting works into one rank group
+                        # and drops all but the highest sequence, so a genuine
+                        # cross-work overlap is never reported.
+                        source_id = version_source_grouping_key(version)
                         max_sequence_by_source[source_id] = max(
                             max_sequence_by_source.get(source_id, -1),
                             version.operation_sequence,
@@ -137,9 +137,7 @@ def _collect_permanent_overlap_violations(timelines: Timelines) -> list[Timeline
                         for version in enacted_group
                         if version.operation_sequence
                         == max_sequence_by_source[
-                            version.source.statute_id
-                            if version.source is not None
-                            else ""
+                            version_source_grouping_key(version)
                         ]
                     ]
                     if len(group) < 2:
@@ -170,9 +168,12 @@ def _collect_permanent_overlap_violations(timelines: Timelines) -> list[Timeline
                         enacted_dates = {v.enacted for v in group}
                         source_ids = sorted(
                             {
-                                version.source.statute_id
-                                for version in group
-                                if version.source is not None and version.source.statute_id
+                                key
+                                for key in (
+                                    version_source_grouping_key(version)
+                                    for version in group
+                                )
+                                if key
                             }
                         )
                         semantic_keys = {
