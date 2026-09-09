@@ -32,6 +32,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     build_legal_operation_without_scope_confidence,
+    operation_write_origin_or_none,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -4859,6 +4860,7 @@ def compile_timelines(
             output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
         )
         executed_version = executed_delta.version
+        seed_origin = operation_write_origin_or_none(executed_version.replay_origin)
         if execution.descendant_policy is TimelineVersionDescendantPolicy.ALL:
             _seed_payload_descendants(
                 target,
@@ -4870,7 +4872,7 @@ def compile_timelines(
                 source=executed_version.source,
                 operation_sequence=executed_version.operation_sequence,
                 applicability=list(executed_version.applicability),
-                replay_origin=executed_version.replay_origin,
+                replay_origin=seed_origin,
                 producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
             )
         elif execution.descendant_policy is TimelineVersionDescendantPolicy.REQUESTED:
@@ -4888,7 +4890,7 @@ def compile_timelines(
                 source=executed_version.source,
                 operation_sequence=executed_version.operation_sequence,
                 applicability=list(executed_version.applicability),
-                replay_origin=executed_version.replay_origin,
+                replay_origin=seed_origin,
                 producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
                 requested_paths=requested_paths,
                 requested_roots=requested_roots,

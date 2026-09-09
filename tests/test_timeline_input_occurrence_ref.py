@@ -831,7 +831,13 @@ def test_renumber_family_accepts_primary_and_descendant_writes() -> None:
     carried descendant subtree.
     """
 
-    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.ir import (
+        IRNode,
+        IRStatute,
+        LegalAddress,
+        LegalOperation,
+        ProvisionWriteOrigin,
+    )
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import IRNodeKind, StructuralAction
     from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -876,6 +882,7 @@ def test_renumber_family_accepts_primary_and_descendant_writes() -> None:
     assert destination in compiled.timelines
     destination_version = compiled.timelines[destination].versions[-1]
     assert destination_version.replay_origin is not None
+    assert type(destination_version.replay_origin) is ProvisionWriteOrigin
     assert destination_version.replay_origin.action is StructuralAction.RENUMBER
     assert destination_version.replay_origin.landed_target == destination
 

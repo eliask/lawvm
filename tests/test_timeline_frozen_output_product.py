@@ -1230,6 +1230,7 @@ def test_frozen_serving_graph_detaches_nested_carriers_and_revalidates_drift() -
     assert served_first.applicability[0] is not version.applicability[0]
     assert served_first.replay_origin is not origin
     assert served_first.replay_origin is not None
+    assert type(served_first.replay_origin) is ProvisionWriteOrigin
     assert served_first.replay_origin.original_target is not origin.original_target
     source_seal = origin._seal
     served_seal = served_first.replay_origin._seal

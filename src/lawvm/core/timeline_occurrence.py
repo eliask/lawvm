@@ -44,6 +44,7 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     ScopePredicate,
     build_legal_operation_without_scope_confidence,
+    operation_write_origin_or_none,
     require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash, kind_str
@@ -3966,7 +3967,7 @@ def _intrinsic_final_version_projection(
         origin_landed,
         origin_destination,
         origin_effective,
-    ) = _project_origin(version.replay_origin)
+    ) = _project_origin(operation_write_origin_or_none(version.replay_origin))
     return {
         "schema": _schema,
         "effective": version.effective,
@@ -5020,7 +5021,7 @@ def _full_provision_version_projection(
         origin_landed,
         origin_destination,
         origin_effective,
-    ) = _project_origin(version.replay_origin)
+    ) = _project_origin(operation_write_origin_or_none(version.replay_origin))
     return {
         "effective": version.effective,
         "enacted": version.enacted,

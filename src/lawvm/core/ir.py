@@ -1247,7 +1247,7 @@ COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC = (
 )
 
 
-def _require_origin_root(value: object, name: str) -> str:
+def _require_origin_root(value: str, name: str) -> str:
     """Require an exact sha256 content identifier."""
 
     if type(value) is not str or not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
@@ -1255,7 +1255,7 @@ def _require_origin_root(value: object, name: str) -> str:
     return value
 
 
-def _require_origin_text(value: object, name: str) -> str:
+def _require_origin_text(value: str, name: str) -> str:
     """Require exact non-blank text carrying no leading or trailing space."""
 
     if type(value) is not str or not value.strip() or value != value.strip():
@@ -1264,7 +1264,7 @@ def _require_origin_text(value: object, name: str) -> str:
 
 
 def _require_origin_path(
-    value: object,
+    value: tuple[tuple[str, str], ...],
     name: str,
 ) -> tuple[tuple[str, str], ...]:
     """Require the exact canonical ``(kind, label)`` path representation.
@@ -1278,6 +1278,7 @@ def _require_origin_path(
 
     if type(value) is not tuple or not value:
         raise ValueError(f"{name} must be a non-empty exact path tuple")
+    checked: list[tuple[str, str]] = []
     for index, step in enumerate(value):
         if type(step) is not tuple or len(step) != 2:
             raise TypeError(f"{name}[{index}] must be an exact (kind, label) pair")
@@ -1286,7 +1287,8 @@ def _require_origin_path(
             raise TypeError(f"{name}[{index}] kind must be non-blank canonical text")
         if type(label) is not str or label != label.strip():
             raise TypeError(f"{name}[{index}] label must be canonical text")
-    return value
+        checked.append((kind, label))
+    return tuple(checked)
 
 
 @final
@@ -1382,6 +1384,25 @@ class CommittedContributionWriteOrigin:
                 }
             ),
         )
+
+
+def operation_write_origin_or_none(
+    origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None,
+) -> ProvisionWriteOrigin | None:
+    """Narrow the closed origin union to the operation species, or nothing.
+
+    Operation replay and its projections are defined over accepted operation
+    occurrences.  A ``CommittedContributionWriteOrigin`` is the other species
+    in the union: it identifies a checked transition and carries no ``op_id``,
+    action, or target, so it can neither authorize an operation absence nor
+    witness a tombstone.  Mapping it to ``None`` routes it into each caller's
+    existing missing-origin refusal, which fails closed.
+
+    This is an exact-type test, not ``isinstance``: a subclass of either
+    species is a different species and gets no operation authority here.
+    """
+
+    return origin if type(origin) is ProvisionWriteOrigin else None
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

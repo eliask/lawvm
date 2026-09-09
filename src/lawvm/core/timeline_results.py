@@ -46,6 +46,7 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     ScopePredicate,
     build_legal_operation_without_scope_confidence,
+    operation_write_origin_or_none,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
@@ -1039,7 +1040,7 @@ class TimelineAbsenceWriteBinding:
             raise TypeError(
                 "TimelineAbsenceWriteBinding.from_version requires a ProvisionVersion"
             )
-        origin = version.replay_origin
+        origin = operation_write_origin_or_none(version.replay_origin)
         if origin is None or not origin.compile_context_root:
             return None
         source_statute = version.source.statute_id if version.source is not None else ""

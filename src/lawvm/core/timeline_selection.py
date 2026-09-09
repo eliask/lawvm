@@ -15,6 +15,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     ScopePredicate,
+    operation_write_origin_or_none,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
@@ -643,7 +644,7 @@ def _candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateStat
                 ),
             )
         ),
-        replay_origin=version.replay_origin,
+        replay_origin=operation_write_origin_or_none(version.replay_origin),
     )
 
 

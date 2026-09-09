@@ -20,6 +20,7 @@ from lawvm.core.ir import (
     ProvisionVersion,
     ProvisionWriteOrigin,
     ScopePredicate,
+    operation_write_origin_or_none,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, structural_subtree_hash
 from lawvm.core.provenance import OperationSource
@@ -927,7 +928,9 @@ def _version_identity(version: ProvisionVersion) -> str:
             "declared_content_hash": version.content_hash,
             "source": _source_projection(version.source),
             "applicability": [_scope_projection(item) for item in version.applicability],
-            "replay_origin_root": _replay_origin_root(version.replay_origin),
+            "replay_origin_root": _replay_origin_root(
+                operation_write_origin_or_none(version.replay_origin)
+            ),
         },
     )
 

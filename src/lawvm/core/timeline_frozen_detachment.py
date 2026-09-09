@@ -12,6 +12,7 @@ from enum import Enum
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
     IRNode,
     LegalAddress,
     LegalOperation,
@@ -498,6 +499,23 @@ def detach_timeline_frozen_provision_version(
 
     if type(version) is not ProvisionVersion:
         raise TypeError("frozen timeline versions must be exact ProvisionVersion values")
+    origin = version.replay_origin
+    if origin is None:
+        detached_origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None = (
+            None
+        )
+    elif type(origin) is ProvisionWriteOrigin:
+        detached_origin = _detach_timeline_frozen_write_origin(origin)
+    elif type(origin) is CommittedContributionWriteOrigin:
+        # Contribution origins carry no nested operation seal or address
+        # carriers that this detach graph reconstructs; identity is the
+        # complete reconstruction for that species.
+        detached_origin = origin
+    else:
+        raise TypeError(
+            "frozen timeline replay origins must be exactly "
+            "ProvisionWriteOrigin, CommittedContributionWriteOrigin, or None"
+        )
     return ProvisionVersion(
         effective=version.effective,
         enacted=version.enacted,
@@ -519,10 +537,6 @@ def detach_timeline_frozen_provision_version(
             for predicate in version.applicability
         ),
         content_hash=version.content_hash,
-        replay_origin=(
-            _detach_timeline_frozen_write_origin(version.replay_origin)
-            if version.replay_origin is not None
-            else None
-        ),
+        replay_origin=detached_origin,
         snapshot_ownership=version.snapshot_ownership,
     )

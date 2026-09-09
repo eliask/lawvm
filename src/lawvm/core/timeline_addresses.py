@@ -15,6 +15,7 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     ProvisionVersion,
+    operation_write_origin_or_none,
     require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash
@@ -460,6 +461,7 @@ def _retarget_version_content(
             address,
             root_num_text_fn=root_num_text_fn,
         )
+    origin = operation_write_origin_or_none(version.replay_origin)
     return ProvisionVersion(
         effective=version.effective,
         enacted=version.enacted,
@@ -471,9 +473,7 @@ def _retarget_version_content(
         applicability=list(version.applicability),
         content_hash=irnode_content_hash(content),
         replay_origin=(
-            version.replay_origin._retarget_for_compilation(address)
-            if version.replay_origin is not None
-            else None
+            origin._retarget_for_compilation(address) if origin is not None else None
         ),
     )
 

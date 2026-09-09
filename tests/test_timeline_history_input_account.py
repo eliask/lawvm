@@ -23,6 +23,7 @@ import lawvm.core.timeline_results as timeline_results
 from lawvm.core.ir import (
     CommittedContributionWriteOrigin,
     IRNode,
+    LegalAddress,
     ProvisionVersion,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
@@ -35,8 +36,8 @@ from lawvm.core.timeline_occurrence import (
 from lawvm.core.timeline_results import (
     ExactInfluenceScope,
     KnownEffectiveInstant,
+    TimelineAbsenceWriteBinding,
     TimelineBenignNoWriteInput,
-    TimelineHistoryInputTerminal,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCheckedTransitionSourceAccountRoots,
     TimelineCommittedContributionOriginDerivation,
@@ -48,6 +49,7 @@ from lawvm.core.timeline_results import (
     TimelineContributionCandidateFacts,
     TimelineContributionSourceRepresentation,
     TimelineHistoryInputSourceTerminalKind,
+    TimelineHistoryInputTerminal,
     TimelineInfluenceActivation,
     TimelineInfluenceDischarge,
     TimelineInfluenceQuery,
@@ -1722,7 +1724,7 @@ def test_committed_origin_refuses_a_subclass_of_itself() -> None:
         )
     }
 
-    class _Subclass(CommittedContributionWriteOrigin):
+    class _Subclass(CommittedContributionWriteOrigin):  # ty: ignore[subclass-of-final-class]
         pass
 
     with pytest.raises(TypeError, match="must be exactly"):
@@ -1764,7 +1766,7 @@ def test_committed_origin_refuses_malformed_text_and_roots(
     }
     values[field_name] = value
     with pytest.raises(TypeError):
-        CommittedContributionWriteOrigin(**values)  # ty: ignore[invalid-argument-type]
+        CommittedContributionWriteOrigin(**values)
 
 
 @pytest.mark.parametrize(
@@ -1803,13 +1805,13 @@ def test_committed_origin_refuses_malformed_path_date_and_revision(
     }
     values[field_name] = value
     with pytest.raises(exception):
-        CommittedContributionWriteOrigin(**values)  # ty: ignore[invalid-argument-type]
+        CommittedContributionWriteOrigin(**values)
 
 
 def test_committed_origin_root_is_not_caller_supplied() -> None:
     origin = _origin_derivation().origin
     with pytest.raises(TypeError):
-        CommittedContributionWriteOrigin(  # ty: ignore[unknown-argument]
+        CommittedContributionWriteOrigin(
             compiled_occurrence_root=origin.compiled_occurrence_root,
             plan_value_root=origin.plan_value_root,
             plan_member_ref=origin.plan_member_ref,
@@ -1820,5 +1822,29 @@ def test_committed_origin_root_is_not_caller_supplied() -> None:
             transition_instant=origin.transition_instant,
             state_revision=origin.state_revision,
             contribution_producer_root=origin.contribution_producer_root,
-            origin_root=_root("forged"),
+            origin_root=_root("forged"),  # ty: ignore[unknown-argument]
         )
+
+
+def test_absence_write_binding_refuses_committed_contribution_origin() -> None:
+    """Operation-only absence binding must not read a contribution origin.
+
+    ``TimelineAbsenceWriteBinding.from_version`` authorizes selected-absence
+    admission from an exact operation write-origin.  A committed-contribution
+    origin has no ``op_id``, action, or compile seal, so the binding path must
+    treat it as absent and return ``None`` rather than misreading operation
+    fields that the contribution species does not carry.
+    """
+
+    contribution = _origin_derivation().origin
+    version = ProvisionVersion(
+        effective="2026-01-01",
+        replay_origin=contribution,
+    )
+    assert (
+        TimelineAbsenceWriteBinding.from_version(
+            LegalAddress(path=(("section", "1"),)),
+            version,
+        )
+        is None
+    )

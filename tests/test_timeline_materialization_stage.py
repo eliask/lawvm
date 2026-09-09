@@ -779,7 +779,9 @@ def test_post_compile_retarget_cannot_authorize_absence_at_unrelated_address() -
     assert context is not None
     original = compiled.timelines[section_one].versions[-1]
     origin = original.replay_origin
-    assert origin is not None and origin.compile_context_root
+    assert origin is not None
+    assert type(origin) is ProvisionWriteOrigin
+    assert origin.compile_context_root
 
     retargeted_origin = origin._retarget_for_compilation(section_two)
     assert retargeted_origin.compile_context_root == ""
