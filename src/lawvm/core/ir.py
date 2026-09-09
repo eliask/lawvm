@@ -1398,12 +1398,12 @@ def operation_write_origin_or_none(
 ) -> ProvisionWriteOrigin | None:
     """Narrow the closed origin union to the operation species, or nothing.
 
-    Operation replay and its projections are defined over accepted operation
-    occurrences.  A ``CommittedContributionWriteOrigin`` is the other species
-    in the union: it identifies a checked transition and carries no ``op_id``,
-    action, or target, so it can neither authorize an operation absence nor
-    witness a tombstone.  Mapping it to ``None`` routes it into each caller's
-    existing missing-origin refusal, which fails closed.
+    This helper answers exactly one proposition: whether the carrier can
+    witness an operation-created tombstone, absence, or seal.  A
+    ``CommittedContributionWriteOrigin`` cannot, so it maps to ``None`` at
+    those operation-only sites.  It must not be used to answer provenance,
+    identity, equality, ranking, grouping, or conflict questions — mapping a
+    contribution to ``None`` there erases a real source relation.
 
     This is an exact-type test, not ``isinstance``: a subclass of either
     species is a different species and gets no operation authority here.
@@ -1470,6 +1470,26 @@ class ProvisionVersion:
                 "ProvisionVersion.snapshot_ownership must be a named timeline "
                 f"ownership value, got {self.snapshot_ownership!r}"
             )
+
+
+def version_source_grouping_key(version: ProvisionVersion) -> str:
+    """Return the work identity used for source grouping of one version.
+
+    Operation-produced versions use the established ``OperationSource``
+    statute id when present.  Committed-contribution versions intentionally
+    carry ``source=None``; their honest grouping key is
+    ``affecting_work_id``.  Do not invent an ``OperationSource`` to satisfy
+    an old consumer, and do not collapse distinct affecting works into the
+    empty-source group.
+    """
+
+    if version.source is not None:
+        return version.source.statute_id
+    origin = version.replay_origin
+    if type(origin) is CommittedContributionWriteOrigin:
+        return origin.affecting_work_id
+    return ""
+
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class ProvisionTimeline:

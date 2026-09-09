@@ -9,13 +9,14 @@ from typing import Literal, NamedTuple
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
     IRNode,
     LegalAddress,
     ProvisionTimeline,
     ProvisionVersion,
     ProvisionWriteOrigin,
     ScopePredicate,
-    operation_write_origin_or_none,
+    version_source_grouping_key,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
@@ -332,7 +333,9 @@ class VersionSelectionCandidateState:
     content_hash: str
     expires: str
     applicability: tuple[ScopePredicate, ...]
-    replay_origin: ProvisionWriteOrigin | None = None
+    replay_origin: (
+        ProvisionWriteOrigin | CommittedContributionWriteOrigin | None
+    ) = None
 
     def __post_init__(self) -> None:
         if self.source is not None and not isinstance(self.source, OperationSource):
@@ -359,16 +362,24 @@ class VersionSelectionCandidateState:
             raise TypeError(
                 "VersionSelectionCandidateState.applicability must contain ScopePredicate"
             )
-        if self.replay_origin is not None and type(self.replay_origin) is not ProvisionWriteOrigin:
+        if self.replay_origin is not None and type(self.replay_origin) not in (
+            ProvisionWriteOrigin,
+            CommittedContributionWriteOrigin,
+        ):
             raise TypeError(
-                "VersionSelectionCandidateState.replay_origin must be "
-                "ProvisionWriteOrigin or None"
+                "VersionSelectionCandidateState.replay_origin must be exactly "
+                "ProvisionWriteOrigin, CommittedContributionWriteOrigin, or None"
             )
 
     @property
     def source_statute(self) -> str:
         """Return the source work identity used by source-local precedence."""
-        return self.source.statute_id if self.source is not None else ""
+        if self.source is not None:
+            return self.source.statute_id
+        origin = self.replay_origin
+        if type(origin) is CommittedContributionWriteOrigin:
+            return origin.affecting_work_id
+        return ""
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -644,7 +655,10 @@ def _candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateStat
                 ),
             )
         ),
-        replay_origin=operation_write_origin_or_none(version.replay_origin),
+        # Carry the exact closed origin species.  Narrowing a contribution to
+        # None here would erase provenance and make distinct affecting works
+        # look identical under candidate equality.
+        replay_origin=version.replay_origin,
     )
 
 
@@ -706,11 +720,26 @@ class _CandidateStateSortKey(NamedTuple):
     applicability: tuple[tuple[str, tuple[str, ...]], ...]
     operation_source: str
     replay_origin: _ReplayOriginSortKey
+    # Trailing discriminator: empty for operation/None so relative ordering
+    # among existing operation candidates stays unchanged.
+    contribution_origin_root: str
 
 
 def _candidate_state_sort_key(
     state: VersionSelectionCandidateState,
 ) -> _CandidateStateSortKey:
+    origin = state.replay_origin
+    if type(origin) is CommittedContributionWriteOrigin:
+        operation_origin = None
+        contribution_root = origin.origin_root
+    elif type(origin) is ProvisionWriteOrigin or origin is None:
+        operation_origin = origin
+        contribution_root = ""
+    else:
+        raise TypeError(
+            "candidate replay origin must be exactly ProvisionWriteOrigin, "
+            "CommittedContributionWriteOrigin, or None"
+        )
     return _CandidateStateSortKey(
         state.source_statute,
         state.operation_sequence,
@@ -721,7 +750,8 @@ def _candidate_state_sort_key(
             for predicate in state.applicability
         ),
         _operation_source_sort_key(state.source),
-        _replay_origin_sort_key(state.replay_origin),
+        _replay_origin_sort_key(operation_origin),
+        contribution_root,
     )
 
 
@@ -1065,9 +1095,7 @@ def _temporary_candidates_from_eligible(
 
 
 def _source_statute_id(version: ProvisionVersion) -> str:
-    if version.source is None:
-        return ""
-    return version.source.statute_id
+    return version_source_grouping_key(version)
 
 
 def _independent_later_background_supersedes_overlay(

@@ -11,11 +11,12 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
     LegalAddress,
     ProvisionVersion,
-    operation_write_origin_or_none,
+    ProvisionWriteOrigin,
     require_exact_legal_address_projection,
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash
@@ -461,7 +462,17 @@ def _retarget_version_content(
             address,
             root_num_text_fn=root_num_text_fn,
         )
-    origin = operation_write_origin_or_none(version.replay_origin)
+    origin = version.replay_origin
+    if type(origin) is CommittedContributionWriteOrigin:
+        raise TypeError(
+            "committed-contribution origins cannot be retargeted by the "
+            "operation retarget boundary; refuse rather than erase provenance"
+        )
+    if origin is not None and type(origin) is not ProvisionWriteOrigin:
+        raise TypeError(
+            "replay origin must be exactly ProvisionWriteOrigin, "
+            "CommittedContributionWriteOrigin, or None"
+        )
     return ProvisionVersion(
         effective=version.effective,
         enacted=version.enacted,

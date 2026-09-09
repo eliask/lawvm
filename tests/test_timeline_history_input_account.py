@@ -24,14 +24,25 @@ from lawvm.core.ir import (
     CommittedContributionWriteOrigin,
     IRNode,
     LegalAddress,
+    LegalOperation,
+    ProvisionTimeline,
     ProvisionVersion,
+    ProvisionWriteOrigin,
 )
+from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline_addresses import _retarget_version_content
+from lawvm.core.timeline_frozen_detachment import detach_timeline_frozen_provision_version
 from lawvm.core.timeline_identity import timeline_identity_hash
+from lawvm.core.timeline_materialization import collect_tombstones
 from lawvm.core.timeline_occurrence import (
     CommittedContributionVersionProducer,
     TimelineDeclaredProducerPopulation,
+    _full_provision_version_projection,
+    _intrinsic_final_version_projection,
+    _provision_version_root,
 )
 from lawvm.core.timeline_results import (
     ExactInfluenceScope,
@@ -69,6 +80,12 @@ from lawvm.core.timeline_results import (
     derive_committed_contribution_write_origin,
     derive_timeline_required_effect_influence,
 )
+from lawvm.core.timeline_selection import (
+    _candidate_state,
+    _source_statute_id,
+    select_active_version_ex,
+)
+from lawvm.substrate.timeline_selection_account import _version_identity
 
 _K = TimelineHistoryInputSourceTerminalKind
 _PROFILE = "lawvm.test.history_input_profile.v1"
@@ -1549,32 +1566,48 @@ def test_core3_origin_root_commits_to_every_semantic_field() -> None:
     baseline = _origin_derivation().origin
     assert baseline.origin_root == _origin_derivation().origin.origin_root
 
-    # Each §5.1 semantic field must move the root.  A field that does not is a
-    # field a caller could alter without the decoder noticing.
+    # Vary each constructor field directly while holding the others fixed.
+    # Deriving through a changed terminal would also move
+    # contribution_producer_root and confound the attribution.
     for field_name, replacement in (
         ("compiled_occurrence_root", _root("occ-other")),
         ("plan_value_root", _root("plan-other")),
-        ("plan_member_ref", _root("member-other")),
+        ("plan_member_ref", "member-other"),
         ("checked_transition_outcome_root", _root("outcome-other")),
         ("affecting_work_id", "2026/999"),
         ("affected_work_id", "2023/999"),
+        ("resolved_target_path", (("section", "4"),)),
         ("transition_instant", "2026-02-01"),
         ("state_revision", 7),
+        ("contribution_producer_root", _root("producer-other")),
     ):
-        altered = _origin_derivation(_committed(**{field_name: replacement})).origin
+        altered = dataclasses.replace(baseline, **{field_name: replacement})
         assert altered.origin_root != baseline.origin_root, field_name
 
-    # The target path is carried jointly with the landed node, so it can only
-    # be varied together with the snapshot the terminal's own join requires.
-    # ``landed_section`` is not projected into the origin, so a changed root
-    # here is attributable to the path.
-    repathed = _origin_derivation(
-        _committed(
-            resolved_target_path=(("section", "4"),),
-            landed_section=_snapshot(_section("4")),
-        )
-    ).origin
-    assert repathed.origin_root != baseline.origin_root
+    # Codec version is part of the preimage: changing only the codec moves the root.
+    from lawvm.core.ir import COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC
+
+    mutated_codec_root = timeline_identity_hash(
+        {
+            "codec": COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC + ".mutated",
+            "kind": "committed_contribution",
+            "compiled_occurrence_root": baseline.compiled_occurrence_root,
+            "plan_value_root": baseline.plan_value_root,
+            "plan_member_ref": baseline.plan_member_ref,
+            "checked_transition_outcome_root": (
+                baseline.checked_transition_outcome_root
+            ),
+            "affecting_work_id": baseline.affecting_work_id,
+            "affected_work_id": baseline.affected_work_id,
+            "resolved_target_path": [
+                [kind, label] for kind, label in baseline.resolved_target_path
+            ],
+            "transition_instant": baseline.transition_instant,
+            "state_revision": baseline.state_revision,
+            "contribution_producer_root": baseline.contribution_producer_root,
+        }
+    )
+    assert mutated_codec_root != baseline.origin_root
 
 
 def test_core3_omits_the_evidence_roots_that_may_disagree() -> None:
@@ -1665,17 +1698,27 @@ def test_core3_derivation_root_is_derived_and_immutable() -> None:
 
 def test_core3_derivation_is_not_a_declared_producer_population() -> None:
     # CORE-3 must not admit a nonempty contribution arm; that remains CORE-4
-    # and the workspace's business, and the account still requires emptiness.
-    derivation = _origin_derivation()
-    assert isinstance(derivation.origin, CommittedContributionWriteOrigin)
-    population = TimelineDeclaredProducerPopulation(
-        base=(),
-        operation=(),
-        temporal_event=(),
-        migration=(),
-        committed_contribution=(),
+    # and the workspace's business.  Submit the derived producer to the
+    # population guard rather than constructing an already-empty population.
+    terminal = _committed()
+    producer = derive_committed_contribution_version_producer(terminal).producer
+    derivation = derive_committed_contribution_write_origin(
+        terminal,
+        derive_committed_contribution_version_producer(terminal),
     )
-    assert population.committed_contribution == ()
+    assert isinstance(derivation.origin, CommittedContributionWriteOrigin)
+    assert derivation.producer_root == producer.producer_root
+    with pytest.raises(
+        ValueError,
+        match="committed-contribution partition is declared but must be",
+    ):
+        TimelineDeclaredProducerPopulation(
+            base=(),
+            operation=(),
+            temporal_event=(),
+            migration=(),
+            committed_contribution=(producer,),
+        )
 
 
 # --- the closed origin union on ProvisionVersion ------------------------------
@@ -1683,9 +1726,23 @@ def test_core3_derivation_is_not_a_declared_producer_population() -> None:
 
 def test_provision_version_admits_both_exact_origin_species() -> None:
     committed = _origin_derivation().origin
+    operation = ProvisionWriteOrigin.from_operation(
+        LegalOperation(
+            op_id="test:replace",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "3"),)),
+            payload=_section("3"),
+        ),
+        LegalAddress(path=(("section", "3"),)),
+    )
     assert (
         type(ProvisionVersion(effective="2026-01-01", replay_origin=committed).replay_origin)
         is CommittedContributionWriteOrigin
+    )
+    assert (
+        type(ProvisionVersion(effective="2026-01-01", replay_origin=operation).replay_origin)
+        is ProvisionWriteOrigin
     )
     assert ProvisionVersion(effective="2026-01-01", replay_origin=None).replay_origin is None
 
@@ -1729,6 +1786,35 @@ def test_committed_origin_refuses_a_subclass_of_itself() -> None:
 
     with pytest.raises(TypeError, match="must be exactly"):
         ProvisionVersion(effective="2026-01-01", replay_origin=_Subclass(**values))
+
+
+def test_operation_origin_refuses_a_subclass_of_itself() -> None:
+    operation = ProvisionWriteOrigin.from_operation(
+        LegalOperation(
+            op_id="test:replace",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "3"),)),
+            payload=_section("3"),
+        ),
+        LegalAddress(path=(("section", "3"),)),
+    )
+
+    class _Subclass(ProvisionWriteOrigin):
+        pass
+
+    with pytest.raises(TypeError, match="must be exactly"):
+        ProvisionVersion(
+            effective="2026-01-01",
+            replay_origin=_Subclass(
+                op_id=operation.op_id,
+                action=operation.action,
+                original_target=operation.original_target,
+                landed_target=operation.landed_target,
+                declared_destination=operation.declared_destination,
+                resolved_effective=operation.resolved_effective,
+            ),
+        )
 
 
 @pytest.mark.parametrize(
@@ -1851,3 +1937,185 @@ def test_absence_write_binding_refuses_committed_contribution_origin() -> None:
         )
         is None
     )
+
+
+# --- origin-union consumer dispositions (carry vs refuse) --------------------
+
+
+def _contribution_consumer_origin(
+    *, affecting_work_id: str = "2026/87"
+) -> CommittedContributionWriteOrigin:
+    return _origin_derivation(_committed(affecting_work_id=affecting_work_id)).origin
+
+
+def _contribution_consumer_version(
+    *,
+    affecting_work_id: str = "2026/87",
+    origin: CommittedContributionWriteOrigin | None = None,
+    operation_sequence: int = 0,
+) -> ProvisionVersion:
+    content = _section("3")
+    return ProvisionVersion(
+        effective="2026-01-01",
+        content=content,
+        content_hash=irnode_content_hash(content),
+        replay_origin=origin
+        or _contribution_consumer_origin(affecting_work_id=affecting_work_id),
+        snapshot_ownership="complete_subtree",
+        operation_sequence=operation_sequence,
+    )
+
+
+def _operation_consumer_version(*, statute_id: str = "2026/87") -> ProvisionVersion:
+    content = _section("3")
+    address = LegalAddress(path=(("section", "3"),))
+    operation = LegalOperation(
+        op_id="test:replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=content,
+        source=OperationSource(statute_id=statute_id),
+    )
+    origin = ProvisionWriteOrigin.from_operation(operation, address)
+    return ProvisionVersion(
+        effective="2026-01-01",
+        content=content,
+        content_hash=irnode_content_hash(content),
+        source=OperationSource(statute_id=statute_id),
+        replay_origin=origin,
+        snapshot_ownership="complete_subtree",
+    )
+
+
+def _select_consumer_versions(rows: tuple[ProvisionVersion, ...]):
+    return select_active_version_ex(
+        ProvisionTimeline(
+            address=LegalAddress(path=(("section", "3"),)),
+            versions=rows,
+        ),
+        as_of="2026-01-01",
+    )
+
+
+def test_candidate_state_distinguishes_contribution_origins_and_none() -> None:
+    a = _contribution_consumer_version(affecting_work_id="2026/87")
+    b = _contribution_consumer_version(affecting_work_id="2026/999")
+    absent = dataclasses.replace(a, replay_origin=None)
+    origin_a = a.replay_origin
+    origin_b = b.replay_origin
+    assert type(origin_a) is CommittedContributionWriteOrigin
+    assert type(origin_b) is CommittedContributionWriteOrigin
+    assert origin_a.origin_root != origin_b.origin_root
+    assert _candidate_state(a) != _candidate_state(b)
+    assert _candidate_state(a) != _candidate_state(absent)
+    assert _candidate_state(b) != _candidate_state(absent)
+
+
+def test_selection_reports_conflict_for_distinct_contribution_affecting_works() -> None:
+    a = _contribution_consumer_version(affecting_work_id="2026/87")
+    b = _contribution_consumer_version(affecting_work_id="2026/999")
+    forward = _select_consumer_versions((a, b))
+    reverse = _select_consumer_versions((b, a))
+    assert forward.selection_status == "ambiguous_equal_rank"
+    assert reverse.selection_status == "ambiguous_equal_rank"
+    assert forward.version is None
+    assert reverse.version is None
+
+
+def test_selection_identity_distinguishes_contribution_origins_and_none() -> None:
+    a = _contribution_consumer_version(affecting_work_id="2026/87")
+    b = _contribution_consumer_version(affecting_work_id="2026/999")
+    absent = dataclasses.replace(a, replay_origin=None)
+    assert _version_identity(a) != _version_identity(b)
+    assert _version_identity(a) != _version_identity(absent)
+    assert _version_identity(b) != _version_identity(absent)
+
+
+def test_frozen_intrinsic_projection_refuses_contribution_origin() -> None:
+    version = _contribution_consumer_version()
+    with pytest.raises(TypeError, match="not representable in the current operation frozen"):
+        _intrinsic_final_version_projection(version)
+
+
+def test_frozen_full_projection_refuses_contribution_origin() -> None:
+    version = _contribution_consumer_version()
+    with pytest.raises(TypeError, match="not representable in the current operation frozen"):
+        _full_provision_version_projection(version)
+
+
+def test_frozen_version_root_refuses_contribution_origin() -> None:
+    version = _contribution_consumer_version()
+    with pytest.raises(TypeError, match="not representable in the current operation frozen"):
+        _provision_version_root(version)
+
+
+def test_frozen_detach_refuses_contribution_origin() -> None:
+    version = _contribution_consumer_version()
+    with pytest.raises(TypeError, match="not representable at the current operation frozen"):
+        detach_timeline_frozen_provision_version(version)
+
+
+def test_operation_workspace_refuses_to_serve_contribution_origin() -> None:
+    import tests.test_timeline_frozen_output_product as frozen
+
+    version = _contribution_consumer_version()
+    with pytest.raises(TypeError, match="not representable"):
+        frozen._finish_one(version=version, address_label="3")
+
+
+def test_retarget_refuses_contribution_origin() -> None:
+    version = _contribution_consumer_version()
+    with pytest.raises(TypeError, match="cannot be retargeted"):
+        _retarget_version_content(version, LegalAddress(path=(("section", "4"),)))
+
+
+def test_two_contributions_from_different_affecting_works_never_share_empty_source_identity() -> None:
+    a = _contribution_consumer_version(affecting_work_id="2026/87")
+    b = _contribution_consumer_version(affecting_work_id="2026/999")
+    assert a.source is None and b.source is None
+    assert _source_statute_id(a) == "2026/87"
+    assert _source_statute_id(b) == "2026/999"
+    assert _source_statute_id(a) != ""
+    assert _source_statute_id(b) != ""
+    assert _source_statute_id(a) != _source_statute_id(b)
+
+
+def test_operation_and_contribution_from_same_affecting_work_share_grouping_key() -> None:
+    contribution = _contribution_consumer_version(affecting_work_id="2026/87")
+    operation = _operation_consumer_version(statute_id="2026/87")
+    assert _source_statute_id(contribution) == _source_statute_id(operation)
+    result = _select_consumer_versions((contribution, operation))
+    assert result.selection_status == "ambiguous_equal_rank"
+
+
+def test_equal_contributions_from_distinct_transition_occurrences_retain_multiplicity() -> None:
+    first = _contribution_consumer_origin(affecting_work_id="2026/87")
+    second = dataclasses.replace(
+        first,
+        compiled_occurrence_root=_root("occ-other"),
+    )
+    assert first.origin_root != second.origin_root
+    a = _contribution_consumer_version(origin=first)
+    b = _contribution_consumer_version(origin=second)
+    assert _source_statute_id(a) == _source_statute_id(b)
+    assert _candidate_state(a) != _candidate_state(b)
+    result = _select_consumer_versions((a, b))
+    assert result.selection_status == "ambiguous_equal_rank"
+
+
+def test_contribution_origin_never_witnesses_repeal_tombstone_or_operation_absence() -> None:
+    origin = _contribution_consumer_origin()
+    absence = ProvisionVersion(
+        effective="2026-01-01",
+        content=None,
+        content_hash=irnode_content_hash(None),
+        replay_origin=origin,
+    )
+    address = LegalAddress(path=(("section", "3"),))
+    assert TimelineAbsenceWriteBinding.from_version(address, absence) is None
+    tombstones = collect_tombstones(
+        active={address: None},
+        active_versions={address: absence},
+    )
+    assert tombstones == ()

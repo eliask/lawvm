@@ -2153,8 +2153,11 @@ def _timeline_issue_candidate_source_commitment(
 
 
 def _timeline_issue_candidate_replay_origin_commitment(
-    origin: ProvisionWriteOrigin | None,
-    _origin_type: type[ProvisionWriteOrigin] = ProvisionWriteOrigin,
+    origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None,
+    _operation_origin_type: type[ProvisionWriteOrigin] = ProvisionWriteOrigin,
+    _contribution_origin_type: type[CommittedContributionWriteOrigin] = (
+        CommittedContributionWriteOrigin
+    ),
     _action_type: type[StructuralAction] = StructuralAction,
     _project_address: Callable[
         [LegalAddress], dict[str, WireValue]
@@ -2165,11 +2168,9 @@ def _timeline_issue_candidate_replay_origin_commitment(
     """Commit the exact visible replay-origin relation for one candidate."""
 
     origin_projection: WireValue = None
-    if origin is not None:
-        if type(origin) is not _origin_type:
-            raise TypeError(
-                "candidate replay origin must be an exact ProvisionWriteOrigin"
-            )
+    if origin is None:
+        origin_projection = None
+    elif type(origin) is _operation_origin_type:
         if type(origin.action) is not _action_type:
             raise TypeError(
                 "candidate replay-origin action must be exactly StructuralAction"
@@ -2186,6 +2187,18 @@ def _timeline_issue_candidate_replay_origin_commitment(
             ),
             "resolved_effective": origin.resolved_effective,
         }
+    elif type(origin) is _contribution_origin_type:
+        # Conflict/identity evidence only: commit the contribution's own root.
+        # This is not the deferred tagged serving projection.
+        origin_projection = {
+            "species": "committed_contribution",
+            "origin_root": origin.origin_root,
+        }
+    else:
+        raise TypeError(
+            "candidate replay origin must be exactly ProvisionWriteOrigin, "
+            "CommittedContributionWriteOrigin, or None"
+        )
     return _identity_hash(
         {
             "schema": _schema,
@@ -2399,7 +2412,9 @@ def build_timeline_issue_candidate_state_commitment(
     _source_commitment: Callable[[OperationSource | None], str] = (
         _timeline_issue_candidate_source_commitment
     ),
-    _origin_commitment: Callable[[ProvisionWriteOrigin | None], str] = (
+    _origin_commitment: Callable[
+        [ProvisionWriteOrigin | CommittedContributionWriteOrigin | None], str
+    ] = (
         _timeline_issue_candidate_replay_origin_commitment
     ),
     _state_root: Callable[..., str] = _timeline_issue_candidate_state_root,

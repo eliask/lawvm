@@ -15,7 +15,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/core/timeline_selection.py",
-  "kernel_source_sha256": "74c4e0faea0fa27779c7835d5187dbcf57e3e44aa53e1e9db243d8b4e2ebf626",
+  "kernel_source_sha256": "cf6d38d9054a3aa0f3d01c6ddd77e5542e4f8b30e5d198857941993755fed354",
   "manual_frontier_rows": [
     "fi_he_missing_receipt_or_coverage"
   ],

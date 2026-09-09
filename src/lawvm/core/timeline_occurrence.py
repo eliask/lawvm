@@ -35,6 +35,7 @@ from lawvm.substrate.canonical_json import (
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, branch_context_from_source
 from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
     LegalAddress,
@@ -3921,6 +3922,25 @@ def _intrinsic_version_source_occurrence_projection(
     }
 
 
+def _require_operation_shaped_origin_for_frozen_projection(
+    origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None,
+) -> ProvisionWriteOrigin | None:
+    """Refuse contribution origins at the current operation output boundary.
+
+    The deferred contribution tagged projection is later work.  Serving a
+    contribution through the operation-shaped frozen projection would commit
+    no contribution provenance while still carrying the live object — refuse
+    rather than erase or pretend.
+    """
+
+    if type(origin) is CommittedContributionWriteOrigin:
+        raise TypeError(
+            "committed-contribution origins are not representable in the "
+            "current operation frozen-output projection"
+        )
+    return operation_write_origin_or_none(origin)
+
+
 def _intrinsic_final_version_projection(
     version: ProvisionVersion,
     _version_type: type[ProvisionVersion] = ProvisionVersion,
@@ -3967,7 +3987,9 @@ def _intrinsic_final_version_projection(
         origin_landed,
         origin_destination,
         origin_effective,
-    ) = _project_origin(operation_write_origin_or_none(version.replay_origin))
+    ) = _project_origin(
+        _require_operation_shaped_origin_for_frozen_projection(version.replay_origin)
+    )
     return {
         "schema": _schema,
         "effective": version.effective,
@@ -5021,7 +5043,9 @@ def _full_provision_version_projection(
         origin_landed,
         origin_destination,
         origin_effective,
-    ) = _project_origin(operation_write_origin_or_none(version.replay_origin))
+    ) = _project_origin(
+        _require_operation_shaped_origin_for_frozen_projection(version.replay_origin)
+    )
     return {
         "effective": version.effective,
         "enacted": version.enacted,
