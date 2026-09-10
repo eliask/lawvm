@@ -35,6 +35,7 @@ from lawvm.substrate.canonical_json import (
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, branch_context_from_source
 from lawvm.core.ir import (
+    COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC,
     CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
@@ -2797,6 +2798,7 @@ class TimelineProducedVersionOutputRole(StrEnum):
     RENUMBER_DESTINATION = "renumber_destination"
     ANCESTOR_DERIVED_DESCENDANT = "ancestor_derived_descendant"
     TEMPORAL_EVENT_OUTPUT = "temporal_event_output"
+    COMMITTED_CONTRIBUTION_PRIMARY = "committed_contribution_primary"
 
 
 @final
@@ -3044,11 +3046,12 @@ class TimelineDeclaredProducerPopulation:
 
     The workspace admits a produced-version write only for a member of this
     population, so the complete producer universe is fixed before the first
-    map mutation. The migration and committed-contribution partitions are
-    structurally present and must be exactly empty in the current profile:
-    they have no callable writer path and no replay authority until their
-    later family gates. Declaring a producer authorizes nothing; it only
-    fixes the accounting denominator a write must already belong to.
+    map mutation. The migration partition is structurally present and must be
+    exactly empty in the current profile: it has no callable writer path and
+    no replay authority until its later family gate. The committed-contribution
+    partition may be nonempty for the private W2D landing path; declaring a
+    producer authorizes nothing and only fixes the accounting denominator a
+    write must already belong to.
     """
 
     base: tuple[BaseVersionProducer, ...]
@@ -3091,14 +3094,23 @@ class TimelineDeclaredProducerPopulation:
             raise ValueError(
                 "the migration partition is declared but must be exactly empty"
             )
-        if self.committed_contribution:
+        contribution_occurrence_roots = tuple(
+            producer.contribution_occurrence_root
+            for producer in self.committed_contribution
+        )
+        if len(contribution_occurrence_roots) != len(set(contribution_occurrence_roots)):
             raise ValueError(
-                "the committed-contribution partition is declared but must be "
-                "exactly empty"
+                "declared producer population contains a duplicate contribution "
+                "occurrence root"
             )
         roots = [
             producer.producer_root
-            for producer in (*self.base, *self.operation, *self.temporal_event)
+            for producer in (
+                *self.base,
+                *self.operation,
+                *self.temporal_event,
+                *self.committed_contribution,
+            )
         ]
         if len(roots) != len(set(roots)):
             duplicate_root = next(
@@ -3153,11 +3165,19 @@ class TimelineDeclaredProducerPopulation:
     def writable_members(
         self,
     ) -> tuple[
-        BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+        BaseVersionProducer
+        | OperationVersionProducer
+        | TemporalEventVersionProducer
+        | CommittedContributionVersionProducer,
         ...,
     ]:
         """Declared producers with a writer path, in declaration order."""
-        return (*self.base, *self.operation, *self.temporal_event)
+        return (
+            *self.base,
+            *self.operation,
+            *self.temporal_event,
+            *self.committed_contribution,
+        )
 
 
 def _closed_address_projection_value(
@@ -3527,6 +3547,42 @@ class TimelineTemporalEventOutputSubject:
         )
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedContributionPrimaryOutputSubject:
+    """Primary output subject for one committed-contribution version row."""
+
+    address: LegalAddress
+    contribution_occurrence_root: str
+    candidate_version_root: str
+    identity_root: str = field(init=False, repr=False, compare=False, hash=False)
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue], str] = _require_account_root,
+        _compute_identity: Callable[..., str] = _output_subject_identity_root,
+        _output_role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+        ),
+    ) -> None:
+        _require_root(self.contribution_occurrence_root)
+        _require_root(self.candidate_version_root)
+        object.__setattr__(
+            self,
+            "identity_root",
+            _compute_identity(
+                output_role=_output_role,
+                address=self.address,
+                intrinsic_facts={
+                    "contribution_occurrence_root": (
+                        self.contribution_occurrence_root
+                    ),
+                    "candidate_version_root": self.candidate_version_root,
+                },
+            ),
+        )
+
+
 type TimelineProducedVersionOutputSubject = (
     TimelineBaseStructuralSeedOutputSubject
     | TimelineBaseTitleOrFacetSeedOutputSubject
@@ -3536,6 +3592,7 @@ type TimelineProducedVersionOutputSubject = (
     | TimelineRenumberDestinationOutputSubject
     | TimelineAncestorDerivedDescendantOutputSubject
     | TimelineTemporalEventOutputSubject
+    | TimelineCommittedContributionPrimaryOutputSubject
 )
 
 
@@ -3545,7 +3602,9 @@ def _closed_output_subject_for_producer(
     address: LegalAddress,
     producer: BaseVersionProducer
     | OperationVersionProducer
-    | TemporalEventVersionProducer,
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
+    candidate_version_root: str | None = None,
 ) -> TimelineProducedVersionOutputSubject:
     if output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
         if type(producer) is not BaseVersionProducer:
@@ -3573,6 +3632,21 @@ def _closed_output_subject_for_producer(
         return TimelineTemporalEventOutputSubject(
             address=address,
             event_occurrence_root=producer.event_occurrence_root,
+        )
+    if output_role is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY:
+        if type(producer) is not CommittedContributionVersionProducer:
+            raise TypeError(
+                "committed-contribution primary output requires "
+                "CommittedContributionVersionProducer"
+            )
+        if candidate_version_root is None:
+            raise ValueError(
+                "committed-contribution primary output requires candidate_version_root"
+            )
+        return TimelineCommittedContributionPrimaryOutputSubject(
+            address=address,
+            contribution_occurrence_root=producer.contribution_occurrence_root,
+            candidate_version_root=candidate_version_root,
         )
     if type(producer) is not OperationVersionProducer:
         raise TypeError("operation output role requires OperationVersionProducer")
@@ -3640,7 +3714,8 @@ def _validate_output_subject_for_producer_with_types(
     address: LegalAddress,
     producer: BaseVersionProducer
     | OperationVersionProducer
-    | TemporalEventVersionProducer,
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
     _base_structural_type: type[TimelineBaseStructuralSeedOutputSubject] = (
         TimelineBaseStructuralSeedOutputSubject
     ),
@@ -3665,6 +3740,9 @@ def _validate_output_subject_for_producer_with_types(
     _temporal_event_type: type[TimelineTemporalEventOutputSubject] = (
         TimelineTemporalEventOutputSubject
     ),
+    _contribution_primary_type: type[
+        TimelineCommittedContributionPrimaryOutputSubject
+    ] = TimelineCommittedContributionPrimaryOutputSubject,
     _role_type: type[TimelineProducedVersionOutputRole] = (
         TimelineProducedVersionOutputRole
     ),
@@ -3675,6 +3753,9 @@ def _validate_output_subject_for_producer_with_types(
     ),
     _event_producer_type: type[TemporalEventVersionProducer] = (
         TemporalEventVersionProducer
+    ),
+    _contribution_producer_type: type[CommittedContributionVersionProducer] = (
+        CommittedContributionVersionProducer
     ),
     _mapping_proxy_type: type[MappingProxyType] = MappingProxyType,
     _same_subject: Callable[
@@ -3719,6 +3800,9 @@ def _validate_output_subject_for_producer_with_types(
             _role_type.TEMPORAL_EVENT_OUTPUT: (
                 _temporal_event_type
             ),
+            _role_type.COMMITTED_CONTRIBUTION_PRIMARY: (
+                _contribution_primary_type
+            ),
         }
     )
     expected_type = role_type_contract[output_role]
@@ -3758,6 +3842,22 @@ def _validate_output_subject_for_producer_with_types(
         expected = _temporal_event_type(
             address=address,
             event_occurrence_root=producer.event_occurrence_root,
+        )
+    elif output_role is _role_type.COMMITTED_CONTRIBUTION_PRIMARY:
+        if type(producer) is not _contribution_producer_type:
+            raise TypeError(
+                "committed-contribution primary output requires "
+                "CommittedContributionVersionProducer"
+            )
+        if type(output_subject) is not _contribution_primary_type:
+            raise TypeError(
+                "committed-contribution primary output requires "
+                "TimelineCommittedContributionPrimaryOutputSubject"
+            )
+        expected = _contribution_primary_type(
+            address=address,
+            contribution_occurrence_root=producer.contribution_occurrence_root,
+            candidate_version_root=output_subject.candidate_version_root,
         )
     else:
         if type(producer) is not _operation_producer_type:
@@ -3834,6 +3934,7 @@ def _build_output_subject_validator(
     renumber_destination_type = TimelineRenumberDestinationOutputSubject
     ancestor_descendant_type = TimelineAncestorDerivedDescendantOutputSubject
     temporal_event_type = TimelineTemporalEventOutputSubject
+    contribution_primary_type = TimelineCommittedContributionPrimaryOutputSubject
 
     def validate(
         *,
@@ -3842,7 +3943,8 @@ def _build_output_subject_validator(
         address: LegalAddress,
         producer: BaseVersionProducer
         | OperationVersionProducer
-        | TemporalEventVersionProducer,
+        | TemporalEventVersionProducer
+        | CommittedContributionVersionProducer,
     ) -> None:
         validation_helper(
             output_role=output_role,
@@ -3857,6 +3959,7 @@ def _build_output_subject_validator(
             _renumber_destination_type=renumber_destination_type,
             _ancestor_descendant_type=ancestor_descendant_type,
             _temporal_event_type=temporal_event_type,
+            _contribution_primary_type=contribution_primary_type,
         )
 
     return validate
@@ -3922,15 +4025,31 @@ def _intrinsic_version_source_occurrence_projection(
     }
 
 
+def _refuse_contribution_origin_at_alien_writer(
+    version: ProvisionVersion,
+    *,
+    _origin_type: type[CommittedContributionWriteOrigin] = (
+        CommittedContributionWriteOrigin
+    ),
+) -> None:
+    """Refuse contribution-shaped versions at non-contribution landing writers."""
+
+    if type(version.replay_origin) is _origin_type:
+        raise TypeError(
+            "committed-contribution origins require "
+            "land_committed_contribution_primary"
+        )
+
+
 def _require_operation_shaped_origin_for_frozen_projection(
     origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None,
 ) -> ProvisionWriteOrigin | None:
-    """Refuse contribution origins at the current operation output boundary.
+    """Refuse contribution origins at operation-only frozen boundaries.
 
-    The deferred contribution tagged projection is later work.  Serving a
-    contribution through the operation-shaped frozen projection would commit
-    no contribution provenance while still carrying the live object — refuse
-    rather than erase or pretend.
+    The contribution-aware intrinsic and full version projections use
+    :func:`_frozen_version_replay_origin_projection` instead.  This helper
+    remains for boundaries that still serve only the operation-shaped
+    projection and must not quietly erase a contribution.
     """
 
     if type(origin) is CommittedContributionWriteOrigin:
@@ -3941,13 +4060,87 @@ def _require_operation_shaped_origin_for_frozen_projection(
     return operation_write_origin_or_none(origin)
 
 
-def _intrinsic_final_version_projection(
-    version: ProvisionVersion,
-    _version_type: type[ProvisionVersion] = ProvisionVersion,
-    _project_origin: Callable[
+def _frozen_committed_contribution_origin_projection(
+    origin: CommittedContributionWriteOrigin,
+    _origin_type: type[CommittedContributionWriteOrigin] = (
+        CommittedContributionWriteOrigin
+    ),
+    _codec: str = COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC,
+) -> JsonValue:
+    """Project the tagged committed-contribution origin for frozen output."""
+
+    if type(origin) is not _origin_type:
+        raise TypeError(
+            "frozen contribution origin projection requires an exact "
+            "CommittedContributionWriteOrigin"
+        )
+    return {
+        "kind": "committed_contribution",
+        "codec": _codec,
+        "compiled_occurrence_root": origin.compiled_occurrence_root,
+        "plan_value_root": origin.plan_value_root,
+        "plan_member_ref": origin.plan_member_ref,
+        "checked_transition_outcome_root": origin.checked_transition_outcome_root,
+        "affecting_work_id": origin.affecting_work_id,
+        "affected_work_id": origin.affected_work_id,
+        "resolved_target_path": [
+            [kind, label] for kind, label in origin.resolved_target_path
+        ],
+        "transition_instant": origin.transition_instant,
+        "state_revision": origin.state_revision,
+        "contribution_producer_root": origin.contribution_producer_root,
+        "origin_root": origin.origin_root,
+    }
+
+
+def _frozen_version_replay_origin_projection(
+    origin: ProvisionWriteOrigin | CommittedContributionWriteOrigin | None,
+    _project_operation: Callable[
         [ProvisionWriteOrigin | None],
         _ReplayOriginProjection,
     ] = _replay_origin_projection,
+    _project_contribution: Callable[
+        [CommittedContributionWriteOrigin], JsonValue
+    ] = _frozen_committed_contribution_origin_projection,
+    _operation_type: type[ProvisionWriteOrigin] = ProvisionWriteOrigin,
+    _contribution_type: type[CommittedContributionWriteOrigin] = (
+        CommittedContributionWriteOrigin
+    ),
+) -> JsonValue:
+    """Project ``replay_origin`` for frozen version identity without erasure.
+
+    Operation and ``None`` keep the incumbent untagged object shape byte-for-
+    byte.  A committed contribution emits the tagged codec object.  An unknown
+    shape has no operation-decoder fallback.
+    """
+
+    if origin is None or type(origin) is _operation_type:
+        (
+            _legacy_origin_op_id,
+            origin_action,
+            origin_original,
+            origin_landed,
+            origin_destination,
+            origin_effective,
+        ) = _project_operation(origin if type(origin) is _operation_type else None)
+        return {
+            "action": origin_action,
+            "original_target": origin_original,
+            "landed_target": origin_landed,
+            "declared_destination": origin_destination,
+            "resolved_effective": origin_effective,
+        }
+    if type(origin) is _contribution_type:
+        return _project_contribution(origin)
+    raise TypeError(
+        "frozen version replay_origin must be exactly ProvisionWriteOrigin, "
+        "CommittedContributionWriteOrigin, or None"
+    )
+
+
+def _intrinsic_final_version_projection(
+    version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
     _project_applicability: Callable[
         [Sequence[ScopePredicate]], tuple[tuple[str, tuple[str, ...]], ...]
     ] = _applicability_projection,
@@ -3958,10 +4151,10 @@ def _intrinsic_final_version_projection(
     _project_source: Callable[[OperationSource], JsonValue] = (
         _intrinsic_version_source_occurrence_projection
     ),
-    _require_operation_origin: Callable[
+    _project_replay_origin: Callable[
         [ProvisionWriteOrigin | CommittedContributionWriteOrigin | None],
-        ProvisionWriteOrigin | None,
-    ] = _require_operation_shaped_origin_for_frozen_projection,
+        JsonValue,
+    ] = _frozen_version_replay_origin_projection,
     _schema: str = _INTRINSIC_FINAL_VERSION_SCHEMA,
 ) -> JsonValue:
     """Project intrinsic final value while retaining applicability sequence."""
@@ -3984,16 +4177,6 @@ def _intrinsic_final_version_projection(
     if version.content is not None:
         _project_content(version.content)
     source = version.source
-    (
-        _legacy_origin_op_id,
-        origin_action,
-        origin_original,
-        origin_landed,
-        origin_destination,
-        origin_effective,
-    ) = _project_origin(
-        _require_operation_origin(version.replay_origin)
-    )
     return {
         "schema": _schema,
         "effective": version.effective,
@@ -4009,13 +4192,7 @@ def _intrinsic_final_version_projection(
         "content_root": _content_hash(version.content),
         "source": _project_source(source) if source is not None else None,
         "snapshot_ownership": version.snapshot_ownership,
-        "replay_origin": {
-            "action": origin_action,
-            "original_target": origin_original,
-            "landed_target": origin_landed,
-            "declared_destination": origin_destination,
-            "resolved_effective": origin_effective,
-        },
+        "replay_origin": _project_replay_origin(version.replay_origin),
     }
 
 
@@ -4107,7 +4284,10 @@ def _same_output_key_identity(
 
 def _compute_output_key(
     *,
-    producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
     output_role: TimelineProducedVersionOutputRole,
     output_subject: TimelineProducedVersionOutputSubject,
     address: LegalAddress,
@@ -4120,6 +4300,15 @@ def _compute_output_key(
     ),
     _key_type: type[OutputKey] = OutputKey,
     _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
+    _contribution_producer_type: type[CommittedContributionVersionProducer] = (
+        CommittedContributionVersionProducer
+    ),
+    _contribution_subject_type: type[
+        TimelineCommittedContributionPrimaryOutputSubject
+    ] = TimelineCommittedContributionPrimaryOutputSubject,
+    _role_type: type[TimelineProducedVersionOutputRole] = (
+        TimelineProducedVersionOutputRole
+    ),
 ) -> OutputKey:
     _validate_output_subject(
         output_role=output_role,
@@ -4128,6 +4317,22 @@ def _compute_output_key(
         producer=producer,
     )
     _validate_version(final_version)
+    if output_role is _role_type.COMMITTED_CONTRIBUTION_PRIMARY:
+        if type(producer) is not _contribution_producer_type:
+            raise TypeError(
+                "committed-contribution primary output requires "
+                "CommittedContributionVersionProducer"
+            )
+        if type(output_subject) is not _contribution_subject_type:
+            raise TypeError(
+                "committed-contribution primary output requires "
+                "TimelineCommittedContributionPrimaryOutputSubject"
+            )
+        if output_subject.candidate_version_root != _version_root(final_version):
+            raise ValueError(
+                "committed-contribution primary subject candidate_version_root "
+                "does not match final version"
+            )
     return _key_type(
         producer_root=producer.producer_root,
         output_role=output_role,
@@ -4140,7 +4345,10 @@ def _compute_output_key(
 def _validate_output_key_against_row_fields(
     *,
     output_key: OutputKey,
-    producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
     output_role: TimelineProducedVersionOutputRole,
     output_subject: TimelineProducedVersionOutputSubject,
     address: LegalAddress,
@@ -4214,13 +4422,19 @@ def _compute_row_identity(
 
 
 def _producer_canonical_body(
-    producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
     _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
     _operation_producer_type: type[OperationVersionProducer] = (
         OperationVersionProducer
     ),
     _event_producer_type: type[TemporalEventVersionProducer] = (
         TemporalEventVersionProducer
+    ),
+    _contribution_producer_type: type[CommittedContributionVersionProducer] = (
+        CommittedContributionVersionProducer
     ),
 ) -> JsonValue:
     if type(producer) is _base_producer_type:
@@ -4242,6 +4456,11 @@ def _producer_canonical_body(
             "kind": "temporal_event",
             "event_occurrence_root": producer.event_occurrence_root,
         }
+    if type(producer) is _contribution_producer_type:
+        return {
+            "kind": "committed_contribution",
+            "contribution_occurrence_root": producer.contribution_occurrence_root,
+        }
     raise TypeError("producer must be a closed version producer variant")
 
 
@@ -4249,7 +4468,10 @@ def _compute_row_root(
     *,
     row_identity: str,
     output_key: OutputKey,
-    producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer,
+    producer: BaseVersionProducer
+    | OperationVersionProducer
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
     output_role: TimelineProducedVersionOutputRole,
     output_subject: TimelineProducedVersionOutputSubject,
     address: LegalAddress,
@@ -4263,6 +4485,7 @@ def _compute_row_root(
             BaseVersionProducer
             | OperationVersionProducer
             | TemporalEventVersionProducer
+            | CommittedContributionVersionProducer
         ],
         JsonValue,
     ] = _producer_canonical_body,
@@ -4293,7 +4516,12 @@ def _compute_row_root(
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineProducedVersionRow:
-    producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer
+    producer: (
+        BaseVersionProducer
+        | OperationVersionProducer
+        | TemporalEventVersionProducer
+        | CommittedContributionVersionProducer
+    )
     output_role: TimelineProducedVersionOutputRole
     output_subject: TimelineProducedVersionOutputSubject
     output_key: OutputKey
@@ -4332,6 +4560,9 @@ class TimelineProducedVersionRow:
         _event_producer_type: type[TemporalEventVersionProducer] = (
             TemporalEventVersionProducer
         ),
+        _contribution_producer_type: type[CommittedContributionVersionProducer] = (
+            CommittedContributionVersionProducer
+        ),
         _role_type: type[TimelineProducedVersionOutputRole] = (
             TimelineProducedVersionOutputRole
         ),
@@ -4350,6 +4581,7 @@ class TimelineProducedVersionRow:
             _base_producer_type,
             _operation_producer_type,
             _event_producer_type,
+            _contribution_producer_type,
         }:
             raise TypeError("producer must be an exact writable producer variant")
         if type(self.output_role) is not _role_type:
@@ -4585,7 +4817,12 @@ def _production_join_root(
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionProductionJoin:
-    producer: BaseVersionProducer | OperationVersionProducer | TemporalEventVersionProducer
+    producer: (
+        BaseVersionProducer
+        | OperationVersionProducer
+        | TemporalEventVersionProducer
+        | CommittedContributionVersionProducer
+    )
     input_occurrence_root: str
     terminal_receipt_root: str
     produced_row_identities: tuple[str, ...]
@@ -4604,6 +4841,7 @@ class TimelineVersionProductionJoin:
             BaseVersionProducer,
             OperationVersionProducer,
             TemporalEventVersionProducer,
+            CommittedContributionVersionProducer,
         }:
             raise TypeError("production join producer must be an exact variant")
         _require_root(self.input_occurrence_root)
@@ -4663,13 +4901,17 @@ class TimelineVersionProductionJoin:
 def _production_join_input_root_from_producer(
     producer: BaseVersionProducer
     | OperationVersionProducer
-    | TemporalEventVersionProducer,
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
     _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
     _operation_producer_type: type[OperationVersionProducer] = (
         OperationVersionProducer
     ),
     _event_producer_type: type[TemporalEventVersionProducer] = (
         TemporalEventVersionProducer
+    ),
+    _contribution_producer_type: type[CommittedContributionVersionProducer] = (
+        CommittedContributionVersionProducer
     ),
 ) -> str:
     """Derive a production join's input claim from its retained producer."""
@@ -4680,19 +4922,25 @@ def _production_join_input_root_from_producer(
         return producer.operation_occurrence_root
     if type(producer) is _event_producer_type:
         return producer.event_occurrence_root
+    if type(producer) is _contribution_producer_type:
+        return producer.contribution_occurrence_root
     raise TypeError("production join producer must be an exact writable variant")
 
 
 def _production_join_terminal_root_from_producer(
     producer: BaseVersionProducer
     | OperationVersionProducer
-    | TemporalEventVersionProducer,
+    | TemporalEventVersionProducer
+    | CommittedContributionVersionProducer,
     _base_producer_type: type[BaseVersionProducer] = BaseVersionProducer,
     _operation_producer_type: type[OperationVersionProducer] = (
         OperationVersionProducer
     ),
     _event_producer_type: type[TemporalEventVersionProducer] = (
         TemporalEventVersionProducer
+    ),
+    _contribution_producer_type: type[CommittedContributionVersionProducer] = (
+        CommittedContributionVersionProducer
     ),
 ) -> str:
     """Derive a production join's terminal claim from its retained producer."""
@@ -4703,6 +4951,8 @@ def _production_join_terminal_root_from_producer(
         return producer.execution_terminal_receipt_root
     if type(producer) is _event_producer_type:
         return producer.event_occurrence_root
+    if type(producer) is _contribution_producer_type:
+        return producer.contribution_occurrence_root
     raise TypeError("production join producer must be an exact writable variant")
 
 
@@ -5010,10 +5260,13 @@ def _full_provision_version_projection(
     _project_source: Callable[[OperationSource], JsonValue] = (
         _timeline_input_source_projection
     ),
-    _require_operation_origin: Callable[
-        [ProvisionWriteOrigin | CommittedContributionWriteOrigin | None],
-        ProvisionWriteOrigin | None,
-    ] = _require_operation_shaped_origin_for_frozen_projection,
+    _project_contribution: Callable[
+        [CommittedContributionWriteOrigin], JsonValue
+    ] = _frozen_committed_contribution_origin_projection,
+    _operation_type: type[ProvisionWriteOrigin] = ProvisionWriteOrigin,
+    _contribution_type: type[CommittedContributionWriteOrigin] = (
+        CommittedContributionWriteOrigin
+    ),
 ) -> JsonValue:
     """Incumbent complete serving-history carrier projection.
 
@@ -5021,6 +5274,10 @@ def _full_provision_version_projection(
     fields and the text-only content hash. It is not an output-identity or
     finalized-map root preimage. Enrichment comparison adds canonical IR
     content through :func:`_enrichment_provision_version_projection`.
+
+    Operation and ``None`` origins keep the incumbent untagged ``op_id``
+    object.  Committed contributions emit the tagged codec object; there is
+    no operation-decoder fallback.
     """
 
     if type(version) is not _version_type:
@@ -5044,16 +5301,31 @@ def _full_provision_version_projection(
         raise TypeError("ProvisionVersion.applicability must be an exact tuple")
 
     source = version.source
-    (
-        origin_op_id,
-        origin_action,
-        origin_original,
-        origin_landed,
-        origin_destination,
-        origin_effective,
-    ) = _project_origin(
-        _require_operation_origin(version.replay_origin)
-    )
+    origin = version.replay_origin
+    if origin is None or type(origin) is _operation_type:
+        (
+            origin_op_id,
+            origin_action,
+            origin_original,
+            origin_landed,
+            origin_destination,
+            origin_effective,
+        ) = _project_origin(origin if type(origin) is _operation_type else None)
+        replay_origin: JsonValue = {
+            "op_id": origin_op_id,
+            "action": origin_action,
+            "original_target": origin_original,
+            "landed_target": origin_landed,
+            "declared_destination": origin_destination,
+            "resolved_effective": origin_effective,
+        }
+    elif type(origin) is _contribution_type:
+        replay_origin = _project_contribution(origin)
+    else:
+        raise TypeError(
+            "full version replay_origin must be exactly ProvisionWriteOrigin, "
+            "CommittedContributionWriteOrigin, or None"
+        )
     return {
         "effective": version.effective,
         "enacted": version.enacted,
@@ -5071,14 +5343,7 @@ def _full_provision_version_projection(
             _project_source(source) if source is not None else None
         ),
         "snapshot_ownership": version.snapshot_ownership or None,
-        "replay_origin": {
-            "op_id": origin_op_id,
-            "action": origin_action,
-            "original_target": origin_original,
-            "landed_target": origin_landed,
-            "declared_destination": origin_destination,
-            "resolved_effective": origin_effective,
-        },
+        "replay_origin": replay_origin,
     }
 
 
@@ -9115,7 +9380,8 @@ class _TimelineProducedRowDraft:
         *,
         producer: BaseVersionProducer
         | OperationVersionProducer
-        | TemporalEventVersionProducer,
+        | TemporalEventVersionProducer
+        | CommittedContributionVersionProducer,
         output_role: TimelineProducedVersionOutputRole,
         output_subject: TimelineProducedVersionOutputSubject,
         address: LegalAddress,
@@ -9478,6 +9744,7 @@ def _require_workspace_production_join_totality(
             BaseVersionProducer
             | OperationVersionProducer
             | TemporalEventVersionProducer
+            | CommittedContributionVersionProducer
         ],
         str,
     ] = _production_join_input_root_from_producer,
@@ -9486,6 +9753,7 @@ def _require_workspace_production_join_totality(
             BaseVersionProducer
             | OperationVersionProducer
             | TemporalEventVersionProducer
+            | CommittedContributionVersionProducer
         ],
         str,
     ] = _production_join_terminal_root_from_producer,
@@ -9894,6 +10162,7 @@ class TimelineMapWorkspace:
                 BaseVersionProducer
                 | OperationVersionProducer
                 | TemporalEventVersionProducer
+                | CommittedContributionVersionProducer
             ],
             str,
         ] = _production_join_input_root_from_producer,
@@ -9902,6 +10171,7 @@ class TimelineMapWorkspace:
                 BaseVersionProducer
                 | OperationVersionProducer
                 | TemporalEventVersionProducer
+                | CommittedContributionVersionProducer
             ],
             str,
         ] = _production_join_terminal_root_from_producer,
@@ -10001,7 +10271,8 @@ class TimelineMapWorkspace:
         self,
         producer: BaseVersionProducer
         | OperationVersionProducer
-        | TemporalEventVersionProducer,
+        | TemporalEventVersionProducer
+        | CommittedContributionVersionProducer,
         *,
         state: _TimelineMapWorkspaceState | None = None,
     ) -> int:
@@ -10988,6 +11259,7 @@ class TimelineMapWorkspace:
         ),
     ) -> None:
         state = self._writable_state()
+        _refuse_contribution_origin_at_alien_writer(version)
         require_exact_legal_address_projection(address)
         if type(producer) is not BaseVersionProducer:
             raise TypeError("producer must be an exact BaseVersionProducer")
@@ -11143,6 +11415,7 @@ class TimelineMapWorkspace:
         ),
     ) -> None:
         state = self._writable_state()
+        _refuse_contribution_origin_at_alien_writer(version)
         require_exact_legal_address_projection(address)
         if output_role not in {
             TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
@@ -11330,6 +11603,140 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
         )
 
+    def land_committed_contribution_primary(
+        self,
+        *,
+        address: LegalAddress,
+        version: ProvisionVersion,
+        producer: CommittedContributionVersionProducer,
+        _build_subject: Callable[..., TimelineProducedVersionOutputSubject] = (
+            _closed_output_subject_for_producer
+        ),
+        _row_root: Callable[..., str] = _compute_row_root,
+        _prepare_landing: Callable[..., _PreparedMapVersionLanding] = (
+            _prepare_map_version_landing
+        ),
+        _add_output_row: Callable[..., TimelineVersionProductionJoin] = (
+            _production_join_with_output_row
+        ),
+        _version_root: Callable[[ProvisionVersion], str] = (
+            _provision_version_root
+        ),
+        _contribution_producer_type: type[CommittedContributionVersionProducer] = (
+            CommittedContributionVersionProducer
+        ),
+        _contribution_origin_type: type[CommittedContributionWriteOrigin] = (
+            CommittedContributionWriteOrigin
+        ),
+    ) -> None:
+        state = self._writable_state()
+        require_exact_legal_address_projection(address)
+        if type(producer) is not _contribution_producer_type:
+            raise TypeError(
+                "land_committed_contribution_primary requires an exact "
+                "CommittedContributionVersionProducer"
+            )
+        if type(version.replay_origin) is not _contribution_origin_type:
+            raise TypeError(
+                "committed-contribution landing requires an exact "
+                "CommittedContributionWriteOrigin"
+            )
+        origin = version.replay_origin
+        if origin.contribution_producer_root != producer.producer_root:
+            raise ValueError(
+                "committed-contribution origin producer root does not match "
+                "the declared contribution producer"
+            )
+        if address.path != origin.resolved_target_path:
+            raise ValueError(
+                "committed-contribution landing address must match "
+                "origin.resolved_target_path"
+            )
+        if version.source is not None:
+            raise ValueError(
+                "committed-contribution landing requires version.source is None"
+            )
+        if version.snapshot_ownership != "complete_subtree":
+            raise ValueError(
+                "committed-contribution landing requires "
+                "snapshot_ownership complete_subtree"
+            )
+        join_index = self._declared_join_index_for_producer(
+            producer,
+            state=state,
+        )
+        prior_slots = self._aligned_prior_slots(state, address)
+        occurrence_handle = self._fresh_landing_handle(state, version)
+        subject = _build_subject(
+            output_role=(
+                TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+            ),
+            address=address,
+            producer=producer,
+            candidate_version_root=_version_root(version),
+        )
+        draft = _TimelineProducedRowDraft(
+            producer=producer,
+            output_role=(
+                TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+            ),
+            output_subject=subject,
+            address=address,
+            initial_version=version,
+            final_version=version,
+            occurrence_handle=occurrence_handle,
+        )
+        output_key_root = draft.output_key.key_root
+        if output_key_root in state.draft_by_output_key_root:
+            raise TimelineOutputKeyCollisionError(
+                output_key_root=output_key_root
+            )
+        if state.production_joins[join_index].output_count != 0:
+            raise ValueError(
+                "a declared contribution producer lands exactly one primary output"
+            )
+        row_root = _row_root(
+            row_identity=draft.row_identity,
+            output_key=draft.output_key,
+            producer=producer,
+            output_role=draft.output_role,
+            output_subject=subject,
+            address=address,
+            initial_version=draft.initial_version,
+            final_version=version,
+            enrichment_chain_root=None,
+        )
+        prepared = _prepare_landing(
+            address=address,
+            version=version,
+            output_key=draft.output_key,
+            handle=draft.occurrence_handle,
+            prior_slots=prior_slots,
+            replace_prior_slots=False,
+        )
+        updated_join = _add_output_row(
+            state.production_joins[join_index],
+            row_identity=draft.row_identity,
+            row_root=row_root,
+        )
+        candidate = state.detached()
+        candidate.next_handle = occurrence_handle + 1
+        candidate.slots[address] = list(prepared.slots)
+        version_id = id(version)
+        version_handles = (
+            candidate.handle_by_version_id[version_id]
+            if version_id in candidate.handle_by_version_id
+            else ()
+        )
+        candidate.handle_by_version_id[version_id] = tuple(
+            sorted((*version_handles, prepared.slot.handle))
+        )
+        candidate.timelines[address] = prepared.timeline
+        candidate.draft_by_output_key_root[output_key_root] = draft
+        candidate.row_drafts.append(draft)
+        candidate.production_joins[join_index] = updated_join
+        self._publish_candidate(expected_state=state, candidate=candidate)
+
     def land_temporal_event_output(
         self,
         *,
@@ -11349,6 +11756,7 @@ class TimelineMapWorkspace:
         ),
     ) -> None:
         state = self._writable_state()
+        _refuse_contribution_origin_at_alien_writer(version)
         require_exact_legal_address_projection(address)
         if type(event_occurrence_ref) is not TimelineInputOccurrenceRef:
             raise TypeError("event_occurrence_ref must be TimelineInputOccurrenceRef")

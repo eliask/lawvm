@@ -44,6 +44,7 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
     ProvisionWriteOrigin,
+    require_exact_legal_address_projection,
     ScopePredicate,
     build_legal_operation_without_scope_confidence,
     operation_write_origin_or_none,
@@ -4011,7 +4012,12 @@ class TimelineCompilationResult:
 
 from lawvm.core.timeline_occurrence import (  # noqa: E402
     _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA,
+    _closed_output_subject_for_producer,
     CommittedContributionVersionProducer,
+    OutputKey,
+    TimelineCommittedContributionPrimaryOutputSubject,
+    TimelineProducedVersionOutputRole,
+    TimelineProducedVersionOutputSubject,
 )
 
 TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA = (
@@ -4049,6 +4055,15 @@ _TIMELINE_COMMITTED_CONTRIBUTION_PRODUCER_DERIVATION_SCHEMA = (
 )
 _TIMELINE_COMMITTED_CONTRIBUTION_ORIGIN_DERIVATION_SCHEMA = (
     "timeline.committed_contribution_origin_derivation.internal.v1"
+)
+_TIMELINE_COMMITTED_CONTRIBUTION_CANDIDATE_DERIVATION_SCHEMA = (
+    "timeline.committed_contribution_candidate_derivation.internal.v1"
+)
+_TIMELINE_COMMITTED_CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = (
+    "timeline.committed_contribution_candidate_version.internal.v1"
+)
+_TIMELINE_COMMITTED_CONTRIBUTION_PRIMARY_OUTPUT_DERIVATION_SCHEMA = (
+    "timeline.committed_contribution_primary_output_derivation.internal.v1"
 )
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
@@ -7321,9 +7336,8 @@ class TimelineCommittedContributionProducerDerivation:
 
     ``producer`` is a real ``CommittedContributionVersionProducer`` whose root
     is a function of the intrinsic occurrence root only; it is NOT declared
-    in any ``TimelineDeclaredProducerPopulation`` (which requires the
-    committed-contribution partition to be empty) and reaches no workspace.
-    ``derivation_root`` is derived.
+    into a workspace population by this derivation alone and reaches no
+    workspace. ``derivation_root`` is derived.
     """
 
     contribution_occurrence_root: str
@@ -7533,6 +7547,373 @@ def derive_committed_contribution_write_origin(
     """
 
     return _derive_committed_contribution_write_origin(terminal, producer_derivation)
+
+
+# --- CORE-4: origin to candidate ---------------------------------------------
+
+
+def _contribution_candidate_version_root(
+    version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+    _origin_type: type[CommittedContributionWriteOrigin] = CommittedContributionWriteOrigin,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_CANDIDATE_VERSION_SCHEMA,
+) -> str:
+    """Hash the complete §5.2 candidate without the operation frozen projection."""
+
+    if type(version) is not _version_type:
+        raise TypeError("candidate version root requires an exact ProvisionVersion")
+    origin = version.replay_origin
+    if type(origin) is not _origin_type:
+        raise TypeError(
+            "candidate version root requires an exact CommittedContributionWriteOrigin"
+        )
+    if type(version.applicability) is not tuple:
+        raise TypeError("ProvisionVersion.applicability must be an exact tuple")
+    return _identity_hash(
+        {
+            "schema": _schema,
+            "effective": version.effective,
+            "enacted": version.enacted,
+            "expires": version.expires,
+            "variant_kind": version.variant_kind,
+            "content_hash": version.content_hash,
+            "operation_sequence": version.operation_sequence,
+            "applicability_count": len(version.applicability),
+            "source": None,
+            "snapshot_ownership": version.snapshot_ownership,
+            "replay_origin_root": origin.origin_root,
+        }
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedContributionCandidateDerivation:
+    """One private terminal-to-candidate derivation (CORE-4), undeclared.
+
+    ``candidate`` is a real ``ProvisionVersion`` whose §5.2 fields are fixed by
+    the checked terminal and the exact just-derived committed origin.  It is not
+    written to any workspace, declared in any producer population, or attached
+    to any output subject or key.  ``candidate_version_root`` and
+    ``derivation_root`` are derived.
+    """
+
+    terminal_root: str
+    producer_root: str
+    origin_root: str
+    candidate: ProvisionVersion
+    candidate_version_root: str = field(init=False)
+    derivation_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _version_type: type[ProvisionVersion] = ProvisionVersion,
+        _origin_type: type[CommittedContributionWriteOrigin] = (
+            CommittedContributionWriteOrigin
+        ),
+        _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_CANDIDATE_DERIVATION_SCHEMA,
+        _candidate_version_root: Callable[[ProvisionVersion], str] = (
+            _contribution_candidate_version_root
+        ),
+    ) -> None:
+        name = "TimelineCommittedContributionCandidateDerivation"
+        _require_root(self.terminal_root, f"{name}.terminal_root")
+        _require_root(self.producer_root, f"{name}.producer_root")
+        _require_root(self.origin_root, f"{name}.origin_root")
+        if type(self.candidate) is not _version_type:
+            raise TypeError(f"{name}.candidate must be an exact ProvisionVersion")
+        origin = self.candidate.replay_origin
+        if type(origin) is not _origin_type:
+            raise TypeError(
+                f"{name}.candidate.replay_origin must be an exact "
+                "CommittedContributionWriteOrigin"
+            )
+        if origin.origin_root != self.origin_root:
+            raise ValueError(f"{name}.candidate does not carry the derived origin root")
+        if origin.contribution_producer_root != self.producer_root:
+            raise ValueError(
+                f"{name}.candidate does not carry the derived producer root"
+            )
+        if self.candidate.source is not None:
+            raise ValueError(f"{name}.candidate.source must be the ruled empty absence")
+        if self.candidate.enacted != "" or self.candidate.expires != "":
+            raise ValueError(f"{name}.candidate carries non-empty enactment or expiry")
+        if self.candidate.variant_kind != _CONTRIBUTION_VARIANT_KIND:
+            raise ValueError(f"{name}.candidate.variant_kind is not fixed permanent")
+        if self.candidate.applicability != ():
+            raise ValueError(f"{name}.candidate.applicability must be exactly empty")
+        if self.candidate.snapshot_ownership != _CONTRIBUTION_SNAPSHOT_OWNERSHIP:
+            raise ValueError(
+                f"{name}.candidate.snapshot_ownership is not complete_subtree"
+            )
+        recomputed_content_hash = irnode_content_hash(self.candidate.content)
+        if self.candidate.content_hash != recomputed_content_hash:
+            raise ValueError(f"{name}.candidate.content_hash does not recompute")
+        expected_candidate_version_root = _candidate_version_root(self.candidate)
+        object.__setattr__(
+            self,
+            "candidate_version_root",
+            expected_candidate_version_root,
+        )
+        object.__setattr__(
+            self,
+            "derivation_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "terminal_root": self.terminal_root,
+                    "producer_root": self.producer_root,
+                    "origin_root": self.origin_root,
+                    "candidate_version_root": expected_candidate_version_root,
+                }
+            ),
+        )
+
+
+def _derive_committed_contribution_candidate(
+    terminal: TimelineCommittedVersionInput,
+    producer_derivation: TimelineCommittedContributionProducerDerivation,
+    origin_derivation: TimelineCommittedContributionOriginDerivation,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+    _facts_type: type[TimelineContributionCandidateFacts] = (
+        TimelineContributionCandidateFacts
+    ),
+) -> TimelineCommittedContributionCandidateDerivation:
+    """Definition-time-bound CORE-4 implementation."""
+
+    if type(terminal) is not TimelineCommittedVersionInput:
+        raise TypeError(
+            "candidate derivation requires an exact TimelineCommittedVersionInput"
+        )
+    if type(producer_derivation) is not TimelineCommittedContributionProducerDerivation:
+        raise TypeError(
+            "candidate derivation requires an exact "
+            "TimelineCommittedContributionProducerDerivation"
+        )
+    if type(origin_derivation) is not TimelineCommittedContributionOriginDerivation:
+        raise TypeError(
+            "candidate derivation requires an exact "
+            "TimelineCommittedContributionOriginDerivation"
+        )
+    if (
+        producer_derivation.contribution_occurrence_root
+        != terminal.contribution_occurrence_root
+    ):
+        raise ValueError("producer derivation does not belong to this committed terminal")
+    if origin_derivation.terminal_root != terminal.terminal_root:
+        raise ValueError("origin derivation does not belong to this committed terminal")
+    if origin_derivation.producer_root != producer_derivation.producer.producer_root:
+        raise ValueError("origin derivation does not carry the derived producer root")
+    facts = terminal.candidate_facts
+    if type(facts) is not _facts_type:
+        raise TypeError("committed terminal candidate facts must be exact")
+    content = terminal.landed_section.to_ir_node()
+    candidate = _version_type(
+        effective=facts.effective,
+        enacted=facts.enacted,
+        expires=facts.expires,
+        variant_kind="permanent",
+        content=content,
+        source=None,
+        operation_sequence=facts.operation_sequence,
+        applicability=(),
+        content_hash=facts.content_hash,
+        replay_origin=origin_derivation.origin,
+        snapshot_ownership=facts.snapshot_ownership,
+    )
+    return TimelineCommittedContributionCandidateDerivation(
+        terminal_root=terminal.terminal_root,
+        producer_root=producer_derivation.producer.producer_root,
+        origin_root=origin_derivation.origin.origin_root,
+        candidate=candidate,
+    )
+
+
+def derive_committed_contribution_candidate(
+    terminal: TimelineCommittedVersionInput,
+    producer_derivation: TimelineCommittedContributionProducerDerivation,
+    origin_derivation: TimelineCommittedContributionOriginDerivation,
+) -> TimelineCommittedContributionCandidateDerivation:
+    """CORE-4: derive one exact §5.2 ``ProvisionVersion`` candidate.
+
+    The relation reads the checked terminal, the already derived producer, and
+    the exact just-derived committed origin.  It performs no workspace write,
+    declares no producer population, and exposes no constructor substitution.
+    Non-positive terminals cannot call this constructor.
+    """
+
+    return _derive_committed_contribution_candidate(
+        terminal,
+        producer_derivation,
+        origin_derivation,
+    )
+
+
+# --- W1-1: candidate to primary subject/key ----------------------------------
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedContributionPrimaryOutputDerivation:
+    """One private candidate-to-primary-subject derivation (W1-1), undeclared.
+
+    ``output_subject`` and ``output_key`` bind the already derived producer and
+    §5.2 candidate to one exact checked target address.  Nothing is written to
+    any workspace.  ``derivation_root`` is derived.
+    """
+
+    producer_root: str
+    candidate_version_root: str
+    address: LegalAddress
+    output_subject: TimelineCommittedContributionPrimaryOutputSubject
+    output_key: OutputKey
+    derivation_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_PRIMARY_OUTPUT_DERIVATION_SCHEMA,
+        _subject_type: type[TimelineCommittedContributionPrimaryOutputSubject] = (
+            TimelineCommittedContributionPrimaryOutputSubject
+        ),
+        _key_type: type[OutputKey] = OutputKey,
+        _role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+        ),
+    ) -> None:
+        name = "TimelineCommittedContributionPrimaryOutputDerivation"
+        _require_root(self.producer_root, f"{name}.producer_root")
+        _require_root(self.candidate_version_root, f"{name}.candidate_version_root")
+        if type(self.address) is not LegalAddress:
+            raise TypeError(f"{name}.address must be an exact LegalAddress")
+        if type(self.output_subject) is not _subject_type:
+            raise TypeError(
+                f"{name}.output_subject must be an exact "
+                "TimelineCommittedContributionPrimaryOutputSubject"
+            )
+        if type(self.output_key) is not _key_type:
+            raise TypeError(f"{name}.output_key must be an exact OutputKey")
+        if self.output_key.output_role is not _role:
+            raise ValueError(f"{name}.output_key role must be committed_contribution_primary")
+        if self.output_key.producer_root != self.producer_root:
+            raise ValueError(f"{name}.output_key producer root mismatch")
+        if self.output_subject.candidate_version_root != self.candidate_version_root:
+            raise ValueError(f"{name}.output_subject candidate root mismatch")
+        if self.output_key.final_version_root != self.candidate_version_root:
+            raise ValueError(f"{name}.output_key final version root mismatch")
+        object.__setattr__(
+            self,
+            "derivation_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "producer_root": self.producer_root,
+                    "candidate_version_root": self.candidate_version_root,
+                    "output_subject_identity_root": self.output_subject.identity_root,
+                    "output_key_root": self.output_key.key_root,
+                }
+            ),
+        )
+
+
+def derive_committed_contribution_primary_output(
+    *,
+    producer: CommittedContributionVersionProducer,
+    candidate_derivation: TimelineCommittedContributionCandidateDerivation,
+    address: LegalAddress | None = None,
+    _producer_type: type[CommittedContributionVersionProducer] = (
+        CommittedContributionVersionProducer
+    ),
+    _subject_type: type[TimelineCommittedContributionPrimaryOutputSubject] = (
+        TimelineCommittedContributionPrimaryOutputSubject
+    ),
+    _key_type: type[OutputKey] = OutputKey,
+    _role: TimelineProducedVersionOutputRole = (
+        TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+    ),
+    _origin_type: type[CommittedContributionWriteOrigin] = (
+        CommittedContributionWriteOrigin
+    ),
+    _build_subject: Callable[
+        ..., TimelineProducedVersionOutputSubject
+    ] = _closed_output_subject_for_producer,
+    _candidate_version_root: Callable[[ProvisionVersion], str] = (
+        _contribution_candidate_version_root
+    ),
+    _require_address: Callable[[LegalAddress], LegalAddress] = (
+        require_exact_legal_address_projection
+    ),
+) -> TimelineCommittedContributionPrimaryOutputDerivation:
+    """W1-1: derive one contribution-primary subject and ``OutputKey``.
+
+    The relation reads the already derived producer and exact CORE-4 candidate.
+    It performs no workspace write and exposes no constructor substitution.
+    """
+
+    if type(producer) is not _producer_type:
+        raise TypeError(
+            "W1-1 requires an exact CommittedContributionVersionProducer"
+        )
+    if type(candidate_derivation) is not TimelineCommittedContributionCandidateDerivation:
+        raise TypeError(
+            "W1-1 requires an exact TimelineCommittedContributionCandidateDerivation"
+        )
+    if producer.producer_root != candidate_derivation.producer_root:
+        raise ValueError("W1-1 producer does not match the candidate derivation")
+    replay_origin = candidate_derivation.candidate.replay_origin
+    if type(replay_origin) is not _origin_type:
+        raise TypeError(
+            "W1-1 candidate must carry an exact CommittedContributionWriteOrigin"
+        )
+    target_address = (
+        LegalAddress(path=replay_origin.resolved_target_path)
+        if address is None
+        else address
+    )
+    _require_address(target_address)
+    if address is not None and address.path != replay_origin.resolved_target_path:
+        raise ValueError("W1-1 address must bind the checked target path")
+    version = candidate_derivation.candidate
+    version_root = _candidate_version_root(version)
+    if version_root != candidate_derivation.candidate_version_root:
+        raise ValueError("W1-1 candidate version root does not recompute")
+    subject_candidate = _build_subject(
+        output_role=_role,
+        address=target_address,
+        producer=producer,
+        candidate_version_root=version_root,
+    )
+    if type(subject_candidate) is not _subject_type:
+        raise TypeError("W1-1 subject construction returned the wrong variant")
+    subject = subject_candidate
+    output_key = _key_type(
+        producer_root=producer.producer_root,
+        output_role=_role,
+        output_subject_identity_root=subject.identity_root,
+        address=target_address,
+        final_version_root=version_root,
+    )
+    return TimelineCommittedContributionPrimaryOutputDerivation(
+        producer_root=producer.producer_root,
+        candidate_version_root=version_root,
+        address=target_address,
+        output_subject=subject,
+        output_key=output_key,
+    )
 
 
 # --- PIT-1 pure relation: known/unknown activation ---------------------------

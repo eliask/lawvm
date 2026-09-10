@@ -507,14 +507,26 @@ def detach_timeline_frozen_provision_version(
     elif type(origin) is ProvisionWriteOrigin:
         detached_origin = _detach_timeline_frozen_write_origin(origin)
     elif type(origin) is CommittedContributionWriteOrigin:
-        # The deferred contribution tagged projection/reconstruction is later
-        # work.  Returning the caller's object by identity would let post-
-        # construction carrier drift change served provenance while roots still
-        # agree; refuse the unrepresentable species at this boundary.
-        raise TypeError(
-            "committed-contribution origins are not representable at the "
-            "current operation frozen-detachment boundary"
+        # Reconstruct from fields so post-construction carrier drift cannot
+        # change served provenance while roots still agree.  The tagged
+        # frozen projection owns the codec shape; detachment rebuilds the
+        # exact origin species rather than returning the caller's object.
+        detached_origin = CommittedContributionWriteOrigin(
+            compiled_occurrence_root=origin.compiled_occurrence_root,
+            plan_value_root=origin.plan_value_root,
+            plan_member_ref=origin.plan_member_ref,
+            checked_transition_outcome_root=origin.checked_transition_outcome_root,
+            affecting_work_id=origin.affecting_work_id,
+            affected_work_id=origin.affected_work_id,
+            resolved_target_path=origin.resolved_target_path,
+            transition_instant=origin.transition_instant,
+            state_revision=origin.state_revision,
+            contribution_producer_root=origin.contribution_producer_root,
         )
+        if detached_origin.origin_root != origin.origin_root:
+            raise ValueError(
+                "detached committed-contribution origin root does not recompute"
+            )
     else:
         raise TypeError(
             "frozen timeline replay origins must be exactly "

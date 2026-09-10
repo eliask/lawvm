@@ -46,6 +46,35 @@ _OPERATION_PRODUCER_SCHEMA = "timeline.operation_version_producer.internal.v3"
 _EVENT_PRODUCER_SCHEMA = "timeline.temporal_event_version_producer.internal.v3"
 _MIGRATION_PRODUCER_SCHEMA = "timeline.migration_version_producer.internal.v1"
 _CONTRIBUTION_PRODUCER_SCHEMA = "timeline.committed_contribution_version_producer.internal.v1"
+_CONTRIBUTION_WRITE_ORIGIN_CODEC = (
+    "lawvm.timeline.committed_contribution_write_origin.internal.v1"
+)
+_CONTRIBUTION_REPLAY_ORIGIN_FIELDS = frozenset(
+    {
+        "kind",
+        "codec",
+        "compiled_occurrence_root",
+        "plan_value_root",
+        "plan_member_ref",
+        "checked_transition_outcome_root",
+        "affecting_work_id",
+        "affected_work_id",
+        "resolved_target_path",
+        "transition_instant",
+        "state_revision",
+        "contribution_producer_root",
+        "origin_root",
+    }
+)
+_OPERATION_REPLAY_ORIGIN_FIELDS = frozenset(
+    {
+        "action",
+        "original_target",
+        "landed_target",
+        "declared_destination",
+        "resolved_effective",
+    }
+)
 _DECLARED_POPULATION_ROOT_SCHEMA = "timeline.declared_producer_population.internal.v3"
 _OUTPUT_SUBJECT_SCHEMA = "timeline.produced_version_output_subject.internal.v3"
 _OUTPUT_KEY_SCHEMA = "timeline.output_key.internal.v2"
@@ -70,7 +99,9 @@ _PARTITIONS = (
     "migration",
     "committed_contribution",
 )
-_WRITABLE_PARTITIONS = ("base", "operation", "temporal_event")
+_WRITABLE_PARTITIONS = ("base", "operation", "temporal_event", "committed_contribution")
+_CONTRIBUTION_INTRINSIC_VARIANT_KIND = "permanent"
+_CONTRIBUTION_INTRINSIC_SNAPSHOT_OWNERSHIP = "complete_subtree"
 _ROOT_HEX = frozenset("0123456789abcdef")
 _VERSION_VARIANT_KINDS = frozenset({"permanent", "temporary"})
 _SNAPSHOT_OWNERSHIP_VALUES = frozenset(
@@ -839,7 +870,74 @@ def _structural_address(value: Primitive, *, path: str) -> None:
         )
 
 
-def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
+def _validate_contribution_intrinsic_version_invariants(
+    *,
+    row: dict[str, Primitive],
+    path: str,
+    transition_instant: str,
+    resolved_target_path: list[Primitive],
+    applicability: list[Primitive],
+    address: dict[str, Primitive] | None,
+) -> None:
+    """§5.2 / §7.3 contribution candidate semantics beyond closed replay-origin grammar."""
+
+    if row["enacted"] != "":
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.enacted",
+            "committed-contribution version requires empty enactment",
+        )
+    if row["expires"] != "":
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.expires",
+            "committed-contribution version requires empty expiry",
+        )
+    if row["source"] is not None:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.source",
+            "committed-contribution version requires absent source",
+        )
+    if row["snapshot_ownership"] != _CONTRIBUTION_INTRINSIC_SNAPSHOT_OWNERSHIP:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.snapshot_ownership",
+            "committed-contribution version requires complete_subtree ownership",
+        )
+    if row["variant_kind"] != _CONTRIBUTION_INTRINSIC_VARIANT_KIND:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.variant_kind",
+            "committed-contribution version requires permanent variant_kind",
+        )
+    if applicability:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.applicability",
+            "committed-contribution version requires empty applicability",
+        )
+    if row["effective"] != transition_instant:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.effective",
+            "committed-contribution effective must equal origin transition_instant",
+        )
+    if address is not None and address["path"] != resolved_target_path:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PLACEMENT,
+            f"{path}.replay_origin.resolved_target_path",
+            "committed-contribution origin target must match the landed address",
+        )
+
+
+def _intrinsic_version(
+    value: Primitive,
+    *,
+    path: str,
+    address: dict[str, Primitive] | None = None,
+    require_contribution_origin: bool = False,
+) -> dict[str, Primitive]:
     row = _mapping(
         value,
         path=path,
@@ -956,18 +1054,164 @@ def _intrinsic_version(value: Primitive, *, path: str) -> dict[str, Primitive]:
                 path=f"{path}.source.source_anchor.quote_hash",
                 code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
             )
-    replay = _mapping(
-        row["replay_origin"],
-        path=f"{path}.replay_origin",
-        fields=frozenset(
+    replay_value = row["replay_origin"]
+    if not _is_exact_mapping(replay_value):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            f"{path}.replay_origin",
+            "value must be an exact mapping",
+        )
+    replay_keys = frozenset(replay_value)
+    has_kind = "kind" in replay_keys
+    has_action = "action" in replay_keys
+    if has_kind and has_action:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            f"{path}.replay_origin",
+            "replay_origin mixes contribution kind with operation fields",
+        )
+    if has_kind:
+        kind_value = replay_value["kind"]
+        if kind_value != "committed_contribution":
+            _fail(
+                TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+                f"{path}.replay_origin.kind",
+                "replay_origin kind is not a closed admitted origin species",
+            )
+        replay = _mapping(
+            replay_value,
+            path=f"{path}.replay_origin",
+            fields=_CONTRIBUTION_REPLAY_ORIGIN_FIELDS,
+        )
+        codec = _text(
+            replay["codec"],
+            path=f"{path}.replay_origin.codec",
+        )
+        if codec != _CONTRIBUTION_WRITE_ORIGIN_CODEC:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+                f"{path}.replay_origin.codec",
+                "committed-contribution write-origin codec is incorrect",
+            )
+        compiled_occurrence_root = _root(
+            replay["compiled_occurrence_root"],
+            path=f"{path}.replay_origin.compiled_occurrence_root",
+            code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+        )
+        plan_value_root = _root(
+            replay["plan_value_root"],
+            path=f"{path}.replay_origin.plan_value_root",
+            code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+        )
+        plan_member_ref = _text(
+            replay["plan_member_ref"],
+            path=f"{path}.replay_origin.plan_member_ref",
+        )
+        checked_transition_outcome_root = _root(
+            replay["checked_transition_outcome_root"],
+            path=f"{path}.replay_origin.checked_transition_outcome_root",
+            code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+        )
+        affecting_work_id = _text(
+            replay["affecting_work_id"],
+            path=f"{path}.replay_origin.affecting_work_id",
+        )
+        affected_work_id = _text(
+            replay["affected_work_id"],
+            path=f"{path}.replay_origin.affected_work_id",
+        )
+        path_rows = _list(
+            replay["resolved_target_path"],
+            path=f"{path}.replay_origin.resolved_target_path",
+        )
+        if not path_rows:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                f"{path}.replay_origin.resolved_target_path",
+                "resolved_target_path must be a non-empty exact path",
+            )
+        resolved_target_path: list[Primitive] = []
+        for index, step_value in enumerate(path_rows):
+            step = _list(
+                step_value,
+                path=f"{path}.replay_origin.resolved_target_path[{index}]",
+            )
+            if len(step) != 2:
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                    f"{path}.replay_origin.resolved_target_path[{index}]",
+                    "resolved_target_path step must be an exact (kind, label) pair",
+                )
+            step_kind = _text(
+                step[0],
+                path=f"{path}.replay_origin.resolved_target_path[{index}][0]",
+            )
+            step_label = _text(
+                step[1],
+                path=f"{path}.replay_origin.resolved_target_path[{index}][1]",
+            )
+            resolved_target_path.append([step_kind, step_label])
+        transition_instant = _text(
+            replay["transition_instant"],
+            path=f"{path}.replay_origin.transition_instant",
+        )
+        state_revision = _integer(
+            replay["state_revision"],
+            path=f"{path}.replay_origin.state_revision",
+        )
+        contribution_producer_root = _root(
+            replay["contribution_producer_root"],
+            path=f"{path}.replay_origin.contribution_producer_root",
+            code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+        )
+        origin_root = _root(
+            replay["origin_root"],
+            path=f"{path}.replay_origin.origin_root",
+            code=TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+        )
+        expected_origin_root = _identity_hash(
             {
-                "action",
-                "original_target",
-                "landed_target",
-                "declared_destination",
-                "resolved_effective",
+                "codec": _CONTRIBUTION_WRITE_ORIGIN_CODEC,
+                "kind": "committed_contribution",
+                "compiled_occurrence_root": compiled_occurrence_root,
+                "plan_value_root": plan_value_root,
+                "plan_member_ref": plan_member_ref,
+                "checked_transition_outcome_root": (
+                    checked_transition_outcome_root
+                ),
+                "affecting_work_id": affecting_work_id,
+                "affected_work_id": affected_work_id,
+                "resolved_target_path": resolved_target_path,
+                "transition_instant": transition_instant,
+                "state_revision": state_revision,
+                "contribution_producer_root": contribution_producer_root,
             }
-        ),
+        )
+        if origin_root != expected_origin_root:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+                f"{path}.replay_origin.origin_root",
+                "committed-contribution origin_root does not independently recompute",
+            )
+        _validate_contribution_intrinsic_version_invariants(
+            row=row,
+            path=path,
+            transition_instant=transition_instant,
+            resolved_target_path=resolved_target_path,
+            applicability=applicability,
+            address=address,
+        )
+        return row
+    if require_contribution_origin:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+            f"{path}.replay_origin",
+            "committed-contribution version requires tagged replay origin",
+        )
+    replay = _mapping(
+        replay_value,
+        path=f"{path}.replay_origin",
+        fields=_OPERATION_REPLAY_ORIGIN_FIELDS,
     )
     action = replay["action"]
     if action is not None:
@@ -1441,6 +1685,7 @@ def _producer_fact(
             path=f"{path}.contribution_occurrence_root",
             code=TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
         )
+        terminal_root = primary
         expected_root = _identity_hash(
             {
                 "schema": _CONTRIBUTION_PRODUCER_SCHEMA,
@@ -1502,7 +1747,7 @@ def _declared_population(
             members,
             path=f"account.declared_population.partitions.{partition}",
         )
-        if partition in {"migration", "committed_contribution"} and members:
+        if partition == "migration" and members:
             _fail(
                 TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
                 f"account.declared_population.partitions.{partition}",
@@ -1590,6 +1835,9 @@ _ROLE_SUBJECT_VARIANT = {
     "renumber_destination": "TimelineRenumberDestinationOutputSubject",
     "ancestor_derived_descendant": ("TimelineAncestorDerivedDescendantOutputSubject"),
     "temporal_event_output": "TimelineTemporalEventOutputSubject",
+    "committed_contribution_primary": (
+        "TimelineCommittedContributionPrimaryOutputSubject"
+    ),
 }
 
 
@@ -1598,6 +1846,7 @@ def _subject_intrinsic_facts(
     *,
     output_role: str,
     path: str,
+    candidate_version_root: str | None = None,
 ) -> dict[str, Primitive]:
     if output_role == "base_structural_seed":
         if producer.variant != "base" or producer.seed_kind != "structural":
@@ -1631,6 +1880,23 @@ def _subject_intrinsic_facts(
                 "temporal-event role does not match its producer",
             )
         return {"event_occurrence_root": producer.primary_fact_root}
+    if output_role == "committed_contribution_primary":
+        if producer.variant != "committed_contribution":
+            _fail(
+                TimelineOutputVerificationDisagreementCode.OUTPUT_SUBJECT,
+                path,
+                "committed-contribution role does not match its producer",
+            )
+        if candidate_version_root is None:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.OUTPUT_SUBJECT,
+                path,
+                "committed-contribution role requires candidate_version_root",
+            )
+        return {
+            "contribution_occurrence_root": producer.primary_fact_root,
+            "candidate_version_root": candidate_version_root,
+        }
     if producer.variant != "operation":
         _fail(
             TimelineOutputVerificationDisagreementCode.OUTPUT_SUBJECT,
@@ -1665,6 +1931,11 @@ def _producer_canonical_body(
         return {
             "kind": "temporal_event",
             "event_occurrence_root": producer.primary_fact_root,
+        }
+    if producer.variant == "committed_contribution":
+        return {
+            "kind": "committed_contribution",
+            "contribution_occurrence_root": producer.primary_fact_root,
         }
     _fail(
         TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
@@ -1759,11 +2030,35 @@ def _produced_outputs(
                 f"{path}.output_subject.variant",
                 "output-subject variant does not match the output role",
             )
+        initial_commitment = _root(
+            produced["initial_version_commitment"],
+            path=f"{path}.initial_version_commitment",
+            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        )
+        final_commitment = _root(
+            produced["final_version_commitment"],
+            path=f"{path}.final_version_commitment",
+            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        )
+        candidate_version_root: str | None = None
+        if output_role == "committed_contribution_primary":
+            candidate_version_root = final_commitment
         intrinsic_facts = _subject_intrinsic_facts(
             producer,
             output_role=output_role,
             path=f"{path}.output_subject",
+            candidate_version_root=candidate_version_root,
         )
+        if (
+            output_role == "committed_contribution_primary"
+            and intrinsic_facts["candidate_version_root"] != final_commitment
+        ):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.OUTPUT_SUBJECT,
+                f"{path}.output_subject",
+                "committed-contribution candidate_version_root does not match "
+                "final_version_commitment",
+            )
         expected_subject_root = _identity_hash(
             {
                 "schema": _OUTPUT_SUBJECT_SCHEMA,
@@ -1783,19 +2078,13 @@ def _produced_outputs(
                 f"{path}.output_subject.identity_root",
                 "output-subject root does not independently recompute",
             )
-        initial_commitment = _root(
-            produced["initial_version_commitment"],
-            path=f"{path}.initial_version_commitment",
-            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
-        )
-        final_commitment = _root(
-            produced["final_version_commitment"],
-            path=f"{path}.final_version_commitment",
-            code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
-        )
         final_version = _intrinsic_version(
             produced["final_version"],
             path=f"{path}.final_version",
+            address=address,
+            require_contribution_origin=(
+                output_role == "committed_contribution_primary"
+            ),
         )
         if _identity_hash(final_version) != final_commitment:
             _fail(
@@ -3157,6 +3446,7 @@ def _serving_and_placements(
             version = _intrinsic_version(
                 version_value,
                 path=f"{path}.versions[{coordinate}]",
+                address=address,
             )
             commitment = _identity_hash(version)
             commitments.append(commitment)
@@ -5846,7 +6136,11 @@ def _coverage(
             "account.coverage.declared_partition_counts",
             "declared partition counts do not reconstruct",
         )
-    writable_count = sum(partition_counts[:3])
+    writable_count = sum(
+        count
+        for partition, count in zip(_PARTITIONS, partition_counts, strict=True)
+        if partition in _WRITABLE_PARTITIONS
+    )
     expected_counts = {
         "declared_writable_producer_count": writable_count,
         "producer_terminal_count": producer_terminal_count,

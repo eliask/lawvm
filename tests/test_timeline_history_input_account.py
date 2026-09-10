@@ -12,9 +12,11 @@ import ast
 import copy
 import dataclasses
 import hashlib
+import json
 import os
 import subprocess
 import sys
+from typing import Any
 from pathlib import Path
 
 import pytest
@@ -40,11 +42,29 @@ from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_invariants import check_all_timeline_invariants_typed
 from lawvm.core.timeline_materialization import collect_tombstones
 from lawvm.core.timeline_occurrence import (
+    BaseVersionProducer,
     CommittedContributionVersionProducer,
+    TimelineCommittedContributionPrimaryOutputSubject,
     TimelineDeclaredProducerPopulation,
+    TimelineFrozenOutputAccount,
+    TimelineFrozenOutputProduct,
+    TimelineInputOccurrenceRef,
+    TimelineInputPopulationKind,
+    TimelineMapWorkspace,
+    TimelineOutputKeyCollisionError,
+    TimelineOutputRootInventory,
+    TimelineOutputRootInventoryEntry,
+    TimelineProducedVersionOutputRole,
+    _compute_output_key,
     _full_provision_version_projection,
     _intrinsic_final_version_projection,
     _provision_version_root,
+    _validate_output_subject_for_producer_with_types,
+)
+from lawvm.core.timeline_output_verification import (
+    TimelineOutputVerificationAgreement,
+    TimelineOutputVerificationDisagreementCode,
+    verify_timeline_frozen_output,
 )
 from lawvm.core.timeline_results import (
     ExactInfluenceScope,
@@ -53,7 +73,9 @@ from lawvm.core.timeline_results import (
     TimelineBenignNoWriteInput,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCheckedTransitionSourceAccountRoots,
+    TimelineCommittedContributionCandidateDerivation,
     TimelineCommittedContributionOriginDerivation,
+    TimelineCommittedContributionPrimaryOutputDerivation,
     TimelineCommittedContributionProducerDerivation,
     TimelineCommittedVersionInput,
     TimelineCompleteHistoryInputAgreement,
@@ -77,6 +99,8 @@ from lawvm.core.timeline_results import (
     check_timeline_complete_history_input_account,
     classify_timeline_required_effect_influence,
     classify_timeline_required_effect_influence_account,
+    derive_committed_contribution_candidate,
+    derive_committed_contribution_primary_output,
     derive_committed_contribution_version_producer,
     derive_committed_contribution_version_producers,
     derive_committed_contribution_write_origin,
@@ -88,6 +112,14 @@ from lawvm.core.timeline_selection import (
     select_active_version_ex,
 )
 from lawvm.substrate.timeline_selection_account import _version_identity
+from tests.test_timeline_output_verification import (
+    _assert_disagreement,
+    _canonical_bytes,
+    _raw_carrier,
+    _recompute_production_join_roots,
+    _recompute_reconciliation_roots,
+    _root as _hash_root,
+)
 
 _K = TimelineHistoryInputSourceTerminalKind
 _PROFILE = "lawvm.test.history_input_profile.v1"
@@ -1296,7 +1328,7 @@ def test_core_checker_guard_removal_meta(
 # --- CORE-2 producer derivation ---------------------------------------------------
 
 
-def test_committed_terminal_derives_a_real_undeclared_producer() -> None:
+def test_committed_terminal_derives_a_real_producer_that_may_be_declared() -> None:
     terminal = _committed()
     derivation = derive_committed_contribution_version_producer(terminal)
     assert type(derivation) is TimelineCommittedContributionProducerDerivation
@@ -1321,14 +1353,21 @@ def test_committed_terminal_derives_a_real_undeclared_producer() -> None:
         derive_committed_contribution_version_producer(forged)
     with pytest.raises(TypeError):
         derive_committed_contribution_version_producer(_benign())  # ty: ignore[invalid-argument-type]
-    # The producer stays undeclared: the serving denominator refuses it.
-    with pytest.raises(ValueError, match="exactly empty"):
+    population = TimelineDeclaredProducerPopulation(
+        base=(),
+        operation=(),
+        temporal_event=(),
+        migration=(),
+        committed_contribution=(producer,),
+    )
+    assert population.committed_contribution == (producer,)
+    with pytest.raises(ValueError, match="duplicate contribution occurrence root"):
         TimelineDeclaredProducerPopulation(
             base=(),
             operation=(),
             temporal_event=(),
             migration=(),
-            committed_contribution=(producer,),
+            committed_contribution=(producer, producer),
         )
 
 
@@ -1703,9 +1742,7 @@ def test_core3_derivation_root_is_derived_and_immutable() -> None:
 
 
 def test_core3_derivation_is_not_a_declared_producer_population() -> None:
-    # CORE-3 must not admit a nonempty contribution arm; that remains CORE-4
-    # and the workspace's business.  Submit the derived producer to the
-    # population guard rather than constructing an already-empty population.
+    # CORE-3 derives an origin only; it does not attach one to a version write.
     terminal = _committed()
     producer = derive_committed_contribution_version_producer(terminal).producer
     derivation = derive_committed_contribution_write_origin(
@@ -1714,17 +1751,866 @@ def test_core3_derivation_is_not_a_declared_producer_population() -> None:
     )
     assert isinstance(derivation.origin, CommittedContributionWriteOrigin)
     assert derivation.producer_root == producer.producer_root
-    with pytest.raises(
-        ValueError,
-        match="committed-contribution partition is declared but must be",
+    assert not hasattr(derivation, "candidate")
+    population = TimelineDeclaredProducerPopulation(
+        base=(),
+        operation=(),
+        temporal_event=(),
+        migration=(),
+        committed_contribution=(producer,),
+    )
+    assert population.writable_members() == (producer,)
+
+
+# --- CORE-4: origin to candidate ----------------------------------------------
+
+
+def _candidate_derivation(
+    terminal: TimelineCommittedVersionInput | None = None,
+) -> TimelineCommittedContributionCandidateDerivation:
+    subject = _committed() if terminal is None else terminal
+    producer = derive_committed_contribution_version_producer(subject)
+    origin = derive_committed_contribution_write_origin(subject, producer)
+    return derive_committed_contribution_candidate(subject, producer, origin)
+
+
+def test_core4_projects_exactly_the_section_52_candidate_fields() -> None:
+    terminal = _committed()
+    producer = derive_committed_contribution_version_producer(terminal)
+    origin = derive_committed_contribution_write_origin(terminal, producer)
+    derivation = derive_committed_contribution_candidate(terminal, producer, origin)
+
+    candidate = derivation.candidate
+    facts = terminal.candidate_facts
+    assert type(derivation) is TimelineCommittedContributionCandidateDerivation
+    assert type(candidate) is ProvisionVersion
+    assert candidate.effective == facts.effective == terminal.transition_instant
+    assert candidate.enacted == "" and candidate.expires == ""
+    assert candidate.variant_kind == "permanent"
+    assert candidate.source is None
+    assert candidate.operation_sequence == facts.operation_sequence == terminal.source_member_order
+    assert candidate.applicability == ()
+    assert candidate.content_hash == facts.content_hash
+    assert candidate.replay_origin is origin.origin
+    assert candidate.snapshot_ownership == "complete_subtree"
+    landed = terminal.landed_section.to_ir_node()
+    assert candidate.content is not landed
+    assert candidate.content == landed
+    assert derivation.terminal_root == terminal.terminal_root
+    assert derivation.producer_root == producer.producer.producer_root
+    assert derivation.origin_root == origin.origin.origin_root
+    assert derivation.candidate_version_root.startswith("sha256:")
+    assert derivation.derivation_root.startswith("sha256:")
+
+
+def test_core4_carries_no_execution_or_operation_surface() -> None:
+    derivation = _candidate_derivation()
+    for proposition in (
+        "authorizes_mutation",
+        "replay_authorized",
+        "grants_execution_permit",
+        "executes_operations",
     ):
+        assert getattr(derivation, proposition) is False, proposition
+    for absent in (
+        "op_id",
+        "action",
+        "operation",
+        "executor",
+        "confidence",
+        "bind",
+        "resolve",
+        "_retarget_for_compilation",
+        "from_operation",
+        "_seal",
+    ):
+        assert not hasattr(derivation.candidate, absent), absent
+
+
+def test_core4_candidate_version_root_commits_to_every_semantic_field() -> None:
+    baseline = _candidate_derivation().candidate
+    assert (
+        _candidate_derivation().candidate_version_root
+        == _candidate_derivation().candidate_version_root
+    )
+
+    for field_name, replacement in (
+        ("effective", "2026-02-01"),
+        ("enacted", "2026-01-01"),
+        ("expires", "2027-01-01"),
+        ("variant_kind", "temporary"),
+        ("operation_sequence", 9),
+        ("snapshot_ownership", "unresolved"),
+    ):
+        altered = dataclasses.replace(baseline, **{field_name: replacement})
+        assert (
+            timeline_results._contribution_candidate_version_root(altered)
+            != timeline_results._contribution_candidate_version_root(baseline)
+        ), field_name
+
+    other_content = dataclasses.replace(
+        baseline,
+        content=_section("3", "other"),
+        content_hash=irnode_content_hash(_section("3", "other")),
+    )
+    assert (
+        timeline_results._contribution_candidate_version_root(other_content)
+        != timeline_results._contribution_candidate_version_root(baseline)
+    )
+
+    baseline_origin = baseline.replay_origin
+    assert isinstance(baseline_origin, CommittedContributionWriteOrigin)
+    other_origin = dataclasses.replace(
+        baseline_origin,
+        affecting_work_id="2026/999",
+    )
+    with_origin = dataclasses.replace(baseline, replay_origin=other_origin)
+    assert (
+        timeline_results._contribution_candidate_version_root(with_origin)
+        != timeline_results._contribution_candidate_version_root(baseline)
+    )
+
+    with_source = dataclasses.replace(
+        baseline,
+        source=OperationSource(statute_id="2026/87"),
+    )
+    with pytest.raises(ValueError, match="ruled empty absence"):
+        TimelineCommittedContributionCandidateDerivation(
+            terminal_root=_candidate_derivation().terminal_root,
+            producer_root=_candidate_derivation().producer_root,
+            origin_root=_candidate_derivation().origin_root,
+            candidate=with_source,
+        )
+
+
+def test_core4_evidence_roots_do_not_change_the_candidate() -> None:
+    baseline = _candidate_derivation().candidate
+    altered = _candidate_derivation(
+        _committed(
+            transition_check_root=_root("check-other"),
+            disposition_root=_root("disposition-other"),
+        )
+    ).candidate
+    assert altered.replay_origin == baseline.replay_origin
+    assert altered == baseline
+
+
+def test_core4_refuses_non_positive_terminal_and_foreign_bindings() -> None:
+    terminal = _committed()
+    producer = derive_committed_contribution_version_producer(terminal)
+    origin = derive_committed_contribution_write_origin(terminal, producer)
+    other = _committed(
+        input_unit_ref=_root("occ-9"),
+        compiled_occurrence_root=_root("occ-9"),
+        plan_member_ref=_root("member-9"),
+    )
+    foreign_producer = derive_committed_contribution_version_producer(other)
+    foreign_origin = derive_committed_contribution_write_origin(other, foreign_producer)
+    with pytest.raises(TypeError, match="exact TimelineCommittedVersionInput"):
+        derive_committed_contribution_candidate(
+            _benign(),  # ty: ignore[invalid-argument-type]
+            producer,
+            origin,
+        )
+    with pytest.raises(ValueError, match="does not belong to this committed terminal"):
+        derive_committed_contribution_candidate(terminal, foreign_producer, origin)
+    with pytest.raises(ValueError, match="does not belong to this committed terminal"):
+        derive_committed_contribution_candidate(terminal, producer, foreign_origin)
+    forged = copy.copy(terminal)
+    object.__setattr__(forged, "contribution_occurrence_root", _root("forged"))
+    with pytest.raises(ValueError, match="does not belong to this committed terminal"):
+        derive_committed_contribution_candidate(forged, producer, origin)
+
+
+@pytest.mark.parametrize("binding", [object(), None, "producer"])
+def test_core4_refuses_a_non_producer_derivation(binding: object) -> None:
+    terminal = _committed()
+    origin = derive_committed_contribution_write_origin(
+        terminal,
+        derive_committed_contribution_version_producer(terminal),
+    )
+    with pytest.raises(
+        TypeError,
+        match="exact TimelineCommittedContributionProducerDerivation",
+    ):
+        derive_committed_contribution_candidate(
+            terminal,
+            binding,  # ty: ignore[invalid-argument-type]
+            origin,
+        )
+
+
+@pytest.mark.parametrize("binding", [object(), None, "origin"])
+def test_core4_refuses_a_non_origin_derivation(binding: object) -> None:
+    terminal = _committed()
+    producer = derive_committed_contribution_version_producer(terminal)
+    with pytest.raises(
+        TypeError,
+        match="exact TimelineCommittedContributionOriginDerivation",
+    ):
+        derive_committed_contribution_candidate(
+            terminal,
+            producer,
+            binding,  # ty: ignore[invalid-argument-type]
+        )
+
+
+def test_core4_derivation_refuses_a_candidate_with_a_foreign_origin_root() -> None:
+    derivation = _candidate_derivation()
+    with pytest.raises(ValueError, match="does not carry the derived origin root"):
+        TimelineCommittedContributionCandidateDerivation(
+            terminal_root=derivation.terminal_root,
+            producer_root=derivation.producer_root,
+            origin_root=_root("origin-other"),
+            candidate=derivation.candidate,
+        )
+
+
+def test_core4_derivation_root_is_derived_and_immutable() -> None:
+    derivation = _candidate_derivation()
+    assert derivation.derivation_root == _candidate_derivation().derivation_root
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        derivation.derivation_root = _root("x")  # ty: ignore[invalid-assignment]
+
+
+# --- W1-1: candidate to primary subject/key -----------------------------------
+
+
+def _primary_output_derivation(
+    terminal: TimelineCommittedVersionInput | None = None,
+) -> TimelineCommittedContributionPrimaryOutputDerivation:
+    candidate = _candidate_derivation(terminal)
+    return derive_committed_contribution_primary_output(
+        producer=derive_committed_contribution_version_producer(
+            _committed() if terminal is None else terminal
+        ).producer,
+        candidate_derivation=candidate,
+    )
+
+
+def test_w1_1_projects_one_qualified_primary_output_row() -> None:
+    terminal = _committed()
+    candidate = _candidate_derivation(terminal)
+    producer = derive_committed_contribution_version_producer(terminal)
+    derivation = derive_committed_contribution_primary_output(
+        producer=producer.producer,
+        candidate_derivation=candidate,
+    )
+
+    assert type(derivation) is TimelineCommittedContributionPrimaryOutputDerivation
+    assert derivation.producer_root == producer.producer.producer_root
+    assert derivation.candidate_version_root == candidate.candidate_version_root
+    assert derivation.address.path == terminal.resolved_target_path
+    subject = derivation.output_subject
+    assert type(subject) is TimelineCommittedContributionPrimaryOutputSubject
+    assert subject.address == derivation.address
+    assert (
+        subject.contribution_occurrence_root
+        == producer.producer.contribution_occurrence_root
+    )
+    assert subject.candidate_version_root == candidate.candidate_version_root
+    assert subject.identity_root.startswith("sha256:")
+    output_key = derivation.output_key
+    assert (
+        output_key.output_role
+        is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+    )
+    assert output_key.producer_root == derivation.producer_root
+    assert output_key.output_subject_identity_root == subject.identity_root
+    assert output_key.address == derivation.address
+    assert output_key.final_version_root == derivation.candidate_version_root
+    assert derivation.derivation_root.startswith("sha256:")
+
+
+def test_w1_1_subject_and_output_key_bind_occurrence_and_candidate() -> None:
+    first = _committed()
+    second = _committed(
+        input_unit_ref=_root("occ-other"),
+        compiled_occurrence_root=_root("occ-other"),
+        plan_member_ref=_root("member-other"),
+    )
+    rows = [_primary_output_derivation(terminal) for terminal in (first, second)]
+    assert (
+        rows[0].output_subject.identity_root
+        != rows[1].output_subject.identity_root
+    )
+    assert rows[0].output_key.key_root != rows[1].output_key.key_root
+    assert first.landed_section.to_ir_node() == second.landed_section.to_ir_node()
+
+
+def test_w1_1_refuses_foreign_bindings() -> None:
+    terminal = _committed()
+    candidate = _candidate_derivation(terminal)
+    producer = derive_committed_contribution_version_producer(terminal)
+    other = _committed(
+        input_unit_ref=_root("occ-9"),
+        compiled_occurrence_root=_root("occ-9"),
+        plan_member_ref=_root("member-9"),
+    )
+    foreign_producer = derive_committed_contribution_version_producer(other)
+    with pytest.raises(TypeError, match="exact CommittedContributionVersionProducer"):
+        derive_committed_contribution_primary_output(
+            producer=_benign(),  # ty: ignore[invalid-argument-type]
+            candidate_derivation=candidate,
+        )
+    with pytest.raises(
+        TypeError,
+        match="exact TimelineCommittedContributionCandidateDerivation",
+    ):
+        derive_committed_contribution_primary_output(
+            producer=producer.producer,
+            candidate_derivation=object(),  # ty: ignore[invalid-argument-type]
+        )
+    with pytest.raises(ValueError, match="does not match the candidate derivation"):
+        derive_committed_contribution_primary_output(
+            producer=foreign_producer.producer,
+            candidate_derivation=candidate,
+        )
+    with pytest.raises(ValueError, match="must bind the checked target path"):
+        derive_committed_contribution_primary_output(
+            producer=producer.producer,
+            candidate_derivation=candidate,
+            address=LegalAddress(path=(("section", "999"),)),
+        )
+
+
+def test_w1_1_derivation_root_is_derived_and_immutable() -> None:
+    derivation = _primary_output_derivation()
+    assert derivation.derivation_root == _primary_output_derivation().derivation_root
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        derivation.derivation_root = _root("x")  # ty: ignore[invalid-assignment]
+
+
+# --- W1-2: qualified row to workspace/final map --------------------------------
+
+
+def _contribution_land_fixture() -> tuple[
+    TimelineCommittedVersionInput,
+    CommittedContributionVersionProducer,
+    TimelineCommittedContributionCandidateDerivation,
+    LegalAddress,
+    TimelineMapWorkspace,
+]:
+    terminal = _committed()
+    producer_derivation = derive_committed_contribution_version_producer(terminal)
+    origin = derive_committed_contribution_write_origin(terminal, producer_derivation)
+    candidate = derive_committed_contribution_candidate(
+        terminal, producer_derivation, origin
+    )
+    address = LegalAddress(path=terminal.resolved_target_path)
+    workspace = TimelineMapWorkspace(input_account_root=terminal.terminal_root)
+    workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
             base=(),
             operation=(),
             temporal_event=(),
             migration=(),
-            committed_contribution=(producer,),
+            committed_contribution=(producer_derivation.producer,),
         )
+    )
+    return (
+        terminal,
+        producer_derivation.producer,
+        candidate,
+        address,
+        workspace,
+    )
+
+
+def test_w1_2_lands_once_and_independent_checker_agrees() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    with pytest.raises(TimelineOutputKeyCollisionError):
+        workspace.land_committed_contribution_primary(
+            address=address,
+            version=candidate.candidate,
+            producer=producer,
+        )
+    bundle = workspace.finish()
+    verification = verify_timeline_frozen_output(bundle.frozen_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+    row = bundle.produced_version_population.rows[0]
+    assert (
+        row.output_role
+        is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+    )
+
+
+def _contribution_frozen_product() -> TimelineFrozenOutputProduct:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    return workspace.finish().frozen_product
+
+
+def _mutated_contribution_frozen_product(
+    product: TimelineFrozenOutputProduct,
+    *,
+    mutate: Any,
+    mutate_address: Any | None = None,
+) -> TimelineFrozenOutputProduct:
+    """Recompute every one-output commitment after a contribution final-version mutation."""
+
+    serving = json.loads(product.serving_value_map_projection)
+    final_version = serving["timelines"][0]["versions"][0]
+    mutate(final_version)
+    final_commitment = _hash_root(final_version)
+
+    account = json.loads(product.output_account.canonical_preimage)
+    produced = account["produced_outputs"]
+    row = produced["rows"][0]
+    if mutate_address is not None:
+        mutate_address(row["address"])
+        serving["timelines"][0]["address"] = json.loads(
+            _canonical_bytes(row["address"])
+        )
+    row["final_version"] = json.loads(_canonical_bytes(final_version))
+    row["initial_version_commitment"] = final_commitment
+    row["final_version_commitment"] = final_commitment
+    producer_member = next(
+        member
+        for member in account["declared_population"]["partitions"]["committed_contribution"]
+        if member["producer_root"] == row["producer_root"]
+    )
+    subject_root = _hash_root(
+        {
+            "schema": "timeline.produced_version_output_subject.internal.v3",
+            "output_role": row["output_role"],
+            "address": row["address"],
+            "intrinsic_facts": {
+                "contribution_occurrence_root": (
+                    producer_member["contribution_occurrence_root"]
+                ),
+                "candidate_version_root": final_commitment,
+            },
+        }
+    )
+    row["output_subject"]["identity_root"] = subject_root
+    output_id = _hash_root(
+        {
+            "schema": "timeline.output_key.internal.v2",
+            "producer_root": row["producer_root"],
+            "output_role": row["output_role"],
+            "output_subject_identity_root": row["output_subject"]["identity_root"],
+            "address": row["address"],
+            "final_version_root": final_commitment,
+        }
+    )
+    row["output_occurrence_id"] = output_id
+    row_identity = _hash_root(
+        {
+            "schema": "timeline.produced_version_row_identity.internal.v4",
+            "output_key_root": output_id,
+        }
+    )
+    row["row_identity"] = row_identity
+    producer_body = {
+        "kind": "committed_contribution",
+        "contribution_occurrence_root": producer_member["contribution_occurrence_root"],
+    }
+    row_root = _hash_root(
+        {
+            "schema": "timeline.produced_version_row.internal.v4",
+            "row_identity": row_identity,
+            "output_key_root": output_id,
+            "producer": producer_body,
+            "output_role": row["output_role"],
+            "output_subject_identity_root": row["output_subject"]["identity_root"],
+            "address": row["address"],
+            "initial_version_root": final_commitment,
+            "final_version": final_version,
+            "enrichment_chain_root": None,
+        }
+    )
+    row["row_root"] = row_root
+    produced["population_root"] = _hash_root(
+        {
+            "schema": "timeline.produced_version_population.internal.v3",
+            "row_roots": [row_root],
+        }
+    )
+    terminal = produced["output_occurrence_terminals"][0]
+    terminal["output_occurrence_id"] = output_id
+    terminal["version_commitment"] = final_commitment
+
+    join = next(
+        item
+        for item in account["production_joins"]["joins"]
+        if item["producer_root"] == row["producer_root"]
+    )
+    join["produced_rows"] = [{"row_identity": row_identity, "row_root": row_root}]
+    _recompute_production_join_roots(account)
+
+    value_preimage = json.loads(product.root_inventory.value_map.canonical_preimage)
+    value_preimage["timelines"][0]["final_version_commitments"] = [final_commitment]
+    value_root = _hash_root(value_preimage)
+    occurrence_preimage = json.loads(
+        product.root_inventory.occurrence_mapping.canonical_preimage
+    )
+    placement = occurrence_preimage["placements"][0]
+    placement["output_occurrence_id"] = output_id
+    placement["final_version_commitment"] = final_commitment
+    occurrence_root = _hash_root(occurrence_preimage)
+    account["value_map_root"] = value_root
+    account["occurrence_mapping_root"] = occurrence_root
+
+    receipt = account["reconciliation_receipts"]["receipts"][0]
+    receipt["output_occurrence_id"] = output_id
+    receipt["final_version_commitment"] = final_commitment
+    receipt["produced_row_identity"] = row_identity
+    receipt["produced_row_root"] = row_root
+    receipt["map_occurrence_root"] = _hash_root(
+        {
+            "schema": "timeline.final_output_occurrence.internal.v2",
+            "address": placement["address"],
+            "output_key_root": output_id,
+            "final_version_root": final_commitment,
+        }
+    )
+    _recompute_reconciliation_roots(account)
+
+    section_names = (
+        "declared_population",
+        "production_joins",
+        "produced_outputs",
+        "transformations",
+        "writer_coordinate_receipts",
+        "reconciliation_receipts",
+        "standalone_planning_inputs",
+        "standalone_event_terminals",
+        "residual_commitments",
+        "coverage",
+    )
+    account_preimage = _canonical_bytes(account)
+    forged_account = _raw_carrier(
+        TimelineFrozenOutputAccount,
+        **{name: _canonical_bytes(account[name]) for name in section_names},
+        canonical_preimage=account_preimage,
+    )
+    old_inventory = product.root_inventory
+    value_bytes = _canonical_bytes(value_preimage)
+    occurrence_bytes = _canonical_bytes(occurrence_preimage)
+    forged_inventory = _raw_carrier(
+        TimelineOutputRootInventory,
+        value_map=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.value_map.domain,
+            schema=old_inventory.value_map.schema,
+            profile=old_inventory.value_map.profile,
+            canonical_preimage=value_bytes,
+            baseline_root=value_root,
+        ),
+        occurrence_mapping=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.occurrence_mapping.domain,
+            schema=old_inventory.occurrence_mapping.schema,
+            profile=old_inventory.occurrence_mapping.profile,
+            canonical_preimage=occurrence_bytes,
+            baseline_root=occurrence_root,
+        ),
+        output_account=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.output_account.domain,
+            schema=old_inventory.output_account.schema,
+            profile=old_inventory.output_account.profile,
+            canonical_preimage=account_preimage,
+            baseline_root=_hash_root(account),
+        ),
+    )
+    return _raw_carrier(
+        TimelineFrozenOutputProduct,
+        serving_value_map_projection=_canonical_bytes(serving),
+        placement_relation_projection=occurrence_bytes,
+        output_account=forged_account,
+        root_inventory=forged_inventory,
+    )
+
+
+_FABRICATED_CONTRIBUTION_SOURCE = {
+    "authority_layer": "enacted",
+    "branch_id": "",
+    "effective": "2026-01-01",
+    "legal_status": "commenced",
+    "scenario_id": "",
+    "source_anchor": None,
+    "statute_id": "2026/999",
+}
+
+_OPERATION_REPLAY_ORIGIN_REPLACEMENT = {
+    "action": None,
+    "declared_destination": None,
+    "landed_target": None,
+    "original_target": None,
+    "resolved_effective": None,
+}
+
+
+@pytest.mark.parametrize(
+    ("mutant", "expected_code"),
+    (
+        ("nonempty-enacted", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+        ("fabricated-source", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+        ("wrong-ownership", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+        ("wrong-target-join", TimelineOutputVerificationDisagreementCode.PLACEMENT),
+        ("temporary-variant", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+        ("nonempty-applicability", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+        ("wrong-effective", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+        ("operation-origin", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+    ),
+)
+def test_frozen_contribution_checker_refuses_root_coherent_malformed_versions(
+    mutant: str,
+    expected_code: TimelineOutputVerificationDisagreementCode,
+) -> None:
+    """Grammar-only checks used to agree with STOP-review contribution mutants."""
+
+    product = _contribution_frozen_product()
+    assert type(verify_timeline_frozen_output(product)) is TimelineOutputVerificationAgreement
+
+    def mutate(version: dict[str, object]) -> None:
+        if mutant == "nonempty-enacted":
+            version["enacted"] = "2026-01-02"
+        elif mutant == "fabricated-source":
+            version["source"] = dict(_FABRICATED_CONTRIBUTION_SOURCE)
+        elif mutant == "wrong-ownership":
+            version["snapshot_ownership"] = "node_only"
+        elif mutant == "wrong-target-join":
+            pass
+        elif mutant == "temporary-variant":
+            version["variant_kind"] = "temporary"
+        elif mutant == "nonempty-applicability":
+            version["applicability"] = [["territory", ["FI"]]]
+        elif mutant == "wrong-effective":
+            version["effective"] = "2099-01-01"
+        elif mutant == "operation-origin":
+            version["replay_origin"] = dict(_OPERATION_REPLAY_ORIGIN_REPLACEMENT)
+        else:
+            raise AssertionError(f"unknown mutant {mutant!r}")
+
+    forged = _mutated_contribution_frozen_product(
+        product,
+        mutate=mutate,
+        mutate_address=(
+            (lambda address: address.__setitem__("path", [["section", "999"]]))
+            if mutant == "wrong-target-join"
+            else None
+        ),
+    )
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        expected_code,
+    )
+
+
+def test_w1_2_refuses_wrong_address() -> None:
+    _terminal, producer, candidate, _address, workspace = _contribution_land_fixture()
+    wrong_address = LegalAddress(path=(("section", "999"),))
+    with pytest.raises(ValueError, match="origin.resolved_target_path"):
+        workspace.land_committed_contribution_primary(
+            address=wrong_address,
+            version=candidate.candidate,
+            producer=producer,
+        )
+
+
+def test_w1_2_refuses_second_output_from_same_producer() -> None:
+    terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    second_version = dataclasses.replace(
+        candidate.candidate,
+        effective="2027-01-01",
+    )
+    with pytest.raises(ValueError, match="exactly one primary output"):
+        workspace.land_committed_contribution_primary(
+            address=address,
+            version=second_version,
+            producer=producer,
+        )
+
+
+def _contribution_candidate_version() -> tuple[str, ProvisionVersion, LegalAddress]:
+    terminal = _committed()
+    producer_derivation = derive_committed_contribution_version_producer(terminal)
+    origin = derive_committed_contribution_write_origin(terminal, producer_derivation)
+    candidate = derive_committed_contribution_candidate(
+        terminal, producer_derivation, origin
+    )
+    address = LegalAddress(path=terminal.resolved_target_path)
+    return terminal.terminal_root, candidate.candidate, address
+
+
+_ALIEN_WRITER_REFUSAL = "land_committed_contribution_primary"
+
+
+def test_base_seed_refuses_contribution_origin() -> None:
+    input_root, version, address = _contribution_candidate_version()
+    base_producer = BaseVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        base_occurrence_root=_root("base-occ"),
+        terminal_receipt_root=_root("base-receipt"),
+        seed_kind="structural",
+    )
+    workspace = TimelineMapWorkspace(input_account_root=input_root)
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(base_producer,),
+            operation=(),
+            temporal_event=(),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
+        workspace.seed_base_structural_version(
+            address=address,
+            version=version,
+            producer=base_producer,
+        )
+
+
+def test_base_title_or_facet_seed_refuses_contribution_origin() -> None:
+    input_root, version, address = _contribution_candidate_version()
+    base_producer = BaseVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        base_occurrence_root=_root("base-occ"),
+        terminal_receipt_root=_root("base-receipt"),
+        seed_kind="title_or_facet",
+    )
+    workspace = TimelineMapWorkspace(input_account_root=input_root)
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(base_producer,),
+            operation=(),
+            temporal_event=(),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
+        workspace.seed_base_title_or_facet_version(
+            address=address,
+            version=version,
+            producer=base_producer,
+        )
+
+
+def test_temporal_event_refuses_contribution_origin() -> None:
+    from lawvm.core.timeline_occurrence import TemporalEventVersionProducer
+
+    input_root, version, address = _contribution_candidate_version()
+    temporal_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=_root("event-occ"),
+    )
+    workspace = TimelineMapWorkspace(input_account_root=input_root)
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(),
+            operation=(),
+            temporal_event=(temporal_producer,),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
+        workspace.land_temporal_event_output(
+            address=address,
+            version=version,
+            event_occurrence_ref=temporal_producer.event_occurrence_ref,
+            event_occurrence_root=temporal_producer.event_occurrence_root,
+        )
+
+
+@pytest.mark.parametrize(
+    "land_method",
+    (
+        "land_operation_primary",
+        "land_payload_descendant",
+        "land_renumber_source",
+        "land_renumber_destination",
+        "land_ancestor_derived_descendant",
+    ),
+)
+def test_operation_landings_refuse_contribution_origin(land_method: str) -> None:
+    from lawvm.core.timeline_occurrence import OperationVersionProducer
+
+    input_root, version, address = _contribution_candidate_version()
+    operation_producer = OperationVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        operation_occurrence_root=_root("op-occ"),
+        execution_terminal_receipt_root=_root("exec-receipt"),
+        candidate_occurrence_root=_root("candidate-occ"),
+    )
+    workspace = TimelineMapWorkspace(input_account_root=input_root)
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(),
+            operation=(operation_producer,),
+            temporal_event=(),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    land = getattr(workspace, land_method)
+    with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
+        land(
+            address=address,
+            version=version,
+            occurrence_coordinate=0,
+            candidate_occurrence_root=operation_producer.candidate_occurrence_root,
+            operation_occurrence_root=operation_producer.operation_occurrence_root,
+            execution_terminal_receipt_root=(
+                operation_producer.execution_terminal_receipt_root
+            ),
+        )
+
+
+def test_contribution_primary_refuses_operation_origin() -> None:
+    _terminal, producer, _candidate, address, workspace = _contribution_land_fixture()
+    operation_version = _operation_consumer_version()
+    with pytest.raises(TypeError, match="CommittedContributionWriteOrigin"):
+        workspace.land_committed_contribution_primary(
+            address=address,
+            version=operation_version,
+            producer=producer,
+        )
+
+
+def test_contribution_free_operation_finish_remains_byte_stable() -> None:
+    import tests.test_timeline_frozen_output_product as frozen
+
+    bundle, version = frozen._finish_one()
+    verification = verify_timeline_frozen_output(bundle.frozen_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+    projection = _intrinsic_final_version_projection(version)
+    assert "kind" not in projection["replay_origin"]
 
 
 # --- the closed origin union on ProvisionVersion ------------------------------
@@ -2038,35 +2924,151 @@ def test_selection_identity_distinguishes_contribution_origins_and_none() -> Non
     assert _version_identity(b) != _version_identity(absent)
 
 
-def test_frozen_intrinsic_projection_refuses_contribution_origin() -> None:
+def test_frozen_intrinsic_projection_tags_contribution_origin() -> None:
     version = _contribution_consumer_version()
-    with pytest.raises(TypeError, match="not representable in the current operation frozen"):
-        _intrinsic_final_version_projection(version)
+    origin = version.replay_origin
+    assert type(origin) is CommittedContributionWriteOrigin
+    projection = _intrinsic_final_version_projection(version)
+    replay = projection["replay_origin"]
+    assert isinstance(replay, dict)
+    assert replay["kind"] == "committed_contribution"
+    assert "action" not in replay
+    assert replay["origin_root"] == origin.origin_root
 
 
-def test_frozen_full_projection_refuses_contribution_origin() -> None:
+def test_frozen_full_projection_tags_contribution_origin() -> None:
     version = _contribution_consumer_version()
-    with pytest.raises(TypeError, match="not representable in the current operation frozen"):
-        _full_provision_version_projection(version)
+    origin = version.replay_origin
+    assert type(origin) is CommittedContributionWriteOrigin
+    projection = _full_provision_version_projection(version)
+    replay = projection["replay_origin"]
+    assert isinstance(replay, dict)
+    assert replay["kind"] == "committed_contribution"
+    assert "op_id" not in replay
+    assert replay["affecting_work_id"] == origin.affecting_work_id
 
 
-def test_frozen_version_root_refuses_contribution_origin() -> None:
+def test_frozen_version_root_commits_contribution_origin() -> None:
     version = _contribution_consumer_version()
-    with pytest.raises(TypeError, match="not representable in the current operation frozen"):
-        _provision_version_root(version)
+    root = _provision_version_root(version)
+    assert root.startswith("sha256:")
+    other = _contribution_consumer_version(affecting_work_id="2026/999")
+    assert _provision_version_root(other) != root
 
 
-def test_frozen_detach_refuses_contribution_origin() -> None:
+def test_frozen_detach_reconstructs_contribution_origin() -> None:
     version = _contribution_consumer_version()
-    with pytest.raises(TypeError, match="not representable at the current operation frozen"):
-        detach_timeline_frozen_provision_version(version)
+    origin = version.replay_origin
+    assert type(origin) is CommittedContributionWriteOrigin
+    detached = detach_timeline_frozen_provision_version(version)
+    assert type(detached.replay_origin) is CommittedContributionWriteOrigin
+    assert detached.replay_origin is not origin
+    assert detached.replay_origin.origin_root == origin.origin_root
+    assert detached.replay_origin.affecting_work_id == origin.affecting_work_id
+
+
+def test_contribution_output_subject_validation_accepts_matching_producer() -> None:
+    terminal = _committed()
+    candidate = _candidate_derivation(terminal)
+    producer = derive_committed_contribution_version_producer(terminal).producer
+    version = candidate.candidate
+    version_root = _provision_version_root(version)
+    replay_origin = version.replay_origin
+    assert isinstance(replay_origin, CommittedContributionWriteOrigin)
+    subject = TimelineCommittedContributionPrimaryOutputSubject(
+        address=LegalAddress(path=replay_origin.resolved_target_path),
+        contribution_occurrence_root=producer.contribution_occurrence_root,
+        candidate_version_root=version_root,
+    )
+    _validate_output_subject_for_producer_with_types(
+        output_role=TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
+        output_subject=subject,
+        address=subject.address,
+        producer=producer,
+    )
+
+
+def test_contribution_output_subject_validation_refuses_foreign_occurrence() -> None:
+    terminal = _committed()
+    other = _committed(
+        input_unit_ref=_root("occ-other"),
+        compiled_occurrence_root=_root("occ-other"),
+    )
+    candidate = _candidate_derivation(terminal)
+    producer = derive_committed_contribution_version_producer(terminal).producer
+    foreign_producer = derive_committed_contribution_version_producer(other).producer
+    version = candidate.candidate
+    replay_origin = version.replay_origin
+    assert isinstance(replay_origin, CommittedContributionWriteOrigin)
+    subject = TimelineCommittedContributionPrimaryOutputSubject(
+        address=LegalAddress(path=replay_origin.resolved_target_path),
+        contribution_occurrence_root=producer.contribution_occurrence_root,
+        candidate_version_root=_provision_version_root(version),
+    )
+    with pytest.raises(ValueError, match="intrinsic facts do not match"):
+        _validate_output_subject_for_producer_with_types(
+            output_role=TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
+            output_subject=subject,
+            address=subject.address,
+            producer=foreign_producer,
+        )
+
+
+def test_contribution_compute_output_key_binds_frozen_version_root() -> None:
+    terminal = _committed()
+    candidate = _candidate_derivation(terminal)
+    producer = derive_committed_contribution_version_producer(terminal).producer
+    version = candidate.candidate
+    version_root = _provision_version_root(version)
+    replay_origin = version.replay_origin
+    assert isinstance(replay_origin, CommittedContributionWriteOrigin)
+    subject = TimelineCommittedContributionPrimaryOutputSubject(
+        address=LegalAddress(path=replay_origin.resolved_target_path),
+        contribution_occurrence_root=producer.contribution_occurrence_root,
+        candidate_version_root=version_root,
+    )
+    output_key = _compute_output_key(
+        producer=producer,
+        output_role=TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
+        output_subject=subject,
+        address=subject.address,
+        final_version=version,
+    )
+    assert output_key.final_version_root == version_root
+    assert output_key.producer_root == producer.producer_root
+    assert output_key.output_subject_identity_root == subject.identity_root
+
+
+def test_contribution_compute_output_key_refuses_stale_candidate_root() -> None:
+    terminal = _committed()
+    candidate = _candidate_derivation(terminal)
+    producer = derive_committed_contribution_version_producer(terminal).producer
+    version = candidate.candidate
+    replay_origin = version.replay_origin
+    assert isinstance(replay_origin, CommittedContributionWriteOrigin)
+    subject = TimelineCommittedContributionPrimaryOutputSubject(
+        address=LegalAddress(path=replay_origin.resolved_target_path),
+        contribution_occurrence_root=producer.contribution_occurrence_root,
+        candidate_version_root=_root("stale-candidate-root"),
+    )
+    with pytest.raises(
+        ValueError,
+        match="candidate_version_root does not match final version",
+    ):
+        _compute_output_key(
+            producer=producer,
+            output_role=TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
+            output_subject=subject,
+            address=subject.address,
+            final_version=version,
+        )
 
 
 def test_operation_workspace_refuses_to_serve_contribution_origin() -> None:
     import tests.test_timeline_frozen_output_product as frozen
 
     version = _contribution_consumer_version()
-    with pytest.raises(TypeError, match="not representable"):
+    with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
         frozen._finish_one(version=version, address_label="3")
 
 

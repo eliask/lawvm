@@ -2256,19 +2256,16 @@ class TestDeclaredProducerPopulation:
                 )
             )
 
-    def test_contribution_partition_must_be_empty(self) -> None:
+    def test_contribution_partition_may_be_nonempty(self) -> None:
         from lawvm.core.timeline_occurrence import (
             CommittedContributionVersionProducer,
         )
 
-        with pytest.raises(ValueError, match="must be exactly empty"):
-            self._population(
-                committed_contribution=(
-                    CommittedContributionVersionProducer(
-                        contribution_occurrence_root=_ROOT_A
-                    ),
-                )
-            )
+        producer = CommittedContributionVersionProducer(
+            contribution_occurrence_root=_ROOT_A
+        )
+        population = self._population(committed_contribution=(producer,))
+        assert population.committed_contribution == (producer,)
 
     def test_partition_member_types_are_exact(self) -> None:
         with pytest.raises(TypeError, match="base partition must contain only"):
@@ -5713,12 +5710,16 @@ class TestDeclaredProducerPopulation:
         from pathlib import Path
 
         from lawvm.core.timeline_occurrence import (
+            CommittedContributionVersionProducer,
             TimelineMapWorkspace,
             TimelineProducedVersionOutputRole,
         )
 
         producer = self._base_producer(_ROOT_A)
         event_producer = self._temporal_producer(_ROOT_B)
+        contribution_producer = CommittedContributionVersionProducer(
+            contribution_occurrence_root=_ROOT_A
+        )
         population = self._population(base=(producer,))
         address = LegalAddress(path=(("section", "1"),))
         version = self._version()
@@ -5817,6 +5818,13 @@ class TestDeclaredProducerPopulation:
                 version=version,
                 event_occurrence_ref=event_producer.event_occurrence_ref,
                 event_occurrence_root=event_producer.event_occurrence_root,
+            ),
+            "land_committed_contribution_primary": (
+                lambda: workspace.land_committed_contribution_primary(
+                    address=address,
+                    version=version,
+                    producer=contribution_producer,
+                )
             ),
             "enrich_landed_version": lambda: workspace.enrich_landed_version(
                 address=address,

@@ -575,6 +575,20 @@ def write_debt_baseline(
     by_disposition = Counter(
         r.disposition for r in records if r.disposition != "REPLACE_SAFE"
     )
+    reviewed: dict[str, object] = {}
+    if baseline_path.is_file():
+        try:
+            prior = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            prior = {}
+        raw_reviewed = prior.get("reviewed_debt_additions")
+        if isinstance(raw_reviewed, dict):
+            # Preserve explicit factory-reason reviews across regenerate.
+            reviewed = {
+                str(key): value
+                for key, value in raw_reviewed.items()
+                if str(key) in debt_keys
+            }
     baseline = {
         "_doc": (
             "Shrink-only disposition debt for frozen-carrier replace-safe "
@@ -590,6 +604,7 @@ def write_debt_baseline(
         "total_debt": len(debt_keys),
         "debt_by_disposition": dict(sorted(by_disposition.items())),
         "debt_keys": debt_keys,
+        "reviewed_debt_additions": reviewed,
     }
     baseline_path.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
     return baseline_path
