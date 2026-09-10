@@ -2544,6 +2544,93 @@ def test_temporal_event_refuses_contribution_origin() -> None:
         )
 
 
+def test_enrich_landed_version_refuses_contribution_after_version() -> None:
+    from lawvm.core.timeline_occurrence import TemporalEventVersionProducer
+
+    input_root, contribution_version, address = _contribution_candidate_version()
+    base_version = _operation_consumer_version()
+    base_producer = BaseVersionProducer(
+        input_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            occurrence_coordinate=0,
+        ),
+        base_occurrence_root=_root("base-occ"),
+        terminal_receipt_root=_root("base-receipt"),
+        seed_kind="structural",
+    )
+    temporal_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=input_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=_root("event-occ"),
+    )
+    workspace = TimelineMapWorkspace(input_account_root=input_root)
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(base_producer,),
+            operation=(),
+            temporal_event=(temporal_producer,),
+            migration=(),
+            committed_contribution=(),
+        )
+    )
+    workspace.seed_base_structural_version(
+        address=address,
+        version=base_version,
+        producer=base_producer,
+    )
+    with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
+        workspace.enrich_landed_version(
+            address=address,
+            occurrence_handle=0,
+            before_version=base_version,
+            after_version=contribution_version,
+            temporal_event_producer=temporal_producer,
+            creator_producer_root=base_producer.producer_root,
+        )
+
+
+def test_enrich_landed_version_refuses_contribution_before_version() -> None:
+    from lawvm.core.timeline_occurrence import TemporalEventVersionProducer
+
+    terminal, producer, candidate, address, _workspace = _contribution_land_fixture()
+    temporal_producer = TemporalEventVersionProducer(
+        event_occurrence_ref=TimelineInputOccurrenceRef(
+            input_account_root=terminal.terminal_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=0,
+        ),
+        event_occurrence_root=_root("event-occ"),
+    )
+    workspace = TimelineMapWorkspace(input_account_root=terminal.terminal_root)
+    workspace.declare_producer_population(
+        TimelineDeclaredProducerPopulation(
+            base=(),
+            operation=(),
+            temporal_event=(temporal_producer,),
+            migration=(),
+            committed_contribution=(producer,),
+        )
+    )
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
+        workspace.enrich_landed_version(
+            address=address,
+            occurrence_handle=0,
+            before_version=candidate.candidate,
+            after_version=candidate.candidate,
+            temporal_event_producer=temporal_producer,
+            creator_producer_root=producer.producer_root,
+        )
+
+
 @pytest.mark.parametrize(
     "land_method",
     (

@@ -11879,6 +11879,8 @@ class TimelineMapWorkspace:
         _enrichment_schema: str = _ENRICHMENT_JOIN_SCHEMA,
     ) -> None:
         state = self._writable_state()
+        _refuse_contribution_origin_at_alien_writer(before_version)
+        _refuse_contribution_origin_at_alien_writer(after_version)
         require_exact_legal_address_projection(address)
         if type(temporal_event_producer) is not TemporalEventVersionProducer:
             raise TypeError(
