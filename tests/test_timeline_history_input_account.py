@@ -2521,7 +2521,15 @@ def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruct
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
     history = account["checked_transition_history_input"]
-    assert history["schema"] == "timeline.checked_transition_history_input.frozen.v2"
+    assert history["schema"] == "timeline.checked_transition_history_input.frozen.v3"
+    assert history["history_input_account_root"] == (
+        _positive_account(terminal).history_input_account_root
+    )
+    assert history["profile_id"] == terminal.profile_id
+    assert history["affecting_work_id"] == terminal.affecting_work_id
+    assert history["affected_work_id"] == terminal.affected_work_id
+    assert history["member_terminal_roots"] == [terminal.terminal_root]
+    assert history["account_residual_terminal_roots"] == []
     assert history["contribution_occurrence_roots"] == [
         terminal.contribution_occurrence_root
     ]
@@ -2529,6 +2537,9 @@ def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruct
     row = history["committed_terminals"][0]
     assert row["contribution_occurrence_root"] == terminal.contribution_occurrence_root
     assert row["compiled_occurrence_root"] == terminal.compiled_occurrence_root
+    assert row["input_unit_ref"] == terminal.input_unit_ref
+    assert row["transition_check_root"] == terminal.transition_check_root
+    assert row["landed_section_root"] == terminal.landed_section_root
     assert row["transition_instant"] == terminal.transition_instant
     assert row["source_member_order"] == terminal.source_member_order
     assert row["landed_section"] == terminal.landed_section.to_ir_node().to_jsonable_dict()
@@ -2562,6 +2573,78 @@ def test_frozen_contribution_checker_refuses_hash_coherent_content_swap() -> Non
         version["content_root"] = replacement_digest
 
     forged = _mutated_contribution_frozen_product(product, mutate=mutate)
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+
+
+def _forged_committed_listing_matching_version_product(
+    product: TimelineFrozenOutputProduct,
+    *,
+    replacement_text: str = "matching-contribution",
+) -> TimelineFrozenOutputProduct:
+    """Forge the committed-terminal listing together with a matching version."""
+
+    replacement_digest = hashlib.sha256(
+        replacement_text.encode("utf-8")
+    ).hexdigest()
+
+    def mutate(version: dict[str, Any]) -> None:
+        version["content"] = {
+            "kind": "section",
+            "label": "3",
+            "text": replacement_text,
+            "attrs": {},
+            "children": [],
+        }
+        version["content_root"] = replacement_digest
+
+    forged_version = _mutated_contribution_frozen_product(product, mutate=mutate)
+    account = json.loads(forged_version.output_account.canonical_preimage)
+    history = account["checked_transition_history_input"]
+    assert type(history) is dict
+    terminals = history["committed_terminals"]
+    assert type(terminals) is list and terminals
+    row = terminals[0]
+    assert type(row) is dict
+    serving = json.loads(forged_version.serving_value_map_projection)
+    produced = serving["timelines"][0]["versions"][0]
+    origin = produced["replay_origin"]
+    assert type(origin) is dict
+    row["landed_section"] = {
+        "kind": "section",
+        "label": "3",
+        "text": replacement_text,
+        "attrs": {},
+        "children": [],
+    }
+    row["candidate_version_root"] = timeline_identity_hash(
+        {
+            "schema": "timeline.committed_contribution_candidate_version.internal.v1",
+            "effective": row["transition_instant"],
+            "enacted": "",
+            "expires": "",
+            "variant_kind": "permanent",
+            "content_hash": replacement_digest,
+            "operation_sequence": row["source_member_order"],
+            "applicability_count": 0,
+            "source": None,
+            "snapshot_ownership": "complete_subtree",
+            "replay_origin_root": origin["origin_root"],
+        }
+    )
+    return _forge_contribution_account_product(forged_version, account)
+
+
+def test_frozen_checker_refuses_forged_listing_with_matching_produced_version() -> None:
+    """Listing+version pairs must be the reconstruction of frozen CORE-1 facts."""
+
+    product = _contribution_frozen_product()
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+    forged = _forged_committed_listing_matching_version_product(product)
     _assert_disagreement(
         verify_timeline_frozen_output(forged),
         TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,

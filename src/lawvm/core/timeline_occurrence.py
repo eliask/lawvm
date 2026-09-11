@@ -9312,11 +9312,18 @@ def _freeze_timeline_output_product(
             raise TypeError(
                 "contribution history-input projection must be an exact dict"
             )
-        history_schema = "timeline.checked_transition_history_input.frozen.v2"
+        history_schema = "timeline.checked_transition_history_input.frozen.v3"
         history_fields = frozenset(
             {
                 "schema",
                 "history_input_account_root",
+                "profile_id",
+                "affecting_work_id",
+                "affected_work_id",
+                "source_account_roots",
+                "influence_account_root",
+                "member_terminal_roots",
+                "account_residual_terminal_roots",
                 "contribution_occurrence_roots",
                 "committed_terminals",
                 "zero_output_terminals",
@@ -9339,6 +9346,15 @@ def _freeze_timeline_output_product(
         history_zero_output = contribution_history_input_projection[
             "zero_output_terminals"
         ]
+        history_member_roots = contribution_history_input_projection[
+            "member_terminal_roots"
+        ]
+        history_residual_roots = contribution_history_input_projection[
+            "account_residual_terminal_roots"
+        ]
+        history_source_roots = contribution_history_input_projection[
+            "source_account_roots"
+        ]
         if type(history_occurrence_roots) is not list:
             raise TypeError(
                 "contribution history-input occurrence roots must be an exact list"
@@ -9351,11 +9367,36 @@ def _freeze_timeline_output_product(
             raise TypeError(
                 "contribution history-input zero-output terminals must be an exact list"
             )
+        if type(history_member_roots) is not list:
+            raise TypeError(
+                "contribution history-input member terminal roots must be an exact list"
+            )
+        if type(history_residual_roots) is not list:
+            raise TypeError(
+                "contribution history-input residual terminal roots must be an exact list"
+            )
+        if type(history_source_roots) is not dict:
+            raise TypeError(
+                "contribution history-input source-account roots must be an exact dict"
+            )
         account_preimage["checked_transition_history_input"] = {
             "schema": history_schema,
             "history_input_account_root": contribution_history_input_projection[
                 "history_input_account_root"
             ],
+            "profile_id": contribution_history_input_projection["profile_id"],
+            "affecting_work_id": contribution_history_input_projection[
+                "affecting_work_id"
+            ],
+            "affected_work_id": contribution_history_input_projection[
+                "affected_work_id"
+            ],
+            "source_account_roots": dict(history_source_roots),
+            "influence_account_root": contribution_history_input_projection[
+                "influence_account_root"
+            ],
+            "member_terminal_roots": list(history_member_roots),
+            "account_residual_terminal_roots": list(history_residual_roots),
             "contribution_occurrence_roots": list(history_occurrence_roots),
             "committed_terminals": list(history_committed),
             "zero_output_terminals": list(history_zero_output),

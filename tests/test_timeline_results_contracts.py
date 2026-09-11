@@ -2137,14 +2137,16 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         ),
         "contribution_checked_transition_history_input_projection": (
             "private CORE-1 history-input JSON after finish; same waist / "
-            "frozen-output conservation of committed-terminal CORE-4 facts "
-            "and W1-4's exogenous denominator"
+            "frozen-output reconstruction of history_input_account_root from "
+            "committed-terminal CORE-4 facts, staged terminal roots, and "
+            "W1-4's exogenous denominator"
         ),
         "require_materialized_statute": "materialization result extraction",
     }
     independent_verifier_semantic_helpers = frozenset(
         {
             "_compute_canonical_address_identity_token",
+            "_history_input_population_root",
             "_require_exact_primitive",
             "_require_scalar_string",
             "_require_sorted",

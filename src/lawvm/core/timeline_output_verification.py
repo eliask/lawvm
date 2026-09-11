@@ -6523,22 +6523,51 @@ _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolve
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = "timeline.committed_contribution_zero_output_receipt.internal.v1"
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.contribution_zero_output_receipts.internal.v1"
 _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
-    "timeline.checked_transition_history_input.frozen.v2"
+    "timeline.checked_transition_history_input.frozen.v3"
 )
 _CONTRIBUTION_OCCURRENCE_SCHEMA = "timeline.contribution_occurrence.internal.v1"
 _CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = (
     "timeline.committed_contribution_candidate_version.internal.v1"
 )
+_CONTRIBUTION_CANDIDATE_FACTS_SCHEMA = (
+    "timeline.contribution_candidate_facts.internal.v1"
+)
+_HISTORY_INPUT_ACCOUNT_SCHEMA = (
+    "timeline.checked_transition_history_input_account.internal.v1"
+)
+_HISTORY_INPUT_TERMINAL_SCHEMA = "timeline.history_input_terminal.internal.v1"
+_HISTORY_INPUT_POPULATION_SCHEMA = (
+    "timeline.history_input_terminal_population.internal.v1"
+)
+_SOURCE_ACCOUNT_ROOTS_SCHEMA = (
+    "timeline.checked_transition_source_account_roots.internal.v1"
+)
+_INFLUENCE_ACCOUNT_SCHEMA = (
+    "timeline.required_effect_influence_account.internal.v1"
+)
+_CONTRIBUTION_SOURCE_REPRESENTATION = "absent_operation_source"
 _COMMITTED_CONTRIBUTION_SOURCE_KINDS = frozenset({"replace_successor_input"})
+_HISTORY_INPUT_RESIDUAL_KINDS = frozenset(
+    {
+        "w2a_upstream_residual",
+        "unreadable_upstream_residual_slot",
+        "w2b_account_only_closure_residual",
+        "w2c_account_only_transition_residual",
+    }
+)
 _COMMITTED_TERMINAL_FROZEN_FIELDS = frozenset(
     {
         "contribution_occurrence_root",
         "profile_id",
         "source_terminal_kind",
+        "input_unit_ref",
+        "input_owner_ref",
         "compiled_occurrence_root",
         "plan_value_root",
         "plan_member_ref",
         "checked_transition_outcome_root",
+        "transition_check_root",
+        "disposition_root",
         "affecting_work_id",
         "affected_work_id",
         "resolved_target_path",
@@ -6546,7 +6575,36 @@ _COMMITTED_TERMINAL_FROZEN_FIELDS = frozenset(
         "state_revision",
         "source_member_order",
         "landed_section",
+        "landed_section_root",
+        "checked_postcondition_root",
+        "returned_afterstate_root",
         "candidate_version_root",
+    }
+)
+_HISTORY_INPUT_FROZEN_FIELDS = frozenset(
+    {
+        "schema",
+        "history_input_account_root",
+        "profile_id",
+        "affecting_work_id",
+        "affected_work_id",
+        "source_account_roots",
+        "influence_account_root",
+        "member_terminal_roots",
+        "account_residual_terminal_roots",
+        "contribution_occurrence_roots",
+        "committed_terminals",
+        "zero_output_terminals",
+    }
+)
+_SOURCE_ACCOUNT_ROOTS_FIELDS = frozenset(
+    {
+        "checked_input_account_root",
+        "checked_closure_root",
+        "checked_plan_account_root",
+        "plan_value_root",
+        "checked_transition_root",
+        "checked_disposition_root",
     }
 )
 # Closed kind→species partition mirrored from timeline_results (independent
@@ -6608,14 +6666,24 @@ def _reconstruct_committed_contribution_candidate(
     *,
     path: str,
     code: TimelineOutputVerificationDisagreementCode,
-) -> tuple[str, str, dict[str, Primitive]]:
-    """Reconstruct CORE-2/3/4 from one frozen committed-terminal listing."""
+) -> tuple[str, str, dict[str, Primitive], str]:
+    """Reconstruct CORE-2/3/4 and the committed terminal root from one listing."""
 
     profile_id = _text(terminal["profile_id"], path=f"{path}.profile_id", code=code)
     source_terminal_kind = _closed_text(
         terminal["source_terminal_kind"],
         allowed=_COMMITTED_CONTRIBUTION_SOURCE_KINDS,
         path=f"{path}.source_terminal_kind",
+        code=code,
+    )
+    input_unit_ref = _root(
+        terminal["input_unit_ref"],
+        path=f"{path}.input_unit_ref",
+        code=code,
+    )
+    input_owner_ref = _root(
+        terminal["input_owner_ref"],
+        path=f"{path}.input_owner_ref",
         code=code,
     )
     compiled_occurrence_root = _root(
@@ -6636,6 +6704,16 @@ def _reconstruct_committed_contribution_candidate(
     checked_transition_outcome_root = _root(
         terminal["checked_transition_outcome_root"],
         path=f"{path}.checked_transition_outcome_root",
+        code=code,
+    )
+    transition_check_root = _root(
+        terminal["transition_check_root"],
+        path=f"{path}.transition_check_root",
+        code=code,
+    )
+    disposition_root = _root(
+        terminal["disposition_root"],
+        path=f"{path}.disposition_root",
         code=code,
     )
     affecting_work_id = _text(
@@ -6673,6 +6751,27 @@ def _reconstruct_committed_contribution_candidate(
         landed_section,
         path=f"{path}.landed_section",
     )
+    landed_section_root = _root(
+        terminal["landed_section_root"],
+        path=f"{path}.landed_section_root",
+        code=code,
+    )
+    checked_postcondition_root = _root(
+        terminal["checked_postcondition_root"],
+        path=f"{path}.checked_postcondition_root",
+        code=code,
+    )
+    returned_afterstate_root = _root(
+        terminal["returned_afterstate_root"],
+        path=f"{path}.returned_afterstate_root",
+        code=code,
+    )
+    if checked_postcondition_root != returned_afterstate_root:
+        _fail(
+            code,
+            f"{path}.checked_postcondition_root",
+            "checked postcondition must equal the returned afterstate root",
+        )
     expected_occurrence_root = _identity_hash(
         {
             "schema": _CONTRIBUTION_OCCURRENCE_SCHEMA,
@@ -6776,11 +6875,84 @@ def _reconstruct_committed_contribution_candidate(
         "snapshot_ownership": _CONTRIBUTION_INTRINSIC_SNAPSHOT_OWNERSHIP,
         "replay_origin": expected_origin,
     }
+    candidate_facts_root = _identity_hash(
+        {
+            "schema": _CONTRIBUTION_CANDIDATE_FACTS_SCHEMA,
+            "effective": transition_instant,
+            "enacted": "",
+            "expires": "",
+            "variant_kind": _CONTRIBUTION_INTRINSIC_VARIANT_KIND,
+            "source_representation": _CONTRIBUTION_SOURCE_REPRESENTATION,
+            "operation_sequence": source_member_order,
+            "applicability_count": 0,
+            "content_hash": content_root,
+            "snapshot_ownership": _CONTRIBUTION_INTRINSIC_SNAPSHOT_OWNERSHIP,
+        }
+    )
+    terminal_root = _identity_hash(
+        {
+            "schema": _HISTORY_INPUT_TERMINAL_SCHEMA,
+            "species": "committed_version",
+            "profile_id": profile_id,
+            "source_terminal_kind": source_terminal_kind,
+            "input_unit_ref": input_unit_ref,
+            "input_owner_ref": input_owner_ref,
+            "contribution_occurrence_root": expected_occurrence_root,
+            "transition_check_root": transition_check_root,
+            "disposition_root": disposition_root,
+            "landed_section_root": landed_section_root,
+            "checked_postcondition_root": checked_postcondition_root,
+            "returned_afterstate_root": returned_afterstate_root,
+            "candidate_facts_root": candidate_facts_root,
+        }
+    )
     return (
         expected_occurrence_root,
         producer_root,
         expected_version,
+        terminal_root,
     )
+
+
+def _history_input_anchor_text(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    text = _text(value, path=path, code=code)
+    if not text or text != text.strip():
+        _fail(code, path, "history-input account anchor must be non-blank canonical text")
+    return text
+
+
+def _history_input_population_root(*, stage: str, terminal_roots: list[str]) -> str:
+    return _identity_hash(
+        {
+            "schema": _HISTORY_INPUT_POPULATION_SCHEMA,
+            "stage": stage,
+            "count": len(terminal_roots),
+            "terminal_roots": terminal_roots,
+        }
+    )
+
+
+def _unique_root_list(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> list[str]:
+    rows = _list(value, path=path, code=code)
+    roots: list[str] = []
+    seen: set[str] = set()
+    for index, item in enumerate(rows):
+        root = _root(item, path=f"{path}[{index}]", code=code)
+        if root in seen:
+            _fail(code, path, "history-input terminal roots must be unique")
+        seen.add(root)
+        roots.append(root)
+    return roots
 
 
 def _contribution_zero_output_species_for_kind(
@@ -6810,7 +6982,7 @@ def _contribution_zero_output_receipt_relations(
     producers: tuple[_ProducerFact, ...],
     produced_outputs: Primitive,
 ) -> None:
-    """Reconstruct W1-4 receipts and CORE-4 candidates from frozen terminals."""
+    """Reconstruct W1-4 receipts, CORE-4 candidates, and the CORE-1 account root."""
 
     code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
     path = "account.contribution_zero_output_receipts"
@@ -6837,15 +7009,7 @@ def _contribution_zero_output_receipt_relations(
     history = _mapping(
         account["checked_transition_history_input"],
         path=history_path,
-        fields=frozenset(
-            {
-                "schema",
-                "history_input_account_root",
-                "contribution_occurrence_roots",
-                "committed_terminals",
-                "zero_output_terminals",
-            }
-        ),
+        fields=_HISTORY_INPUT_FROZEN_FIELDS,
         code=code,
     )
     if history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA:
@@ -6854,7 +7018,103 @@ def _contribution_zero_output_receipt_relations(
             history_path,
             "contribution history-input projection schema is incorrect",
         )
-    _root(
+    profile_id = _history_input_anchor_text(
+        history["profile_id"],
+        path=f"{history_path}.profile_id",
+        code=code,
+    )
+    affecting_work_id = _history_input_anchor_text(
+        history["affecting_work_id"],
+        path=f"{history_path}.affecting_work_id",
+        code=code,
+    )
+    affected_work_id = _history_input_anchor_text(
+        history["affected_work_id"],
+        path=f"{history_path}.affected_work_id",
+        code=code,
+    )
+    source_roots = _mapping(
+        history["source_account_roots"],
+        path=f"{history_path}.source_account_roots",
+        fields=_SOURCE_ACCOUNT_ROOTS_FIELDS,
+        code=code,
+    )
+    checked_input_account_root = _root(
+        source_roots["checked_input_account_root"],
+        path=f"{history_path}.source_account_roots.checked_input_account_root",
+        code=code,
+    )
+    checked_closure_root = _root(
+        source_roots["checked_closure_root"],
+        path=f"{history_path}.source_account_roots.checked_closure_root",
+        code=code,
+    )
+    checked_plan_account_root = _root(
+        source_roots["checked_plan_account_root"],
+        path=f"{history_path}.source_account_roots.checked_plan_account_root",
+        code=code,
+    )
+    plan_value_root = _optional_root(
+        source_roots["plan_value_root"],
+        path=f"{history_path}.source_account_roots.plan_value_root",
+        code=code,
+    )
+    checked_transition_root = _optional_root(
+        source_roots["checked_transition_root"],
+        path=f"{history_path}.source_account_roots.checked_transition_root",
+        code=code,
+    )
+    checked_disposition_root = _optional_root(
+        source_roots["checked_disposition_root"],
+        path=f"{history_path}.source_account_roots.checked_disposition_root",
+        code=code,
+    )
+    if (checked_transition_root is None) != (checked_disposition_root is None):
+        _fail(
+            code,
+            f"{history_path}.source_account_roots",
+            "transition and disposition roots must be present together",
+        )
+    if checked_transition_root is not None and plan_value_root is None:
+        _fail(
+            code,
+            f"{history_path}.source_account_roots.plan_value_root",
+            "a transition root requires a produced plan value",
+        )
+    source_account_roots_root = _identity_hash(
+        {
+            "schema": _SOURCE_ACCOUNT_ROOTS_SCHEMA,
+            "checked_input_account_root": checked_input_account_root,
+            "checked_closure_root": checked_closure_root,
+            "checked_plan_account_root": checked_plan_account_root,
+            "plan_value_root": plan_value_root,
+            "checked_transition_root": checked_transition_root,
+            "checked_disposition_root": checked_disposition_root,
+        }
+    )
+    carried_influence_account_root = _root(
+        history["influence_account_root"],
+        path=f"{history_path}.influence_account_root",
+        code=code,
+    )
+    member_terminal_roots = _unique_root_list(
+        history["member_terminal_roots"],
+        path=f"{history_path}.member_terminal_roots",
+        code=code,
+    )
+    residual_terminal_roots = _unique_root_list(
+        history["account_residual_terminal_roots"],
+        path=f"{history_path}.account_residual_terminal_roots",
+        code=code,
+    )
+    staged_terminal_roots = member_terminal_roots + residual_terminal_roots
+    if len(staged_terminal_roots) != len(set(staged_terminal_roots)):
+        _fail(
+            code,
+            f"{history_path}.member_terminal_roots",
+            "member and residual terminal roots must be disjoint",
+        )
+    carried_account_root = _root(
         history["history_input_account_root"],
         path=f"{history_path}.history_input_account_root",
         code=code,
@@ -6934,7 +7194,14 @@ def _contribution_zero_output_receipt_relations(
             path=f"account.produced_outputs.rows[{index}].final_version",
             require_contribution_origin=True,
         )
+    if committed_terminals and checked_transition_root is None:
+        _fail(
+            code,
+            f"{history_path}.source_account_roots.checked_transition_root",
+            "a committed terminal requires a checked transition root",
+        )
     joined_producer_roots: set[str] = set()
+    reconstructed_committed_roots: list[str] = []
     for index, terminal_value in enumerate(committed_terminals):
         terminal_path = f"{committed_path}[{index}]"
         terminal = _mapping(
@@ -6943,13 +7210,50 @@ def _contribution_zero_output_receipt_relations(
             fields=_COMMITTED_TERMINAL_FROZEN_FIELDS,
             code=code,
         )
-        occurrence_root, producer_root, expected_version = (
+        occurrence_root, producer_root, expected_version, terminal_root = (
             _reconstruct_committed_contribution_candidate(
                 terminal,
                 path=terminal_path,
                 code=code,
             )
         )
+        terminal_profile_id = _text(
+            terminal["profile_id"],
+            path=f"{terminal_path}.profile_id",
+            code=code,
+        )
+        if terminal_profile_id != profile_id:
+            _fail(
+                code,
+                f"{terminal_path}.profile_id",
+                "committed terminal profile does not anchor the history-input account",
+            )
+        if (
+            _text(
+                terminal["affecting_work_id"],
+                path=f"{terminal_path}.affecting_work_id",
+                code=code,
+            )
+            != affecting_work_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.affecting_work_id",
+                "committed terminal affecting work does not anchor the history-input account",
+            )
+        if (
+            _text(
+                terminal["affected_work_id"],
+                path=f"{terminal_path}.affected_work_id",
+                code=code,
+            )
+            != affected_work_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.affected_work_id",
+                "committed terminal affected work does not anchor the history-input account",
+            )
         if occurrence_root != occurrence_roots[index]:
             _fail(
                 code,
@@ -6977,6 +7281,13 @@ def _contribution_zero_output_receipt_relations(
                 "committed-contribution version does not reconstruct from the "
                 "frozen committed terminal",
             )
+        if terminal_root in reconstructed_committed_roots:
+            _fail(
+                code,
+                terminal_path,
+                "committed terminal roots must be unique",
+            )
+        reconstructed_committed_roots.append(terminal_root)
         joined_producer_roots.add(producer_root)
     if joined_producer_roots != set(contribution_producers):
         _fail(
@@ -7015,6 +7326,11 @@ def _contribution_zero_output_receipt_relations(
     expected_terminals: list[Primitive] = []
     seen_roots: set[str] = set()
     influence_total = 0
+    benign_count = 0
+    exclusion_count = 0
+    unresolved_count = 0
+    zero_output_member_roots: set[str] = set()
+    zero_output_residual_roots: set[str] = set()
     for index, terminal_value in enumerate(account_terminals):
         terminal_path = f"{history_path}.zero_output_terminals[{index}]"
         terminal = _mapping(
@@ -7054,6 +7370,28 @@ def _contribution_zero_output_receipt_relations(
                 f"{terminal_path}.species",
                 "zero-output species does not join source_terminal_kind",
             )
+        if species == "benign":
+            benign_count += 1
+        elif species == "exclusion":
+            exclusion_count += 1
+        else:
+            unresolved_count += 1
+        if kind in _HISTORY_INPUT_RESIDUAL_KINDS:
+            if terminal_root not in residual_terminal_roots:
+                _fail(
+                    code,
+                    terminal_path,
+                    "residual zero-output terminal is not in account_residual_terminal_roots",
+                )
+            zero_output_residual_roots.add(terminal_root)
+        else:
+            if terminal_root not in member_terminal_roots:
+                _fail(
+                    code,
+                    terminal_path,
+                    "member zero-output terminal is not in member_terminal_roots",
+                )
+            zero_output_member_roots.add(terminal_root)
         influence_count = 1 if species == "unresolved" else 0
         influence_total += influence_count
         expected_terminal: dict[str, Primitive] = {
@@ -7101,6 +7439,84 @@ def _contribution_zero_output_receipt_relations(
             code,
             f"{path}.influence_count",
             "contribution zero-output influence count does not reconstruct",
+        )
+    reconstructed_committed_set = set(reconstructed_committed_roots)
+    if reconstructed_committed_set & seen_roots:
+        _fail(
+            code,
+            committed_path,
+            "committed terminal roots collide with zero-output terminal roots",
+        )
+    if not reconstructed_committed_set.issubset(set(member_terminal_roots)):
+        _fail(
+            code,
+            committed_path,
+            "reconstructed committed terminal roots do not join member_terminal_roots",
+        )
+    expected_member_roots = reconstructed_committed_set | zero_output_member_roots
+    expected_residual_roots = zero_output_residual_roots
+    if set(member_terminal_roots) != expected_member_roots:
+        _fail(
+            code,
+            f"{history_path}.member_terminal_roots",
+            "member terminal roots do not join reconstructed committed and zero-output terminals",
+        )
+    if set(residual_terminal_roots) != expected_residual_roots:
+        _fail(
+            code,
+            f"{history_path}.account_residual_terminal_roots",
+            "residual terminal roots do not join reconstructed zero-output terminals",
+        )
+    if unresolved_count == 0:
+        expected_influence_account_root = _identity_hash(
+            {
+                "schema": _INFLUENCE_ACCOUNT_SCHEMA,
+                "affected_work_id": affected_work_id,
+                "influence_count": 0,
+                "influence_roots": [],
+            }
+        )
+        if carried_influence_account_root != expected_influence_account_root:
+            _fail(
+                code,
+                f"{history_path}.influence_account_root",
+                "empty influence account root does not independently recompute",
+            )
+        influence_account_root = expected_influence_account_root
+    else:
+        influence_account_root = carried_influence_account_root
+    expected_account_root = _identity_hash(
+        {
+            "schema": _HISTORY_INPUT_ACCOUNT_SCHEMA,
+            "profile_id": profile_id,
+            "affecting_work_id": affecting_work_id,
+            "affected_work_id": affected_work_id,
+            "member_terminal_count": len(member_terminal_roots),
+            "account_residual_terminal_count": len(residual_terminal_roots),
+            "committed_version_terminal_count": len(reconstructed_committed_roots),
+            "benign_no_write_terminal_count": benign_count,
+            "proved_exclusion_terminal_count": exclusion_count,
+            "unresolved_required_effect_terminal_count": unresolved_count,
+            "invalid_or_unreadable_terminal_count": 0,
+            "member_terminal_population_root": _history_input_population_root(
+                stage="member",
+                terminal_roots=member_terminal_roots,
+            ),
+            "account_residual_terminal_population_root": _history_input_population_root(
+                stage="account_residual",
+                terminal_roots=residual_terminal_roots,
+            ),
+            "contribution_occurrence_roots": occurrence_roots,
+            "influence_account_root": influence_account_root,
+            "source_account_roots_root": source_account_roots_root,
+        }
+    )
+    if expected_account_root != carried_account_root:
+        _fail(
+            code,
+            f"{history_path}.history_input_account_root",
+            "history-input account root does not independently recompute from the "
+            "frozen listing",
         )
 
 

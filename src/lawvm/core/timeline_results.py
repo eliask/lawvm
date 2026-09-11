@@ -4207,7 +4207,7 @@ _TIMELINE_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
     "timeline.contribution_zero_output_receipts.internal.v1"
 )
 _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
-    "timeline.checked_transition_history_input.frozen.v2"
+    "timeline.checked_transition_history_input.frozen.v3"
 )
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
@@ -8437,11 +8437,13 @@ def contribution_checked_transition_history_input_projection(
     _variant_kind: str = _CONTRIBUTION_VARIANT_KIND,
     _snapshot_ownership: str = _CONTRIBUTION_SNAPSHOT_OWNERSHIP,
 ) -> dict[str, JsonValue]:
-    """Freeze CORE-1 committed-terminal facts and the W1-4 zero-output listing.
+    """Freeze CORE-1 facts the independent checker reconstructs the account root from.
 
-    The committed-terminal rows are exogenous CORE-1 facts.  The independent
-    frozen checker reconstructs CORE-3 origin fields, every ``ProvisionVersion``
-    field, and the CORE-4 candidate root from those rows without calling
+    Committed-terminal rows remain exogenous CORE-1 facts.  The frozen checker
+    reconstructs CORE-3 origin fields, every ``ProvisionVersion`` field, the
+    CORE-4 candidate root, each committed terminal root, and
+    ``history_input_account_root`` from those rows plus the staged terminal-root
+    lists, source-account roots, and influence-account root.  It does not call
     producer constructors.
     """
 
@@ -8500,12 +8502,16 @@ def contribution_checked_transition_history_input_projection(
                 "contribution_occurrence_root": terminal.contribution_occurrence_root,
                 "profile_id": terminal.profile_id,
                 "source_terminal_kind": terminal.source_terminal_kind.value,
+                "input_unit_ref": terminal.input_unit_ref,
+                "input_owner_ref": terminal.input_owner_ref,
                 "compiled_occurrence_root": terminal.compiled_occurrence_root,
                 "plan_value_root": terminal.plan_value_root,
                 "plan_member_ref": terminal.plan_member_ref,
                 "checked_transition_outcome_root": (
                     terminal.checked_transition_outcome_root
                 ),
+                "transition_check_root": terminal.transition_check_root,
+                "disposition_root": terminal.disposition_root,
                 "affecting_work_id": terminal.affecting_work_id,
                 "affected_work_id": terminal.affected_work_id,
                 "resolved_target_path": resolved_target_path,
@@ -8513,12 +8519,34 @@ def contribution_checked_transition_history_input_projection(
                 "state_revision": terminal.state_revision,
                 "source_member_order": terminal.source_member_order,
                 "landed_section": terminal.landed_section.to_ir_node().to_jsonable_dict(),
+                "landed_section_root": terminal.landed_section_root,
+                "checked_postcondition_root": terminal.checked_postcondition_root,
+                "returned_afterstate_root": terminal.returned_afterstate_root,
                 "candidate_version_root": candidate_version_root,
             }
         )
+    roots = account.source_account_roots
     return {
         "schema": _schema,
         "history_input_account_root": account.history_input_account_root,
+        "profile_id": account.profile_id,
+        "affecting_work_id": account.affecting_work_id,
+        "affected_work_id": account.affected_work_id,
+        "source_account_roots": {
+            "checked_input_account_root": roots.checked_input_account_root,
+            "checked_closure_root": roots.checked_closure_root,
+            "checked_plan_account_root": roots.checked_plan_account_root,
+            "plan_value_root": roots.plan_value_root,
+            "checked_transition_root": roots.checked_transition_root,
+            "checked_disposition_root": roots.checked_disposition_root,
+        },
+        "influence_account_root": account.influence_account.influence_account_root,
+        "member_terminal_roots": [
+            terminal.terminal_root for terminal in account.member_terminals
+        ],
+        "account_residual_terminal_roots": [
+            terminal.terminal_root for terminal in account.account_residual_terminals
+        ],
         "contribution_occurrence_roots": list(account.contribution_occurrence_roots),
         "committed_terminals": committed_terminals,
         "zero_output_terminals": [
