@@ -6,7 +6,7 @@
     "surface": "timeline_projection"
   },
   "frozen_output_verification": {
-    "boundary": "frozen_product.canonical_primitives_and_root_inventory.v7",
+    "boundary": "frozen_product.canonical_primitives_and_root_inventory.v8",
     "declared_partition_counts": [
       2,
       1,
@@ -20,7 +20,7 @@
     "produced_occurrence_count": 3,
     "producer_terminal_count": 4,
     "value_map_root": "sha256:9b4f6ae14b217fa7becad65e0258e2d58cf0eaddbd3d19a0b98ebf17bb141335",
-    "verifier_id": "core.timeline.frozen_output_primitive_verifier.v7"
+    "verifier_id": "core.timeline.frozen_output_primitive_verifier.v8"
   },
   "issues": [],
   "legacy_input_root": "sha256:e5c59636334e76b2611f785da560babeba6d8041210b8cd28f0258d3355ae00a",

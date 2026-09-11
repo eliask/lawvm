@@ -2645,10 +2645,114 @@ def test_frozen_checker_refuses_forged_listing_with_matching_produced_version() 
         TimelineOutputVerificationAgreement
     )
     forged = _forged_committed_listing_matching_version_product(product)
-    _assert_disagreement(
+    disagreement = _assert_disagreement(
         verify_timeline_frozen_output(forged),
-        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
     )
+    assert disagreement.path.endswith(".landed_section_root")
+
+
+def _forged_hash_coherent_landed_section_root_product(
+    product: TimelineFrozenOutputProduct,
+) -> TimelineFrozenOutputProduct:
+    """Swap landed_section_root and recompute every enclosing listing root."""
+
+    account = json.loads(product.output_account.canonical_preimage)
+    history = account["checked_transition_history_input"]
+    assert type(history) is dict
+    terminals = history["committed_terminals"]
+    assert type(terminals) is list and terminals
+    row = terminals[0]
+    assert type(row) is dict
+    honest = _committed()
+    assert row["landed_section_root"] == honest.landed_section_root
+    assert history["member_terminal_roots"] == [honest.terminal_root]
+    forged_landed_root = _root("forged-landed-section-root")
+    assert forged_landed_root != honest.landed_section_root
+    forged_terminal_root = _hash_root(
+        {
+            "schema": "timeline.history_input_terminal.internal.v1",
+            "species": "committed_version",
+            "profile_id": row["profile_id"],
+            "source_terminal_kind": row["source_terminal_kind"],
+            "input_unit_ref": row["input_unit_ref"],
+            "input_owner_ref": row["input_owner_ref"],
+            "contribution_occurrence_root": row["contribution_occurrence_root"],
+            "transition_check_root": row["transition_check_root"],
+            "disposition_root": row["disposition_root"],
+            "landed_section_root": forged_landed_root,
+            "checked_postcondition_root": row["checked_postcondition_root"],
+            "returned_afterstate_root": row["returned_afterstate_root"],
+            "candidate_facts_root": honest.candidate_facts.facts_root,
+        }
+    )
+    row["landed_section_root"] = forged_landed_root
+    history["member_terminal_roots"] = [forged_terminal_root]
+    source_roots = history["source_account_roots"]
+    assert type(source_roots) is dict
+    member_population_root = _hash_root(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "member",
+            "count": 1,
+            "terminal_roots": [forged_terminal_root],
+        }
+    )
+    residual_population_root = _hash_root(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "account_residual",
+            "count": 0,
+            "terminal_roots": [],
+        }
+    )
+    source_account_roots_root = _hash_root(
+        {
+            "schema": "timeline.checked_transition_source_account_roots.internal.v1",
+            "checked_input_account_root": source_roots["checked_input_account_root"],
+            "checked_closure_root": source_roots["checked_closure_root"],
+            "checked_plan_account_root": source_roots["checked_plan_account_root"],
+            "plan_value_root": source_roots["plan_value_root"],
+            "checked_transition_root": source_roots["checked_transition_root"],
+            "checked_disposition_root": source_roots["checked_disposition_root"],
+        }
+    )
+    history["history_input_account_root"] = _hash_root(
+        {
+            "schema": "timeline.checked_transition_history_input_account.internal.v1",
+            "profile_id": history["profile_id"],
+            "affecting_work_id": history["affecting_work_id"],
+            "affected_work_id": history["affected_work_id"],
+            "member_terminal_count": 1,
+            "account_residual_terminal_count": 0,
+            "committed_version_terminal_count": 1,
+            "benign_no_write_terminal_count": 0,
+            "proved_exclusion_terminal_count": 0,
+            "unresolved_required_effect_terminal_count": 0,
+            "invalid_or_unreadable_terminal_count": 0,
+            "member_terminal_population_root": member_population_root,
+            "account_residual_terminal_population_root": residual_population_root,
+            "contribution_occurrence_roots": history["contribution_occurrence_roots"],
+            "influence_account_root": history["influence_account_root"],
+            "source_account_roots_root": source_account_roots_root,
+        }
+    )
+    return _forge_contribution_account_product(product, account)
+
+
+def test_frozen_checker_refuses_hash_coherent_landed_section_root_swap() -> None:
+    """landed_section_root must reconstruct from the frozen landed IR JSON."""
+
+    product = _contribution_frozen_product()
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+    forged = _forged_hash_coherent_landed_section_root_product(product)
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+    )
+    assert disagreement.path.endswith(".landed_section_root")
 
 
 def test_frozen_contribution_checker_refuses_hash_coherent_origin_swap() -> None:

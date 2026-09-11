@@ -19,8 +19,8 @@ import json as _checker_json
 from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
-TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v7"
-TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v7"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v8"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v8"
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
 _VALUE_MAP_PROFILE = "timeline.value_map.canonical_address_final_version_commitments.v1"
@@ -655,6 +655,8 @@ def _content_digest(value: Primitive, *, path: str) -> str:
 
 
 _IR_CONTENT_FIELDS = frozenset({"kind", "label", "text", "attrs", "children"})
+_IR_STATE_SNAPSHOT_SCHEMA = "lawvm.ir_state_snapshot.v1"
+_IR_STATE_SNAPSHOT_DOMAIN = "promotion_ir_state_snapshot.v1"
 
 
 def _ir_content_node(value: Primitive, *, path: str) -> dict[str, Primitive]:
@@ -715,6 +717,63 @@ def _content_digest_from_detached(value: Primitive, *, path: str) -> str:
         return ""
     text = _detached_content_text(value, path=path)
     return _checker_sha256(text.encode("utf-8")).hexdigest()
+
+
+def _detached_ir_tree(value: Primitive, *, path: str) -> dict[str, Primitive]:
+    """Admit one closed IR JSON tree without importing IRNode."""
+
+    node = _ir_content_node(value, path=path)
+    rebuilt: dict[str, Primitive] = {
+        "kind": node["kind"],
+        "label": node["label"],
+        "text": node["text"],
+        "attrs": node["attrs"],
+        "children": [],
+    }
+    stack: list[tuple[dict[str, Primitive], dict[str, Primitive], str]] = [
+        (node, rebuilt, path)
+    ]
+    while stack:
+        source, target, current_path = stack.pop()
+        children = _list(source["children"], path=f"{current_path}.children")
+        rebuilt_children: list[Primitive] = []
+        nested: list[tuple[dict[str, Primitive], dict[str, Primitive], str]] = []
+        for index, child_value in enumerate(children):
+            child_path = f"{current_path}.children[{index}]"
+            child = _ir_content_node(child_value, path=child_path)
+            rebuilt_child: dict[str, Primitive] = {
+                "kind": child["kind"],
+                "label": child["label"],
+                "text": child["text"],
+                "attrs": child["attrs"],
+                "children": [],
+            }
+            rebuilt_children.append(rebuilt_child)
+            nested.append((child, rebuilt_child, child_path))
+        target["children"] = rebuilt_children
+        stack.extend(reversed(nested))
+    return rebuilt
+
+
+def _snapshot_root_from_detached(value: Primitive, *, path: str) -> str:
+    """Reconstruct the attrs-inclusive snapshot root from frozen IR JSON."""
+
+    tree = _detached_ir_tree(value, path=path)
+    digest = _checker_sha256()
+    digest.update(b"lawvm:" + _IR_STATE_SNAPSHOT_DOMAIN.encode("utf-8") + b"\x00")
+    digest.update(
+        _canonical_bytes(
+            {
+                "schema": _IR_STATE_SNAPSHOT_SCHEMA,
+                "surface": "irnode_root",
+                "attrs": "included_complete",
+                "child_order": "document_order",
+                "canonical_json_profile": "lawvm.canonical_json.v1",
+                "tree": tree,
+            }
+        )
+    )
+    return "sha256:" + digest.hexdigest()
 
 
 def _require_sorted(rows: list[Primitive], *, path: str) -> None:
@@ -6751,11 +6810,21 @@ def _reconstruct_committed_contribution_candidate(
         landed_section,
         path=f"{path}.landed_section",
     )
+    reconstructed_landed_section_root = _snapshot_root_from_detached(
+        landed_section,
+        path=f"{path}.landed_section",
+    )
     landed_section_root = _root(
         terminal["landed_section_root"],
         path=f"{path}.landed_section_root",
         code=code,
     )
+    if landed_section_root != reconstructed_landed_section_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.landed_section_root",
+            "landed section root does not reconstruct from detached IR JSON",
+        )
     checked_postcondition_root = _root(
         terminal["checked_postcondition_root"],
         path=f"{path}.checked_postcondition_root",

@@ -8441,10 +8441,10 @@ def contribution_checked_transition_history_input_projection(
 
     Committed-terminal rows remain exogenous CORE-1 facts.  The frozen checker
     reconstructs CORE-3 origin fields, every ``ProvisionVersion`` field, the
-    CORE-4 candidate root, each committed terminal root, and
-    ``history_input_account_root`` from those rows plus the staged terminal-root
-    lists, source-account roots, and influence-account root.  It does not call
-    producer constructors.
+    CORE-4 candidate root, ``landed_section_root`` from the frozen landed IR
+    JSON, each committed terminal root, and ``history_input_account_root`` from
+    those rows plus the staged terminal-root lists, source-account roots, and
+    influence-account root.  It does not call producer constructors.
     """
 
     if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
